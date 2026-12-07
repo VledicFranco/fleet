@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from "vitest";
 import { join } from "path";
+import { readdirSync, readFileSync } from "fs";
+import yaml from "js-yaml";
 import {
   loadMethodFromYamlString,
   loadMethodFromFile,
@@ -454,11 +456,44 @@ describe("loadMethodFromFile", () => {
     expect(axiomKeys).toContain("Ax-1");
   });
 
+  it("loads M2-MDIS from the actual registry with its single discoverer role", () => {
+    const method = loadMethodFromFile(REGISTRY_PATH, "P0-META", "M2-MDIS");
+    expect(method.id).toBe("M2-MDIS");
+    expect(method.roles.map((r) => r.id)).toEqual(["discoverer"]);
+  });
+
   it("throws for missing file", () => {
     expect(() =>
       loadMethodFromFile(REGISTRY_PATH, "P0-META", "M99-NONEXISTENT"),
     ).toThrow("Method file not found");
   });
+});
+
+// ── Registry YAML well-formedness ──
+
+function collectYamlFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...collectYamlFiles(full));
+    else if (entry.isFile() && /\.ya?ml$/.test(entry.name)) files.push(full);
+  }
+  return files;
+}
+
+describe("registry YAML well-formedness", () => {
+  const files = collectYamlFiles(REGISTRY_PATH);
+
+  it("finds registry YAML files", () => {
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  for (const file of files) {
+    const rel = file.slice(REGISTRY_PATH.length + 1);
+    it(`${rel} parses with js-yaml`, () => {
+      expect(() => yaml.load(readFileSync(file, "utf-8"))).not.toThrow();
+    });
+  }
 });
 
 // ── loadMethodologyFromFile (real registry) ──

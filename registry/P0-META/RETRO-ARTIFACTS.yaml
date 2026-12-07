@@ -303,10 +303,10 @@ specification:
       - "A gap candidate has clear evidence from 2+ projects"
       - "A proposed delta exists with specific current/proposed/rationale"
       - "The registry maintainer decides the change is ready"
-      note: >
-        Not every gap candidate triggers M3-MEVO immediately. Some accumulate
-        more evidence. Some wait for a natural milestone (methodology version bump).
-        The registry maintainer's judgment determines timing.
+    note: >
+      Not every gap candidate triggers M3-MEVO immediately. Some accumulate
+      more evidence. Some wait for a natural milestone (methodology version bump).
+      The registry maintainer's judgment determines timing.
 
     mevo_input:
       - "Gap candidate from EVOLUTION-LEDGER.yaml"

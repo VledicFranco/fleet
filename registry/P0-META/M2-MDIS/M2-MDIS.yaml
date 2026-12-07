@@ -170,14 +170,14 @@ roles:
       - "Fabricate observations (must come from execution evidence)"
       - "Skip trial (Ax-3: promotion requires trial)"
       - "Compile the method directly (M1-MDES handles compilation if promoted)"
-  coverage_claim: "Discoverer sees full D_MDIS. Identity projection. Trivially total."
-  authority_claim: "All five steps authorized. No required transition unauthorized."
-  role_partition_rationale: >
-    One role because discovery is a single-perspective analytical process. The
-    discoverer reads evidence, drafts, evaluates, decides. No epistemic separation
-    needed — unlike M1-MDES where designer and compiler are separate, M2-MDIS's
-    evaluation is against measurable criteria (promotion thresholds), not structural
-    gates. The criteria themselves provide objectivity.
+    coverage_claim: "Discoverer sees full D_MDIS. Identity projection. Trivially total."
+    authority_claim: "All five steps authorized. No required transition unauthorized."
+    role_partition_rationale: >
+      One role because discovery is a single-perspective analytical process. The
+      discoverer reads evidence, drafts, evaluates, decides. No epistemic separation
+      needed — unlike M1-MDES where designer and compiler are separate, M2-MDIS's
+      evaluation is against measurable criteria (promotion thresholds), not structural
+      gates. The criteria themselves provide objectivity.
 
 step_dag:
   topology: "sigma_0 -> sigma_1 -> sigma_2 -> sigma_3 -> sigma_4 (path graph, trivially acyclic)"
