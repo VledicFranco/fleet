@@ -1,0 +1,86 @@
+// Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3). It recognizes states that come
+// before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
+// panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures).
+import type { GateKind } from '@fleet/protocol';
+
+export interface ScreenClass {
+  gate: GateKind | null;
+  /** Prompt box visible and nothing modal on screen. */
+  idlePrompt: boolean;
+  busy: boolean;
+  permission: { tool: string; summary: string } | null;
+  limit: string | null;
+  usagePanel: boolean;
+  loginUrl: string | null;
+  loginSuccess: boolean;
+}
+
+const RULE = /^\s*[─━]{10,}/;
+
+export function classifyScreen(text: string): ScreenClass {
+  const lines = text.split('\n');
+  const usagePanel = /Current week \(all models\)/.test(text) && /esc to close|to switch/.test(text);
+  let gate: GateKind | null = null;
+  if (/Quick safety check|Yes, I trust this folder|Do you trust the files in this folder/.test(text)) gate = 'trust';
+  else if (/Select login method:|Paste code here if prompted|Browse to the following URL to sign in|Login successful\. Press Enter/.test(text)) gate = 'login';
+  else if (/Choose the text style that looks best with your terminal|Let's get started\./.test(text)) gate = 'onboarding';
+
+  let permission: ScreenClass['permission'] = null;
+  const pm = text.match(/Do you want to (create|make this edit to|edit|overwrite|proceed|run|allow|fetch)\s*([^\n]*?)\?/);
+  if (pm && /1\.\s*Yes/.test(text)) {
+    const verb = pm[1];
+    const tool = verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb === 'fetch' ? 'WebFetch' : 'Bash';
+    permission = { tool, summary: pm[0].trim() };
+  }
+
+  let limit: string | null = null;
+  if (!usagePanel) {
+    const lm = text.match(/(You've hit your [\w-]+ limit[^\n]*|(?:Claude )?(?:usage|session|weekly|5-hour) limit reached[^\n]*)/i);
+    if (lm) limit = lm[1].replace(/^[⎿\s]+/, '').trim();
+  }
+
+  const busy = /esc to interrupt/i.test(text);
+  let idlePrompt = false;
+  for (let i = 1; i < lines.length - 1; i++) {
+    if (/^\s*❯/.test(lines[i]) && RULE.test(lines[i - 1]) && lines.slice(i + 1, i + 4).some((l) => RULE.test(l))) { idlePrompt = true; break; }
+  }
+  if (gate || permission || usagePanel) idlePrompt = false;
+
+  const url = text.replace(/\n/g, '').match(/(https:\/\/[^\s]*oauth[^\s]*)/);
+  return {
+    gate,
+    idlePrompt,
+    busy,
+    permission,
+    limit,
+    usagePanel,
+    loginUrl: url ? url[1] : null,
+    loginSuccess: /Login successful/.test(text),
+  };
+}
+
+export interface ParsedUsage { sessionPct: number | null; sessionResetsText: string | null; weekPct: number | null; weekResetsText: string | null }
+
+/** Parses the `/usage` panel (RFC S-11). Returns null when the panel isn't fully rendered yet. */
+export function parseUsagePanel(text: string): ParsedUsage | null {
+  if (!/Current week \(all models\)/.test(text)) return null;
+  const grab = (label: RegExp): { pct: number | null; resets: string | null } => {
+    const lines = text.split('\n');
+    const idx = lines.findIndex((l) => label.test(l));
+    if (idx < 0) return { pct: null, resets: null };
+    let pct: number | null = null;
+    let resets: string | null = null;
+    for (let i = idx + 1; i < Math.min(lines.length, idx + 5); i++) {
+      const m = lines[i].match(/(\d{1,3})%\s*used/);
+      if (m && pct === null) pct = Number(m[1]);
+      const r = lines[i].match(/Resets\s+(.+?)\s*$/);
+      if (r && resets === null) resets = r[1].trim();
+      if (i > idx + 1 && /^\s*(Current|What's|Usage credits|Session)\b/.test(lines[i])) break;
+    }
+    return { pct, resets };
+  };
+  const week = grab(/^\s*Current week \(all models\)/);
+  if (week.pct === null) return null;
+  const sess = grab(/^\s*Current session\s*$/);
+  return { sessionPct: sess.pct, sessionResetsText: sess.resets, weekPct: week.pct, weekResetsText: week.resets };
+}

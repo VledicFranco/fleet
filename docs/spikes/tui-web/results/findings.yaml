@@ -1,0 +1,65 @@
+# Spike tui-web: run 1 (2026-12-10)
+environment:
+  os: macOS (Darwin 27.2.0, arm64)
+  node: v24.18.0
+  npm: 11.16.0
+  claude_code: 2.1.341
+  node_pty: 1.1.0          # ships darwin-arm64 prebuilds; no node-gyp needed
+  xterm: 6.0.0             # @xterm/xterm + @xterm/headless + addon-serialize 0.14.0
+  browser: Playwright 1.65.2 Chromium (headless)
+  model_for_prompts: haiku (Haiku 5.5) — 3 tiny prompts total
+
+checks:
+  - id: C1-render
+    claim: Claude Code TUI renders correctly in xterm.js (DOM + WebGL renderers)
+    verdict: pass
+    evidence: [01-a-trust.png, 02-b-onboarding.png, 03-a-latejoin-after-prompt.png, 05-d-permission-dialog.png]
+    notes: truecolor, block/quadrant glyphs (mascot art), syntax-highlighted diff, dialogs, prompt box, status footer all correct.
+  - id: C2-screen-model
+    claim: server-side @xterm/headless screen == browser xterm.js screen
+    verdict: pass
+    evidence: shot.mjs text diff returned same=true in 5/5 captures (DOM and WebGL)
+  - id: C3-late-join
+    claim: a browser attaching mid-session hydrates from a serialized snapshot (incl. alternate screen)
+    verdict: pass
+    evidence: 03-a-latejoin-after-prompt.png (attached after prompt/answer; TUI was on alt screen)
+  - id: C4-resize
+    claim: browser-driven resize -> pty.resize -> Claude reflows
+    verdict: pass
+    evidence: 04-a-resized-800x480.png (120x36 -> 98x30, text reflowed)
+  - id: C5-prompt-injection
+    claim: an external controller can submit a prompt by writing to the PTY
+    verdict: pass
+    notes: send text, wait ~0.8s, then send "\r" separately. Answer appeared in ~3s.
+  - id: C6-remote-permission
+    claim: permission dialog can be answered remotely by keystroke
+    verdict: pass
+    evidence: 05-d-permission-dialog.png; PermissionRequest hook fired; injected "1" -> file written
+  - id: C7-account-isolation
+    claim: CLAUDE_CONFIG_DIR gives an isolated account (own onboarding + login)
+    verdict: pass
+    evidence: 02-b-onboarding.png; after theme step it asked "Select login method"; default account's keychain item untouched
+    notes: did NOT complete OAuth (would open a browser on the host). Full remote login flow still to verify.
+  - id: C8-per-session-settings
+    claim: hooks + statusline can be injected per session with --settings, without touching global config
+    verdict: pass
+    observed_events: [SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, Stop]
+    notes: SessionStart gives session_id + transcript_path; Stop gives last_assistant_message; --session-id <uuid> honoured; -n sets the session name shown in the prompt box.
+  - id: C9-usage-telemetry
+    claim: per-account rate-limit usage is observable without touching OAuth tokens
+    verdict: pass-partial
+    observed: 'rate_limits: {seven_day: {used_percentage: 15, resets_at: 1797480000}}'
+    notes: rate_limits absent until first API response; five_hour bucket absent on this plan. Only refreshes while a session is active.
+
+gotchas:
+  - npm 11 allowScripts skips node-pty install scripts -> prebuilt spawn-helper not executable -> "posix_spawnp failed". Fix: approve scripts or chmod +x in a postinstall/bundle step.
+  - Claude Code now runs the main UI on the alternate screen (fullscreen renderer); scrollback is app-managed, not terminal scrollback.
+  - Must unset CLAUDECODE / CLAUDE_CODE_ENTRYPOINT when the host itself runs inside Claude Code.
+  - claude takes ~2s to exit after SIGHUP (runs SessionEnd hooks); daemon must await exit then escalate.
+  - A --settings statusLine replaces the user's own statusline for that session (need chaining).
+  - Writing "text\r" in one chunk risks paste semantics; send Enter as a separate write.
+  - A new cwd triggers the folder-trust dialog (per config dir); the daemon must detect and handle it.
+
+side_effects_on_host:
+  - "~/.claude.json: trust entry for the spike's work-a directory"
+  - "~/.claude/projects/-private-tmp-...-tui-proto-work-a/: 3 small transcripts"

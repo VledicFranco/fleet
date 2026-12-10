@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { IncomingMessage } from 'node:http';
+import { Auth, loadSecrets } from './auth.ts';
+
+const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage;
+
+test('the token decides the actor: the API token cannot claim to be the owner', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  const { secrets } = loadSecrets(dir, {});
+  const auth = new Auth(secrets);
+  assert.equal(auth.actor(req({ authorization: `Bearer ${secrets.apiToken}` })), 'supervisor');
+  assert.equal(auth.actor(req({ authorization: `Bearer ${secrets.apiToken}`, 'x-fleet-actor': 'human' })), 'supervisor');
+  assert.equal(auth.actor(req({ authorization: `Bearer ${secrets.ownerToken}` })), 'human');
+  assert.equal(auth.actor(req({ authorization: `Bearer ${secrets.nodeToken}` })), null);
+  assert.equal(auth.actor(req({ 'x-fleet-actor': 'human' })), null);
+  const cookie = auth.issueCookie().split(';')[0];
+  assert.equal(auth.actor(req({ cookie })), 'human');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('secrets.json keeps values the owner edited and adds missing ones', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  const file = path.join(dir, 'secrets.json');
+  fs.writeFileSync(file, JSON.stringify({ password: 'mine', nodeToken: 'n', apiToken: 'a', cookieSecret: 'c' }));
+  const { secrets } = loadSecrets(dir, {});
+  assert.equal(secrets.password, 'mine');
+  assert.ok(secrets.ownerToken.length >= 24);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(stored.password, 'mine');
+  assert.equal(stored.ownerToken, secrets.ownerToken);
+  assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
+  assert.equal(loadSecrets(dir, { FLEET_HUB_PASSWORD: 'env' }).secrets.password, 'env');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

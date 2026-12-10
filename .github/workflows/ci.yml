@@ -2,24 +2,40 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-test:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          # Node 22 required: per-package test scripts use `node --test src/**/*.test.ts`
-          # which only globs natively from Node 22+. Node 20 treats the pattern as
-          # a literal file path and errors with "Could not find ...".
-          node-version: 22
-          cache: 'npm'
-
+          node-version: 24
+          cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run typecheck
       - run: npm test
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+        working-directory: packages/e2e
+      - name: Playwright suite (real hub and nodes, fake-claude)
+        run: npm run e2e
+      - name: Keep Playwright traces and screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright
+          path: |
+            packages/e2e/test-results
+            packages/e2e/playwright-report
+          retention-days: 7

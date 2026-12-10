@@ -1,0 +1,9 @@
+{
+  "name": "@fleet/hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "fleet-hub": "./bin/fleet-hub.mjs" },
+  "dependencies": { "@fleet/protocol": "*", "@fleet/web": "*", "ws": "^8.18.0" }
+}

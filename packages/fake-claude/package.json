@@ -1,0 +1,8 @@
+{
+  "name": "@fleet/fake-claude",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "fake-claude": "./bin/fake-claude.mjs" }
+}

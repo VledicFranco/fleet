@@ -1,35 +1,41 @@
 {
-  "name": "method",
+  "name": "fleet",
   "private": true,
+  "type": "module",
+  "description": "Fleet: run your own Claude Code accounts on your own computers from one web page, and move work to another account when one runs out.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VledicFranco/fleet.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "workspaces": [
-    "packages/*",
-    "samples/*"
+    "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b && npm run build --workspace=packages/bridge --if-present",
-    "test": "node scripts/test-pkgs.mjs --published",
-    "test:internal": "node scripts/test-pkgs.mjs --internal",
-    "test:all": "node scripts/test-pkgs.mjs --all",
-    "test:coverage": "c8 --reporter=text --reporter=html npx tsx --test \"packages/bridge/src/domains/**/*.test.ts\" \"packages/bridge/src/shared/**/*.test.ts\"",
-    "bridge": "npm run build && npm run build --workspace=packages/bridge && node scripts/start-bridge.js",
-    "bridge:dev": "npm run build && npm run build --workspace=packages/bridge && node scripts/start-bridge.js",
-    "bridge:test": "node scripts/start-bridge.js --instance test",
-    "bridge:stop:test": "node scripts/kill-port.js --instance test",
-    "bridge:stop": "node scripts/kill-port.js",
-    "bridge:cleanup": "node scripts/cleanup-claude.js",
-    "run-method": "npx tsx scripts/run-method.ts",
-    "test:real-claude": "npx tsx scripts/test-real-claude.ts",
-    "test:forge-surface": "npx tsx scripts/test-forge-surface.ts",
-    "release:patch": "node scripts/release.mjs patch",
-    "release:minor": "node scripts/release.mjs minor",
-    "release:major": "node scripts/release.mjs major"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"packages/*/src/**/*.test.ts\"",
+    "build:web": "npm --workspace @fleet/web run build",
+    "hub": "tsx packages/hub/src/main.ts",
+    "node": "tsx packages/node/src/main.ts",
+    "e2e": "npm run build:web && npm --workspace @fleet/e2e test",
+    "e2e:live": "npm run build:web && FLEET_LIVE=1 npm --workspace @fleet/e2e test -- live.spec.ts",
+    "postinstall": "node scripts/fix-node-pty.mjs"
   },
   "devDependencies": {
-    "@types/node": "^25.5.0",
-    "c8": "^11.0.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/ws": "^8.18.1",
+    "esbuild": "^0.25.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   },
   "license": "Apache-2.0",
-  "author": "Francisco Aramburo"
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true
+  }
 }

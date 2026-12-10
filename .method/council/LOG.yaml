@@ -1,9 +1,0 @@
-log:
-  project: pv-method
-  format: horizontal
-  description: >
-    Council session logs stored per-day in logs/ directory.
-    Load the latest file(s) for context. Full history preserved in date files.
-  latest: logs/2026-03-22-s039.yaml
-  total_sessions: 39
-  total_decisions: 100

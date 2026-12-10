@@ -1,0 +1,9 @@
+{
+  "name": "@fleet/node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "fleet-node": "./bin/fleet-node.mjs" },
+  "dependencies": { "@fleet/protocol": "*", "@fleet/terminal": "*", "@fleet/claude": "*", "@fleet/mcp": "*", "ws": "^8.18.0" }
+}

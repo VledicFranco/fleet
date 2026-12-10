@@ -1,46 +1,14 @@
 {
-  "name": "@methodts/mcp",
-  "version": "0.3.0",
-  "license": "Apache-2.0",
-  "author": "Francisco Aramburo",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/VledicFranco/method.git",
-    "directory": "packages/mcp"
-  },
-  "homepage": "https://github.com/VledicFranco/method#readme",
-  "bugs": {
-    "url": "https://github.com/VledicFranco/method/issues"
-  },
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "name": "@fleet/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
-  "files": [
-    "dist",
-    "README.md"
-  ],
-  "scripts": {
-    "build": "tsc -b",
-    "start": "node dist/index.js",
-    "test": "vitest run"
+    ".": "./src/index.ts",
+    "./main": "./src/main.ts"
   },
   "dependencies": {
-    "@fractal-co-design/fca-index": "^1.0.0",
-    "@methodts/methodts": "*",
-    "@modelcontextprotocol/sdk": "^1.10.2",
-    "zod": "^3.0.0"
-  },
-  "devDependencies": {
-    "vitest": "^2.1.0"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
-  "type": "module"
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.23.8"
+  }
 }

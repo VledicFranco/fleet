@@ -1,0 +1,63 @@
+// Auth (single owner), node enrollment, multi-node fleet view, and the hub's security boundaries.
+import { test, expect } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs';
+import WebSocket from 'ws';
+import { Fleet } from '../src/harness.ts';
+import { login } from '../src/ui.ts';
+
+let fleet: Fleet;
+test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha', 'beta'] }); });
+test.afterAll(async () => { await fleet?.stop(); });
+
+test('owner login: wrong password rejected, right password opens the fleet with both nodes online', async ({ page }) => {
+  await page.goto(fleet.url);
+  await page.getByTestId('login-password').fill('nope');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('login-error')).toBeVisible();
+  await login(page, fleet);
+  for (const n of ['alpha', 'beta']) {
+    const card = page.getByTestId(`node-card-${n}`);
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('node-online')).toHaveText(/online/i);
+    await expect(card).toContainText('2.1.999');
+  }
+  await page.screenshot({ path: test.info().outputPath('fleet-two-nodes.png'), fullPage: true });
+});
+
+test('API and browser WebSocket require auth; cross-origin WebSocket is refused', async () => {
+  expect((await fetch(`${fleet.url}/api/fleet`)).status).toBe(401);
+  const status = (headers: Record<string, string>) => new Promise<number>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${fleet.port}/ws`, { headers });
+    ws.on('unexpected-response', (_q, res) => resolve(res.statusCode ?? 0));
+    ws.on('open', () => { ws.close(); resolve(101); });
+    ws.on('error', () => resolve(-1));
+  });
+  expect(await status({})).toBe(401);
+  // A valid cookie from another origin (CSWSH) is refused too.
+  const r = await fetch(`${fleet.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: fleet.password }) });
+  const cookie = r.headers.get('set-cookie')!.split(';')[0];
+  expect(await status({ cookie, origin: 'https://evil.example' })).toBe(401);
+  expect(await status({ cookie, origin: fleet.url })).toBe(101);
+});
+
+test('a node with the wrong enrollment token is rejected and never joins', async () => {
+  await fleet.startNode('intruder', {}, 'wrong-token');
+  await new Promise((r) => setTimeout(r, 2500));
+  const st = await fleet.state();
+  expect(st.nodes.map((n) => n.name)).not.toContain('intruder');
+  expect(fs.readFileSync(fleet.nodes.get('intruder')!.log, 'utf8')).toMatch(/HTTP 401/);
+  await fleet.stopNode('intruder');
+});
+
+test('policy: bypassPermissions refused, cwd outside the node roots refused, supervisor cannot do owner-only actions', async () => {
+  const acc = await fleet.loggedInAccount('alpha', 'policy');
+  const nodeId = await fleet.nodeId('alpha');
+  const bypass = await fleet.api('POST', '/api/sessions', { nodeId, accountId: acc.id, cwd: path.join(fleet.root('alpha'), 'proj'), permissionMode: 'bypassPermissions' });
+  expect(bypass.status).toBe(403);
+  const outside = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId, accountId: acc.id, cwd: fleet.dir });
+  expect(outside.status).toBeGreaterThanOrEqual(400);
+  expect(outside.data.error).toMatch(/outside the allowed roots/);
+  const sup = await fleet.api('POST', '/api/accounts', { nodeId, name: 'sneaky' }, 'supervisor');
+  expect(sup.status).toBe(403);
+});

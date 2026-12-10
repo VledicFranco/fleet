@@ -1,0 +1,35 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const now = () => new Date().toISOString();
+export const randomId = (prefix: string, bytes = 4) => `${prefix}_${crypto.randomBytes(bytes).toString('hex')}`;
+export const secret = () => crypto.randomBytes(24).toString('base64url');
+
+export function writeJsonAtomic(file: string, data: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
+  fs.renameSync(tmp, file);
+}
+
+/** Resolves when pred() is true (checked on every notify()) or after timeoutMs (resolves false). */
+export class Waiters {
+  private list: Array<{ pred: () => boolean; resolve: (ok: boolean) => void; t: NodeJS.Timeout }> = [];
+  wait(pred: () => boolean, timeoutMs: number): Promise<boolean> {
+    if (pred()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const entry = { pred, resolve, t: setTimeout(() => { this.list = this.list.filter((e) => e !== entry); resolve(false); }, timeoutMs) };
+      this.list.push(entry);
+    });
+  }
+  notify(): void {
+    for (const e of [...this.list]) if (e.pred()) { clearTimeout(e.t); this.list = this.list.filter((x) => x !== e); e.resolve(true); }
+  }
+}
+
+export function isWithin(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}

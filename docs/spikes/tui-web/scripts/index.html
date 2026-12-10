@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>fleet TUI proto</title>
+  <link rel="stylesheet" href="/nm/@xterm/xterm/css/xterm.css" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #1e1e1e; }
+    #term { position: absolute; inset: 8px; }
+  </style>
+</head>
+<body>
+  <div id="term"></div>
+  <script type="module">
+    import { Terminal } from '/nm/@xterm/xterm/lib/xterm.mjs';
+    import { FitAddon } from '/nm/@xterm/addon-fit/lib/addon-fit.mjs';
+    import { Unicode11Addon } from '/nm/@xterm/addon-unicode11/lib/addon-unicode11.mjs';
+    import { WebglAddon } from '/nm/@xterm/addon-webgl/lib/addon-webgl.mjs';
+    const params = new URLSearchParams(location.search);
+    const id = params.get('id');
+    const follow = params.has('fit'); // if set, browser size drives PTY size
+    const term = new Terminal({ fontFamily: 'Menlo, monospace', fontSize: 13, allowProposedApi: true, cursorBlink: true,
+      theme: { background: '#1e1e1e' } });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = '11';
+    term.open(document.getElementById('term'));
+    if (params.has('webgl')) { try { term.loadAddon(new WebglAddon()); } catch (e) { console.warn('webgl', e); } }
+    window.__term = term;
+    window.__ready = false;
+    const ws = new WebSocket(`ws://${location.host}/ws?id=${id}`);
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.t === 'snap') { if (!follow) term.resize(m.cols, m.rows); term.write(m.d, () => { window.__ready = true; }); }
+      if (m.t === 'o') term.write(m.d);
+      if (m.t === 'exit') term.write('\r\n[process exited]\r\n');
+    };
+    term.onData((d) => ws.readyState === 1 && ws.send(JSON.stringify({ t: 'i', d })));
+    const doFit = () => { fit.fit(); ws.readyState === 1 && ws.send(JSON.stringify({ t: 'resize', cols: term.cols, rows: term.rows })); };
+    if (follow) { ws.addEventListener('open', doFit); window.addEventListener('resize', doFit); }
+    // Expose the browser-side text buffer so the test can diff browser vs server-side screen models.
+    window.__screen = () => { const b = term.buffer.active; const out = []; for (let i = b.baseY; i < b.baseY + term.rows; i++) out.push(b.getLine(i)?.translateToString(true) ?? ''); return out.join('\n').replace(/\n+$/, ''); };
+  </script>
+</body>
+</html>

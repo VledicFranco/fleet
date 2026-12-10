@@ -1,0 +1,86 @@
+// Building the `claude` command line, environment and per-session --settings (RFC §4.1).
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+
+export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', import.meta.url));
+export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
+
+/** Variables that would silently change which account a worker uses (P-3) or confuse nesting. */
+export const STRIPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT'];
+
+/** Claude Code's default config dir (used when CLAUDE_CONFIG_DIR is unset). */
+export const DEFAULT_CONFIG_DIR = path.join(os.homedir(), '.claude');
+
+/**
+ * True for the default dir. Claude Code keys its stored login (macOS keychain entry) on whether
+ * CLAUDE_CONFIG_DIR is set at all, so `CLAUDE_CONFIG_DIR=~/.claude` is a *different*, logged-out
+ * identity from plain `claude`. An adopted default dir must therefore run with the variable unset.
+ */
+export function isDefaultConfigDir(dir: string, home = os.homedir()): boolean {
+  return path.resolve(dir) === path.resolve(home, '.claude');
+}
+
+export function buildClaudeEnv(base: NodeJS.ProcessEnv, configDir: string, extra: Record<string, string> = {}, home = os.homedir()): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) if (v !== undefined && !STRIPPED_ENV.includes(k) && k !== 'CLAUDE_CONFIG_DIR') env[k] = v;
+  env.TERM = 'xterm-256color';
+  env.COLORTERM = 'truecolor';
+  if (!isDefaultConfigDir(configDir, home)) env.CLAUDE_CONFIG_DIR = configDir;
+  return { ...env, ...extra };
+}
+
+export interface ClaudeArgsInput {
+  sessionId: string;
+  resume: boolean;
+  name?: string;
+  model?: string | null;
+  permissionMode?: string | null;
+  settingsFile: string;
+  mcpConfigFile?: string;
+  appendSystemPrompt?: string;
+  allowedTools?: string[];
+}
+
+export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
+  const a: string[] = [];
+  a.push(i.resume ? '--resume' : '--session-id', i.sessionId);
+  if (i.name) a.push('-n', i.name);
+  a.push('--settings', i.settingsFile);
+  if (i.model) a.push('--model', i.model);
+  if (i.permissionMode) a.push('--permission-mode', i.permissionMode);
+  if (i.mcpConfigFile) a.push('--mcp-config', i.mcpConfigFile);
+  if (i.appendSystemPrompt) a.push('--append-system-prompt', i.appendSystemPrompt);
+  if (i.allowedTools?.length) a.push('--allowedTools', ...i.allowedTools);
+  return a;
+}
+
+/** Events delivered as HTTP hooks straight to the daemon. */
+export const HTTP_HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'StopFailure', 'Notification'] as const;
+/** Real Claude Code (2.1.341) does not call HTTP hooks for these; they go through the command relay. */
+export const COMMAND_HOOK_EVENTS = ['SessionStart', 'SessionEnd'] as const;
+
+export interface SettingsInput {
+  hookUrl: string;          // http://127.0.0.1:<port>/hook/<sid>
+  statuslineUrl: string;    // http://127.0.0.1:<port>/statusline/<sid>
+  secret: string;
+  nodeBin: string;          // absolute path of the node executable
+  chainStatusline?: string | null;
+}
+
+const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+export function buildSessionSettings(i: SettingsInput): Record<string, unknown> {
+  const hooks: Record<string, unknown> = {};
+  for (const ev of HTTP_HOOK_EVENTS) {
+    hooks[ev] = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: 5 }] }];
+  }
+  for (const ev of COMMAND_HOOK_EVENTS) {
+    hooks[ev] = [{ hooks: [{ type: 'command', command: `${q(i.nodeBin)} ${q(hookRelayScript)} ${q(i.hookUrl)} ${q(i.secret)}`, timeout: 5 }] }];
+  }
+  const chain = i.chainStatusline ? ` ${q(Buffer.from(i.chainStatusline, 'utf8').toString('base64'))}` : '';
+  return {
+    hooks,
+    statusLine: { type: 'command', command: `${q(i.nodeBin)} ${q(statuslineRelayScript)} ${q(i.statuslineUrl)} ${q(i.secret)}${chain}` },
+  };
+}
