@@ -4,12 +4,20 @@ import type { FleetState, SessionInfo, AccountInfo } from '@fleet/protocol';
 export class FleetClient {
   constructor(private readonly hubUrl: string, private readonly token: string) {}
 
-  async call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
-    const res = await fetch(`${this.hubUrl.replace(/\/$/, '')}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+  /** timeoutMs bounds the whole call, so a hub that hangs turns into a tool error instead of a stuck supervisor. */
+  async call<T>(method: string, path: string, body?: unknown, timeoutMs = 120_000): Promise<{ status: number; data: T }> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.hubUrl.replace(/\/$/, '')}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      const why = e instanceof Error && e.name === 'TimeoutError' ? `no answer within ${Math.round(timeoutMs / 1000)}s` : 'hub unreachable';
+      throw new Error(`${method} ${path}: ${why} (${this.hubUrl})`);
+    }
     const data = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (res.status >= 400) throw new Error(`${res.status}: ${data?.error ?? res.statusText}`);
     return { status: res.status, data };

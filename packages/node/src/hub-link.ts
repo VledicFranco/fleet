@@ -1,4 +1,5 @@
 // Outbound WebSocket to the hub (nodes dial out: NAT-friendly, no inbound ports). Reconnects with backoff.
+// A ping/pong heartbeat notices a link that died silently (sleep, network change, a hub that hangs) and redials.
 import WebSocket from 'ws';
 import type { HubToNode, NodeToHub } from '@fleet/protocol';
 import { HubToNode as HubToNodeSchema } from '@fleet/protocol';
@@ -9,6 +10,8 @@ export interface HubLinkHandlers {
   onClose(): void;
 }
 
+const MAX_BACKOFF = 10_000;
+
 export class HubLink {
   private ws: WebSocket | null = null;
   private closed = false;
@@ -16,32 +19,63 @@ export class HubLink {
   private timer: NodeJS.Timeout | null = null;
   connected = false;
 
-  constructor(private readonly url: string, private readonly token: string, private readonly h: HubLinkHandlers) {}
+  constructor(private readonly url: string, private readonly token: string, private readonly h: HubLinkHandlers, private readonly heartbeatMs = 15_000) {}
 
   connect(): void {
     if (this.closed) return;
-    const ws = new WebSocket(this.url, { headers: { authorization: `Bearer ${this.token}` } });
+    const ws = new WebSocket(this.url, { headers: { authorization: `Bearer ${this.token}` }, handshakeTimeout: 10_000 });
     this.ws = ws;
-    ws.on('open', () => { this.connected = true; this.backoff = 500; this.h.onOpen(); });
+    let heartbeat: NodeJS.Timeout | null = null;
+    ws.on('open', () => {
+      this.connected = true;
+      this.backoff = 500;
+      heartbeat = this.keepAlive(ws);
+      this.h.onOpen();
+    });
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      try {
-        const parsed = HubToNodeSchema.safeParse(JSON.parse(data.toString()));
-        if (parsed.success) this.h.onMessage(parsed.data);
-      } catch { /* ignore */ }
+      let parsed;
+      try { parsed = HubToNodeSchema.safeParse(JSON.parse(data.toString())); } catch { return; }
+      if (parsed.success) this.h.onMessage(parsed.data);
     });
-    ws.on('unexpected-response', (_req, res) => { console.error(`[fleet-node] hub refused connection: HTTP ${res.statusCode}`); });
+    ws.on('unexpected-response', (_req, res) => {
+      console.error(`[fleet-node] hub refused connection: HTTP ${res.statusCode}${res.statusCode === 401 ? ' (check FLEET_NODE_TOKEN)' : ''}`);
+      res.resume();
+      ws.terminate();
+    });
     ws.on('error', () => { /* close follows */ });
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
+      if (heartbeat) clearInterval(heartbeat);
       const was = this.connected;
       this.connected = false;
-      this.ws = null;
+      if (this.ws === ws) this.ws = null;
+      if (code >= 4000) console.error(`[fleet-node] hub closed the link: ${reason.toString() || 'no reason'} (${code})`);
+      // 4409: the hub took a newer connection with this node id. If this process is still alive, another daemon
+      // runs with a copy of this data dir; redialling at once would make the two knock each other off forever.
+      if (code === 4409) this.backoff = MAX_BACKOFF;
       if (was) this.h.onClose();
       if (!this.closed) {
         this.timer = setTimeout(() => this.connect(), this.backoff);
-        this.backoff = Math.min(this.backoff * 2, 10_000);
+        this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF);
       }
     });
+  }
+
+  /** Ping every heartbeatMs; anything from the hub (pong, ping, message) proves it is alive. Two silent intervals: drop the link. */
+  private keepAlive(ws: WebSocket): NodeJS.Timeout {
+    let lastHeard = Date.now();
+    const heard = () => { lastHeard = Date.now(); };
+    ws.on('pong', heard);
+    ws.on('ping', heard);
+    ws.on('message', heard);
+    return setInterval(() => {
+      if (Date.now() - lastHeard > 2 * this.heartbeatMs) {
+        console.error('[fleet-node] hub link went silent; reconnecting');
+        ws.terminate();
+        return;
+      }
+      try { ws.ping(); } catch { /* closing */ }
+    }, this.heartbeatMs);
   }
 
   send(m: NodeToHub): void {
@@ -55,6 +89,6 @@ export class HubLink {
   close(): void {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
-    this.ws?.close();
+    this.ws?.close(1001, 'node shutting down');
   }
 }

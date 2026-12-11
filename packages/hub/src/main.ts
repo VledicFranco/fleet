@@ -18,12 +18,36 @@ const hub = new Hub(db, {
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
+  heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
 });
 const server = createServer(hub, new Auth(secrets), webDistDir);
+
+let stopping = false;
+const stop = (why: string, code: number) => {
+  if (stopping) process.exit(code || 1);
+  stopping = true;
+  if (why) console.log(`[fleet-hub] ${why}: shutting down`);
+  // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
+  try { hub.closeAll(); } catch { /* best effort */ }
+  server.close();
+  server.closeAllConnections();
+  try { db.close(); } catch { /* already closed */ }
+  process.exit(code);
+};
+
+server.on('error', (e: NodeJS.ErrnoException) => {
+  const msg = e.code === 'EADDRINUSE' ? `port ${port} on ${host} is already in use (another hub running? set FLEET_HUB_PORT)` : e.message;
+  console.error(`[fleet-hub] cannot listen: ${msg}`);
+  stop('', 1);
+});
 server.listen(port, host, () => {
   console.log(`[fleet-hub] listening on http://${host}:${port} · data=${dataDir}`);
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
 });
-const stop = () => { server.close(); db.close(); process.exit(0); };
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(sig, 0));
+process.on('uncaughtException', (e) => {
+  console.error('[fleet-hub] fatal error:', e);
+  stop('fatal error', 1);
+});
+process.on('unhandledRejection', (e) => { console.error('[fleet-hub] unhandled rejection:', e); });

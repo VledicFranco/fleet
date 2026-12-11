@@ -1,7 +1,7 @@
 // E2E harness: real hub + node processes (each node = a simulated computer with its own data dir and
 // workdir root), driven through the real HTTP/WS surfaces. Claude Code is the fake-claude binary unless
 // FLEET_LIVE=1 (see live.spec.ts).
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,7 @@ export class Fleet {
   readonly ownerToken = 'e2e-owner-token';
   readonly nodeToken = 'e2e-node-token';
   hub: ChildProcess | null = null;
+  hubEnv: Record<string, string> = {};
   readonly nodes = new Map<string, NodeHandle>();
   port = 0;
 
@@ -35,9 +36,10 @@ export class Fleet {
 
   get url(): string { return `http://127.0.0.1:${this.port}`; }
 
-  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string> } = { nodes: ['alpha'] }): Promise<Fleet> {
+  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string> } = { nodes: ['alpha'] }): Promise<Fleet> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-'));
     const f = new Fleet(fs.realpathSync(dir), opts.claudeBin ?? FAKE_CLAUDE);
+    f.hubEnv = opts.hubEnv ?? {};
     f.port = await freePort();
     await f.startHub();
     for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
@@ -49,7 +51,7 @@ export class Fleet {
     const log = path.join(this.dir, 'hub.log');
     this.hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
       cwd: FLEET_ROOT,
-      env: { ...process.env, FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: '1500' },
+      env: { ...process.env, FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: '1500', ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
     for (let i = 0; i < 100; i++) {
@@ -59,26 +61,52 @@ export class Fleet {
     throw new Error(`hub did not start: ${fs.readFileSync(log, 'utf8')}`);
   }
 
-  async stopHub(): Promise<void> {
-    await stopProc(this.hub);
+  async stopHub(signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+    await stopProc(this.hub, signal);
     this.hub = null;
   }
 
-  async startNode(name: string, extraEnv: Record<string, string> = {}, token = this.nodeToken): Promise<NodeHandle> {
+  private nodeEnv(name: string, extraEnv: Record<string, string>, token: string): { env: Record<string, string>; dataDir: string; root: string } {
     const existing = this.nodes.get(name);
     const dataDir = existing?.dataDir ?? path.join(this.dir, `node-${name}`);
     const root = existing?.root ?? path.join(this.dir, `root-${name}`);
-    fs.mkdirSync(path.join(root, 'proj'), { recursive: true });
-    const log = path.join(this.dir, `node-${name}.log`);
     const env: Record<string, string> = {
       ...(process.env as Record<string, string>),
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
       FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...(existing?.env ?? {}), ...extraEnv,
     };
+    return { env, dataDir, root };
+  }
+
+  async startNode(name: string, extraEnv: Record<string, string> = {}, token = this.nodeToken): Promise<NodeHandle> {
+    const existing = this.nodes.get(name);
+    const { env, dataDir, root } = this.nodeEnv(name, extraEnv, token);
+    fs.mkdirSync(path.join(root, 'proj'), { recursive: true });
+    const log = path.join(this.dir, `node-${name}.log`);
     const proc = spawn(process.execPath, ['packages/node/bin/fleet-node.mjs'], { cwd: FLEET_ROOT, env, stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] });
     const h: NodeHandle = { name, proc, dataDir, root, log, env: { ...(existing?.env ?? {}), ...extraEnv } };
     this.nodes.set(name, h);
     return h;
+  }
+
+  /** Starts a second daemon with exactly the same configuration (same data dir) and returns how it ended. */
+  async duplicateNode(name: string, timeoutMs = 20_000): Promise<{ code: number | null; output: string }> {
+    const { env } = this.nodeEnv(name, {}, this.nodeToken);
+    const p = spawn(process.execPath, ['packages/node/bin/fleet-node.mjs'], { cwd: FLEET_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    p.stdout!.on('data', (d) => (output += d));
+    p.stderr!.on('data', (d) => (output += d));
+    const code = await new Promise<number | null>((resolve) => {
+      const t = setTimeout(() => { p.kill('SIGKILL'); resolve(null); }, timeoutMs);
+      p.once('exit', (c) => { clearTimeout(t); resolve(c); });
+    });
+    return { code, output };
+  }
+
+  /** Processes still running whose command line mentions this fleet's temp dir (claude children, daemons). */
+  leftovers(): string[] {
+    const out = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,command=']).toString();
+    return out.split('\n').filter((l) => l.includes(this.dir) && !l.includes('ps -A'));
   }
 
   async stopNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
@@ -168,4 +196,10 @@ async function stopProc(p: ChildProcess | null, signal: NodeJS.Signals = 'SIGTER
     p.once('exit', () => { clearTimeout(t); resolve(); });
     p.kill(signal);
   });
+}
+
+/** True while a process with this pid exists. */
+export function alive(pid: number | null | undefined): boolean {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
 }

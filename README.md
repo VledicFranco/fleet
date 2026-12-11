@@ -71,6 +71,11 @@ design rules and the research behind them are in [`packages/web/UX.md`](packages
 Nodes restart without losing conversations (sessions resume with `--resume`); the hub can restart at any
 time and rebuilds its view from the nodes.
 
+Stopping a node (Ctrl-C, SIGTERM, or closing its terminal) stops every `claude` and everything it started,
+and the sessions resume on the next start. Press Ctrl-C twice to stop at once. Stopping a session does the same
+for that session. If a node crashed, it ends whatever its last run left behind before resuming. Only one node
+runs per data dir.
+
 ## Packages
 
 | Package | Role |

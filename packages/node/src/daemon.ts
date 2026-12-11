@@ -6,7 +6,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import type { AccountInfo, SessionInfo, Usage, NodeToHub, HubToNode, RpcMethod, SpawnParams } from '@fleet/protocol';
 import { PROTOCOL_VERSION, RpcMethods, encodeTermFrame, KEYS } from '@fleet/protocol';
-import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
+import { nodePtySpawner, processTable, terminateTree, terminateKnown, treeOf, isAlive, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { authStatus, claudeVersion, copyTranscript, transcriptPath, parseUsagePanel, classifyScreen, usageFromProbe, mergeUsage, isExhausted, depletedUntil } from '@fleet/claude';
 import { ManagedSession, type SessionHost, type LaunchExtras } from './session.ts';
 import { HubLink } from './hub-link.ts';
@@ -23,6 +23,8 @@ export interface DaemonConfig {
   maxSessions: number;
   accountTemplate?: string | null;
   version: string;
+  /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
+  heartbeatMs?: number;
 }
 
 interface PersistedSession { info: SessionInfo; extras?: LaunchExtras }
@@ -45,6 +47,11 @@ export class Daemon {
   private persistTimer: NodeJS.Timeout | null = null;
   private recoveryTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
+  private shutdownPromise: Promise<void> | null = null;
+  private lockFile: string | null = null;
+  private procScanTimer: NodeJS.Timeout | null = null;
+  private procScanInterval: NodeJS.Timeout | null = null;
+  private lastProcs = '{}';
   claudeVersion: string | null = null;
   readonly roots: string[];
 
@@ -53,42 +60,209 @@ export class Daemon {
   }
 
   private get stateFile() { return path.join(this.cfg.dataDir, 'state.json'); }
+  /** What each running claude has started (pid + command line), so a crash of this daemon cannot strand it. */
+  private get procsFile() { return path.join(this.cfg.dataDir, 'procs.json'); }
 
   // ================================================================== lifecycle
   async start(): Promise<void> {
     fs.mkdirSync(this.cfg.dataDir, { recursive: true });
-    const st: PersistedState = fs.existsSync(this.stateFile) ? JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) : { nodeId: randomId('node'), accounts: [], sessions: [] };
+    await this.acquireLock();
+    const st = this.loadState();
     this.nodeId = st.nodeId;
     for (const a of st.accounts) this.accounts.set(a.id, { ...a, nodeId: this.nodeId });
     await this.startHookServer();
     this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
     await Promise.all([...this.accounts.keys()].map((id) => this.refreshAccount(id).catch(() => undefined)));
+    // Whatever the last run left behind (it crashed or was SIGKILLed) is ended before anything resumes.
+    await this.reapStranded(st.sessions);
     // Durability v1 (RFC §4.1): sessions that were running when the daemon stopped are resumed.
+    // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
     for (const ps of st.sessions) {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
+      // Created even if a signal arrived meanwhile: it stays in state.json as running and resumes next time.
       const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, ps.extras);
-      if (wasRunning) { this.startSession(s); this.emit(s, 'session.resumed', { reason: 'node-restart' }); }
+      if (!wasRunning || this.shuttingDown) continue;
+      try {
+        this.startSession(s);
+        this.emit(s, 'session.resumed', { reason: 'node-restart' });
+      } catch (e) {
+        const error = e instanceof Error ? e.message : String(e);
+        console.error(`[fleet-node] could not resume session ${s.info.name}: ${error}`);
+        s.failed('resume after node restart', error);
+      }
     }
     this.persist();
     this.recoveryTimer = setInterval(() => this.recoverAccounts(), 15_000);
+    this.procScanInterval = setInterval(() => this.scheduleProcScan(0), 30_000);
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
-      onMessage: (m) => void this.onHubMessage(m),
+      onMessage: (m) => { this.onHubMessage(m).catch((e) => console.error('[fleet-node] hub message failed:', e)); },
       onClose: () => { for (const off of this.termSubs.values()) off(); this.termSubs.clear(); },
-    });
+    }, this.cfg.heartbeatMs);
     this.link.connect();
   }
 
-  async shutdown(): Promise<void> {
+  private loadState(): PersistedState {
+    if (!fs.existsSync(this.stateFile)) return { nodeId: randomId('node'), accounts: [], sessions: [] };
+    try {
+      const st = JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) as PersistedState;
+      if (!st || typeof st.nodeId !== 'string') throw new Error('nodeId missing');
+      return { nodeId: st.nodeId, accounts: st.accounts ?? [], sessions: st.sessions ?? [] };
+    } catch (e) {
+      throw new Error(`${this.stateFile} is unreadable (${e instanceof Error ? e.message : e}); fix it or move it aside to start this node fresh`);
+    }
+  }
+
+  /**
+   * One daemon per data dir: two would both resume the same sessions (two claudes on one transcript) and
+   * fight over state.json and the hub link. The lock holds our pid and our command line as `ps` shows it; a
+   * lock whose pid is dead or runs another command (the pid was reused) is stale and taken over.
+   */
+  private async acquireLock(): Promise<void> {
+    const file = path.join(this.cfg.dataDir, 'node.lock');
+    // Our own command line as `ps` shows it: a live pid that runs exactly this is the daemon that wrote the lock.
+    const mine = { pid: process.pid, command: (await processTable()).get(process.pid)?.command ?? '' };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fs.writeFileSync(file, JSON.stringify(mine), { flag: 'wx' });
+        this.lockFile = file;
+        return;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      }
+      let held: { pid?: number; command?: string } = {};
+      try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half-written or garbage: stale */ }
+      if (typeof held.pid === 'number' && held.pid !== process.pid && isAlive(held.pid)) {
+        const cmd = (await processTable()).get(held.pid)?.command;
+        // Without ps (Windows, or ps failed) a live pid is taken at its word; a recycled pid runs something else.
+        if (cmd === undefined || !held.command || cmd === held.command) {
+          throw new Error(`another fleet-node (pid ${held.pid}) is already running with data dir ${this.cfg.dataDir}`);
+        }
+      }
+      fs.rmSync(file, { force: true });
+    }
+    throw new Error(`could not take the lock ${file}`);
+  }
+
+  private releaseLock(): void {
+    if (!this.lockFile) return;
+    try {
+      const held = JSON.parse(fs.readFileSync(this.lockFile, 'utf8'));
+      if (held.pid === process.pid) fs.rmSync(this.lockFile, { force: true });
+    } catch { /* already gone */ }
+    this.lockFile = null;
+  }
+
+  /**
+   * After a crash (or SIGKILL) of the previous daemon:
+   * - a claude can still be running: it ignored the PTY hangup, or is still busy shutting down. Resuming next
+   *   to it would put two processes on one transcript. It is ours only if that pid still runs a command naming
+   *   this session id (pids get reused).
+   * - what a claude started can outlive it (a helper that ignores SIGHUP, a background job in its own process
+   *   group). procs.json remembers those by pid AND command line; only exact matches are ended.
+   */
+  private async reapStranded(persisted: PersistedSession[]): Promise<void> {
+    let registry: Record<string, ProcInfo[]> = {};
+    try { registry = JSON.parse(fs.readFileSync(this.procsFile, 'utf8')); } catch { /* none: clean previous stop */ }
+    const infos = new Map(persisted.map((ps) => [ps.info.id, ps.info]));
+    for (const id of new Set([...infos.keys(), ...Object.keys(registry)])) {
+      const info = infos.get(id);
+      const known = Array.isArray(registry[id]) ? registry[id] : [];
+      let pids: number[] = [];
+      try {
+        const leader = info?.pid && info.state !== 'exited' && isAlive(info.pid) ? info.pid : null;
+        if (leader && ((await processTable()).get(leader)?.command ?? '').includes(id)) {
+          pids = await terminateTree(leader, { includeRoot: true, firstSignal: 'SIGHUP', graceMs: 3000, known });
+        } else if (known.length) {
+          pids = await terminateKnown(known);
+        }
+      } catch (e) {
+        console.error(`[fleet-node] could not clean up after session ${id}:`, e);
+      }
+      if (!pids.length) continue;
+      console.error(`[fleet-node] ended ${pids.length} process(es) left over from session ${info?.name ?? id} (pids ${pids.join(', ')})`);
+      this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: info ? id : null, accountId: info?.accountId ?? null, kind: 'session.orphan.reaped', actor: 'system', data: { pids, sessionId: id } } });
+    }
+    this.lastProcs = '{}';
+    this.safely('write procs.json', () => writeJsonAtomic(this.procsFile, {}));
+  }
+
+  /** Re-records what the running claudes have started, soon (debounced) after a session changed state. */
+  private scheduleProcScan(delayMs = 1500): void {
+    if (this.procScanTimer || this.shuttingDown) return;
+    this.procScanTimer = setTimeout(() => {
+      this.procScanTimer = null;
+      this.scanProcs().catch((e) => console.error('[fleet-node] process scan failed:', e));
+    }, delayMs);
+  }
+
+  private async scanProcs(): Promise<void> {
+    const running = [...this.sessions.values()].filter((s) => s.pty);
+    const table = running.length ? await processTable() : new Map<number, ProcInfo>();
+    // A graceful shutdown ends every tree and clears the registry itself.
+    if (this.shuttingDown) return;
+    const registry: Record<string, ProcInfo[]> = {};
+    for (const s of running) {
+      if (!s.pty) continue;
+      const tree = treeOf(table, s.pty.pid);
+      s.knownTree = tree;
+      if (tree.length) registry[s.id] = tree;
+    }
+    const json = JSON.stringify(registry);
+    if (json === this.lastProcs || !this.lockFile) return;
+    this.lastProcs = json;
+    writeJsonAtomic(this.procsFile, registry);
+  }
+
+  /**
+   * Graceful stop: stop every process (and what it started) but keep their persisted state "running" so
+   * the next start resumes them. Idempotent; never rejects.
+   */
+  shutdown(): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
-    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
-    this.flushPersist();
-    this.link?.close();
-    // Stop processes but keep their persisted state "running" so the next start resumes them.
-    await Promise.all([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
-    this.flushPersist();
-    this.hookServer?.close();
+    this.shutdownPromise = (async () => {
+      if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+      if (this.procScanInterval) clearInterval(this.procScanInterval);
+      if (this.procScanTimer) clearTimeout(this.procScanTimer);
+      this.safely('persist', () => this.flushPersist());
+      this.link?.close();
+      await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
+      for (const t of this.sendTimers.values()) clearTimeout(t);
+      this.sendTimers.clear();
+      this.safely('persist', () => this.flushPersist());
+      // Every tree was ended by stop(); a session that would not stop stays listed for the next start.
+      let prev: Record<string, ProcInfo[]> = {};
+      try { prev = JSON.parse(fs.readFileSync(this.procsFile, 'utf8')); } catch { /* none */ }
+      const left: Record<string, ProcInfo[]> = {};
+      for (const s of this.sessions.values()) if (s.pty && prev[s.id]) left[s.id] = prev[s.id];
+      this.safely('write procs.json', () => { if (this.lockFile) writeJsonAtomic(this.procsFile, left); });
+      this.hookServer?.close();
+      this.hookServer?.closeAllConnections();
+      this.releaseLock();
+    })();
+    return this.shutdownPromise;
+  }
+
+  /**
+   * Last resort (a second signal, or a shutdown that hangs): SIGKILL every session's process group now,
+   * synchronously. Persisted state still says "running", so the next start resumes the sessions.
+   */
+  forceKill(): void {
+    this.shuttingDown = true;
+    for (const s of this.sessions.values()) {
+      const p = s.pty;
+      if (!p) continue;
+      if (process.platform !== 'win32') { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* not a group */ } }
+      p.kill('SIGKILL');
+    }
+    this.safely('persist', () => this.flushPersist());
+    this.releaseLock();
+  }
+
+  private safely(what: string, fn: () => void): void {
+    try { fn(); } catch (e) { console.error(`[fleet-node] ${what} failed:`, e); }
   }
 
   // ================================================================== hub link
@@ -202,6 +376,7 @@ export class Daemon {
     return s;
   }
 
+  /** Throws (and leaves the session not running) if the process cannot be started. */
   private startSession(s: ManagedSession): void {
     const acc = this.mustAccount(s.info.accountId);
     const resume = fs.existsSync(s.info.transcriptPath ?? transcriptPath(acc.configDir, s.info.cwd, s.id));
@@ -219,6 +394,7 @@ export class Daemon {
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+    if (this.shuttingDown) throw new Error('node is shutting down');
     const acc = this.mustAccount(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
       if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
@@ -244,7 +420,16 @@ export class Daemon {
       };
     } else if (p.appendSystemPrompt) extras = { appendSystemPrompt: p.appendSystemPrompt };
     const s = this.createSession(info, extras);
-    s.start(false);
+    try {
+      s.start(false);
+    } catch (e) {
+      // It never ran and the hub never saw it: leave nothing behind.
+      this.sessions.delete(id);
+      this.extras.delete(id);
+      s.dispose();
+      fs.rmSync(s.dir, { recursive: true, force: true });
+      throw e;
+    }
     if (p.prompt) void this.promptWhenReady(s, p.prompt);
     return s.info;
   }
@@ -262,6 +447,9 @@ export class Daemon {
     if (s.pty) throw new Error('session is still running; kill it first');
     this.termSubs.get(id)?.();
     this.termSubs.delete(id);
+    const pending = this.sendTimers.get(id);
+    if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
+    this.lastScannedState.delete(id);
     s.dispose();
     this.sessions.delete(id);
     this.extras.delete(id);
@@ -279,13 +467,33 @@ export class Daemon {
     if (from.id === to.id) throw new Error('session already runs on that account');
     if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
     if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
+    if (this.shuttingDown) throw new Error('node is shutting down');
+    const wasRunning = s.pty !== null;
     await s.stop({ replacing: true });
+    // Someone stopped the session while we waited, or the node is going down: do not bring it back.
+    // (A session that had already exited may still be handed off: that resumes it on the new account.)
+    if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');
+    if (this.shuttingDown) throw new Error('node is shutting down');
     const src = s.info.transcriptPath && fs.existsSync(s.info.transcriptPath) ? s.info.transcriptPath : transcriptPath(from.configDir, s.info.cwd, s.id);
-    const copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
+    let copied: string | null;
+    try {
+      copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
+    } catch (e) {
+      // Nothing changed yet: put the session back on its own account rather than leave it stopped.
+      const error = e instanceof Error ? e.message : String(e);
+      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
+      throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
+    }
     s.clearLimit();
     s.autoTrustOnce = true;
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
-    s.start(copied !== null);
+    try {
+      s.start(copied !== null);
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      s.failed('handoff', error);
+      throw new Error(`handoff failed: ${error}`);
+    }
     this.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
     return s.info;
   }
@@ -303,7 +511,9 @@ export class Daemon {
     this.sendTimers.clear();
   }
 
+  private lastScannedState = new Map<string, string>();
   private sessionChanged(s: ManagedSession): void {
+    if (s.pty && this.lastScannedState.get(s.id) !== s.info.state) { this.lastScannedState.set(s.id, s.info.state); this.scheduleProcScan(); }
     if (!this.sendTimers.has(s.id)) {
       this.sendTimers.set(s.id, setTimeout(() => {
         this.sendTimers.delete(s.id);
@@ -367,6 +577,11 @@ export class Daemon {
   async refreshAccount(id: string): Promise<AccountInfo> {
     const a = this.mustAccount(id);
     const st = await authStatus(this.cfg.claudeBin, a.configDir);
+    if (st.error) {
+      // claude could not run: say so, but do not call a logged-in account logged out.
+      this.emit(null, 'account.refresh.failed', { error: st.error }, id);
+      return this.mustAccount(id);
+    }
     let status = a.status;
     if (!st.loggedIn) status = 'needs-login';
     else if (status === 'needs-login' || status === 'unknown') status = isExhausted(a.usage) ? 'depleted' : 'ready';
@@ -384,12 +599,14 @@ export class Daemon {
 
   private finishing = new Set<string>();
   private async finishLogin(s: ManagedSession): Promise<void> {
-    if (this.finishing.has(s.id)) return;
+    if (this.finishing.has(s.id) || this.shuttingDown) return;
     this.finishing.add(s.id);
     try {
       const a = await this.refreshAccount(s.info.accountId);
       this.emit(s, a.status === 'needs-login' ? 'account.login.incomplete' : 'account.login.complete', { email: a.email });
       if (a.status !== 'needs-login') { await sleep(800); await s.stop(); }
+    } catch (e) {
+      this.emit(s, 'account.login.error', { error: e instanceof Error ? e.message : String(e) });
     } finally { this.finishing.delete(s.id); }
   }
 
@@ -397,6 +614,7 @@ export class Daemon {
   probeAccount(id: string): Promise<AccountInfo> {
     const inflight = this.probing.get(id);
     if (inflight) return inflight;
+    if (this.shuttingDown) return Promise.reject(new Error('node is shutting down'));
     const run = (async () => {
       const a = this.mustAccount(id);
       if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);
@@ -480,6 +698,7 @@ export class Daemon {
   // ================================================================== hooks + statusline receiver (loopback)
   private startHookServer(): Promise<void> {
     this.hookServer = http.createServer((req, res) => {
+      req.on('error', () => { /* the relay gave up (its own timeout): nothing to answer */ });
       const m = req.url?.match(/^\/(hook|statusline)\/([\w-]+)/);
       const s = m ? this.sessions.get(m[2]) : undefined;
       const auth = req.headers.authorization ?? '';
@@ -494,7 +713,10 @@ export class Daemon {
         } catch { /* ignore malformed */ }
       });
     });
-    return new Promise((r) => this.hookServer!.listen(0, '127.0.0.1', () => { this.hookPort = (this.hookServer!.address() as { port: number }).port; r(); }));
+    return new Promise((resolve, reject) => {
+      this.hookServer!.once('error', reject);
+      this.hookServer!.listen(0, '127.0.0.1', () => { this.hookPort = (this.hookServer!.address() as { port: number }).port; resolve(); });
+    });
   }
 
   // ================================================================== persistence
@@ -505,6 +727,9 @@ export class Daemon {
 
   private flushPersist(): void {
     if (this.persistTimer) { clearTimeout(this.persistTimer); this.persistTimer = null; }
+    // Only the daemon holding the data dir lock writes: one that lost the race (or failed to start) has
+    // an empty in-memory state and would wipe the real one.
+    if (!this.lockFile) return;
     const sessions: PersistedSession[] = [...this.sessions.values()]
       .filter((s) => RESUMABLE_ROLES.has(s.info.role))
       .map((s) => ({ info: s.info, extras: this.extras.get(s.id) }));

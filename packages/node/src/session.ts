@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionInfo, SessionState, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
-import { TerminalMirror, stopPty, type PtyProcess, type PtySpawner } from '@fleet/terminal';
-import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, usageFromStatusline, type ScreenClass } from '@fleet/claude';
+import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
+import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from './util.ts';
 
 /** The trust dialog's cursor (❯) is on the accept option. */
@@ -47,8 +47,12 @@ export class ManagedSession {
   private promptSubmits = 0;
   private lastAutoTrust = 0;
   private stopping = false;
-  /** Set when the process is being replaced (handoff/resume) so exit doesn't mark the session exited. */
+  private stopPromise: Promise<void> | null = null;
+  /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
   private replacing = false;
+  private disposed = false;
+  /** What this claude has started, as of the daemon's last process scan (pid + command line). */
+  knownTree: ProcInfo[] = [];
   lastHumanInputAt = 0;
   /**
    * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
@@ -64,8 +68,18 @@ export class ManagedSession {
   get id(): string { return this.info.id; }
   get dir(): string { return path.join(this.host.dataDir, 'sessions', this.id); }
 
-  /** Starts (or restarts, e.g. after handoff) the claude process. resume=true uses --resume <id>. */
+  /**
+   * Starts (or restarts, e.g. after handoff) the claude process. resume=true uses --resume <id>.
+   * Throws with a readable reason if it cannot start (node-pty itself would only report "exited 1").
+   */
   start(resume: boolean): void {
+    if (this.disposed) throw new Error('session was removed');
+    if (this.pty) throw new Error('session is already running');
+    let cwdOk = false;
+    try { cwdOk = fs.statSync(this.info.cwd).isDirectory(); } catch { /* missing */ }
+    if (!cwdOk) throw new Error(`working directory no longer exists: ${this.info.cwd}`);
+    const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId));
+    if (!findExecutable(this.host.claudeBin, env.PATH)) throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN)`);
     fs.mkdirSync(this.dir, { recursive: true });
     const base = this.host.hookBaseUrl();
     const settingsFile = path.join(this.dir, 'settings.json');
@@ -92,16 +106,25 @@ export class ManagedSession {
       appendSystemPrompt: this.extras.appendSystemPrompt,
       allowedTools: this.extras.allowedTools,
     });
-    const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId));
     this.stopping = false;
+    this.stopPromise = null;
     this.replacing = false;
-    const p = this.host.spawner({ file: this.host.claudeBin, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
+    let p: PtyProcess;
+    try {
+      p = this.host.spawner({ file: this.host.claudeBin, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
+    } catch (e) {
+      throw new Error(`could not start ${this.host.claudeBin}: ${e instanceof Error ? e.message : String(e)}`);
+    }
     this.pty = p;
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {
       if (this.pty !== p) return;
       this.pty = null;
+      // It exited by itself (/exit, a crash): the session is over and nobody can reach what it left running,
+      // so that goes too, as on a stop. (A stop does this itself, with a fresher view of the tree.)
+      if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
+      this.knownTree = [];
       if (this.replacing) return;
       this.set({ state: 'exited', exitCode: e.exitCode, pid: null, pendingPermission: null });
       this.host.event(this, 'session.exited', { exitCode: e.exitCode, requested: this.stopping });
@@ -110,12 +133,31 @@ export class ManagedSession {
     this.host.event(this, 'session.started', { resume, pid: p.pid, accountId: this.info.accountId });
   }
 
-  async stop(opts: { replacing?: boolean } = {}): Promise<void> {
+  /**
+   * Stops the process and everything it started. Idempotent: a second call joins the stop under way.
+   * A kill always wins over a replace (handoff, node shutdown) already in progress, never the other way
+   * round, so a session the owner stopped is never brought back by a concurrent handoff.
+   */
+  stop(opts: { replacing?: boolean } = {}): Promise<void> {
     const p = this.pty;
-    if (!p) return;
+    if (!p) return Promise.resolve();
+    if (this.stopping && this.stopPromise) {
+      if (!opts.replacing) this.replacing = false;
+      return this.stopPromise;
+    }
     this.stopping = true;
     this.replacing = !!opts.replacing;
-    await stopPty(p);
+    this.stopPromise = stopPty(p).then(() => undefined, () => undefined);
+    return this.stopPromise;
+  }
+
+  /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */
+  get killRequested(): boolean { return this.stopping && !this.replacing; }
+
+  /** Records that the process could not be (re)started. */
+  failed(reason: string, error: string): void {
+    this.set({ state: 'exited', pid: null, exitCode: null, pendingPermission: null, gate: null });
+    this.host.event(this, 'session.start.failed', { reason, error });
   }
 
   set(patch: Partial<SessionInfo>): void {
@@ -244,7 +286,7 @@ export class ManagedSession {
   }
 
   private scheduleClassify(): void {
-    if (this.classifyTimer) return;
+    if (this.classifyTimer || this.disposed) return;
     this.classifyTimer = setTimeout(() => { this.classifyTimer = null; void this.classify(); }, 120);
   }
 
@@ -252,6 +294,7 @@ export class ManagedSession {
 
   private async classify(): Promise<void> {
     await this.mirror.flush();
+    if (this.disposed) return;
     const text = this.mirror.screenText();
     const c = classifyScreen(text);
     this.lastClass = c;
@@ -301,7 +344,10 @@ export class ManagedSession {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     if (this.classifyTimer) clearTimeout(this.classifyTimer);
+    this.classifyTimer = null;
     this.mirror.dispose();
   }
 }

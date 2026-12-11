@@ -10,4 +10,10 @@ if (!hubUrl || !token) { console.error('fleet MCP: FLEET_HUB_URL and FLEET_API_T
 
 const server = new McpServer({ name: 'fleet', version: '0.1.0' });
 registerFleetTools(server, new FleetClient(hubUrl, token));
+// The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is
+// killed) our stdin closes, and nothing should keep this process around.
+const exit = () => process.exit(0);
+process.stdin.on('end', exit);
+process.stdin.on('close', exit);
+for (const sig of ['SIGHUP', 'SIGTERM', 'SIGINT'] as const) process.on(sig, exit);
 await server.connect(new StdioServerTransport());

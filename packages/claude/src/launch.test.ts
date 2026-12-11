@@ -15,3 +15,30 @@ test('the default ~/.claude dir runs with CLAUDE_CONFIG_DIR unset (its login is 
   const env = buildClaudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/home/me/.claude' }, '/home/me/.claude', {}, '/home/me');
   assert.equal('CLAUDE_CONFIG_DIR' in env, false);
 });
+
+test('findExecutable resolves PATH lookups and explicit paths, and reports a missing binary', async () => {
+  const { findExecutable } = await import('./cli.ts');
+  assert.equal(findExecutable('sh', '/nonexistent-dir:/bin'), '/bin/sh');
+  assert.equal(findExecutable('/bin/sh'), '/bin/sh');
+  assert.equal(findExecutable('definitely-not-a-fleet-binary', '/bin:/usr/bin'), null);
+  assert.equal(findExecutable('/nonexistent/claude'), null);
+  assert.equal(findExecutable('/etc/hosts'), null, 'not executable');
+});
+
+test('authStatus: "logged out" only when claude says so; a missing or garbled claude is an error, not a logout', async () => {
+  const { authStatus } = await import('./cli.ts');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  try {
+    const script = (name: string, body: string) => { const f = path.join(dir, name); fs.writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return f; };
+    const out = await authStatus(script('loggedout', `echo '{"loggedIn": false}'; exit 1`), dir);
+    assert.equal(out.loggedIn, false);
+    assert.equal(out.error, undefined);
+    const missing = await authStatus(path.join(dir, 'no-such-claude'), dir);
+    assert.match(missing.error ?? '', /not found/);
+    const garbled = await authStatus(script('garbled', 'echo "segmentation fault"; exit 139'), dir);
+    assert.match(garbled.error ?? '', /could not read/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -8,6 +8,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import type { TermSnapshot } from '@fleet/protocol';
 import { wsManager, type TermHandler } from './ws.ts';
+import { chunkInput } from '../proto.ts';
 
 declare global {
   interface Window {
@@ -91,7 +92,7 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
       },
     };
     wsManager.attach(sessionId, handler);
-    const input = term.onData((data) => { wsManager.send({ t: 'input', sessionId, data }); });
+    const input = term.onData((data) => { for (const piece of chunkInput(data)) wsManager.send({ t: 'input', sessionId, data: piece }); });
     const resized = term.onResize(expose);
 
     return () => {

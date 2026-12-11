@@ -25,3 +25,20 @@ export function keysToData(keys: string[]): string {
 export function bracketedPaste(text: string): string {
   return `\x1b[200~${text}\x1b[201~`;
 }
+
+/**
+ * Splits terminal input into pieces of at most `max` UTF-16 units without cutting a surrogate pair. A big
+ * paste sent as one WebSocket message would exceed the hub's 1 MiB browser frame limit and be dropped.
+ */
+export function chunkInput(data: string, max = 32 * 1024): string[] {
+  if (data.length <= max) return [data];
+  const out: string[] = [];
+  for (let i = 0; i < data.length;) {
+    let end = Math.min(i + max, data.length);
+    const last = data.charCodeAt(end - 1);
+    if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--;
+    out.push(data.slice(i, end));
+    i = end;
+  }
+  return out;
+}

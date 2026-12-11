@@ -11,6 +11,8 @@ export interface HubConfig {
   allowedPermissionModes: string[];
   rotateResumePrompt: string;
   humanActiveMs: number;
+  /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
+  heartbeatMs: number;
 }
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.update', 'account.login']);
@@ -73,8 +75,35 @@ export class Hub {
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
   humanIsActive(sessionId: string): boolean { return Date.now() - (this.humanActive.get(sessionId) ?? 0) < this.cfg.humanActiveMs; }
 
+  // ================================================================== socket hygiene
+  /**
+   * Every socket gets an error listener (ws emits 'error' for protocol violations such as an oversized
+   * message; unhandled, that would crash the hub) and a ping/pong heartbeat, so a peer that vanished
+   * without closing (sleep, network change, a hung process) is noticed and its 'close' runs.
+   */
+  private guard(ws: WebSocket, label: string): void {
+    ws.on('error', (e) => { console.error(`[fleet-hub] ${label} socket error: ${e.message}`); });
+    let alive = true;
+    const heard = () => { alive = true; };
+    ws.on('pong', heard);
+    ws.on('message', heard);
+    const t = setInterval(() => {
+      if (!alive) { console.error(`[fleet-hub] ${label} stopped answering; dropping it`); ws.terminate(); return; }
+      alive = false;
+      try { ws.ping(); } catch { /* closing */ }
+    }, this.cfg.heartbeatMs);
+    ws.on('close', () => clearInterval(t));
+  }
+
+  /** Hub shutdown: tell every peer, so nodes redial at once and browsers show "reconnecting". */
+  closeAll(): void {
+    for (const c of this.conns.values()) { try { c.ws.close(1001, 'hub shutting down'); } catch { /* gone */ } }
+    for (const b of this.browsers) { try { b.ws.close(1001, 'hub shutting down'); } catch { /* gone */ } }
+  }
+
   // ================================================================== nodes
   acceptNode(ws: WebSocket): void {
+    this.guard(ws, 'node');
     let conn: NodeConn | null = null;
     const helloTimer = setTimeout(() => { if (!conn) ws.close(4401, 'hello timeout'); }, 5000);
     ws.on('message', (data, isBinary) => {
@@ -107,7 +136,8 @@ export class Hub {
       clearTimeout(helloTimer);
       if (!conn || this.conns.get(conn.nodeId) !== conn) return;
       this.conns.delete(conn.nodeId);
-      for (const p of conn.pending.values()) { clearTimeout(p.timer); p.reject(new Error('node disconnected')); }
+      for (const p of conn.pending.values()) { clearTimeout(p.timer); p.reject(new HttpError(503, 'node disconnected')); }
+      conn.pending.clear();
       const n = this.nodes.get(conn.nodeId);
       if (n) { const off = { ...n, online: false, lastSeen: new Date().toISOString() }; this.nodes.set(n.id, off); this.db.saveNode(off); this.broadcast({ t: 'node', node: off }); }
       for (const [sid, set] of this.viewers) {
@@ -145,7 +175,7 @@ export class Hub {
         if (!p) return;
         conn.pending.delete(m.id);
         clearTimeout(p.timer);
-        if (m.ok) p.resolve(m.result); else p.reject(new Error(m.error ?? 'rpc failed'));
+        if (m.ok) p.resolve(m.result); else p.reject(nodeError(m.error ?? 'rpc failed'));
         break;
       }
       case 'hello': break;
@@ -167,7 +197,7 @@ export class Hub {
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
     const conn = this.conns.get(nodeId);
-    if (!conn) return Promise.reject(new HttpError(503, `node ${this.nodes.get(nodeId)?.name ?? nodeId} is offline`));
+    if (!conn || conn.ws.readyState !== 1) return Promise.reject(new HttpError(503, `node ${this.nodes.get(nodeId)?.name ?? nodeId} is offline`));
     const id = conn.nextId++;
     const p = new Promise<RpcResults[M]>((resolve, reject) => {
       const timer = setTimeout(() => { conn.pending.delete(id); reject(new HttpError(504, `node rpc ${method} timed out`)); }, timeoutMs);
@@ -225,9 +255,10 @@ export class Hub {
     }
   }
 
-  waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number): Promise<boolean> {
+  /** Resolves true when pred holds, false on timeout, removal or abort (the caller went away). */
+  waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const cur = this.sessions.get(sessionId);
-    if (!cur) return Promise.resolve(false);
+    if (!cur || signal?.aborted) return Promise.resolve(false);
     if (pred(cur)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const key = `session:${sessionId}`;
@@ -236,14 +267,17 @@ export class Hub {
         if (!s) { done(false); return; }
         if (pred(s)) done(true);
       };
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); resolve(v); };
+      const abort = () => done(false);
+      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); signal?.removeEventListener('abort', abort); resolve(v); };
       const t = setTimeout(() => done(false), timeoutMs);
       this.bus.on(key, on);
+      signal?.addEventListener('abort', abort, { once: true });
     });
   }
 
   // ================================================================== browsers + terminal relay
   acceptBrowser(ws: WebSocket): void {
+    this.guard(ws, 'browser');
     const b: BrowserConn = { ws, attached: new Map() };
     this.browsers.add(b);
     this.sendTo(b, { t: 'fleet', ...this.state() });
@@ -284,7 +318,7 @@ export class Hub {
     const att: Attachment = { live: false, lastSeq: 0, buffer: [] };
     b.attached.set(sessionId, att);
     const conn = this.conns.get(s.nodeId);
-    if (!conn) { this.sendTo(b, { t: 'term.error', sessionId, message: 'node offline' }); return; }
+    if (!conn || conn.ws.readyState !== 1) { this.sendTo(b, { t: 'term.error', sessionId, message: 'node offline' }); return; }
     conn.ws.send(JSON.stringify({ t: 'term.sub', sessionId }));
     try {
       const snap: TermSnapshot = await this.rpc(s.nodeId, 'session.snapshot', { sessionId });
@@ -308,7 +342,7 @@ export class Hub {
       this.viewers.delete(sessionId);
       const s = this.sessions.get(sessionId);
       const conn = s && this.conns.get(s.nodeId);
-      if (conn) conn.ws.send(JSON.stringify({ t: 'term.unsub', sessionId }));
+      if (conn && conn.ws.readyState === 1) conn.ws.send(JSON.stringify({ t: 'term.unsub', sessionId }));
     }
   }
 
@@ -332,4 +366,12 @@ export class Hub {
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
+}
+
+/** A node refused an RPC: map its message to the HTTP status the API should answer with. */
+function nodeError(message: string): HttpError {
+  if (/^no (session|account) /.test(message)) return new HttpError(404, message);
+  if (/shutting down/.test(message)) return new HttpError(503, message);
+  if (/still running|already running|already exists|already runs|has running sessions|cap reached|stopped during the handoff/.test(message)) return new HttpError(409, message);
+  return new HttpError(400, message);
 }

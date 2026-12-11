@@ -82,6 +82,22 @@ if (opts.resume) {
   }
 }
 
+// ------------------------------------------------------------------ process-hygiene test switches
+// FAKE_CLAUDE_LINGER=1: start two helpers that do not exit with us, like an MCP server or a tool shell that
+//   ignores the hangup. One stays in our process group and ignores SIGHUP and SIGTERM (only SIGKILL ends it);
+//   one runs in its own session, like a background job that left the group. Pids go to <cwd>/.fake-claude-procs.json.
+// FAKE_CLAUDE_STUCK=1: ignore SIGHUP, SIGTERM and a closed terminal, like a claude hung while shutting down.
+// Everything started this way exits on its own after 120s, so a broken test run cannot leak processes.
+const STUCK = process.env.FAKE_CLAUDE_STUCK === '1';
+if (process.env.FAKE_CLAUDE_LINGER === '1') {
+  const linger = (ignore) => `${ignore.map((sig) => `process.on('${sig}',()=>{});`).join('')}setTimeout(()=>{},120000)`;
+  const inGroup = spawn(process.execPath, ['-e', linger(['SIGHUP', 'SIGTERM']), 'fake-claude-helper-group'], { stdio: 'ignore' });
+  const escaped = spawn(process.execPath, ['-e', linger(['SIGHUP']), 'fake-claude-helper-detached'], { stdio: 'ignore', detached: true });
+  inGroup.unref(); escaped.unref();
+  try { writeJson(path.join(cwd, '.fake-claude-procs.json'), { claude: process.pid, sessionId, helpers: [inGroup.pid, escaped.pid] }); } catch {}
+}
+if (STUCK) setTimeout(() => process.exit(0), 120000);
+
 // ------------------------------------------------------------------ state
 const COLOR = { orange: '\x1b[38;2;215;119;87m', gray: '\x1b[38;5;245m', dim: '\x1b[38;5;240m', red: '\x1b[38;2;255;107;128m', yellow: '\x1b[38;2;255;193;7m', blue: '\x1b[38;2;177;185;249m', bold: '\x1b[1m', reset: '\x1b[0m' };
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
@@ -522,9 +538,9 @@ function feed(chunk) {
 
 // ------------------------------------------------------------------ start
 process.stdout.on('error', () => {});
-for (const sig of ['SIGHUP', 'SIGTERM']) process.on(sig, () => exit(0, 'other'));
-process.stdin.on('end', () => exit(0, 'other'));
-process.stdin.on('error', () => exit(0, 'other'));
+for (const sig of ['SIGHUP', 'SIGTERM']) process.on(sig, () => { if (!STUCK) exit(0, 'other'); });
+process.stdin.on('end', () => { if (!STUCK) exit(0, 'other'); });
+process.stdin.on('error', () => { if (!STUCK) exit(0, 'other'); });
 process.stdout.on('resize', () => render());
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');

@@ -60,7 +60,8 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     session: z.string(), until: z.enum(['idle', 'permission', 'change', 'exited']).optional(), timeoutSec: z.number().optional(),
   }, async (a) => {
     const s = await c.resolveSession(a.session);
-    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs: (a.timeoutSec ?? 120) * 1000 });
+    const timeoutMs = (a.timeoutSec ?? 120) * 1000;
+    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs }, Math.min(timeoutMs, 10 * 60_000) + 15_000);
     return { timedOut: r.data.timedOut, ...brief(r.data.session, await c.fleet()) };
   });
 

@@ -21,3 +21,14 @@ test('hello validates', () => {
   const r = NodeToHub.safeParse({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId: 'n1', name: 'alpha', hostname: 'h', os: 'darwin', version: '0.1.0', claudeVersion: null, roots: ['/x'] });
   assert.ok(r.success);
 });
+
+test('chunkInput keeps small input whole and never splits a surrogate pair', async () => {
+  const { chunkInput } = await import('./keys.ts');
+  assert.deepEqual(chunkInput('abc'), ['abc']);
+  const big = 'x'.repeat(9) + '😀' + 'y'.repeat(9);
+  const parts = chunkInput(big, 10);
+  assert.equal(parts.join(''), big);
+  assert.ok(parts.every((p) => p.length <= 10));
+  assert.ok(parts.every((p) => !/[\uD800-\uDBFF]$/.test(p)), 'no piece ends in a lone high surrogate');
+  assert.equal(chunkInput('z'.repeat(100_000)).length, 4);
+});

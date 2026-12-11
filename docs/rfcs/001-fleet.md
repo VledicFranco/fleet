@@ -474,8 +474,8 @@ dependencies, co-located tests, and layer rules.
 The repository root is an npm workspace with nine packages: protocol, terminal, claude, node, hub, web, mcp, fake-claude and e2e. The contract between them is in `docs/spec.md`; how to run it is in `README.md`.
 
 Checks:
-- 28 unit tests and the typecheck pass.
-- The Playwright suite runs a real hub and two nodes against fake-claude: 30 tests, about 2 minutes, all pass. It covers:
+- 38 unit tests and the typecheck pass.
+- The Playwright suite runs a real hub and two nodes against fake-claude: 45 tests, about 3 minutes, all pass. It covers:
   - auth and its boundaries;
   - account login through the browser terminal;
   - TUI parity between browser and server;
@@ -486,6 +486,7 @@ Checks:
   - auto-rotation and manual handoff;
   - node, hub and crash durability;
   - supervisor MCP, grants, suggestions, arbitration and audit.
+  - process hygiene and failure handling (O-7): stopping a session, a node or the hub leaves no process behind, a node crash strands nothing, dead links are noticed, and failures are reported instead of crashing.
   - the guided UI: first-run onboarding, the New session dialog and repo picker, add and remove account, one-click trust and approve.
 - The live suite (`npm run e2e:live`) runs the same flows against Claude Code 2.1.341 with Haiku, including a real supervisor driving a worker, and passes.
 
@@ -495,6 +496,16 @@ Bugs found and fixed while validating:
 - A text-then-Enter injection could become a newline while the TUI was busy, so prompts are now always sent as bracketed pastes.
 - The node now flushes session updates before every RPC reply, so the hub can read its own writes.
 - The supervisor's API token could act as the owner by sending an `x-fleet-actor: human` header. The owner now has a separate token, and the API token always acts as the supervisor.
+
+Process hygiene pass (same day, O-7). Bugs found and fixed:
+- A browser WebSocket message over 1 MiB crashed the hub: sockets had no `error` listener. A big paste in a terminal could do it.
+- Stopping a session only signalled `claude`. A child that ignored SIGHUP or left the process group (an MCP server, a background job) outlived it, and so did children spawned during the 4 s grace period of a stop that came right after a start. A `claude` that exited by itself left them behind too.
+- After a daemon crash, a `claude` that ignored the hangup kept running next to its resumed copy, and helpers it had started were stranded for good.
+- Two daemons could run on one data dir (both resuming the same sessions). The lock that fixes this first compared the wrong command line. The daemon that lost could then also overwrite `state.json` with an empty state on its way out.
+- Stopping a session during a handoff let the handoff bring it back on the new account.
+- A session that could not resume (workdir deleted, `claude` missing) aborted the node start. A missing binary also made every account look logged out, and spawn left a phantom session.
+- A silently dead node link (sleep, network change) was never noticed by either side.
+- Other hardening: SIGHUP and second-signal handling with a watchdog, fatal-error handlers, HTTP status codes (503/409/500 instead of 400), `/wait` that ends when its caller hangs up, the MCP server exits with its session, fetch timeouts in the MCP client.
 
 UI redesign (same day): the web UI was rebuilt around what needs the owner. Sessions are the page, forms are dialogs with working defaults, and trust, approve and switch-account are one click. The design rules and their sources are in `packages/web/UX.md`. It added an owner-only `POST /api/sessions/:id/trust` and a workdir listing sorted by recent activity.
 
@@ -543,8 +554,8 @@ Phase 1 (repository repivot) was done on 2026-12-10 in a single commit. The old 
 - [x] **N-2** Session manager: spawn, kill (with exit escalation), input, `submitPrompt` (acknowledged by `UserPromptSubmit`), interrupt, `answerPermission`, resize, snapshot, caps. *Done in v0;*
 - [x] **N-3** Hook receiver: loopback HTTP endpoint with a per-session secret, feeding the state machine and event emission. *Done in v0;*
 - [x] **N-4** Usage telemetry: statusline sink, then `account.usage` with an "observed at" time. No token access. *Done in v0; plus the `/usage` probe.*
-- [x] **N-5** Hub link: outbound WSS, enrollment, reconnect with backoff, inventory resync, term channel subscribe and unsubscribe, backpressure. *Done in v0; events raised while the link is down are queued.*
-- [x] **N-6** Durability v1: persist session metadata and resume with `--resume <id>` on restart, adapting `startup-recovery.ts`. Clean up orphans by PID file. *Done in v0; orphans need no PID file: closing the PTY hangs up the children (verified by the SIGKILL e2e).*
+- [x] **N-5** Hub link: outbound WSS, enrollment, reconnect with backoff, inventory resync, term channel subscribe and unsubscribe, backpressure. *Done in v0; events raised while the link is down are queued. Ping/pong heartbeat on both sides (`FLEET_HEARTBEAT_MS`) since O-7.*
+- [x] **N-6** Durability v1: persist session metadata and resume with `--resume <id>` on restart, adapting `startup-recovery.ts`. Clean up orphans by PID file. *Done in v0. Closing the PTY hangs up claude's process group, but not children that ignore SIGHUP or left the group, nor a claude that ignores the hangup. Since O-7 the node keeps `procs.json` (pid and command line of what each claude started) and a `node.lock`, and ends leftovers before resuming.*
 - [ ] **N-7** Workdir roots allowlist, git repository discovery (adapting `projects/discovery-service.ts`), and an optional worktree per session. *Partial: roots allowlist and workdir discovery (git repos first) are done; an optional worktree per session is not.*
 - [ ] **N-8** Packaging: bundled CLI, macOS LaunchAgent and `systemd --user` unit, `fleet-node doctor` (checks `claude` version, node-pty, Keychain access, hook round trip). *Partial: only the `bin/` launchers exist; no LaunchAgent, systemd unit or `doctor` yet.*
 
@@ -572,3 +583,4 @@ Phase 1 (repository repivot) was done on 2026-12-10 in a single commit. The old 
 - [ ] **O-4** Observability: hub metrics, per-node health, and latency for each session's relay.
 - [ ] **O-5** Docs: architecture (`docs/arch/` one file per concern), operator guide (install node, enroll, add account, log in), and security guide. *Partial: there is a `README.md` operator quick start; the arch and security guides are not written.*
 - [x] **O-6** Policy scope decided (D-2): single user with own accounts, rules P-1 to P-5. Re-open only if the single-user scope ever changes.
+- [x] **O-7** Process hygiene and failure handling: a session that is stopped or exits takes everything it started with it (process group and descendants, SIGTERM then SIGKILL). A crashed node strands nothing (`procs.json`, leftover claude reaped before resume). One daemon per data dir (`node.lock`). Heartbeats on every socket. Graceful and forced shutdown for hub and node. Start failures are reported per session. A kill wins over a concurrent handoff. *Done 2026-12-10; `packages/e2e/tests/hygiene.spec.ts` (15 tests) and `packages/terminal/src/proctree.test.ts`. Limit: a process that leaves claude's process group in the instant between the last look and claude's death is not seen.*

@@ -126,7 +126,10 @@ export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server 
       : until === 'exited' ? x.state === 'exited'
       : until === 'change' ? x.state !== startState
       : ['idle', 'awaiting-permission', 'limited', 'gate', 'exited'].includes(x.state);
-    const ok = await hub.waitSession(s.id, pred, timeoutMs);
+    // A long poll: if the caller hangs up, stop waiting instead of holding a listener for up to 10 minutes.
+    const gone = new AbortController();
+    c.res.on('close', () => gone.abort());
+    const ok = await hub.waitSession(s.id, pred, timeoutMs, gone.signal);
     return { session: hub.sessions.get(s.id) ?? s, timedOut: !ok };
   });
   route('POST', '/api/sessions/:id/handoff', async (c) => {
@@ -232,20 +235,28 @@ export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server 
         const m = url.pathname.match(r.re);
         if (!m) continue;
         if (r.humanOnly && actor !== 'human') return json(403, { error: 'only the owner can do this' });
-        const ctx: Ctx = { req, res, actor, body, params: m.slice(1).map(decodeURIComponent), url, apiToken: auth.apiTokenForSupervisor() };
+        let params: string[];
+        try { params = m.slice(1).map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
+        const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor() };
         const out = await r.h(ctx);
         return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });
       }
       return json(404, { error: 'not found' });
     } catch (e) {
-      const status = e instanceof HttpError ? e.status : /no session|no account|not found/i.test(String((e as Error)?.message)) ? 404 : 400;
-      return json(status, { error: e instanceof Error ? e.message : String(e) });
+      if (res.headersSent || res.destroyed) { res.destroy(); return; }
+      if (e instanceof HttpError) return json(e.status, { error: e.message });
+      if (e instanceof URIError) return json(400, { error: 'malformed URL' });
+      // Anything else is a hub bug, not a bad request: say so and keep the details in the log.
+      console.error(`[fleet-hub] ${req.method} ${url.pathname} failed:`, e);
+      return json(500, { error: e instanceof Error ? e.message : String(e) });
     }
   });
+  server.on('clientError', (_err, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
 
   const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   const nodeWss = new WebSocketServer({ noServer: true, maxPayload: 16 << 20 });
   server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
     const p = new URL(req.url ?? '/', 'http://localhost').pathname;
     const reject = (code: number) => { socket.write(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : 'Not Found'}\r\n\r\n`); socket.destroy(); };
     if (p === '/ws/node') {
@@ -278,5 +289,6 @@ function serveStatic(dir: string, pathname: string, res: http.ServerResponse): v
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, 'index.html');
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': file.endsWith('index.html') ? 'no-store' : 'max-age=300' });
-  fs.createReadStream(file).pipe(res);
+  // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }

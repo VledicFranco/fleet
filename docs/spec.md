@@ -21,10 +21,20 @@ is the source of truth. If this file and the protocol disagree, the protocol win
   - `FLEET_HUB_PASSWORD`: owner password. If unset, one is generated into `<data>/secrets.json` and printed.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
+  - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
+  - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
-  - `FLEET_CLAUDE_BIN` (default `claude`), `FLEET_MAX_SESSIONS` (default 8).
+  - `FLEET_CLAUDE_BIN` (default `claude`), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
+
+### Node data dir
+
+- `state.json`: node id, accounts, resumable sessions (written atomically). Unreadable: the node refuses to start and says so.
+- `node.lock`: `{pid, command}` of the running daemon. A second daemon on the same data dir exits with code 1 (`another fleet-node ... is already running`) and writes nothing. A lock whose pid is dead or runs another command is stale and taken over.
+- `procs.json`: per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
+- `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
 
 ## Auth (single user, RFC §6.1 P-1)
 
@@ -37,7 +47,11 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 
 ## REST API (hub)
 
-All bodies are JSON. Errors are `{error: string}` with an HTTP status.
+All bodies are JSON. Errors are `{error: string}` with an HTTP status:
+400 bad request or refused by the node; 401/403 auth; 404 no such session, account or node; 409 conflict with the
+current state (no account with headroom, session still running, cap reached, human typing, session stopped during
+a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node did not answer in time; 500 a hub bug
+(logged on the hub).
 
 ```
 POST   /api/login {password}            -> {ok:true} + cookie       (401 on wrong password)
@@ -58,7 +72,7 @@ POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
-POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}
+POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
@@ -87,9 +101,10 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
   - The hub replies with `{t:'term.snapshot', sessionId, seq, cols, rows, data}`.
   - Then it streams **binary** frames (`decodeTermFrame`) with seq > snapshot.seq.
   - The client does `term.resize(cols, rows)` and `term.write(data)`, then writes the frames for that sessionId in order.
-- **Input:** `{t:'input', sessionId, data}`. This marks human activity.
+- **Input:** `{t:'input', sessionId, data}`. This marks human activity. A message may be at most 1 MiB: a larger one closes the socket with 1009 (the hub stays up), so the web UI sends input in pieces of at most 32 KiB (`chunkInput`).
 - **Resize:** `{t:'resize', sessionId, cols, rows}`, sent by the viewer that is driving.
 - **Detach:** `{t:'detach', sessionId}`.
+- **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own. On hub shutdown sockets close with 1001.
 
 ## Node <-> hub `/ws/node`
 
@@ -99,6 +114,8 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`.
+7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling), 1001 hub or node shutting down. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 
 ## Session lifecycle (node)
 
@@ -117,6 +134,48 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
 - `UserPromptSubmit` → `busy`; `PermissionRequest` → `awaiting-permission`; `PostToolUse` → `busy`; `Stop` → `idle` (sets `lastMessage`).
 - A limit notice on screen or a rate-limit `StopFailure` → `limited` (also marks the account `depleted`).
 - PTY exit → `exited`.
+
+**Starting can fail** (checked before node-pty, which would only report "exited 1"): the working directory no
+longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not found: …`).
+- On spawn: the RPC fails with that message and no session is left behind.
+- On resume after a node restart, or on a handoff: the session becomes `exited` with event
+  `session.start.failed {reason, error}`; the other sessions still resume and the node still starts.
+- If `claude auth status` cannot run or prints nothing readable, the account keeps its status and the node emits
+  `account.refresh.failed {error}`: a broken binary never makes a logged-in account look logged out.
+
+**Stopping and cleanup** (`stopPty`, `terminateTree` in `packages/terminal`)
+- Stop = SIGHUP to `claude` (what a closing terminal sends), up to 4 s for it to exit (it runs SessionEnd hooks), then
+  SIGKILL. Then everything it started is ended too: its process group (the PTY child leads its own) and every
+  descendant seen before the stop and again before a SIGKILL, including ones that moved to their own process group:
+  SIGTERM, then SIGKILL after 1 s. A remembered process is signalled only if the same pid still runs the same command
+  line. Fleet never signals its own process, its ancestors or its own process group.
+- When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
+  the same way: the session is over and nothing can reach them.
+- Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the
+  session ends `exited` and the handoff fails with 409 `the session was stopped during the handoff`.
+- While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).
+
+**Node process** (`packages/node/src/main.ts`)
+- SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the
+  next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
+  every session's process group at once and exits.
+- An uncaught exception takes the same graceful path and exits 1. An unhandled promise rejection is logged and the
+  node keeps running.
+- After a crash or SIGKILL of the previous daemon, before resuming anything: a `claude` from the last run that is still
+  alive (it ignored the hangup, or is still shutting down) is ended with its tree, if its command line still names
+  the session id; processes listed in `procs.json` that still run the recorded command line are ended. Event
+  `session.orphan.reaped {pids}`. Limit: a process that leaves claude's process group in the moment between the last
+  look and claude's death is not seen.
+
+**Hub process**: SIGINT, SIGTERM, SIGHUP close every socket (1001), the HTTP server and the database, then exit.
+`EADDRINUSE` is reported plainly. An uncaught exception is logged and exits 1; nodes keep their sessions and redial.
+
+## fake-claude test switches
+
+- `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
+- `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
+- `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
+- Processes started by these switches exit on their own after 120 s.
 
 ## Screens fake-claude must reproduce
 
