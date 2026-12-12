@@ -3,10 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "playwright test" },
+  "description": "Fleet end to end: a real hub and nodes, driven through the browser and the API, against fake-claude.",
+  "scripts": {
+    "test": "playwright test"
+  },
   "dependencies": {
     "@fleet/protocol": "*",
     "@playwright/test": "^1.65.0",
     "@modelcontextprotocol/sdk": "^1.12.0"
+  },
+  "devDependencies": {
+    "ws": "^8.18.0"
   }
 }

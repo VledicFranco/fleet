@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { arbitrate, pickAccount, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { nodeError } from '../errors.ts';
+
+const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
+const usage = (weekPct: number, sessionPct = 0) => ({ weekPct, sessionPct, observedAt: '', source: 'probe' as const });
+
+test('rotation picks the ready account on the node with the most headroom', () => {
+  const all = [acc('a', { usage: usage(80) }), acc('b', { usage: usage(20, 90) }), acc('c', { usage: usage(20, 10) }), acc('d', { nodeId: 'n2', usage: usage(0) })];
+  assert.equal(pickAccount(all, 'n1')?.id, 'c', 'lowest week, then lowest 5-hour');
+  assert.equal(pickAccount(all, 'n1', ['c'])?.id, 'b', 'excluded accounts are skipped (the depleted one)');
+  assert.equal(pickAccount([acc('x', { status: 'depleted' }), acc('y', { status: 'needs-login' })], 'n1'), null);
+  const now = Date.parse('2026-06-01T00:00:00Z');
+  assert.equal(pickAccount([acc('z', { depletedUntil: '2026-06-02T00:00:00Z' })], 'n1', [], now), null, 'not before its reset');
+  assert.equal(pickAccount([acc('z', { depletedUntil: '2026-05-31T00:00:00Z' })], 'n1', [], now)?.id, 'z');
+  assert.equal(pickAccount([acc('m'), acc('k', { usage: usage(49) })], 'n1')?.id, 'k', 'unknown usage counts as half used');
+});
+
+test('arbitration: the owner always; the supervisor only with drive, never on login or probe, never while the owner types', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ role: 'worker', grant: 'drive', ...over }) as SessionInfo;
+  assert.deepEqual(arbitrate('human', s({ role: 'probe', grant: 'observe' }), true, 'act'), { verdict: 'ok' });
+  assert.deepEqual(arbitrate('supervisor', s(), false, 'act'), { verdict: 'ok' });
+  assert.deepEqual(arbitrate('supervisor', s({ grant: 'observe' }), false, 'prompt'), { verdict: 'suggest' });
+  assert.equal((arbitrate('supervisor', s({ grant: 'observe' }), false, 'act') as { status: number }).status, 403);
+  assert.equal((arbitrate('supervisor', s(), true, 'prompt') as { status: number }).status, 409, 'the human wins');
+  assert.equal((arbitrate('supervisor', s({ role: 'login' }), false, 'prompt') as { status: number }).status, 403);
+});
+
+test('wait: settled, permission, exit or any change; ten minutes at most', () => {
+  const x = (state: SessionInfo['state']) => ({ state }) as SessionInfo;
+  assert.equal(waitPredicate('idle', 'busy')(x('awaiting-permission')), true);
+  assert.equal(waitPredicate('idle', 'busy')(x('busy')), false);
+  assert.equal(waitPredicate('permission', 'busy')(x('idle')), false);
+  assert.equal(waitPredicate('change', 'busy')(x('idle')), true);
+  assert.equal(waitPredicate('exited', 'idle')(x('exited')), true);
+  assert.equal(waitTimeout(undefined), 60_000);
+  assert.equal(waitTimeout(3_600_000), MAX_WAIT_MS);
+});
+
+test('a node\'s refusal maps to the status the API answers with', () => {
+  assert.equal(nodeError('no session abc').status, 404);
+  assert.equal(nodeError('node is shutting down').status, 503);
+  assert.equal(nodeError('node session cap reached (8)').status, 409);
+  assert.equal(nodeError('the session was stopped during the handoff').status, 409);
+  assert.equal(nodeError('cwd does not exist: /x').status, 400);
+});

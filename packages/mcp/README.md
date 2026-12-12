@@ -1,0 +1,44 @@
+# @fleet/mcp
+
+The `fleet` MCP server: the tools the supervisor (a Claude Code session the owner starts) uses to see and drive the
+other sessions. Every tool is a call to the hub's REST API with the API token, so the hub's policy, grants,
+arbitration and audit apply, and the supervisor can never widen its own permissions (RFC §4.5, D-3). Level 1
+([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
+
+## Interface
+- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the thirteen `fleet_*` tools
+  (`fleet_status`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
+  `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
+  `fleet_probe_usage`, `fleet_kill`); `FleetClient(hubUrl, token)` is the hub REST client they share.
+- `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
+  `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session (stdin closes).
+
+## Boundary
+Talks to the hub over HTTP only; it never reaches a node, a PTY or a credential. The API token it holds always acts
+as `supervisor` (the hub decides who may do what from the credential, never from request data).
+
+## Ports
+`FleetClient` is the port to the hub: tools take it as an argument, so a test hands in a stub. Every call has a
+deadline (`timeoutMs`), so a hung hub becomes a tool error, not a stuck supervisor.
+
+## Domain
+How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an
+observe-only session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing)
+comes back as a tool error with the hub's words.
+
+## Inside
+`client.ts` (REST client and name resolution), `tools.ts` (the tool table), `main.ts` (process wiring and exit).
+
+## Verification
+`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, suggestion versus accepted, refusals as tool errors,
+probe sessions hidden, and the client's bearer token and error text. `packages/e2e/tests/supervisor.spec.ts` drives the
+real server over stdio against a real hub, and `npm run e2e:live` lets a real Haiku supervisor use it.
+
+## Observability
+Every write a supervisor makes lands in the hub's audit log (`/api/audit`, actor `supervisor`); this process writes
+only startup errors to stderr.
+
+## Documentation
+RFC 001 §4.5 and [`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
+route (or add the route first, with its spec line), extend `tools.test.ts`, and name it in the supervisor charter
+(`packages/hub/src/api/supervisor.ts`) if the supervisor should reach for it.

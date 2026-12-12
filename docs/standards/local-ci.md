@@ -1,0 +1,41 @@
+# Local CI: what runs before a commit reaches main
+
+Decided in [ADR-002](../decisions/ADR-002-local-ci-before-main.md); the law is CLAUDE.md's Law 7.
+
+## Commands
+| When | Command |
+|---|---|
+| While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
+| Before pushing to main (about four minutes) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
+| A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
+| Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
+
+## What it runs
+In a temporary worktree of the commit (your checkout is never touched), in order, each in its own process group with a
+time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, npm tokens, or any `FLEET_*` or
+`FAKE_CLAUDE_*` variable from your shell (the e2e harness copies the environment into the hub and nodes it starts):
+1. `npm ci` (offline when the cache allows);
+2. the gates' self-tests, then the gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-FILE-SIZE`, `G-PRIVATE-DATA`, `G-DOCS-SYNC`,
+   `G-AGENT-TOOLING`);
+3. typecheck, unit tests, tools tests;
+4. the web build, then the Playwright suite against fake-claude (no tokens, temp dirs, free ports).
+A red step does not stop the rest, so one run shows everything. A step stopped by its time limit fails even if it then
+exits 0. An interrupted run (Ctrl-C, SIGTERM) ends the running step's whole process group, then removes the worktree;
+a runner killed outright (SIGKILL, alone or with its process group, even in the middle of its cleanup) cannot clean
+up, but the step's watchdog (in a group of its own, alive until the step's group is gone) notices and ends that group
+(TERM, then KILL), leaving only the worktree and logs in `$TMPDIR` (`git worktree prune` after removing them).
+`--no-e2e` skips the browser suite: the verdict is then `partial`, which is never green.
+
+## The verdict
+Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
+result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
+tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
+
+## Trust
+The commit's code runs as you. For your own commits that is the point; for a pull request by anyone else, read its
+diff first (`gh pr diff <N>`). Nothing here touches `~/.fleet` or `~/.claude`: the e2e harness makes its own data dirs,
+and the live suite (`npm run e2e:live`, real `claude`, spends tokens) is never part of local CI.
+
+**Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, or a step can pass
+while one of the commands it names fails.

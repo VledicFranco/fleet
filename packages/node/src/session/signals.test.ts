@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { SessionInfo } from '@fleet/protocol';
+import type { ScreenClass } from '@fleet/claude';
+import { hookOutcome, screenOutcome } from './signals.ts';
+
+const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
+const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
+
+test('hooks drive the state machine: prompt → busy → permission → busy → idle', () => {
+  const sub = hookOutcome(info({ limitHit: { at: 't', message: 'old limit' } }), { hook_event_name: 'UserPromptSubmit', prompt: 'hi' })!;
+  assert.equal(sub.patch?.state, 'busy');
+  assert.equal(sub.promptTaken, true);
+  assert.equal(sub.clearedLimit, 'old limit', 'the notice the owner moved past is remembered');
+  assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: '/w/a.txt' } })!.patch?.pendingPermission?.summary, '/w/a.txt');
+  assert.equal(hookOutcome(info({ state: 'awaiting-permission' }), { hook_event_name: 'PreToolUse' })!.patch, null, 'a pre-tool hook does not end a permission wait');
+  assert.equal(hookOutcome(info({ state: 'awaiting-permission' }), { hook_event_name: 'PostToolUse' })!.patch?.state, 'busy');
+  const stop = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'Stop', last_assistant_message: 'done' })!;
+  assert.deepEqual([stop.patch?.state, stop.patch?.lastMessage], ['idle', 'done']);
+});
+
+test('SessionStart ends a start or a gate; a rate limit stops the session as limited', () => {
+  assert.equal(hookOutcome(info({ state: 'spawning' }), { hook_event_name: 'SessionStart', transcript_path: '/t.jsonl' })!.patch?.state, 'idle');
+  assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'SessionStart' })!.patch?.state, undefined);
+  const lim = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'rate_limit', error_message: 'weekly limit' })!;
+  assert.deepEqual([lim.limited, lim.patch], ['weekly limit', null]);
+  assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'server_error' })!.patch?.state, 'idle');
+  assert.equal(hookOutcome(info(), { hook_event_name: 'SubagentStop' }), null, 'unknown hooks are ignored');
+});
+
+test('the screen: gates before hooks, the prompt box after, permission while busy, a new limit notice only', () => {
+  assert.deepEqual(screenOutcome(info({ state: 'spawning' }), screen({ gate: 'trust' }), null).patch, { state: 'gate', gate: 'trust' });
+  assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ idlePrompt: true }), null).patch, { state: 'idle', gate: null });
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ permission: { tool: 'Write', summary: 'a' } }), null).patch.state, 'awaiting-permission');
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), null).limited, 'weekly limit');
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), 'weekly limit').limited, null, 'the notice the owner moved past stays on screen without re-firing');
+  assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), null).limited, null);
+  assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), null), { patch: {}, limited: null });
+});

@@ -78,24 +78,29 @@ runs per data dir.
 
 ## Packages
 
-| Package | Role |
-|---|---|
-| `@fleet/protocol` | Zod schemas for every message, binary terminal frames, key encoding |
-| `@fleet/terminal` | node-pty spawner, headless xterm screen model with snapshots and sequence numbers |
-| `@fleet/claude` | `claude` command line, environment, per-session hooks/statusline settings, screen classifier, usage parsing, transcripts |
-| `@fleet/node` | Node daemon: accounts, sessions, hook receiver, hub link, persistence and resume |
-| `@fleet/hub` | Hub: REST + WebSockets, auth, arbitration and grants, rotation, SQLite events/audit |
-| `@fleet/web` | React + xterm.js UI (design notes: `packages/web/UX.md`) |
-| `@fleet/mcp` | `fleet` MCP server used by the supervisor |
-| `@fleet/fake-claude` | Scripted stand-in for the `claude` TUI (same screens, hooks, statusline, `/usage`, limits) for tests |
-| `@fleet/e2e` | Playwright end-to-end suite |
+Each package is a component with one door (`src/index.ts`) and a README that states its interface, boundary, ports,
+domain, inside, verification, observability and documentation. Packages import only lower levels; the hub and the
+node never import each other ([`docs/standards/architecture.md`](docs/standards/architecture.md)).
+
+| Level | Package | Role |
+|---|---|---|
+| 0 | [`@fleet/protocol`](packages/protocol/README.md) | Zod schemas for every message, binary terminal frames, key encoding |
+| 1 | [`@fleet/terminal`](packages/terminal/README.md) | node-pty spawner, headless xterm screen model with snapshots and sequence numbers, process-tree cleanup |
+| 1 | [`@fleet/claude`](packages/claude/README.md) | `claude` command line, environment, per-session hooks/statusline settings, screen classifier, usage parsing, transcripts |
+| 1 | [`@fleet/mcp`](packages/mcp/README.md) | `fleet` MCP server used by the supervisor |
+| 1 | [`@fleet/web`](packages/web/README.md) | React + xterm.js UI (design notes: `packages/web/UX.md`) |
+| 1 | [`@fleet/fake-claude`](packages/fake-claude/README.md) | Scripted stand-in for the `claude` TUI (same screens, hooks, statusline, `/usage`, limits) for tests |
+| 2 | [`@fleet/node`](packages/node/README.md) | Node daemon: accounts, sessions, hook receiver, hub link, persistence and resume |
+| 2 | [`@fleet/hub`](packages/hub/README.md) | Hub: REST + WebSockets, auth, arbitration and grants, rotation, SQLite events/audit |
+| 3 | [`@fleet/e2e`](packages/e2e/README.md) | Playwright end-to-end suite |
 
 ## Test
 
 ```bash
-npm run typecheck
-npm test                 # unit tests (every package)
-npm run e2e              # Playwright: real hub + 2 nodes + fake-claude, ~2 min, no tokens
+npm run verify           # typecheck, unit tests (every package), tools tests, gates
+npm run gates            # the gates alone: G-FCA (the architecture) and the rest
+npm run e2e              # Playwright: real hub + 2 nodes + fake-claude, ~3 min, no tokens
+bash tools/ci-local.sh   # everything above on the committed tree, recorded: what lets a commit reach main
 npm run e2e:live         # Playwright against the real `claude` (adopts ~/.claude; a few Haiku turns)
 #   FLEET_LIVE_CONFIG_DIR=… FLEET_LIVE_MODEL=haiku FLEET_E2E_KEEP=1 (keep temp dirs and logs)
 ```
@@ -103,8 +108,15 @@ npm run e2e:live         # Playwright against the real `claude` (adopts ~/.claud
 The live suite adds folder-trust entries for temp dirs and small transcripts to the adopted config dir,
 as using Claude Code by hand would.
 
-CI (`.github/workflows/ci.yml`) runs the typecheck, the unit tests and the fake-claude Playwright suite on
-every push and pull request.
+**Before main:** local CI ([`docs/standards/local-ci.md`](docs/standards/local-ci.md)) runs install, gates, typecheck,
+unit and tools tests, the web build and the Playwright suite against one committed tree in a temporary worktree, and
+records the verdict; `sh tools/hooks/install.sh` makes `git push` to main refuse a tree it has not passed. GitHub's CI
+(`.github/workflows/ci.yml`) runs the same checks again on Ubuntu after every push.
+
+**Working with agents:** Claude Code sessions here load [`CLAUDE.md`](CLAUDE.md), path-scoped rules, `/auto-*` skills
+and specialist agents ([`docs/standards/agent-tooling.md`](docs/standards/agent-tooling.md)); hooks print context at
+start and run the gates before an agent stops. An optional autonomous lane lets an agent push a standard change
+without asking, once the owner switches it on ([`docs/standards/autonomous-lane.md`](docs/standards/autonomous-lane.md)).
 
 ## History
 

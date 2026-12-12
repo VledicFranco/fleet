@@ -1,0 +1,71 @@
+// Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
+// showing. Pure; EventList (widgets.tsx) draws them.
+import type { FleetEvent } from '@fleet/protocol';
+import { shortPath } from './format.ts';
+
+const EVENT_TEXT: Record<string, string> = {
+  'node.connected': 'Computer came online',
+  'node.disconnected': 'Computer went offline',
+  'account.created': 'Account added',
+  'account.depleted': 'Account ran out of usage',
+  'account.recovered': 'Account has headroom again',
+  'session.started': 'Session started',
+  'session.resumed': 'Session resumed',
+  'session.exited': 'Session ended',
+  'session.handoff': 'Moved to another account',
+  'session.trust.auto': 'Folder trusted',
+  'session.initial-prompt': 'First prompt sent',
+  'session.initial-prompt.skipped': 'First prompt was not sent',
+  'session.submit.retry': 'Prompt confirmed again',
+  'rotation.complete': 'Switched accounts and continued',
+  'rotation.failed': 'Could not switch accounts',
+  'rotation.unavailable': 'No other account has headroom',
+  'audit.spawn': 'Started a session',
+  'audit.kill': 'Stopped a session',
+  'audit.forget': 'Removed a session',
+  'audit.prompt': 'Sent a prompt',
+  'audit.keys': 'Sent keys',
+  'audit.interrupt': 'Interrupted',
+  'audit.answer': 'Answered a permission request',
+  'audit.trust': 'Trusted the folder',
+  'audit.grant': 'Changed supervisor access',
+  'audit.handoff': 'Handed off to another account',
+  'audit.auto-rotate': 'Changed auto-rotate',
+  'audit.suggest': 'Suggested a prompt',
+  'audit.suggestion.accept': 'Accepted a suggestion',
+  'audit.suggestion.dismiss': 'Dismissed a suggestion',
+  'audit.supervisor.start': 'Started the supervisor',
+  'audit.account.create': 'Added an account',
+  'audit.account.login': 'Opened an account login',
+  'audit.account.probe': 'Checked account usage',
+  'audit.account.remove': 'Removed an account',
+  'hook.SessionStart': 'Claude Code is ready',
+  'hook.UserPromptSubmit': 'Prompt received',
+  'hook.PreToolUse': 'Tool starting',
+  'hook.PostToolUse': 'Tool finished',
+  'hook.PermissionRequest': 'Claude asked for permission',
+  'hook.Stop': 'Claude finished its turn',
+  'hook.StopFailure': 'Turn stopped with an error',
+  'hook.Notification': 'Notification',
+  'hook.SessionEnd': 'Claude Code closed',
+};
+const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
+  'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
+  'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
+};
+
+export function eventText(e: FleetEvent): string {
+  if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
+  return EVENT_TEXT[e.kind] ?? e.kind;
+}
+export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
+  return EVENT_TONE[e.kind] ?? 'plain';
+}
+/** The one detail worth showing next to an event, if any. */
+export function eventDetail(e: FleetEvent): string {
+  const d = e.data;
+  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.tool ?? d.name ?? d.grant ?? d.cwd;
+  if (pick === undefined || pick === null || pick === '') return '';
+  const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);
+  return s.length > 90 ? `${s.slice(0, 87)}…` : s;
+}

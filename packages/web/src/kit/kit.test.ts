@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { attention } from './attention.ts';
+import { eventDetail, eventText, eventTone } from './events.ts';
+import { baseName, compactData, relTime, shortPath } from './format.ts';
+
+const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
+const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at: '2026-01-01T00:00:00.000Z', kind, data, nodeId: null, sessionId: null, accountId: null, actor: 'system' }) as FleetEvent;
+
+test('paths and times read as the owner would say them', () => {
+  assert.equal(shortPath('/home/me/Repositories/fleet'), '~/Repositories/fleet');
+  assert.equal(baseName('/a/b/repo/'), 'repo');
+  assert.equal(relTime(null), '—');
+  assert.equal(relTime(new Date(Date.now() - 2 * 3600_000).toISOString()), '2h ago');
+  assert.equal(compactData({ a: 1, b: '', c: null, d: 'x'.repeat(100) }), `a=1 · d=${'x'.repeat(77)}…`);
+});
+
+test('attention orders what needs the owner: permission, limit, trust, setup, suggestions', () => {
+  assert.equal(attention(session({ state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'a.txt' } }), 0)?.kind, 'permission');
+  assert.equal(attention(session({ state: 'limited' }), 3)?.kind, 'limited');
+  assert.match(attention(session({ state: 'gate', gate: 'trust' }), 0)?.text ?? '', /trust ~\/repo/);
+  assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0), null, 'a login session at its login screen is doing its job');
+  assert.equal(attention(session({}), 2)?.kind, 'suggestion');
+  assert.equal(attention(session({}), 0), null);
+});
+
+test('events are sentences with a tone and one detail', () => {
+  assert.equal(eventText(event('rotation.complete')), 'Switched accounts and continued');
+  assert.equal(eventText(event('session.state', { from: 'idle', to: 'busy' })), 'State: idle → busy');
+  assert.equal(eventText(event('something.new')), 'something.new');
+  assert.equal(eventTone(event('rotation.failed')), 'err');
+  assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
+});

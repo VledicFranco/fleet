@@ -1,0 +1,102 @@
+// G-AGENT-TOOLING: the agents' own setup stays the shape docs/standards/agent-tooling.md decides (ADR-004).
+//   - CLAUDE.md loads on every turn: at most CLAUDE_MD_MAX lines (the instruction budget).
+//   - Skills are named auto-<what> (the user asked for /auto-* here, never ccx-*), with a name that matches the folder
+//     and a description that says when to use them.
+//   - Agents never list Agent or Task among their tools: orchestration stays in the main session.
+//   - Rules load by path: each .claude/rules/*.md declares `paths:`.
+//   - Settings deny, never ask (no `permissions.ask`), and every hook runs a script that exists.
+//   - Every /auto-* a doc names is a skill that exists.
+import { exists, read } from './checkout.mjs';
+
+export const CLAUDE_MD_MAX = 150;
+
+/** The YAML front matter of a markdown file as flat `key: value` lines (enough for name, description, tools, paths). */
+export function frontMatter(text) {
+  const m = /^---\n([\s\S]*?)\n---/.exec(text);
+  if (!m) return null;
+  const out = {};
+  let key = null;
+  for (const line of m[1].split('\n')) {
+    const kv = /^([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    if (kv) { key = kv[1]; out[key] = kv[2]; }
+    else if (key) out[key] += `\n${line}`;
+  }
+  return out;
+}
+
+/** Pure: errors for the agent tooling, given the files as { rel: text } (only the ones under .claude/, CLAUDE.md, docs). */
+export function agentToolingErrors(docs, has) {
+  const errors = [];
+  const claude = docs['CLAUDE.md'];
+  if (claude === undefined) errors.push('CLAUDE.md is missing');
+  else {
+    const n = claude.split('\n').length - (claude.endsWith('\n') ? 1 : 0);
+    if (n > CLAUDE_MD_MAX) errors.push(`CLAUDE.md: ${n} lines, past the instruction budget of ${CLAUDE_MD_MAX}: move what does not apply to every turn into a rule, a skill or a standard (docs/standards/agent-tooling.md §1)`);
+  }
+  const skills = new Set();
+  for (const [rel, text] of Object.entries(docs)) {
+    const sk = /^\.claude\/skills\/([^/]+)\/SKILL\.md$/.exec(rel);
+    if (sk) {
+      skills.add(sk[1]);
+      const fm = frontMatter(text);
+      if (!/^auto-[a-z0-9-]+$/.test(sk[1])) errors.push(`${rel}: a skill here is named auto-<what> (lower case), not ${sk[1]}`);
+      if (!fm) { errors.push(`${rel}: no front matter (name, description)`); continue; }
+      if (fm.name?.trim() !== sk[1]) errors.push(`${rel}: front matter name is ${JSON.stringify(fm.name)}; it must be the folder's name, ${sk[1]}`);
+      if (!fm.description || fm.description.replace(/[>|\s]/g, '').length < 40) errors.push(`${rel}: its description must say what it does and when to use it`);
+    }
+    const ag = /^\.claude\/agents\/([^/]+)\.md$/.exec(rel);
+    if (ag && ag[1] !== 'README') {
+      const fm = frontMatter(text);
+      if (!fm) { errors.push(`${rel}: no front matter (name, description, tools)`); continue; }
+      if (fm.name?.trim() !== ag[1]) errors.push(`${rel}: front matter name is ${JSON.stringify(fm.name)}; it must be ${ag[1]}`);
+      if (/\b(Agent|Task)\b/.test(fm.tools ?? '')) errors.push(`${rel}: an agent never lists Agent or Task among its tools (orchestration stays in the main session)`);
+      if (!fm.description) errors.push(`${rel}: no description`);
+    }
+    if (/^\.claude\/rules\/[^/]+\.md$/.test(rel)) {
+      const fm = frontMatter(text);
+      if (!fm?.paths?.trim()) errors.push(`${rel}: a rule declares the paths it loads for (front matter \`paths:\`)`);
+    }
+  }
+  for (const [rel, text] of Object.entries(docs)) {
+    if (!/\.md$/.test(rel)) continue;
+    for (const m of text.matchAll(/(?:^|[\s`(])\/(auto-[a-z0-9-]+)/g)) if (!skills.has(m[1])) errors.push(`${rel}: names /${m[1]}, which is not a skill in .claude/skills/`);
+  }
+  const settingsText = docs['.claude/settings.json'];
+  if (settingsText !== undefined) {
+    let s;
+    try { s = JSON.parse(settingsText); } catch { errors.push('.claude/settings.json: not valid JSON'); s = {}; }
+    if (s.permissions?.ask?.length) errors.push('.claude/settings.json: has an `ask` list; settings deny, never ask (ADR-004)');
+    for (const groups of Object.values(s.hooks ?? {})) {
+      for (const g of groups) for (const h of g.hooks ?? []) {
+        const m = /\$CLAUDE_PROJECT_DIR\/([^"'\s]+)/.exec(h.command ?? '');
+        if (!m) errors.push(`.claude/settings.json: hook "${h.command}" does not run a script of this repository ($CLAUDE_PROJECT_DIR/...)`);
+        else if (!has(m[1])) errors.push(`.claude/settings.json: hook runs ${m[1]}, which does not exist`);
+      }
+    }
+  }
+  return errors;
+}
+
+export function gAgentTooling(files) {
+  const docs = {};
+  for (const rel of files) if (rel === 'CLAUDE.md' || rel.startsWith('.claude/') || /^docs\/standards\/.*\.md$/.test(rel) || rel === 'README.md') {
+    if (rel === '.claude/settings.local.json') continue;
+    if (/\.(md|json)$/.test(rel)) docs[rel] = read(rel);
+  }
+  return agentToolingErrors(docs, exists);
+}
+
+export function agentToolingSelftest(t) {
+  const skill = (name, desc = 'Does the thing, step by step. Use it when the thing is due. Trigger: "/x".') => `---\nname: ${name}\ndescription: >\n  ${desc}\n---\n# body\n`;
+  const base = { 'CLAUDE.md': 'x\n'.repeat(10), '.claude/skills/auto-ship/SKILL.md': skill('auto-ship') };
+  const has = () => true;
+  t(agentToolingErrors(base, has).length === 0, 'G-AGENT-TOOLING accepts a clean setup');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': 'x\n'.repeat(CLAUDE_MD_MAX + 1) }, has).length === 1, 'G-AGENT-TOOLING holds CLAUDE.md to its budget');
+  t(agentToolingErrors({ ...base, '.claude/skills/ccx-ship/SKILL.md': skill('ccx-ship') }, has).length === 1, 'G-AGENT-TOOLING refuses a skill not named auto-*');
+  t(agentToolingErrors({ ...base, '.claude/skills/auto-x/SKILL.md': skill('auto-y') }, has).length === 1, 'G-AGENT-TOOLING wants the skill name to match its folder');
+  t(agentToolingErrors({ ...base, '.claude/agents/a.md': '---\nname: a\ndescription: d\ntools: Read, Agent\n---\n' }, has).length === 1, 'G-AGENT-TOOLING refuses an agent that can spawn agents');
+  t(agentToolingErrors({ ...base, '.claude/rules/r.md': '---\ndescription: x\n---\n' }, has).length === 1, 'G-AGENT-TOOLING wants paths on a rule');
+  t(agentToolingErrors({ ...base, 'docs/standards/a.md': 'run `/auto-gone` then /auto-ship' }, has).length === 1, 'G-AGENT-TOOLING catches a doc naming a skill that does not exist');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ permissions: { ask: ['Bash(git push:*)'] } }) }, has).length === 1, 'G-AGENT-TOOLING refuses an ask list');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/tools/hooks/gone.mjs"' }] }] } }) }, () => false).length === 1, 'G-AGENT-TOOLING catches a hook whose script is missing');
+}

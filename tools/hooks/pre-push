@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs before every push once installed (sh tools/hooks/install.sh): the gates always (on the working tree, a quick
+# check), and for a push to main a fast-forward only and local CI's verdict for the exact tree being pushed (Law 7). Skipping it (git push --no-verify) breaks Law 7;
+# GitHub's CI still runs after the push, but by then the commit is on main.
+root="$(git rev-parse --show-toplevel)"
+node "$root/tools/gates/run-gates.mjs" >/dev/null 2>&1 || {
+	node "$root/tools/gates/run-gates.mjs"
+	echo "Push stopped: some gates are red (see above)."
+	exit 1
+}
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+	[ "$remote_ref" = "refs/heads/main" ] || continue
+	[ "$local_sha" = "$zero" ] && { echo "Push stopped: never delete main."; exit 1; }
+	if [ "$remote_sha" != "$zero" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+		echo "Push stopped: this would rewrite main (not a fast-forward of $(echo "$remote_sha" | cut -c1-7)). Fetch, rebase, run local CI again."
+		exit 1
+	fi
+	if ! bash "$root/tools/ci-local.sh" --status "$local_sha"; then
+		echo "Push to main stopped: local CI has no green run for this tree. Run: bash tools/ci-local.sh $local_sha"
+		exit 1
+	fi
+done
+exit 0

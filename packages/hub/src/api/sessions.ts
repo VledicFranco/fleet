@@ -1,0 +1,115 @@
+// The session routes: spawn, read, kill, forget, trust (owner only), prompt (or a suggestion), keys, interrupt,
+// answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every supervisor write goes through
+// arbitration first, and every write is audited.
+import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import { waitPredicate, waitTimeout } from '../rules/index.ts';
+import { guard, mustSession, refs, str } from './common.ts';
+import type { Router } from './router.ts';
+
+export function sessionRoutes(r: Router, hub: Hub): void {
+  r.route('POST', '/api/sessions', async (c) => {
+    const nodeId = str(c.body.nodeId, 'nodeId');
+    if (!hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
+    const mode = c.body.permissionMode ? String(c.body.permissionMode) : undefined;
+    if (mode && (!(PERMISSION_MODES as readonly string[]).includes(mode) || !hub.cfg.allowedPermissionModes.includes(mode))) throw new HttpError(403, `permission mode ${mode} is not allowed by hub policy`);
+    const accountId = c.body.accountId ? String(c.body.accountId) : hub.pickAccount(nodeId)?.id;
+    if (!accountId) throw new HttpError(409, 'no ready account with headroom on this node');
+    const acc = hub.accounts.get(accountId);
+    if (!acc || acc.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
+    const s = await hub.rpc(nodeId, 'session.spawn', {
+      accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
+      permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
+      grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
+    });
+    hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode });
+    return s;
+  });
+  r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
+  r.route('DELETE', '/api/sessions/:id', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    guard(hub, c, s, 'act');
+    hub.audit(c.actor, 'kill', refs(s));
+    return hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+  });
+  r.route('POST', '/api/sessions/:id/forget', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    guard(hub, c, s, 'act');
+    // Audited once the node removed it: a node refuses to forget a running session.
+    const r = await hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id });
+    hub.audit(c.actor, 'forget', refs(s));
+    return r;
+  });
+  // One-click answer to Claude Code's "trust this folder?" question. Owner only: it is a security decision.
+  r.route('POST', '/api/sessions/:id/trust', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    const r = await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
+    hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd });
+    return r;
+  }, true);
+  r.route('POST', '/api/sessions/:id/prompt', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    const text = str(c.body.text, 'text');
+    if (guard(hub, c, s, 'prompt') === 'suggest') {
+      const sug = hub.db.addSuggestion(s.id, text);
+      hub.suggestionChanged(sug);
+      hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
+      c.res.statusCode = 202;
+      return { suggestion: sug };
+    }
+    if (c.actor === 'human') hub.markHuman(s.id);
+    const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text });
+    hub.audit(c.actor, 'prompt', refs(s), { text: text.slice(0, 2000), accepted: r.accepted });
+    return r;
+  });
+  r.route('POST', '/api/sessions/:id/keys', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    guard(hub, c, s, 'act');
+    const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
+    if (c.actor === 'human') hub.markHuman(s.id);
+    hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? c.body.keys : '[raw]' });
+    return hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
+  });
+  r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    guard(hub, c, s, 'act');
+    hub.audit(c.actor, 'interrupt', refs(s));
+    return hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id });
+  });
+  r.route('POST', '/api/sessions/:id/answer', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    guard(hub, c, s, 'act');
+    const choice = Number(c.body.choice);
+    hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ?? null });
+    return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
+  });
+  r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
+  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, Number(c.url.searchParams.get('limit') ?? 100)) }));
+  r.route('POST', '/api/sessions/:id/wait', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    const pred = waitPredicate(String(c.body.until ?? 'idle'), s.state);
+    const timeoutMs = waitTimeout(c.body.timeoutMs);
+    // A long poll: if the caller hangs up, stop waiting instead of holding a listener for up to 10 minutes.
+    const gone = new AbortController();
+    c.res.on('close', () => gone.abort());
+    const ok = await hub.waitSession(s.id, pred, timeoutMs, gone.signal);
+    return { session: hub.sessions.get(s.id) ?? s, timedOut: !ok };
+  });
+  r.route('POST', '/api/sessions/:id/handoff', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    if (c.actor === 'supervisor') guard(hub, c, s, 'act');
+    return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
+  });
+  r.route('POST', '/api/sessions/:id/grant', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    const grant = c.body.grant === 'drive' ? 'drive' : 'observe';
+    hub.audit(c.actor, 'grant', refs(s), { grant });
+    return hub.rpc(s.nodeId, 'session.update', { sessionId: s.id, grant });
+  }, true);
+  r.route('POST', '/api/sessions/:id/auto-rotate', async (c) => {
+    const s = mustSession(hub, c.params[0]);
+    hub.audit(c.actor, 'auto-rotate', refs(s), { autoRotate: Boolean(c.body.autoRotate) });
+    return hub.rpc(s.nodeId, 'session.update', { sessionId: s.id, autoRotate: Boolean(c.body.autoRotate) });
+  }, true);
+}

@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@fleet/protocol": "*" }
+  "description": "Fleet's adapter for the claude program: launch, settings, screen classifier, usage, transcripts.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*"
+  }
 }

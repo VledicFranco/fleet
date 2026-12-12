@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { Fleet, FLEET_ROOT } from '../src/harness.ts';
+import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
 import { login, openSession, expectScreen } from '../src/ui.ts';
 import type { SessionInfo } from '@fleet/protocol';
 
@@ -28,9 +28,9 @@ test.beforeAll(async () => {
   await fleet.loggedInAccount('alpha', 'main');
   await fleet.loggedInAccount('beta', 'beta-main');
   worker = await fleet.readyWorker('beta', 'builder');
-  // readyWorker answered the trust gate as the owner. Let the "human is typing" window (1.5 s here) pass,
+  // readyWorker answered the trust gate as the owner. Let the "human is typing" window pass,
   // or the supervisor's first prompt is correctly refused with 409.
-  await new Promise((r) => setTimeout(r, 1800));
+  await humanWindowPassed();
   const tsx = import.meta.resolve('tsx');
   mcp = await connectMcp(process.execPath, ['--import', tsx, path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')], { FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken });
 });
@@ -64,6 +64,10 @@ test('owner grants drive: supervisor prompts, waits, reads the result, and answe
   await openSession(page, fleet, worker.id);
   await page.getByTestId('grant-select').selectOption('drive');
   await expect.poll(async () => (await fleet.session('builder')).grant).toBe('drive');
+  // The previous test ended with the owner accepting a suggestion: that is the owner's input, and until the
+  // "human is typing" window passes the supervisor is correctly refused (409). Under load this test reached its
+  // first prompt inside the window and failed (seen 2026-12-11), so it waits the window out.
+  await humanWindowPassed();
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'builder', text: 'summarize the repo' })).text).accepted).toBe(true);
   const waited = JSON.parse((await call('fleet_wait', { session: 'builder', timeoutSec: 20 })).text);
   expect(waited.timedOut).toBe(false);

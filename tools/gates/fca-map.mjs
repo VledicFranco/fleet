@@ -1,0 +1,28 @@
+// The architecture's machine-readable table (docs/standards/architecture.md, "The components"): every workspace
+// package, its level and its kind. G-FCA reads it; a package missing from it, or an entry with no package, fails.
+//
+// A package imports another only on a lower level, and only by name and through the other's `exports` map. Levels
+// follow the imports, not the runtime: the hub serves the web UI's built files, so `web` sits below `hub`.
+//   0  protocol                        the contract: schemas, frames, keys; imports no other package
+//   1  terminal, claude, mcp, web,     adapters and the UI, each on the contract only
+//      fake-claude
+//   2  node, hub                       the two processes; they never import each other (same level), only talk
+//                                      through @fleet/protocol messages
+//   3  e2e                             the end-to-end suite, above everything it drives
+// Kinds: library (a contract), adapter (wraps one outside thing behind a port), app (a UI), process (a daemon with a
+// bin), test-double (a stand-in for an outside program), suite (tests only; it has no interface).
+
+export const PACKAGES = {
+  protocol: { level: 0, kind: 'library' },
+  terminal: { level: 1, kind: 'adapter' },
+  claude: { level: 1, kind: 'adapter' },
+  mcp: { level: 1, kind: 'adapter' },
+  web: { level: 1, kind: 'app' },
+  'fake-claude': { level: 1, kind: 'test-double' },
+  node: { level: 2, kind: 'process' },
+  hub: { level: 2, kind: 'process' },
+  e2e: { level: 3, kind: 'suite' },
+};
+
+/** The eight parts every component states in its README (FCA), as `## <part>` headings, in any order. */
+export const EIGHT_PARTS = ['Interface', 'Boundary', 'Ports', 'Domain', 'Inside', 'Verification', 'Observability', 'Documentation'];

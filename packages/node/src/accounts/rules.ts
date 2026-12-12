@@ -1,0 +1,43 @@
+// What an account's status is (RFC §4.6, P-3, P-5), as pure functions: after `claude auth status`, after a usage
+// reading (statusline, /usage probe), after a limit notice, and when its reset time has passed. An account is depleted
+// at 100 % until its reset, and comes back on a probe that shows headroom or when the reset passes.
+import type { AccountInfo, AccountStatus, Usage } from '@fleet/protocol';
+import { depletedUntil, isExhausted, mergeUsage } from '@fleet/claude';
+
+export type AccountEvent = { kind: 'account.depleted' | 'account.recovered'; data: Record<string, unknown> };
+
+/** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
+export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {
+  if (!loggedIn) return 'needs-login';
+  if (a.status === 'needs-login' || a.status === 'unknown') return isExhausted(a.usage) ? 'depleted' : 'ready';
+  return a.status;
+}
+
+/** A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. */
+export function afterUsage(a: AccountInfo, u: Usage, now = new Date()): { account: AccountInfo; event: AccountEvent | null } {
+  const usage = mergeUsage(a.usage, u);
+  let { status, depletedUntil: until, depletedReason } = a;
+  let event: AccountEvent | null = null;
+  if (isExhausted(usage)) {
+    if (status !== 'depleted') {
+      status = 'depleted';
+      until = depletedUntil(usage, now);
+      depletedReason = 'usage at 100%';
+      event = { kind: 'account.depleted', data: { reason: depletedReason, until } };
+    }
+  } else if (status === 'depleted' && u.source === 'probe') {
+    status = 'ready'; until = null; depletedReason = null;
+    event = { kind: 'account.recovered', data: { reason: 'probe shows headroom' } };
+  }
+  return { account: { ...a, usage, status, depletedUntil: until, depletedReason }, event };
+}
+
+/** A limit notice from a session on this account: depleted until the reset its usage names (or an hour). */
+export function afterLimit(a: AccountInfo, message: string, now = new Date()): AccountInfo {
+  return { ...a, status: 'depleted', depletedUntil: depletedUntil(a.usage, now), depletedReason: message };
+}
+
+/** A depleted account whose reset time has passed is ready again. */
+export function resetPassed(a: AccountInfo, now = Date.now()): boolean {
+  return a.status === 'depleted' && Boolean(a.depletedUntil) && Date.parse(a.depletedUntil!) <= now;
+}

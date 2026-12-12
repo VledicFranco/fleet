@@ -22,6 +22,11 @@ async function freePort(): Promise<number> {
 
 export interface NodeHandle { name: string; proc: ChildProcess | null; dataDir: string; root: string; log: string; env: Record<string, string> }
 
+/** How long the hub treats the owner as typing after their last input here (production: 10 s). */
+export const HUMAN_ACTIVE_MS = 1500;
+/** Waits until a supervisor may act again after the owner's last input (the hub answers 409 before that). */
+export const humanWindowPassed = () => sleep(HUMAN_ACTIVE_MS + 300);
+
 export class Fleet {
   readonly password = 'e2e-owner-password';
   readonly apiToken = 'e2e-api-token';
@@ -51,7 +56,7 @@ export class Fleet {
     const log = path.join(this.dir, 'hub.log');
     this.hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
       cwd: FLEET_ROOT,
-      env: { ...process.env, FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: '1500', ...this.hubEnv },
+      env: { ...process.env, FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS), ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
     for (let i = 0; i < 100; i++) {
@@ -75,6 +80,13 @@ export class Fleet {
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
       FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...(existing?.env ?? {}), ...extraEnv,
     };
+    // Fake mode: the nodes get a home of their own, so nothing a test does can reach the owner's real ~/.claude
+    // (a `~` in an adopted config dir resolves inside the temp dir). The live suite keeps the real home: it adopts
+    // the real login on purpose, and Claude Code keys that login on the real ~/.claude.
+    if (this.claudeBin === FAKE_CLAUDE) {
+      env.HOME = path.join(this.dir, 'home');
+      fs.mkdirSync(env.HOME, { recursive: true });
+    }
     return { env, dataDir, root };
   }
 

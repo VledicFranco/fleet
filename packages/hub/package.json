@@ -3,7 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "fleet-hub": "./bin/fleet-hub.mjs" },
-  "dependencies": { "@fleet/protocol": "*", "@fleet/web": "*", "ws": "^8.18.0" }
+  "description": "fleet-hub: the one server the owner's browser, every node and the supervisor talk to.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fleet-hub": "./bin/fleet-hub.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*",
+    "@fleet/web": "*",
+    "ws": "^8.18.0"
+  }
 }

@@ -1,0 +1,134 @@
+// The browsers (/ws) and the terminal relay. Every browser gets the fleet state, then deltas. A viewer attaching to a
+// session gets the node's snapshot, then exactly the frames after it (sequence splice, RFC §4.2); a viewer whose
+// socket backs up past 8 MiB is resynced instead of buffered forever. Browser input marks the owner as typing.
+import type { WebSocket } from 'ws';
+import type { BrowserToHub as BrowserToHubMsg, FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
+import { BrowserToHub, decodeTermFrame } from '@fleet/protocol';
+import { guardSocket } from './sockets.ts';
+
+interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> }
+interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment> }
+
+/** What the relay needs from the hub. */
+export interface RelayHost {
+  session(id: string): SessionInfo | undefined;
+  state(): FleetState;
+  rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>): Promise<RpcResults[M]>;
+  toNode(nodeId: string, m: HubToNode): boolean;
+  markHuman(sessionId: string): void;
+}
+
+export class TermRelay {
+  private readonly browsers = new Set<BrowserConn>();
+  private readonly viewers = new Map<string, Set<BrowserConn>>();
+
+  constructor(private readonly host: RelayHost, private readonly heartbeatMs: number) {}
+
+  broadcast(m: HubToBrowser): void {
+    const s = JSON.stringify(m);
+    for (const b of this.browsers) if (b.ws.readyState === 1) b.ws.send(s);
+  }
+
+  accept(ws: WebSocket): void {
+    guardSocket(ws, 'browser', this.heartbeatMs);
+    const b: BrowserConn = { ws, attached: new Map() };
+    this.browsers.add(b);
+    this.sendTo(b, { t: 'fleet', ...this.host.state() });
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      let m: BrowserToHubMsg;
+      try { const p = BrowserToHub.safeParse(JSON.parse(data.toString())); if (!p.success) return; m = p.data; } catch { return; }
+      const s = this.host.session(m.sessionId);
+      if (m.t === 'attach') void this.attach(b, m.sessionId);
+      else if (m.t === 'detach') this.detach(b, m.sessionId);
+      else if (m.t === 'input' && s) {
+        this.host.markHuman(s.id);
+        this.host.rpc(s.nodeId, 'session.input', { sessionId: s.id, data: m.data }).catch((e) => this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message }));
+      } else if (m.t === 'resize' && s) {
+        this.host.rpc(s.nodeId, 'session.resize', { sessionId: s.id, cols: Math.max(20, Math.min(500, m.cols)), rows: Math.max(5, Math.min(200, m.rows)) }).catch(() => undefined);
+      }
+    });
+    ws.on('close', () => {
+      for (const sid of [...b.attached.keys()]) this.detach(b, sid);
+      this.browsers.delete(b);
+    });
+  }
+
+  /** A node's link closed: viewers of its sessions see the error and wait for it to come back. */
+  nodeGone(nodeId: string): void {
+    for (const [sid, set] of this.viewers) {
+      if (this.host.session(sid)?.nodeId !== nodeId) continue;
+      for (const b of set) { b.attached.set(sid, { live: false, lastSeq: 0, buffer: [] }); this.sendTo(b, { t: 'term.error', sessionId: sid, message: 'node disconnected' }); }
+    }
+  }
+
+  /** A node sent its inventory: re-attach viewers that were watching these sessions before a reconnect. */
+  reattach(sessionIds: string[]): void {
+    for (const id of sessionIds) for (const b of this.viewers.get(id) ?? []) void this.startStream(b, id);
+  }
+
+  /** A binary terminal frame from a node: to every live viewer of its session, in order, once. */
+  frame(raw: Buffer): void {
+    const f = decodeTermFrame(raw);
+    if (!f) return;
+    for (const b of this.viewers.get(f.sessionId) ?? []) {
+      const att = b.attached.get(f.sessionId);
+      if (!att) continue;
+      if (!att.live) { att.buffer.push({ seq: f.seq, raw }); continue; }
+      if (f.seq <= att.lastSeq) continue;
+      att.lastSeq = f.seq;
+      if (b.ws.readyState === 1) {
+        // Slow viewer protection: if the socket is badly backed up, force a resync instead of queueing forever.
+        if (b.ws.bufferedAmount > 8 * 1024 * 1024) { void this.startStream(b, f.sessionId); continue; }
+        b.ws.send(raw, { binary: true });
+      }
+    }
+  }
+
+  /** Hub shutdown: browsers show "reconnecting". */
+  closeAll(): void {
+    for (const b of this.browsers) { try { b.ws.close(1001, 'hub shutting down'); } catch { /* gone */ } }
+  }
+
+  private sendTo(b: BrowserConn, m: HubToBrowser): void { if (b.ws.readyState === 1) b.ws.send(JSON.stringify(m)); }
+
+  private async attach(b: BrowserConn, sessionId: string): Promise<void> {
+    if (!this.host.session(sessionId)) { this.sendTo(b, { t: 'term.error', sessionId, message: 'no such session' }); return; }
+    let set = this.viewers.get(sessionId);
+    if (!set) { set = new Set(); this.viewers.set(sessionId, set); }
+    set.add(b);
+    await this.startStream(b, sessionId);
+  }
+
+  /** Subscribe the node, then splice: snapshot(seq=N) + buffered/live frames with seq > N. */
+  private async startStream(b: BrowserConn, sessionId: string): Promise<void> {
+    const s = this.host.session(sessionId);
+    if (!s) return;
+    const att: Attachment = { live: false, lastSeq: 0, buffer: [] };
+    b.attached.set(sessionId, att);
+    if (!this.host.toNode(s.nodeId, { t: 'term.sub', sessionId })) { this.sendTo(b, { t: 'term.error', sessionId, message: 'node offline' }); return; }
+    try {
+      const snap: TermSnapshot = await this.host.rpc(s.nodeId, 'session.snapshot', { sessionId });
+      if (b.attached.get(sessionId) !== att) return;
+      this.sendTo(b, { t: 'term.snapshot', ...snap });
+      att.lastSeq = snap.seq;
+      for (const f of att.buffer) if (f.seq > att.lastSeq) { b.ws.send(f.raw, { binary: true }); att.lastSeq = f.seq; }
+      att.buffer = [];
+      att.live = true;
+    } catch (e) {
+      this.sendTo(b, { t: 'term.error', sessionId, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  private detach(b: BrowserConn, sessionId: string): void {
+    b.attached.delete(sessionId);
+    const set = this.viewers.get(sessionId);
+    if (!set) return;
+    set.delete(b);
+    if (set.size === 0) {
+      this.viewers.delete(sessionId);
+      const s = this.host.session(sessionId);
+      if (s) this.host.toNode(s.nodeId, { t: 'term.unsub', sessionId });
+    }
+  }
+}

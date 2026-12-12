@@ -1,0 +1,7 @@
+{
+  "_readme": "Recorded debt of the gates (tools/gates/run-gates.mjs). Each entry carries its reason and its fix, and is deleted when fixed; a stale entry fails its gate. Adding an entry without a reason is relaxing the gate (CLAUDE.md, Law 1). This list only shrinks.",
+  "G-FCA": {},
+  "G-FILE-SIZE": {},
+  "G-FILE-SIZE-MAX": {},
+  "G-PRIVATE-DATA": {}
+}

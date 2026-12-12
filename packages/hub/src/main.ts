@@ -1,11 +1,12 @@
-// fleet-hub entry: configuration from environment (see docs/spec.md).
+// fleet-hub's entry: configuration from the environment (docs/spec.md «Configuration»), the store, auth, the Hub
+// and its server wired together, and a clean shutdown on SIGINT, SIGTERM, SIGHUP or a fatal error.
 import os from 'node:os';
 import path from 'node:path';
 import { webDistDir } from '@fleet/web';
-import { loadSecrets, Auth } from './auth.ts';
-import { Db } from './db.ts';
-import { Hub } from './hub.ts';
-import { createServer } from './server.ts';
+import { loadSecrets, Auth } from './auth/index.ts';
+import { Db } from './store/index.ts';
+import { Hub } from './fleet/index.ts';
+import { createServer } from './api/index.ts';
 
 const env = process.env;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);

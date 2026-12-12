@@ -1,0 +1,50 @@
+# @fleet/fake-claude
+
+A scripted stand-in for the Claude Code CLI, so Fleet's tests run real hubs and nodes without spending a token or
+touching a real login. It shows the same screens as real Claude Code 2.1.341, fires the same hooks, runs the
+statusline, draws `/usage`, hits limits and writes transcripts (`docs/spec.md` «Screens fake-claude must reproduce»).
+Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports no other Fleet package and has no
+dependencies at run time.
+
+## Interface
+- The program `bin/fake-claude.mjs` (also the `fake-claude` bin): the same flags Fleet passes to `claude`
+  (`--session-id`, `--resume`, `-n`, `--model`, `--permission-mode`, `--settings`, `--mcp-config`,
+  `--append-system-prompt`), and `--version` and `auth status`.
+- `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
+- Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
+  `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage.
+
+## Boundary
+It plays Claude Code inside one `CLAUDE_CONFIG_DIR` (or `~/.fake-claude`), writing only fake files there
+(`.fake-credentials.json`, `.fake-trusted.json`, `.fake-usage.json`, transcripts) and in its working directory when a
+turn creates a file. It never talks to a model.
+
+## Ports
+Its terminal (stdin in raw mode, stdout), its environment, the hook and statusline commands its `--settings` name,
+and the files of its config folder.
+
+## Domain
+The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
+permission dialog for "create file …", answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
+notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies).
+
+## Inside
+`bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
+`config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
+trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks and statusline), `flows.mjs`
+(onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
+leftover-process switches) and `main.mjs` (start-up).
+
+## Verification
+`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`): drives it through a real PTY and a headless xterm
+exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume and hooks. The
+whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two
+honest.
+
+## Observability
+`FAKE_CLAUDE_LOG=<file>` writes every key, hook and exit with a timestamp.
+
+## Documentation
+[`docs/spec.md`](../../docs/spec.md) «fake-claude test switches» and «Screens fake-claude must reproduce». When real
+Claude Code shows a new screen: copy it verbatim into a classifier fixture in `packages/claude`, then draw it in
+`render.mjs` and reach it from `flows.mjs` or `input.mjs`, with a test here (`.claude/rules/claude-tui.md`).

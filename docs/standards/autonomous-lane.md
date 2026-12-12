@@ -1,0 +1,63 @@
+# The autonomous lane: what an agent may push to main without asking, and how
+
+Decided in [ADR-003](../decisions/ADR-003-the-autonomous-lane.md). The procedure is `/auto-ship`; the classifier is
+`tools/ops/autonomy.mjs`. CLAUDE.md's ⛔ list still holds for everything this page does not name.
+
+## 1. The idea
+A change a script classifies as *standard* (it touches no rule, no check, no dependency and none of the code or tests
+that hold the scope rules), that a reviewer who did not write it found clean, and whose tree local CI passed, may be
+pushed to `main` and validated **without asking the owner**. Everything else goes to the owner as before. «Confident»
+here is never how sure an agent feels: it is this list of facts, each read by a command.
+
+## 2. Eligibility: `node tools/ops/autonomy.mjs`
+Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`; otherwise it prints each reason.
+- **The switch:** the repository variable `AGENT_AUTONOMY` reads exactly `on`. Unset or unreadable: closed. It ships
+  **off**; only the owner turns it on (`gh variable set AGENT_AUTONOMY --body on`), in their own turn.
+- **A fast-forward:** `HEAD` contains `origin/main`. The lane never force-pushes.
+- **Names the owner's disk could fold:** a path outside plain ASCII, another spelling of a held test or the RFC, or any
+  path or folder with two spellings that differ only in case in the change's tree, goes to the owner (APFS folds case,
+  and more: whichever spelling git writes last would win there, unseen by review and CI).
+- **No path the lane must not change** (matched whatever the case): `CLAUDE.md` (any), `.claude/`, `.github/`,
+  `.gitattributes`, `.gitmodules` (and any submodule), `tools/`, `scripts/`, `docs/standards/`, `docs/decisions/`,
+  `docs/spikes/`; the RFC above its task list (every line up to the `## 9.` heading must stay the same); any
+  `package.json`, the lockfile, `.npmrc`; the hub's `auth/`, all of `api/` (which routes are owner-only, arbitration
+  and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's
+  and the MCP server's `main.ts` (bind address, data dir, roots, which tools the supervisor gets); `@fleet/mcp`'s
+  `tools.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
+  `proctree.ts` (which processes Fleet may signal); the e2e harness, its Playwright config and the live suite.
+- **Held tests:** the tests that hold the rules (`hygiene`, `platform` and `supervisor` e2e specs, the auth, rules,
+  routes, launch and classifier unit tests) may gain a new sibling, never change; no test file is deleted.
+- **Readable:** git is read with `-z`, unquoted, uncoloured, without replace refs, external diff, textconv or hidden
+  submodules; a binary change (one no diff can count) goes to the owner.
+- **Also owner-only:** the doors that re-export the code above (`claude`'s and `terminal`'s `src/index.ts`, the node's
+  `accounts/index.ts`), the e2e browser helpers (`src/ui.ts`) and the root `tsconfig.json`.
+- **In the lane, but the reviewer checks them as rules:** the node's `daemon/daemon.ts` (the supervisor's
+  `allowedTools` and MCP config, which carries the API token), fake-claude (the switches the hygiene suite relies on),
+  `@fleet/mcp`'s `client.ts` and the node's `session/managed-session.ts` (it writes that MCP config and passes
+  `allowedTools` to claude). The classifier names them in `attention` lines, which go into the review brief.
+- **Size:** at most 800 lines added and removed.
+- **Local CI:** `bash tools/ci-local.sh --status` is green for `HEAD`.
+
+## 3. The protocol (`/auto-ship`), its evidence in the commit body
+1. **Mandate:** the owner asked for this work in their own words (their turn, an issue they wrote, a §9 task they
+   named). Quote it.
+2. **Classifier:** exit 0; its output goes in the commit body.
+3. **Independent review** by a fresh subagent that did not write the change (`/auto-review`): nothing critical, high or
+   medium open.
+4. **Local CI** green for the final tree (a review fix means a new run).
+5. **Push:** `git push origin HEAD:main`, never forced. The pre-push hook checks the gates and the verdict again.
+6. **Validate:** `/auto-verify` (GitHub's CI on the pushed commit green, nothing unexpected on `main`).
+7. **On red:** `git revert` the pushed commits, run local CI on the revert, push it (the revert only puts back what was
+   on `main`), switch the lane off (`gh variable set AGENT_AUTONOMY --body off`) and tell the owner what happened. The
+   forward fix is the owner's.
+
+## 4. What never goes through the lane
+Everything CLAUDE.md's ⛔ list names: touching the owner's live Fleet or `~/.claude`, spending tokens (`e2e:live`),
+publishing to npm, GitHub settings, secrets and tags, history rewrites, and turning the switch on.
+
+## 5. How it widens
+After 20 lane pushes the owner may widen one rule, citing how they fared (reverted or fixed within 7 days, against the
+owner's own pushes over the same weeks). A rule is narrowed at once, by anyone, when a lane push is reverted because of
+it.
+
+**Wrong if:** a lane push touched a path §2 refuses, or lane pushes are reverted more often than the owner's own.

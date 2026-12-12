@@ -1,3 +1,5 @@
+// Playwright settings for the e2e suite: one worker (each spec boots its own hub and nodes), Chromium, traces kept
+// on failure, and the live suite (real claude, spends tokens) only with FLEET_LIVE=1.
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({

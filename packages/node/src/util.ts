@@ -1,3 +1,5 @@
+// Small helpers the whole node shares (a leaf: it imports no other part of the node): sleep, ISO time, random ids and
+// secrets, atomic JSON writes, predicate waiters, and the path containment check for workdir roots.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

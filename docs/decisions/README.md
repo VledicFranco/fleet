@@ -1,0 +1,17 @@
+# Decisions (ADRs)
+
+A decision someone could question six months from now ("why is it like this?") gets an ADR here: one file, one
+decision, numbered in order (`ADR-NNN-what-was-decided.md`, the next free number is printed at session start). The
+RFC's own decisions (D-1 … D-8, the P-rules) stay in `docs/rfcs/001-fleet.md` §6 and §8; ADRs record what came after.
+
+**Format** ([`_template.md`](_template.md)): Status (Proposed or Accepted, with who accepted it, when, and their words),
+Date, Decided by, Context (facts, each checkable), Decision (numbered), Alternatives rejected, Consequences, and a
+**Wrong if:** line anyone can check. A `Proposed` ADR binds nothing (CLAUDE.md, Law 5). An accepted one is amended by a
+new ADR that names it, never edited to say something else.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [ADR-001](ADR-001-fractal-component-architecture-enforced-by-a-gate.md) | Fractal component architecture is the repository's standard, enforced by `G-FCA` and `G-PACKAGE-SHAPE` | Accepted 2026-12-11 |
+| [ADR-002](ADR-002-local-ci-before-main.md) | Every commit is verified on the owner's machine (`tools/ci-local.sh`) before it reaches main | Accepted 2026-12-11 |
+| [ADR-003](ADR-003-the-autonomous-lane.md) | The autonomous lane: a standard change an agent may push to main without asking | Accepted 2026-12-11, switch off |
+| [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) | Agent tooling: one home per rule, hooks that never prompt, `/auto-*` skills, agents that cannot spawn agents | Accepted 2026-12-11 |

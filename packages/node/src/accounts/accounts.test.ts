@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AccountInfo, Usage } from '@fleet/protocol';
+import { afterLimit, afterUsage, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
+
+const acc = (over: Partial<AccountInfo> = {}) => ({ id: 'a', nodeId: 'n', name: 'main', configDir: '/c', status: 'ready', usage: null, ...over }) as AccountInfo;
+const usage = (weekPct: number, source: Usage['source'] = 'statusline'): Usage => ({ weekPct, sessionPct: 1, observedAt: '2026-01-01T00:00:00Z', source, weekResetsAt: '2026-01-05T00:00:00Z' });
+
+test('auth status: logged out needs login; a new login is ready unless its usage is spent', () => {
+  assert.equal(statusAfterAuth(acc(), false), 'needs-login');
+  assert.equal(statusAfterAuth(acc({ status: 'needs-login' }), true), 'ready');
+  assert.equal(statusAfterAuth(acc({ status: 'unknown', usage: usage(100) }), true), 'depleted');
+  assert.equal(statusAfterAuth(acc({ status: 'depleted' }), true), 'depleted', 'a login does not undo a depletion');
+});
+
+test('usage: 100 % depletes once; only a probe with headroom recovers', () => {
+  const spent = afterUsage(acc(), usage(100));
+  assert.equal(spent.account.status, 'depleted');
+  assert.equal(spent.event?.kind, 'account.depleted');
+  assert.equal(afterUsage(spent.account, usage(100)).event, null, 'no second depletion event');
+  assert.equal(afterUsage(spent.account, usage(40)).account.status, 'depleted', 'a statusline reading does not recover it');
+  const back = afterUsage(spent.account, usage(40, 'probe'));
+  assert.deepEqual([back.account.status, back.event?.kind, back.account.depletedUntil], ['ready', 'account.recovered', null]);
+});
+
+test('a limit notice depletes until the reset; the reset passing recovers it', () => {
+  const now = new Date('2026-01-01T00:00:00Z');
+  const a = afterLimit(acc({ usage: usage(90) }), 'weekly limit', now);
+  assert.deepEqual([a.status, a.depletedReason], ['depleted', 'weekly limit']);
+  assert.equal(resetPassed(a, Date.parse(a.depletedUntil!) - 1), false);
+  assert.equal(resetPassed(a, Date.parse(a.depletedUntil!)), true);
+  assert.equal(resetPassed(acc(), Date.now()), false);
+});
+
+test('account dirs: a new one is private and seeded from the template; an adopted one is used as it is', () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-accounts-')));
+  try {
+    const tpl = path.join(tmp, 'tpl');
+    fs.mkdirSync(path.join(tpl, 'skills'), { recursive: true });
+    fs.writeFileSync(path.join(tpl, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'echo hi' } }));
+    const dir = prepareAccountDir({ dataDir: tmp, id: 'acc_1', template: tpl, existing: [] });
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assert.ok(fs.existsSync(path.join(dir, 'skills')));
+    assert.equal(statuslineCommandOf(dir), 'echo hi');
+    const own = path.join(tmp, 'own');
+    fs.mkdirSync(own);
+    assert.equal(prepareAccountDir({ dataDir: tmp, id: 'acc_2', adoptConfigDir: own, template: tpl, existing: [] }), own);
+    assert.ok(!fs.existsSync(path.join(own, 'settings.json')), 'an adopted dir is never seeded');
+    assert.throws(() => prepareAccountDir({ dataDir: tmp, id: 'acc_3', adoptConfigDir: own, existing: [acc({ configDir: own })] }), /already an account/);
+    assert.throws(() => prepareAccountDir({ dataDir: tmp, id: 'acc_4', adoptConfigDir: path.join(tmp, 'nope'), existing: [] }), /not found/);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

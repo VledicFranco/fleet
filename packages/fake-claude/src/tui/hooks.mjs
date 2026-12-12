@@ -1,0 +1,60 @@
+// What a real claude sends out: hooks (HTTP or command, as the generated --settings ask) and the statusline JSON,
+// including rate_limits once a turn has run. This is how the node learns the session's state and usage.
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { settings, sessionId, transcriptPath, cwd, opts, VERSION, modelId, modelDisplay, log } from './config.mjs';
+import { S, readUsage } from './state.mjs';
+import { render } from './render.mjs';
+
+function runCommand(command, input, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let out = '';
+    let done = false;
+    const finish = (code) => { if (done) return; done = true; clearTimeout(t); resolve({ code, out }); };
+    let child;
+    try { child = spawn('sh', ['-c', command], { stdio: ['pipe', 'pipe', 'ignore'], cwd }); } catch { return resolve({ code: -1, out: '' }); }
+    const t = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(-1); }, timeoutMs);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', () => finish(-1));
+    child.on('close', (code) => finish(code));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
+async function fireHook(event, extra = {}) {
+  const groups = settings.hooks?.[event];
+  if (!Array.isArray(groups)) return;
+  const payload = { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: event, permission_mode: S.mode, ...extra };
+  const body = JSON.stringify(payload);
+  for (const g of groups) {
+    for (const h of g?.hooks ?? []) {
+      try {
+        if (h.type === 'http' && h.url) {
+          await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(5000) }).then((r) => r.text()).catch(() => {});
+        } else if (h.type === 'command' && h.command) {
+          await runCommand(h.command, body);
+        }
+      } catch (e) { log('hook error', event, String(e)); }
+    }
+  }
+  log('hook', event);
+}
+
+async function runStatusline() {
+  const cmd = settings.statusLine?.command;
+  if (!cmd) return;
+  const u = readUsage();
+  const now = Math.floor(Date.now() / 1000);
+  const input = {
+    session_id: sessionId, transcript_path: transcriptPath, cwd, session_name: opts.name, version: VERSION,
+    model: { id: modelId, display_name: modelDisplay }, cost: { total_cost_usd: Number((S.turns * 0.0012).toFixed(6)) },
+    context_window: { used_percentage: Math.min(100, S.turns * 2) },
+  };
+  if (S.turns > 0) input.rate_limits = { five_hour: { used_percentage: u.sessionPct, resets_at: now + 3 * 3600 }, seven_day: { used_percentage: u.weekPct, resets_at: now + 5 * 86400 } };
+  const { out } = await runCommand(cmd, JSON.stringify(input));
+  S.statusText = out.split('\n')[0] ?? '';
+  render();
+}
+
+export { fireHook, runStatusline };

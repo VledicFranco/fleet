@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(**/.env)",
+      "Read(./.env.*)",
+      "Read(**/.env.*)",
+      "Read(~/.fleet/**/secrets.json)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.claude/**/.credentials.json)",
+      "Bash(pkill:*)",
+      "Bash(killall:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/session-start.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/stop-gates.mjs\"",
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
+}

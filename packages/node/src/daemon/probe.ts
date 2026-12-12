@@ -1,0 +1,29 @@
+// The /usage probe's reading (RFC §4.6, S-11), in a hidden session on the account: wait for the prompt, type /usage,
+// accept the panel only once it is fully drawn (footer visible) and the same on two polls in a row, then close it with
+// Esc. Reads the screen only; no tokens are spent.
+import { classifyScreen, parseUsagePanel, type ParsedUsage } from '@fleet/claude';
+import { KEYS } from '@fleet/protocol';
+import type { ManagedSession } from '../session/index.ts';
+import { sleep } from '../util.ts';
+
+export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
+  const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited', 45_000);
+  if (!ready || s.info.state !== 'idle') throw new Error(`probe could not reach the prompt (state ${s.info.state}${s.info.gate ? `/${s.info.gate}` : ''})`);
+  await sleep(300);
+  s.write('/usage');
+  await sleep(400);
+  s.write(KEYS.enter);
+  let parsed: ParsedUsage | null = null;
+  let prev = '';
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const text = await s.screen();
+    const cur = classifyScreen(text).usagePanel ? parseUsagePanel(text) : null;
+    const key = cur ? JSON.stringify(cur) : '';
+    if (cur && key === prev) { parsed = cur; break; }
+    prev = key;
+  }
+  if (!parsed) throw new Error('usage panel did not render');
+  s.write(KEYS.esc);
+  return parsed;
+}

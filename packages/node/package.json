@@ -3,7 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "fleet-node": "./bin/fleet-node.mjs" },
-  "dependencies": { "@fleet/protocol": "*", "@fleet/terminal": "*", "@fleet/claude": "*", "@fleet/mcp": "*", "ws": "^8.18.0" }
+  "description": "fleet-node: runs Claude Code sessions in PTYs on this computer, under the owner's accounts, for the hub.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fleet-node": "./bin/fleet-node.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*",
+    "@fleet/terminal": "*",
+    "@fleet/claude": "*",
+    "@fleet/mcp": "*",
+    "ws": "^8.18.0"
+  }
 }

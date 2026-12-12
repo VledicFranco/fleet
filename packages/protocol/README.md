@@ -1,0 +1,45 @@
+# @fleet/protocol
+
+The contract between Fleet's processes: what the node, the hub, the browser and the supervisor's MCP server send
+each other. Level 0 of the architecture ([`architecture.md`](../../docs/standards/architecture.md)): it imports no
+other package, and every other package builds on it. [`docs/spec.md`](../../docs/spec.md) describes it in prose;
+when the two disagree, this package wins.
+
+## Interface
+- `@fleet/protocol` (`src/index.ts`):
+  - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`,
+    `WorkdirItem`, the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
+    `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
+  - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
+    RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
+  - the frame codec and keys below.
+- `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
+  `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
+  `bracketedPaste` and `chunkInput`.
+
+## Boundary
+Plain data only: everything here is JSON-serializable or a byte layout. No I/O, no timers, no Node or DOM API, so the
+same code runs in the node, the hub and the browser.
+
+## Ports
+None. A schema validates what a caller hands it; where the bytes come from is the caller's business.
+
+## Domain
+The vocabulary of the whole system: session states and their meaning, account status, roles, grants, the RPC methods
+a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`).
+
+## Inside
+Four files, one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `frames.ts` (the binary
+terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
+
+## Verification
+`npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), and the browser door
+staying zod-free (`browser.test.ts`). Every message is exercised end to end by `packages/e2e`.
+
+## Observability
+Nothing to observe: no state and no I/O. Messages that fail their schema are dropped by the receiver, which logs it.
+
+## Documentation
+[`docs/spec.md`](../../docs/spec.md) (messages, routes, close codes) and RFC 001 §4.2. To change the contract: edit the
+schema here, update `docs/spec.md` in the same commit, run `/auto-boundary protocol` first, and bump
+`PROTOCOL_VERSION` when an old node could no longer talk to a new hub.

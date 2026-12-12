@@ -440,17 +440,21 @@ policy question.
 
 | Layer | Package | Contents |
 |---|---|---|
-| L0 | `@fleet/protocol` | Zod schemas and types for node↔hub↔browser, plus binary frame codec |
-| L2 | `@fleet/terminal` | PTY port (node-pty adapter), headless mirror, snapshot and sequence splice, key encoder, screen text |
-| L2 | `@fleet/claude` | Claude Code adapter: argument builder, `--settings` generator (HTTP hooks, statusline chain), account directories and templates, state machine, gate classifier with versioned fixtures |
-| L3 | `@fleet/node` | Daemon: accounts, sessions, hook receiver, hub link, local API, durability |
-| L3 | `@fleet/hub` | Registry, relay, SQLite store, auth, policy, audit |
-| L3 | `@fleet/mcp` | `fleet_*` tools for the supervisor |
-| L4 | `@fleet/web` | React and xterm.js UI |
-| CLI | `fleetctl` | Status, nodes, accounts, sessions, attach |
+| L0 | `@fleet/protocol` | Zod schemas and types for node↔hub↔browser, plus binary frame codec; `@fleet/protocol/browser` is its zod-free door |
+| L1 | `@fleet/terminal` | PTY port (node-pty adapter), headless mirror, snapshot and sequence splice, screen text, process-tree cleanup |
+| L1 | `@fleet/claude` | Claude Code adapter: argument builder, `--settings` generator (HTTP hooks, statusline chain), gate classifier with versioned fixtures, usage, transcripts |
+| L1 | `@fleet/mcp` | `fleet_*` tools for the supervisor |
+| L1 | `@fleet/web` | React and xterm.js UI (the hub serves its built files) |
+| L1 | `@fleet/fake-claude` | Scripted stand-in for the Claude Code TUI |
+| L2 | `@fleet/node` | Daemon: accounts, sessions, hook receiver, hub link, local API, durability |
+| L2 | `@fleet/hub` | Registry, relay, SQLite store, auth, policy, audit |
+| L3 | `@fleet/e2e` | End-to-end suites over real hub and node processes |
+| CLI | `fleetctl` | Status, nodes, accounts, sessions, attach (not built) |
 
-The `@fleet/*` scope was confirmed by D-4. FCA conventions carry over: ports for external
-dependencies, co-located tests, and layer rules.
+The `@fleet/*` scope was confirmed by D-4. Levels follow the imports, not the runtime: a package imports only lower
+levels, through the other's `exports`, and node and hub never import each other. FCA is the repository's standard
+(ADR-001, `docs/standards/architecture.md`), enforced by the gate `G-FCA`: ports for external dependencies, co-located
+tests, a door per component, and these layer rules.
 
 ## 8. Decisions needed
 
@@ -474,7 +478,7 @@ dependencies, co-located tests, and layer rules.
 The repository root is an npm workspace with nine packages: protocol, terminal, claude, node, hub, web, mcp, fake-claude and e2e. The contract between them is in `docs/spec.md`; how to run it is in `README.md`.
 
 Checks:
-- 38 unit tests and the typecheck pass.
+- 62 unit tests, the typecheck and the six gates (`npm run gates`: G-FCA and the rest) pass.
 - The Playwright suite runs a real hub and two nodes against fake-claude: 45 tests, about 3 minutes, all pass. It covers:
   - auth and its boundaries;
   - account login through the browser terminal;
@@ -583,4 +587,5 @@ Phase 1 (repository repivot) was done on 2026-12-10 in a single commit. The old 
 - [ ] **O-4** Observability: hub metrics, per-node health, and latency for each session's relay.
 - [ ] **O-5** Docs: architecture (`docs/arch/` one file per concern), operator guide (install node, enroll, add account, log in), and security guide. *Partial: there is a `README.md` operator quick start; the arch and security guides are not written.*
 - [x] **O-6** Policy scope decided (D-2): single user with own accounts, rules P-1 to P-5. Re-open only if the single-user scope ever changes.
+- [x] **O-8** Engineering system for autonomous agent work: fractal component architecture as the standard, enforced by gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-FILE-SIZE`, `G-PRIVATE-DATA`, `G-DOCS-SYNC`, `G-AGENT-TOOLING`); local CI before main (`tools/ci-local.sh`, pre-push hook); agent hooks, `/auto-*` skills, agents and the autonomous lane (ADR-001 to ADR-004). *Done 2026-12-11: every package has its door and README; node, hub, web and fake-claude were split into components; the pure rules came out with tests (unit tests 38 → 62). The lane ships switched off.*
 - [x] **O-7** Process hygiene and failure handling: a session that is stopped or exits takes everything it started with it (process group and descendants, SIGTERM then SIGKILL). A crashed node strands nothing (`procs.json`, leftover claude reaped before resume). One daemon per data dir (`node.lock`). Heartbeats on every socket. Graceful and forced shutdown for hub and node. Start failures are reported per session. A kill wins over a concurrent handoff. *Done 2026-12-10; `packages/e2e/tests/hygiene.spec.ts` (15 tests) and `packages/terminal/src/proctree.test.ts`. Limit: a process that leaves claude's process group in the instant between the last look and claude's death is not seen.*

@@ -3,6 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "fake-claude": "./bin/fake-claude.mjs" }
+  "description": "A scripted stand-in for the Claude Code TUI: same screens, hooks, statusline, /usage and limits.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fake-claude": "./bin/fake-claude.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@xterm/headless": "^6.0.0",
+    "node-pty": "1.1.0"
+  }
 }

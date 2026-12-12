@@ -65,7 +65,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             with the most headroom; 409 if there is none.
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
-POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session)
+POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
 POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean} | 202 {suggestion} (supervisor without the drive grant)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
@@ -91,7 +91,7 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
 ### Arbitration (RFC §4.2)
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
-- Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer` and `kill` return 403.
+- Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
 - Supervisors cannot touch `login` or `probe` sessions.
 
 ## Browser WebSocket `/ws`

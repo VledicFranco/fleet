@@ -296,3 +296,15 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
     assert.equal((await waitHook('mcp', 'Stop'))[0].body.last_assistant_message, '[interrupted]');
   } finally { await s.kill(); }
 });
+
+test('non-interactive commands answer even from a working directory that no longer exists', () => {
+  const gone = tmp('fc-gone-');
+  const run = (args: string) => spawnSync('sh', ['-c', `cd "${gone}" && rmdir "${gone}" 2>/dev/null; "${process.execPath}" "${fakeClaudeBin}" ${args}`], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: tmp('fc-cfg-') } });
+  const v = run('--version');
+  assert.equal(v.status, 0, v.stderr);
+  assert.match(v.stdout, /^2\.1\.999 \(Claude Code\)/);
+  fs.mkdirSync(gone);
+  const st = run('auth status');
+  assert.equal(st.status, 1, st.stderr);
+  assert.equal(JSON.parse(st.stdout).loggedIn, false);
+});

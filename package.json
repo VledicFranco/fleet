@@ -16,6 +16,10 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"packages/*/src/**/*.test.ts\"",
+    "test:tools": "node tools/gates/run-gates.mjs --selftest && node --test \"tools/**/*.test.mjs\"",
+    "gates": "node tools/gates/run-gates.mjs",
+    "verify": "npm run typecheck && npm test && npm run test:tools && npm run gates",
+    "ci": "bash tools/ci-local.sh",
     "build:web": "npm --workspace @fleet/web run build",
     "hub": "tsx packages/hub/src/main.ts",
     "node": "tsx packages/node/src/main.ts",

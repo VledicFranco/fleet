@@ -1,0 +1,51 @@
+# @fleet/node
+
+`fleet-node`: the daemon on each of the owner's computers. It holds that computer's Claude Code accounts (each its own
+`CLAUDE_CONFIG_DIR`, logged in by the owner with Claude Code's own `/login`), runs every session as the official
+`claude` binary in a PTY, follows each one's state through hooks and the screen, dials out to the hub and does what
+the hub asks. Level 2 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`,
+`@fleet/terminal`, `@fleet/claude` and `@fleet/mcp` (whose `main` it starts for a supervisor), never `@fleet/hub`.
+
+## Interface
+- The process: `bin/fleet-node.mjs` → `src/main.ts`, configured by `FLEET_HUB_URL`, `FLEET_NODE_TOKEN`,
+  `FLEET_NODE_NAME`, `FLEET_NODE_DATA`, `FLEET_ROOTS` and the rest of [`docs/spec.md`](../../docs/spec.md)
+  «Configuration». Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up.
+- `@fleet/node` (`src/index.ts`), for tests and tooling: `Daemon`, `ManagedSession`, the session state machine
+  (`hookOutcome`, `screenOutcome`), the account rules (`statusAfterAuth`, `afterUsage`, `afterLimit`, `resetPassed`)
+  and the workdir listing (`listWorkdirItems`, `listWorkdirs`, `resolveCwd`).
+
+## Boundary
+P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environment stripped of
+`ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (by `@fleet/claude`); login state comes from `claude auth status`,
+usage from the statusline and `/usage`; no credential is read. Sessions run only inside `FLEET_ROOTS`. Its own data
+lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`).
+
+## Ports
+`PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests), the
+hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+
+## Domain
+The session state machine (`session/signals.ts`: hooks and screens to states), an account's status
+(`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
+everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
+
+## Inside
+Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
+`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
+reading; `reaper.ts` leftover processes; `rpc.ts` the hub's calls) ← `main.ts`.
+
+## Verification
+`npm --workspace @fleet/node test`: the state machine (`session/signals.test.ts`), account rules and folders
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
+fake-claude: sessions, rotation, durability across node, hub and crash restarts, and hygiene (`hygiene.spec.ts`).
+
+## Observability
+Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks,
+handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`). The process logs to stderr with
+a `[fleet-node]` prefix.
+
+## Documentation
+[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle» and RFC 001 §4.1, §4.6, O-7.
+A new RPC: its schema in `@fleet/protocol`, its line in the spec, its case in `daemon/rpc.ts`, and a test. A new
+state rule goes in `session/signals.ts` with a unit test; a new Claude Code screen starts in `@fleet/claude`.

@@ -1,0 +1,230 @@
+// "New session" dialog. Everything has a working default, so the shortest path is: open, pick a repo,
+// Start. The repo picker lists the folders on that computer (recently used first, then git repos by
+// last activity); it also accepts a typed path.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
+import { errorText, get, post, recentCwds, rememberCwd, ui, useLocal } from '../data/index.ts';
+import { baseName, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom } from '../kit/index.ts';
+
+export const MODELS: Array<{ value: string; label: string; hint: string }> = [
+  { value: '', label: 'Default', hint: 'Whatever the account uses by default' },
+  { value: 'fable', label: 'Fable', hint: 'Most capable' },
+  { value: 'opus', label: 'Opus', hint: 'Deep work' },
+  { value: 'sonnet', label: 'Sonnet', hint: 'Balanced' },
+  { value: 'haiku', label: 'Haiku', hint: 'Fast and light on usage' },
+];
+export const MODES: Array<{ value: string; label: string }> = [
+  { value: 'default', label: 'Ask before edits and commands' },
+  { value: 'acceptEdits', label: 'Accept file edits, ask for commands' },
+  { value: 'plan', label: 'Plan only (no changes)' },
+  { value: 'auto', label: 'Auto (Claude decides what is safe)' },
+  { value: 'dontAsk', label: 'Never ask (deny what is not pre-approved)' },
+];
+
+interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
+
+export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string }) {
+  const [savedNode, saveNode] = useLocal('ns.node', '');
+  const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
+  const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? ''));
+  const setNodeId = (id: string) => { setNodeIdRaw(id); saveNode(id); };
+  const node = nodes.find((n) => n.id === nodeId);
+
+  const [accountId, setAccountId] = useState('');
+  const [cwd, setCwd] = useState('');
+  const [typed, setTyped] = useState(false);
+  const [items, setItems] = useState<WorkdirItem[]>([]);
+  const [listOpen, setListOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const [name, setName] = useState('');
+  const [model, setModel] = useLocal('ns.model', '');
+  const [customModel, setCustomModel] = useState('');
+  const [mode, setMode] = useLocal('ns.mode', 'default');
+  const [autoRotate, setAutoRotate] = useLocal('ns.autoRotate', true);
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const cwdRef = useRef<HTMLInputElement>(null);
+  const isCustom = model === 'custom' || (model !== '' && !MODELS.some((m) => m.value === model));
+
+  // Default folder: the last one used on this computer, else its first root (e.g. ~/Repositories).
+  useEffect(() => {
+    setAccountId('');
+    setTyped(false);
+    setCwd(recentCwds(nodeId)[0] ?? node?.roots[0] ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId]);
+  useEffect(() => { cwdRef.current?.select(); }, []);
+
+  useEffect(() => {
+    if (!nodeId) return;
+    let cancelled = false;
+    const q = typed ? cwd.trim() : '';
+    const t = setTimeout(() => {
+      get<{ items?: WorkdirItem[]; dirs: string[] }>(`/api/workdirs?nodeId=${encodeURIComponent(nodeId)}&q=${encodeURIComponent(q)}`)
+        .then((r) => { if (!cancelled) setItems(r.items ?? r.dirs.map((p) => ({ path: p, name: baseName(p), git: false, root: false, parent: '', mtime: 0 }))); })
+        .catch(() => { if (!cancelled) setItems([]); });
+    }, typed ? 140 : 0);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [nodeId, cwd, typed]);
+
+  const options = useMemo<Option[]>(() => {
+    // Next to the name: where it sits under the root (`apps/`), or the root's own path. Never the whole path again.
+    const toOpt = (d: WorkdirItem, tag?: Option['tag']): Option => ({ path: d.path, name: d.name, sub: d.root ? shortPath(d.path) : d.parent ? `in ${d.parent}/` : '', git: d.git, tag: tag ?? (d.root ? 'root' : undefined), mtime: d.mtime });
+    if (typed && cwd.trim()) return items.slice(0, 60).map((d) => toOpt(d));
+    const byPath = new Map(items.map((d) => [d.path, d]));
+    const recents = recentCwds(nodeId).map((p) => { const d = byPath.get(p); return d ? toOpt(d, 'recent') : { path: p, name: baseName(p), sub: shortPath(p), git: false, tag: 'recent' as const }; });
+    const seen = new Set(recents.map((r) => r.path));
+    const roots = items.filter((d) => d.root && !seen.has(d.path)).map((d) => toOpt(d, 'root'));
+    const rest = items.filter((d) => !d.root && !seen.has(d.path)).slice(0, 80).map((d) => toOpt(d));
+    return [...recents, ...roots, ...rest];
+  }, [items, typed, cwd, nodeId]);
+  useEffect(() => { setHi(typed && options.length ? 0 : -1); }, [options, typed]);
+
+  const pick = (o: Option) => { setCwd(o.path); setTyped(false); setListOpen(false); };
+  const onCwdKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setListOpen(true); setHi((i) => Math.min(options.length - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Enter' && listOpen && hi >= 0 && options[hi]) { e.preventDefault(); pick(options[hi]); }
+    else if (e.key === 'Escape' && listOpen) { e.preventDefault(); setListOpen(false); }
+  };
+
+  const ready = accounts.filter((a) => a.nodeId === nodeId && a.status === 'ready');
+  const derivedName = useMemo(() => {
+    const base = baseName(cwd.trim()) || 'session';
+    const taken = new Set(sessions.filter((s) => s.state !== 'exited').map((s) => s.name));
+    if (!taken.has(base)) return base;
+    for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+  }, [cwd, sessions]);
+  const selected = items.find((d) => d.path === cwd.trim());
+  const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : ready.length === 0 ? 'no-account' : !cwd.trim() ? 'Choose a folder.' : null;
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (busy || blocked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, unknown> = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: name.trim() || derivedName };
+      if (accountId) body.accountId = accountId;
+      const m = isCustom ? customModel.trim() : model;
+      if (m) body.model = m;
+      if (prompt.trim()) body.prompt = prompt;
+      const s = await post<SessionInfo>('/api/sessions', body);
+      rememberCwd(nodeId, cwd.trim());
+      burstFrom(submitRef.current);
+      ui.close();
+      navigate(`/session/${encodeURIComponent(s.id)}`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="New session" icon="terminal" onClose={() => ui.close()} wide testId="new-session-dialog">
+      <form className="form" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}>
+        {nodes.length > 1 && (
+          <div className="field">
+            <span className="field-label">Computer</span>
+            <div className="pills" role="radiogroup">
+              {nodes.map((n) => (
+                <button key={n.id} type="button" role="radio" aria-checked={n.id === nodeId} className={`pill${n.id === nodeId ? ' on' : ''}`} disabled={!n.online} onClick={() => setNodeId(n.id)} data-testid={`ns-node-${n.name}`}>
+                  <i className={`dot ${n.online ? 'dot-ok' : 'dot-off'}`} />{n.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="field">
+          <label className="field-label" htmlFor="ns-cwd">Folder</label>
+          <div className="combo">
+            <span className="combo-icon"><Icon name={selected?.git ? 'git' : 'folder'} /></span>
+            <input id="ns-cwd" ref={cwdRef} className="mono" value={cwd} autoComplete="off" spellCheck={false} placeholder="Pick a repo or type a path" role="combobox" aria-expanded={listOpen} aria-controls="ns-cwd-list"
+              onChange={(e) => { setCwd(e.target.value); setTyped(true); setListOpen(true); }}
+              onMouseDown={() => setListOpen(true)} onBlur={() => setListOpen(false)} onKeyDown={onCwdKey} data-testid="ns-cwd" />
+            <button type="button" className="combo-toggle" tabIndex={-1} aria-label="Show folders" onMouseDown={(e) => { e.preventDefault(); cwdRef.current?.focus(); setListOpen((v) => !v); }} data-testid="ns-cwd-toggle"><Icon name="chevron" /></button>
+            {listOpen && (
+              <ul className="combo-list" id="ns-cwd-list" role="listbox" onMouseDown={(e) => e.preventDefault()} data-testid="ns-cwd-list">
+                {options.map((o, i) => (
+                  <li key={`${o.tag ?? ''}:${o.path}`} role="option" aria-selected={i === hi} className={`combo-opt${i === hi ? ' hi' : ''}`} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(o); }} data-testid="ns-cwd-option">
+                    <Icon name={o.git ? 'git' : 'folder'} />
+                    <span className="combo-name">{o.name}</span>
+                    <span className="combo-sub">{o.sub}</span>
+                    {o.tag === 'recent' && <span className="tag">recent</span>}
+                    {o.tag === 'root' && <span className="tag">whole folder</span>}
+                    {!o.tag && o.mtime ? <span className="combo-time">{relTime(new Date(o.mtime).toISOString())}</span> : null}
+                  </li>
+                ))}
+                {options.length === 0 && <li className="combo-empty">No folder matches. A full path under {node?.roots.map(shortPath).join(', ') || 'the allowed roots'} also works.</li>}
+              </ul>
+            )}
+          </div>
+          <span className="field-hint">{node ? <>Folders under {node.roots.map(shortPath).join(', ')} on {node.name}.</> : null}</span>
+        </div>
+
+        <div className="field">
+          <label className="field-label" htmlFor="ns-prompt">First prompt <span className="optional">optional</span></label>
+          <textarea id="ns-prompt" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
+        </div>
+
+        <div className="field">
+          <span className="field-label">Model</span>
+          <div className="pills" role="radiogroup">
+            {MODELS.map((m) => (
+              <button key={m.value} type="button" role="radio" aria-checked={!isCustom && model === m.value} title={m.hint} className={`pill${!isCustom && model === m.value ? ' on' : ''}`} onClick={() => setModel(m.value)} data-testid={`ns-model-${m.value || 'default'}`}>{m.label}</button>
+            ))}
+            <button type="button" role="radio" aria-checked={isCustom} className={`pill${isCustom ? ' on' : ''}`} onClick={() => setModel('custom')} data-testid="ns-model-custom">Other…</button>
+            {isCustom && <input className="mono grow" value={customModel} onChange={(e) => setCustomModel(e.target.value)} placeholder="full model id" autoFocus data-testid="ns-model" />}
+          </div>
+        </div>
+
+        <div className="fields-3">
+          <label>Account
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} data-testid="ns-account">
+              <option value="">Automatic: the one with most headroom</option>
+              {ready.map((a) => <option key={a.id} value={a.id}>{a.name}{typeof a.usage?.weekPct === 'number' ? ` · week ${Math.round(a.usage.weekPct)}% used` : ''}</option>)}
+            </select>
+          </label>
+          <label>Permissions
+            <select value={mode} onChange={(e) => setMode(e.target.value)} data-testid="ns-mode">
+              {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+          </label>
+          <label>Name
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={derivedName} maxLength={64} data-testid="ns-name" />
+          </label>
+        </div>
+
+        <label className="switch-row">
+          <input type="checkbox" className="switch" checked={autoRotate} onChange={(e) => setAutoRotate(e.target.checked)} data-testid="ns-autorotate" />
+          <span>
+            <b>Keep going when the account runs out</b>
+            <small>{ready.length > 1 ? 'Moves the session to another account with headroom and continues the same conversation.' : 'Add a second account and Fleet will move the session to it automatically.'}</small>
+          </span>
+        </label>
+
+        {blocked === 'no-account' && (
+          <div className="callout" data-testid="ns-no-account">
+            <Icon name="user" />
+            <span><b>No account is ready on {node?.name}.</b> A session needs a logged-in Claude account.</span>
+            <button type="button" className="btn btn-primary btn-small" onClick={() => ui.open({ kind: 'add-account', nodeId })} data-testid="ns-add-account">Add an account</button>
+          </div>
+        )}
+        {blocked && blocked !== 'no-account' && <div className="hint hint-warn">{blocked}</div>}
+        {error && <div className="error" data-testid="form-error">{error}</div>}
+
+        <footer className="modal-foot">
+          <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>
+          <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
+          <button ref={submitRef} className="btn btn-primary btn-glow" type="submit" disabled={busy || !!blocked} data-testid="ns-submit">
+            <Icon name="bolt" />{busy ? 'Starting…' : 'Start session'} <Kbd>⌘↵</Kbd>
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}

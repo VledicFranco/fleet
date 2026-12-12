@@ -1,0 +1,84 @@
+// The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
+// routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts), /ws for browsers and /ws/node for nodes. Who is
+// calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
+import http from 'node:http';
+import { WebSocketServer } from 'ws';
+import type { Auth } from '../auth/index.ts';
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import { accountRoutes } from './accounts.ts';
+import { fleetRoutes } from './fleet.ts';
+import { readJson, serveStatic } from './http.ts';
+import { Router, type Ctx } from './router.ts';
+import { sessionRoutes } from './sessions.ts';
+import { supervisorRoutes } from './supervisor.ts';
+
+/** The API's whole route table, every area registered on one router. */
+export function apiRouter(hub: Hub): Router {
+  const router = new Router();
+  fleetRoutes(router, hub);
+  sessionRoutes(router, hub);
+  accountRoutes(router, hub);
+  supervisorRoutes(router, hub);
+  return router;
+}
+
+export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server {
+  const router = apiRouter(hub);
+
+  const loginAttempts: number[] = [];
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
+      res.end(JSON.stringify(body));
+    };
+    try {
+      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
+      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req) : {};
+      if (url.pathname === '/api/login' && req.method === 'POST') {
+        const t = Date.now();
+        while (loginAttempts.length && t - loginAttempts[0] > 60_000) loginAttempts.shift();
+        if (loginAttempts.length >= 10) return json(429, { error: 'too many attempts; wait a minute' });
+        if (!auth.checkPassword(body.password)) { loginAttempts.push(t); return json(401, { error: 'wrong password' }); }
+        return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
+      }
+      if (url.pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': 'fleet_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+      const actor = auth.actor(req);
+      if (!actor) return json(401, { error: 'not logged in' });
+      const hit = router.match(req.method ?? '', url.pathname);
+      if (!hit) return json(404, { error: 'not found' });
+      if (hit.route.humanOnly && actor !== 'human') return json(403, { error: 'only the owner can do this' });
+      let params: string[];
+      try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor() };
+      const out = await hit.route.h(ctx);
+      return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });
+    } catch (e) {
+      if (res.headersSent || res.destroyed) { res.destroy(); return; }
+      if (e instanceof HttpError) return json(e.status, { error: e.message });
+      if (e instanceof URIError) return json(400, { error: 'malformed URL' });
+      // Anything else is a hub bug, not a bad request: say so and keep the details in the log.
+      console.error(`[fleet-hub] ${req.method} ${url.pathname} failed:`, e);
+      return json(500, { error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  server.on('clientError', (_err, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
+
+  const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  const nodeWss = new WebSocketServer({ noServer: true, maxPayload: 16 << 20 });
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
+    const p = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const reject = (code: number) => { socket.write(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : 'Not Found'}\r\n\r\n`); socket.destroy(); };
+    if (p === '/ws/node') {
+      if (!auth.checkNodeToken(req)) return reject(401);
+      nodeWss.handleUpgrade(req, socket, head, (ws) => hub.acceptNode(ws));
+    } else if (p === '/ws') {
+      if (!auth.browserWsAllowed(req)) return reject(401);
+      browserWss.handleUpgrade(req, socket, head, (ws) => hub.acceptBrowser(ws));
+    } else reject(404);
+  });
+  return server;
+}
+

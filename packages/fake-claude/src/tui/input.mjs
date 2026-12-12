@@ -1,0 +1,127 @@
+// Keyboard input: an escape-sequence parser over the raw terminal stream (arrows, Esc, Shift+Tab, bracketed paste,
+// Ctrl-C) and what each key does on each screen.
+import fs from 'node:fs';
+import { FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
+import { S } from './state.mjs';
+import { render } from './render.mjs';
+import { afterOnboarding, nextAfterLogin, enterMain, submit, exit } from './flows.mjs';
+
+function onKey(k) {
+  log('key', k.type, k.ch ?? '');
+  if (k.type === 'ctrl-c') {
+    if (S.screen === 'main' && S.input) { S.input = ''; render(); return; }
+    const now = Date.now();
+    if (now - S.ctrlCAt < 1000) { exit(0, 'prompt_input_exit'); return; }
+    S.ctrlCAt = now; S.note = 'Press Ctrl-C again to exit'; render();
+    return;
+  }
+  switch (S.screen) {
+    case 'onboarding':
+      if (k.type === 'up') S.themeSel = Math.max(0, S.themeSel - 1);
+      else if (k.type === 'down') S.themeSel = Math.min(4, S.themeSel + 1);
+      else if (k.type === 'enter') { fs.mkdirSync(configDir, { recursive: true }); fs.writeFileSync(FILES.onboarded, new Date().toISOString()); afterOnboarding(); return; }
+      render();
+      return;
+    case 'login-method':
+      if (k.type === 'up') S.loginSel = Math.max(0, S.loginSel - 1);
+      else if (k.type === 'down') S.loginSel = Math.min(2, S.loginSel + 1);
+      else if (k.type === 'char' && /^[123]$/.test(k.ch)) { S.loginSel = Number(k.ch) - 1; S.screen = 'login-code'; S.code = ''; }
+      else if (k.type === 'enter') { S.screen = 'login-code'; S.code = ''; }
+      render();
+      return;
+    case 'login-code':
+      if (k.type === 'char' || k.type === 'paste') S.code += k.ch.replace(/[\r\n]/g, '');
+      else if (k.type === 'backspace') S.code = S.code.slice(0, -1);
+      else if (k.type === 'esc') S.screen = 'login-method';
+      else if (k.type === 'enter' && S.code.trim()) {
+        writeJson(FILES.creds, { fake: true, createdAt: new Date().toISOString() });
+        S.screen = 'login-done';
+      }
+      render();
+      return;
+    case 'login-done':
+      if (k.type === 'enter') { nextAfterLogin(); return; }
+      return;
+    case 'trust':
+      if (k.type === 'up' || k.type === 'down') S.trustSel = S.trustSel ? 0 : 1;
+      else if (k.type === 'esc') { exit(1, 'other'); return; }
+      else if (k.type === 'enter') {
+        if (S.trustSel === 1) {
+          const list = readJson(FILES.trusted, []);
+          writeJson(FILES.trusted, [...(Array.isArray(list) ? list : []), cwd]);
+          enterMain();
+          return;
+        }
+        exit(1, 'other');
+        return;
+      }
+      render();
+      return;
+    default:
+      return onMainKey(k);
+  }
+}
+
+function onMainKey(k) {
+  if (S.usagePanel) { if (k.type === 'esc') { S.usagePanel = false; render(); } return; }
+  if (S.permission) {
+    const p = S.permission;
+    const choose = (i) => { if (i === 1) S.mode = 'acceptEdits'; p.resolve(i === 2 ? 'deny' : 'allow'); };
+    if (k.type === 'up') { p.sel = Math.max(0, p.sel - 1); render(); }
+    else if (k.type === 'down') { p.sel = Math.min(2, p.sel + 1); render(); }
+    else if (k.type === 'char' && /^[123]$/.test(k.ch)) choose(Number(k.ch) - 1);
+    else if (k.type === 'enter') choose(p.sel);
+    else if (k.type === 'esc') p.resolve('deny');
+    return;
+  }
+  switch (k.type) {
+    case 'char': case 'paste': S.input += k.ch; S.note = null; break;
+    case 'backspace': S.input = S.input.slice(0, -1); break;
+    case 'enter': submit(); return;
+    case 'shift-tab': { const i = MODES.indexOf(S.mode); S.mode = MODES[(i + 1) % MODES.length] ?? 'default'; break; }
+    case 'esc': if (S.busy && S.interrupt) S.interrupt(); else S.input = ''; break;
+    default: return;
+  }
+  render();
+}
+
+// Escape-sequence parser over the utf8 input stream.
+let buf = '';
+let escTimer = null;
+function feed(chunk) {
+  buf += chunk;
+  if (escTimer) { clearTimeout(escTimer); escTimer = null; }
+  while (buf.length) {
+    if (buf.startsWith('\x1b[200~')) {
+      const end = buf.indexOf('\x1b[201~');
+      if (end < 0) return; // wait for the rest of the paste
+      onKey({ type: 'paste', ch: buf.slice(6, end).replace(/\r\n?/g, '\n') });
+      buf = buf.slice(end + 6);
+      continue;
+    }
+    const c = buf[0];
+    if (c === '\x1b') {
+      if (buf.length === 1) { escTimer = setTimeout(() => { escTimer = null; if (buf === '\x1b') { buf = ''; onKey({ type: 'esc' }); } }, 30); return; }
+      const csi = /^\x1b\[[0-9;?]*[ -\/]*[@-~]/.exec(buf) || /^\x1bO[A-Z]/.exec(buf);
+      if (csi) {
+        const fin = csi[0][csi[0].length - 1];
+        const map = { A: 'up', B: 'down', C: 'right', D: 'left', Z: 'shift-tab' };
+        if (map[fin]) onKey({ type: map[fin] });
+        buf = buf.slice(csi[0].length);
+        continue;
+      }
+      if (buf[1] === '[' || buf[1] === 'O') { if (buf.length < 8) return; buf = buf.slice(2); continue; }
+      onKey({ type: 'esc' });
+      buf = buf.slice(1);
+      continue;
+    }
+    buf = buf.slice(1);
+    if (c === '\r' || c === '\n') onKey({ type: 'enter' });
+    else if (c === '\x7f' || c === '\b') onKey({ type: 'backspace' });
+    else if (c === '\x03') onKey({ type: 'ctrl-c' });
+    else if (c === '\t') onKey({ type: 'tab' });
+    else if (c >= ' ') onKey({ type: 'char', ch: c });
+  }
+}
+
+export { feed };

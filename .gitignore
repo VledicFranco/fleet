@@ -14,3 +14,6 @@ coverage/
 # Playwright output
 packages/e2e/test-results/
 packages/e2e/playwright-report/
+
+# scratch (move what is worth keeping to docs/); hook caches live in tmp/.cache/
+tmp/

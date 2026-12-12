@@ -1,2 +1,5 @@
+// @fleet/mcp's door: the `fleet` MCP server the supervisor's Claude Code session loads. `registerFleetTools` puts
+// the fleet_* tools on an MCP server; `FleetClient` is the hub REST client they call, always as the supervisor.
+// The process itself is `@fleet/mcp/main` (src/main.ts), which the node launches through --mcp-config.
 export { FleetClient } from './client.ts';
 export { registerFleetTools } from './tools.ts';

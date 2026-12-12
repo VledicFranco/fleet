@@ -1,0 +1,30 @@
+// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB) and serving the built web UI's static files.
+import type http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HttpError } from '../errors.ts';
+
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+
+export function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => { size += c.length; if (size > 1 << 20) { reject(new HttpError(413, 'body too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8')); resolve(v && typeof v === 'object' ? v : {}); } catch { reject(new HttpError(400, 'invalid JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+export function serveStatic(dir: string, pathname: string, res: http.ServerResponse): void {
+  const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
+  let file = path.join(dir, safe);
+  if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, 'index.html');
+  if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': file.endsWith('index.html') ? 'no-store' : 'max-age=300' });
+  // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}

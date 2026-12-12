@@ -1,0 +1,53 @@
+// The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
+// handed to the part of the daemon that does it. An unknown method, or a refusal, comes back to the hub as an error.
+import type { AccountInfo, RpcMethod, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import { KEYS, RpcMethods } from '@fleet/protocol';
+import type { ManagedSession } from '../session/index.ts';
+
+export interface RpcTarget {
+  session(id: string): ManagedSession;
+  spawn(p: SpawnParams): Promise<SessionInfo>;
+  forget(id: string): { ok: true };
+  handoff(sessionId: string, toAccountId: string): Promise<SessionInfo>;
+  createAccount(name: string, adoptConfigDir?: string): AccountInfo;
+  loginAccount(id: string): Promise<SessionInfo>;
+  refreshAccount(id: string): Promise<AccountInfo>;
+  probeAccount(id: string): Promise<AccountInfo>;
+  removeAccount(id: string): Promise<{ ok: true }>;
+  workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
+}
+
+export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown): Promise<unknown> {
+  const schema = RpcMethods[method];
+  if (!schema) throw new Error(`unknown method ${method}`);
+  const p = schema.parse(raw) as Record<string, unknown> & { sessionId: string; accountId: string };
+  switch (method) {
+    case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
+    case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
+    case 'session.forget': return d.forget(p.sessionId);
+    case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
+    case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
+    case 'session.submit': return d.session(p.sessionId).submit(String(p.text));
+    case 'session.interrupt': d.session(p.sessionId).write(KEYS.esc); return { ok: true };
+    case 'session.answer': d.session(p.sessionId).write(String(p.choice)); return { ok: true };
+    case 'session.resize': d.session(p.sessionId).resize(Number(p.cols), Number(p.rows)); return { ok: true };
+    case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }
+    case 'session.screen': return { text: await d.session(p.sessionId).screen(Boolean(p.scrollback)) };
+    case 'session.handoff': return d.handoff(p.sessionId, String(p.toAccountId));
+    case 'session.update': {
+      const s = d.session(p.sessionId);
+      const patch: Partial<SessionInfo> = {};
+      if (typeof p.autoRotate === 'boolean') patch.autoRotate = p.autoRotate;
+      if (p.grant === 'observe' || p.grant === 'drive') patch.grant = p.grant;
+      s.set(patch);
+      return s.info;
+    }
+    case 'account.create': return d.createAccount(String(p.name), typeof p.adoptConfigDir === 'string' ? p.adoptConfigDir : undefined);
+    case 'account.login': return d.loginAccount(p.accountId);
+    case 'account.refresh': return d.refreshAccount(p.accountId);
+    case 'account.probe': return d.probeAccount(p.accountId);
+    case 'account.remove': return d.removeAccount(p.accountId);
+    case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
+  }
+  throw new Error(`unhandled ${method}`);
+}

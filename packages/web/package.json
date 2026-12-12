@@ -3,8 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./package.json": "./package.json" },
-  "scripts": { "build": "node build.mjs" },
+  "description": "Fleet's web UI: React and xterm.js, bundled with esbuild; the hub serves dist/.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
   "dependencies": {
     "@fleet/protocol": "*",
     "@xterm/xterm": "^6.0.0",

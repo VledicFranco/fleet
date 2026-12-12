@@ -1,7 +1,8 @@
-// fleet-node entry: configuration from environment (see docs/spec.md).
+// fleet-node's entry: configuration from the environment (docs/spec.md «Configuration»), the Daemon started, and a
+// graceful stop on SIGINT, SIGTERM or SIGHUP (a second signal, or 20 s, kills the sessions at once).
 import os from 'node:os';
 import path from 'node:path';
-import { Daemon } from './daemon.ts';
+import { Daemon } from './daemon/index.ts';
 
 const env = process.env;
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];

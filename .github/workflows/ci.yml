@@ -23,8 +23,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The same checks as local CI (tools/ci-local.sh, ADR-002), again on Ubuntu after the push.
+      - name: Gates (G-FCA and the rest) and their self-tests
+        run: npm run gates && node tools/gates/run-gates.mjs --selftest
       - run: npm run typecheck
       - run: npm test
+      - name: Tools tests (hooks, the lane's classifier)
+        run: npm run test:tools
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
         working-directory: packages/e2e

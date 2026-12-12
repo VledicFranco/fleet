@@ -1,0 +1,16 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import * as browser from './browser.ts';
+
+/** Every module a file depends on, as TypeScript's own parser reads it (any quote style, dynamic imports too). */
+const importsOf = (f: string) => ts.preProcessFile(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), true, true).importedFiles.map((i) => i.fileName);
+
+test('the browser door offers the frame codec and the keys, and pulls in no zod', () => {
+  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste']) assert.ok(name in browser, name);
+  // frames.ts and keys.ts import nothing at all, so nothing can pull zod in behind them; the door re-exports only them.
+  assert.deepEqual(importsOf('frames.ts'), [], 'frames.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('keys.ts'), [], 'keys.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('browser.ts').sort(), ['./frames.ts', './keys.ts']);
+});

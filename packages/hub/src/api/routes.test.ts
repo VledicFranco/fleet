@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Actor, SessionInfo } from '@fleet/protocol';
+import type { Hub } from '../fleet/index.ts';
+import { HttpError } from '../errors.ts';
+import { apiRouter } from './server.ts';
+import type { Ctx } from './router.ts';
+
+// The owner-only routes, pinned: dropping one from this list, or the `humanOnly` flag from a route, is a change to who
+// may do what (P-1, D-3) and goes to the owner (tools/ops/autonomy.mjs holds this file).
+const OWNER_ONLY = [
+  'POST /api/sessions/:id/trust',
+  'POST /api/sessions/:id/grant',
+  'POST /api/sessions/:id/auto-rotate',
+  'POST /api/accounts',
+  'POST /api/accounts/:id/login',
+  'DELETE /api/accounts/:id',
+  'POST /api/supervisor',
+  'POST /api/suggestions/:id/accept',
+  'POST /api/suggestions/:id/dismiss',
+].sort();
+
+function stubHub(session: Partial<SessionInfo>) {
+  const audits: string[] = [];
+  const rpcs: string[] = [];
+  const s = { id: 's1', nodeId: 'n1', accountId: 'a1', role: 'worker', grant: 'observe', state: 'exited', ...session } as SessionInfo;
+  const hub = {
+    sessions: new Map([[s.id, s]]),
+    humanIsActive: () => false,
+    audit: (_a: Actor, action: string) => { audits.push(action); },
+    rpc: async (_n: string, method: string) => { rpcs.push(method); return { ok: true }; },
+  } as unknown as Hub;
+  return { hub, audits, rpcs };
+}
+
+const ctx = (actor: Actor, params: string[]) => ({ actor, params, body: {}, url: new URL('http://x/'), res: { on() {} } }) as unknown as Ctx;
+
+test('the owner-only routes are exactly these', () => {
+  const routes = apiRouter(stubHub({}).hub).list();
+  assert.deepEqual(routes.filter((r) => r.humanOnly).map((r) => r.route).sort(), OWNER_ONLY);
+  assert.equal(new Set(routes.map((r) => r.route)).size, routes.length, 'no route registered twice');
+});
+
+test('forget is arbitrated and audited: never the supervisor on a login or probe session, or without drive', async () => {
+  for (const [session, status] of [[{ role: 'probe' }, 403], [{ role: 'login' }, 403], [{ grant: 'observe' }, 403]] as const) {
+    const { hub, audits, rpcs } = stubHub(session as Partial<SessionInfo>);
+    const hit = apiRouter(hub).match('POST', '/api/sessions/s1/forget')!;
+    await assert.rejects(async () => hit.route.h(ctx('supervisor', ['s1'])), (e: unknown) => e instanceof HttpError && e.status === status);
+    assert.deepEqual([audits, rpcs], [[], []], 'a refused forget reaches no node and leaves no audit entry');
+  }
+  const { hub, audits, rpcs } = stubHub({ role: 'probe' });
+  await apiRouter(hub).match('POST', '/api/sessions/s1/forget')!.route.h(ctx('human', ['s1']));
+  assert.deepEqual([audits, rpcs], [['forget'], ['session.forget']], 'the owner forgets, and it is audited');
+  const refused = stubHub({});
+  (refused.hub as unknown as { rpc: () => Promise<never> }).rpc = async () => { throw new HttpError(409, 'session is still running; kill it first'); };
+  await assert.rejects(async () => apiRouter(refused.hub).match('POST', '/api/sessions/s1/forget')!.route.h(ctx('human', ['s1'])), (e: unknown) => e instanceof HttpError && e.status === 409);
+  assert.deepEqual(refused.audits, [], 'a forget the node refused is not audited as done');
+});

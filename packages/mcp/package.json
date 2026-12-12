@@ -3,11 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "The fleet MCP server for the supervisor: fleet_* tools over the hub API.",
   "exports": {
     ".": "./src/index.ts",
     "./main": "./src/main.ts"
   },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
   "dependencies": {
+    "@fleet/protocol": "*",
     "@modelcontextprotocol/sdk": "^1.12.0",
     "zod": "^3.23.8"
   }

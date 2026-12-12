@@ -1,0 +1,98 @@
+// The session state machine (RFC §4.1, docs/spec.md «State transitions»), as pure functions: what a Claude Code hook
+// means for the session, and what the screen classifier's reading means. ManagedSession applies the results; this
+// file decides them, so every transition is tested without a PTY.
+import type { SessionInfo, SessionState } from '@fleet/protocol';
+import type { ScreenClass } from '@fleet/claude';
+
+/** The short form of a tool call's input an event and a permission prompt show. */
+export const summarize = (input: unknown): string => {
+  if (!input || typeof input !== 'object') return '';
+  const o = input as Record<string, unknown>;
+  const v = o.file_path ?? o.command ?? o.url ?? o.path ?? o.pattern ?? '';
+  return String(v).slice(0, 200);
+};
+
+export interface HookOutcome {
+  /** The event's data (`hook.<name>`). */
+  data: Record<string, unknown>;
+  patch: Partial<SessionInfo> | null;
+  /** UserPromptSubmit: the prompt was taken (submit() waits for this). */
+  promptTaken: boolean;
+  /** A limit notice the prompt moved past; the classifier must not fire on it again. */
+  clearedLimit: string | null;
+  /** The account ran out: the session becomes limited with this message. */
+  limited: string | null;
+}
+
+/** What a hook means, or null for a hook Fleet does not follow. */
+export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): HookOutcome | null {
+  const ev = String(p.hook_event_name ?? '');
+  const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null };
+  const data = o.data;
+  switch (ev) {
+    case 'SessionStart':
+      o.patch = { transcriptPath: typeof p.transcript_path === 'string' ? p.transcript_path : info.transcriptPath, ...(['spawning', 'gate'].includes(info.state) ? { state: 'idle' as SessionState, gate: null } : {}) };
+      data.source = p.source;
+      break;
+    case 'UserPromptSubmit':
+      o.promptTaken = true;
+      data.prompt = String(p.prompt ?? '').slice(0, 2000);
+      if (info.limitHit) o.clearedLimit = info.limitHit.message;
+      o.patch = { state: 'busy', lastPrompt: String(p.prompt ?? ''), limitHit: null, pendingPermission: null, gate: null };
+      break;
+    case 'PreToolUse':
+      data.tool = p.tool_name; data.input = summarize(p.tool_input);
+      if (info.state !== 'awaiting-permission') o.patch = { state: 'busy' };
+      break;
+    case 'PermissionRequest':
+      data.tool = p.tool_name; data.input = summarize(p.tool_input);
+      o.patch = { state: 'awaiting-permission', pendingPermission: { tool: String(p.tool_name ?? 'tool'), summary: summarize(p.tool_input) } };
+      break;
+    case 'PostToolUse':
+      data.tool = p.tool_name;
+      o.patch = { state: 'busy', pendingPermission: null };
+      break;
+    case 'Stop': {
+      const msg = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : null;
+      data.lastMessage = msg?.slice(0, 4000);
+      o.patch = { state: 'idle', lastMessage: msg ?? info.lastMessage, pendingPermission: null };
+      break;
+    }
+    case 'StopFailure': {
+      const errText = `${p.error ?? ''} ${p.error_message ?? ''}`;
+      data.error = p.error; data.message = p.error_message;
+      if (/rate.?limit|limit/i.test(errText)) o.limited = String(p.error_message ?? 'Usage limit reached');
+      else o.patch = { state: 'idle' };
+      break;
+    }
+    case 'Notification':
+      data.message = p.message; data.type = p.notification_type;
+      break;
+    case 'SessionEnd':
+      data.reason = p.reason;
+      break;
+    default:
+      return null;
+  }
+  return o;
+}
+
+/**
+ * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
+ * prompt box ends a gate or a start; a permission dialog while busy is a permission wait; a limit notice is new only
+ * if it is not the one the owner already moved past (`clearedLimit`).
+ */
+export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: string | null): { patch: Partial<SessionInfo>; limited: string | null } {
+  const st = info.state;
+  const patch: Partial<SessionInfo> = {};
+  let limited: string | null = null;
+  if (st !== 'exited') {
+    if (c.gate && ['spawning', 'gate', 'idle'].includes(st)) { patch.state = 'gate'; patch.gate = c.gate; }
+    else if (!c.gate && st === 'gate') { patch.state = c.idlePrompt ? 'idle' : 'spawning'; patch.gate = null; }
+    else if (st === 'spawning' && c.idlePrompt) patch.state = 'idle';
+    if (c.permission && st === 'busy') { patch.state = 'awaiting-permission'; patch.pendingPermission = c.permission; }
+    const recentlyCleared = st !== 'limited' && info.limitHit === null && clearedLimit === c.limit;
+    if (c.limit && (st !== 'limited' || info.limitHit?.message !== c.limit) && !recentlyCleared) limited = c.limit;
+  }
+  return { patch, limited };
+}
