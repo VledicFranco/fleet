@@ -16,9 +16,10 @@ export function onUnauthorized(fn: (() => void) | null): void {
   unauthorizedHandler = fn;
 }
 
-export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
+    signal,
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -45,7 +46,7 @@ export function authAfterFailedCheck(e: unknown): 'out' | 'unreachable' {
   return e instanceof ApiError && e.status === 401 ? 'out' : 'unreachable';
 }
 
-export const get = <T = unknown>(path: string) => api<T>('GET', path);
+export const get = <T = unknown>(path: string, signal?: AbortSignal) => api<T>('GET', path, undefined, signal);
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 export const del = <T = unknown>(path: string) => api<T>('DELETE', path);
 

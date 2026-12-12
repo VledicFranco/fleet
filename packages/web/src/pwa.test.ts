@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ApiError, authAfterFailedCheck } from './data/index.ts';
+import { ApiError, authAfterFailedCheck, get } from './data/index.ts';
 
 const at = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(at('./manifest.webmanifest'), 'utf8'));
@@ -36,6 +36,18 @@ test('only a 401 asks for the password; no answer, or a proxy answering for a hu
   assert.equal(authAfterFailedCheck(new ApiError(401, 'not logged in', null)), 'out');
   for (const status of [500, 502, 503, 504]) assert.equal(authAfterFailedCheck(new ApiError(status, 'Bad Gateway', null)), 'unreachable', String(status));
   assert.equal(authAfterFailedCheck(new TypeError('Failed to fetch')), 'unreachable');
+  assert.equal(authAfterFailedCheck(new DOMException('signal timed out', 'TimeoutError')), 'unreachable');
+});
+
+test('a check that hangs gives up: /api/me through get() rejects once its timeout signal fires', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((_u: unknown, init?: RequestInit) => new Promise((_r, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  })) as typeof fetch;
+  try {
+    const e = await get('/api/me', AbortSignal.timeout(20)).then(() => null, (err: unknown) => err);
+    assert.equal(authAfterFailedCheck(e), 'unreachable');
+  } finally { globalThis.fetch = realFetch; }
 });
 
 test('the page links the manifest and the icons it uses, and the worker carries the build marker', () => {

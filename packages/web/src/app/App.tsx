@@ -14,6 +14,8 @@ type Auth = 'checking' | 'in' | 'out' | 'unreachable';
 
 /** How often the "can't reach the hub" screen asks again on its own. */
 const RECHECK_MS = 3000;
+/** A sleeping computer behind Tailscale drops packets rather than refusing them: give up on a check after this long. */
+const CHECK_TIMEOUT_MS = 5000;
 
 export function App() {
   const [auth, setAuth] = useState<Auth>('checking');
@@ -24,7 +26,7 @@ export function App() {
   const check = useCallback(() => {
     if (checking.current) return;
     checking.current = true;
-    get('/api/me').then(() => setAuth('in'), (e) => setAuth(authAfterFailedCheck(e))).finally(() => { checking.current = false; });
+    get('/api/me', AbortSignal.timeout(CHECK_TIMEOUT_MS)).then(() => setAuth('in'), (e) => setAuth(authAfterFailedCheck(e))).finally(() => { checking.current = false; });
   }, []);
   useEffect(check, [check]);
 
