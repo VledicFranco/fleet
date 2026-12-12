@@ -14,8 +14,9 @@ Run it as a **separate evaluator** when the lane pushed (a fresh subagent with t
 
 1. **What landed:** `git fetch origin && git log --oneline <previous main>..origin/main`. Only the commits you meant
    to push are there; anything else is someone else's, named in the report.
-2. **GitHub's CI on that commit:** `gh run list --commit <sha> --workflow CI --json databaseId,status,conclusion,url`,
-   then `gh run watch <id> --exit-status`. A run that has not started within 5 minutes is reported, not waited on
+2. **GitHub's CI on that commit:** `gh run list --commit $(git rev-parse <sha>) --workflow CI --json
+   databaseId,status,conclusion,url` (`--commit` matches only the full sha; a short one finds nothing), then
+   `gh run watch <id> --exit-status`. A run that has not started within 5 minutes is reported, not waited on
    forever.
 3. **Local CI agrees:** `bash tools/ci-local.sh --status <sha>` exits 0 (the pushing machine's record).
 4. **The gates on main:** in a scratch worktree of `origin/main` (`git worktree add --detach <scratch> origin/main`,
