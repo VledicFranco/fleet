@@ -20,8 +20,8 @@ service worker (scope `/`; network first, the app shell from its cache only when
 or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. A path with no
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
-and retries every 3 s, one check at a time, each giving up after 5 s (a page load through the worker too); only a 401
-shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
+and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
+page's or a shell file's response to start (never cutting a download that has started). Only a 401 shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
 README) or `localhost`.
 
 ### Configuration (environment variables)

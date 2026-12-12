@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+// The real src/sw.js, run in a fake worker scope: its fetch handler against a fetch and a cache the test controls.
+const SOURCE = fs.readFileSync(fileURLToPath(new URL('./sw.js', import.meta.url)), 'utf8');
+const START_TIMEOUT = 30;
+const ORIGIN = 'https://fleet.example.ts.net:7443';
+
+type FakeFetch = (req: Request, init?: RequestInit) => Promise<Response>;
+
+function worker(fetchImpl: FakeFetch, cache: Record<string, string>) {
+  const handlers: Record<string, (e: unknown) => void> = {};
+  const scope = {
+    self: { addEventListener: (t: string, h: (e: unknown) => void) => { handlers[t] = h; }, location: { origin: ORIGIN } },
+    caches: { match: async (r: Request | string) => { const p = new URL(typeof r === 'string' ? r : r.url, ORIGIN).pathname; return p in cache ? new Response(cache[p]) : undefined; } },
+    fetch: fetchImpl, Response, Request, URL, AbortController, setTimeout, clearTimeout,
+  };
+  const src = SOURCE.replace(/RESPONSE_START_TIMEOUT_MS = \d+/, `RESPONSE_START_TIMEOUT_MS = ${START_TIMEOUT}`);
+  assert.notEqual(src, SOURCE, 'sw.js names its timeout RESPONSE_START_TIMEOUT_MS');
+  vm.runInNewContext(src, scope);
+  /** Dispatch a fetch event: the response the worker answers with, or null when it lets the browser handle it. */
+  return (path: string, mode: RequestMode | 'navigate' = 'cors'): Promise<Response> | null => {
+    let answer: Promise<Response> | null = null;
+    const request = { url: ORIGIN + path, method: 'GET', mode } as unknown as Request;
+    handlers.fetch({ request, respondWith: (p: Promise<Response>) => { answer = p; } });
+    return answer;
+  };
+}
+
+const hangs: FakeFetch = (_r, init) => new Promise((_ok, fail) => { init?.signal?.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError'))); });
+const CACHE = { '/': 'cached page', '/app.css': 'cached css', '/app.js': 'cached js' };
+
+test('a page load or a shell file whose response never starts gets the cached copy after the timeout', async () => {
+  const send = worker(hangs, CACHE);
+  assert.equal(await (await send('/', 'navigate'))!.text(), 'cached page');
+  assert.equal(await (await send('/app.css'))!.text(), 'cached css');
+  assert.equal(await (await send('/app.js'))!.text(), 'cached js');
+});
+
+test('a file outside the shell has nothing to fall back to, so it is never timed out', async () => {
+  const send = worker(hangs, CACHE);
+  const settled = await Promise.race([send('/lysica/hero.webp')!.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), START_TIMEOUT * 4))]);
+  assert.equal(settled, false);
+});
+
+test('once a response has started, the timer is gone: a slow download is never cut', async () => {
+  let signal: AbortSignal | undefined;
+  const send = worker(async (_r, init) => { signal = init?.signal ?? undefined; return new Response('live js'); }, CACHE);
+  assert.equal(await (await send('/app.js'))!.text(), 'live js');
+  await new Promise((r) => setTimeout(r, START_TIMEOUT * 3));
+  assert.equal(signal?.aborted, false);
+});
+
+test('a proxy answering 502-504 for a stopped hub gets the cached shell; other answers pass through', async () => {
+  for (const status of [502, 503, 504]) {
+    const send = worker(async () => new Response('bad gateway', { status }), CACHE);
+    assert.equal(await (await send('/', 'navigate'))!.text(), 'cached page', String(status));
+  }
+  const send = worker(async () => new Response('not found', { status: 404 }), CACHE);
+  assert.equal((await send('/gone.js'))!.status, 404);
+});
+
+test('the API and the sockets are never touched', () => {
+  const send = worker(hangs, CACHE);
+  assert.equal(send('/api/me'), null);
+  assert.equal(send('/ws'), null);
+});
