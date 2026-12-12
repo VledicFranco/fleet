@@ -55,10 +55,27 @@ const EVENT_TEXT: Record<string, string> = {
   'hook.StopFailure': 'Turn stopped with an error',
   'hook.Notification': 'Notification',
   'hook.SessionEnd': 'Claude Code closed',
+  'audit.release': 'Asked for a release',
+  'release.preparing': 'Building a release',
+  'release.starting': 'Starting the new hub beside the running one',
+  'release.switched': 'Switched to the new hub; watching it',
+  'release.committed': 'New hub release is in place',
+  'release.failed': 'Release did not go out',
+  'release.rolled-back': 'New hub rolled back',
+  'release.rollout.started': 'Updating the computers',
+  'release.rollout.done': 'Every computer runs the new release',
+  'release.rollout.failed': 'A computer could not update',
+  'node.update.preparing': 'Computer is getting the new release',
+  'node.update.draining': 'Computer waits for its sessions to finish their turns',
+  'node.update.restarting': 'Computer restarts into the new release',
+  'node.update.done': 'Computer runs the new release',
+  'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
+  'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
+  'node.update.done': 'ok', 'node.update.failed': 'err',
 };
 
 export function eventText(e: FleetEvent): string {
@@ -71,7 +88,8 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
 /** The one detail worth showing next to an event, if any. */
 export function eventDetail(e: FleetEvent): string {
   const d = e.data;
-  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.tool ?? d.name ?? d.grant ?? d.cwd;
+  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd
+    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);
   return s.length > 90 ? `${s.slice(0, 87)}…` : s;

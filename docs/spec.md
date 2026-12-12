@@ -11,6 +11,7 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 |---|---|---|
 | `fleet-hub` | `packages/hub/src/main.ts` | HTTP and WebSocket server: serves the web UI, REST API, `/ws` (browsers) and `/ws/node` (nodes); SQLite at `<dataDir>/fleet.db` |
 | `fleet-node` | `packages/node/src/main.ts` | Runs on each computer and dials out to the hub; owns accounts (`<dataDir>/accounts/<id>` = `CLAUDE_CONFIG_DIR`) and sessions (PTYs running `claude`) |
+| `fleet-keeper` | `packages/keeper/src/main.ts` | Optional. `fleet-keeper hub` owns the hub's port and runs the hub from a release; `fleet-keeper node` runs a node from one. Releases are canaried and rolled back (see «Releases») |
 | `fake-claude` | `packages/fake-claude/bin/fake-claude.mjs` | Scripted Claude Code TUI test double; the node uses it when `FLEET_CLAUDE_BIN` points at it |
 | fleet MCP | `packages/mcp/src/main.ts` | stdio MCP server that the supervisor's Claude Code session loads; calls the hub REST API with a bearer token |
 
@@ -40,6 +41,12 @@ README) or `localhost`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
   - `FLEET_CLAUDE_BIN` (default `claude`), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
   - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
+- **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
+  - `FLEET_KEEPER_DATA` (default `~/.fleet/keeper`): `releases/<sha>/` and the state files (`hub.json`, `node-<name>.json`).
+  - `FLEET_KEEPER_REPO` (default the checkout the keeper runs from): the git repository releases are built from.
+  - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
+  - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
+  - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel) and `FLEET_RELEASE` (the release's commit; empty for the source checkout).
 
 ### Node data dir
 
@@ -98,6 +105,8 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
+GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, rollout}
+POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way; 400 not a commit; 403 supervisor off the release branch)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
 POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -154,6 +163,7 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 - **Resize:** `{t:'resize', sessionId, cols, rows}`, sent by the viewer that is driving.
 - **Detach:** `{t:'detach', sessionId}`.
 - **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own. On hub shutdown sockets close with 1001.
+- **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
 
 ## Node <-> hub `/ws/node`
 
@@ -164,7 +174,56 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
-8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling), 1001 hub or node shutting down. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+
+## Releases (ADR-006)
+
+Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
+are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
+(`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
+`npm ci`), the built web UI and a `.fleet-release.json` marker. It is built in a temp dir and renamed into place only when
+complete. Cleanup keeps every release a state file names, and the three newest.
+- **Asking:** `POST /api/release {ref}` (the owner, the page's «Release» button, or the supervisor's `fleet_release`).
+  The ref is resolved after `git fetch` (best effort, never prompting). The supervisor may release only commits on
+  `FLEET_RELEASE_BRANCH` (403 otherwise); the owner any commit. Every request is audited (`audit.release`). A ref the
+  hub already runs answers `current: true`, and the hub goes straight to the rollout.
+- **The hub's canary:** the keeper owns the public port and passes each accepted connection, unread, to the active
+  hub over the IPC channel. The hub also listens on a private `127.0.0.1` port, which the keeper probes.
+  1. Build the release; start the new hub beside the running one; it must say `ready` within 30 s. Its private port
+     must answer `GET /api/me` 401 and `GET /` 200 HTML.
+  2. Switch: new connections go to the new hub. The old one goes to standby: it closes node and browser sockets with
+     1012, closes every connection after its response, and ends long polls. Nodes and pages redial at once and land
+     on the new hub.
+  3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had.
+  4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
+     After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
+- **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
+  order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
+  release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails.
+- **A node's canary** (`node.update`): the node has its keeper build the release, then waits up to an hour until no
+  session is mid-turn, waiting for permission, starting, logging in or checking usage. Then it stops as on SIGTERM,
+  with its sessions saved as running. The keeper starts the new release, which resumes them. The new release must
+  reach the hub within 60 s, stay up for the watch, and have every resumed session running. Otherwise the keeper
+  stops it and starts the release before, which resumes the same sessions. A supervisor's MCP server is re-pointed at
+  the release it resumes in.
+- **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
+  2 minutes goes back to the release before it. At start the keeper tries the committed release, then the one before,
+  then the checkout it runs from. A node that exits with code 2 (bad configuration) is not restarted.
+- **Keeper channel** (Node IPC, `packages/protocol/src/keeper.ts`): the child sends `ready {port}` (hub), `up` (node,
+  after the hub's welcome), `health {id, ok, detail, nodes?}`, `release {id, ref, actor}`, `prepare {id, release}` and
+  `switch {release}`. The keeper sends `conn` (with the socket), `active`, `standby`, `health? {id}`,
+  `release.answer`, `release.event`, `prepared`, `committed {release, previous}` and `rolled-back {release, reason}`.
+  A child whose keeper goes away stops.
+- **Events:**
+  - `release.preparing`, `release.starting`, `release.switched {from}`, `release.failed {stage, error}`,
+    `release.rolled-back {reason, to}` and `release.committed {previous}`.
+  - `release.rollout.started {nodes, skipped}`, `release.rollout.done` and `release.rollout.failed {node, reason}`.
+  - On the node: `node.update.preparing`, `node.update.draining {waitingFor}`, `node.update.restarting`,
+    `node.update.done {from}` and `node.update.failed {stage: 'prepare'|'drain'|'canary', reason, rolledBackTo?}`.
+  - Every one carries `release`.
+- **Running it:** `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`.
+  `FLEET_HUB_DATA` and `FLEET_NODE_DATA` are unchanged, so an existing Fleet keeps its data. The first release moves
+  it from the checkout to a release.
 
 ## Session lifecycle (node)
 

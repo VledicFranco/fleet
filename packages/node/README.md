@@ -3,13 +3,15 @@
 `fleet-node`: the daemon on each of the owner's computers. It holds that computer's Claude Code accounts (each its own
 `CLAUDE_CONFIG_DIR`, logged in by the owner with Claude Code's own `/login`), runs every session as the official
 `claude` binary in a PTY, follows each one's state through hooks and the screen, dials out to the hub and does what
-the hub asks. Level 2 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`,
+the hub asks. Under `fleet-keeper` it updates itself when the hub asks, between its sessions' turns (ADR-006). Level 2 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`,
 `@fleet/terminal`, `@fleet/claude` and `@fleet/mcp` (whose `main` it starts for a supervisor), never `@fleet/hub`.
 
 ## Interface
 - The process: `bin/fleet-node.mjs` → `src/main.ts`, configured by `FLEET_HUB_URL`, `FLEET_NODE_TOKEN`,
   `FLEET_NODE_NAME`, `FLEET_NODE_DATA`, `FLEET_ROOTS` and the rest of [`docs/spec.md`](../../docs/spec.md)
   «Configuration». Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up.
+  Under `fleet-keeper` (`FLEET_KEEPER=1`, with an IPC channel) it also speaks the keeper channel (`@fleet/protocol`'s
+  `keeper.ts`): `up` once the hub welcomes it, `prepare` and `switch` for an update, answers to `health?`.
 - `@fleet/node` (`src/index.ts`), for tests and tooling: `Daemon`, `ManagedSession`, the session state machine
   (`hookOutcome`, `screenOutcome`), the account rules (`statusAfterAuth`, `afterUsage`, `afterLimit`, `resetPassed`)
   and the workdir listing (`listWorkdirItems`, `listWorkdirs`, `resolveCwd`).
@@ -25,7 +27,8 @@ lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `se
 hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
 
 ## Domain
-The session state machine (`session/signals.ts`: hooks and screens to states), an account's status
+The session state machine (`session/signals.ts`: hooks and screens to states, and `restartBlocker`: whether a session
+may be stopped for an update now), an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
 
@@ -33,19 +36,24 @@ everything it started with it, a crash strands nothing, one daemon per data dir 
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
-reading; `reaper.ts` leftover processes; `rpc.ts` the hub's calls) ← `main.ts`.
+reading; `reaper.ts` leftover processes; `rpc.ts` the hub's calls; `update.ts` updating to a release; `extras.ts` the
+supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's end of the keeper
+channel) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/node test`: the state machine (`session/signals.test.ts`), account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
-fake-claude: sessions, rotation, durability across node, hub and crash restarts, and hygiene (`hygiene.spec.ts`).
+fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
+updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks,
-handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`). The process logs to stderr with
+handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
+(`node.update.*`). The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle» and RFC 001 §4.1, §4.6, O-7.
+[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle», «Releases» and RFC 001
+§4.1, §4.6, O-7, O-9.
 A new RPC: its schema in `@fleet/protocol`, its line in the spec, its case in `daemon/rpc.ts`, and a test. A new
 state rule goes in `session/signals.ts` with a unit test; a new Claude Code screen starts in `@fleet/claude`.

@@ -22,7 +22,8 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
   tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
     const st = await c.fleet();
     return {
-      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots })),
+      release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
+      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
       pendingSuggestions: st.suggestions.length,
@@ -96,6 +97,16 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
   tool('fleet_probe_usage', "Refresh an account's usage via Claude Code's /usage panel (no tokens spent).", { account: z.string() }, async (a) => {
     const acc = await c.resolveAccount(a.account);
     return (await c.call('POST', `/api/accounts/${acc.id}/probe`)).data;
+  });
+
+  tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main); you may release only commits on it. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. Returns at once: follow it in fleet_status (release) and the events.", {
+    ref: z.string().optional().describe('branch, tag or commit; default: the release branch'),
+  }, async (a) => {
+    const ref = a.ref ?? (await c.fleet()).hub?.branch ?? 'origin/main';
+    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref });
+    return r.data.current
+      ? { release: r.data.release, note: 'the hub already runs it; the computers still on another release are being updated' }
+      : { release: r.data.release, note: 'release started: building, then the new hub is canaried; the computers follow once it is committed' };
   });
 
   tool('fleet_kill', 'Stop a session.', { session: z.string() }, async (a) => {

@@ -26,10 +26,10 @@ function stubClient(calls: Array<[string, string, unknown]>, reply: (method: str
   } as unknown as FleetClient;
 }
 
-test('registers the thirteen supervisor tools', () => {
+test('registers the fourteen supervisor tools', () => {
   const { tools, server } = fakeServer();
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
-  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
 });
 
 test('a prompt to an observe-only session comes back as a suggestion, a driven one as accepted', async () => {
@@ -70,4 +70,15 @@ test('the client sends the bearer token and turns an error status into "<status>
     await assert.rejects(c.call('POST', '/api/sessions/x/prompt', { text: 'a' }), /^Error: 409: human is typing in this session$/);
     assert.equal(auth, 'Bearer tok');
   } finally { srv.close(); }
+});
+
+test('fleet_release releases the release branch by default, on the release route, as the supervisor', async () => {
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  registerFleetTools(server as never, stubClient(calls, () => ({ status: 202, data: { release: 'a'.repeat(40), current: false } })));
+  const out = JSON.parse((await tools.get('fleet_release')!({})).content[0].text);
+  assert.deepEqual(calls, [['POST', '/api/release', { ref: 'origin/main' }]], 'no hub info: origin/main');
+  assert.equal(out.release, 'a'.repeat(40));
+  await tools.get('fleet_release')!({ ref: 'v2' });
+  assert.deepEqual(calls[1], ['POST', '/api/release', { ref: 'v2' }]);
 });

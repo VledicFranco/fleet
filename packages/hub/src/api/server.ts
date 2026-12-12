@@ -1,6 +1,6 @@
 // The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts, lysica.ts), /ws for browsers and /ws/node for nodes. Who is
-// calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
+// routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts, lysica.ts, release.ts), /ws for browsers and /ws/node for
+// nodes. Who is calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import type { Auth } from '../auth/index.ts';
@@ -10,6 +10,7 @@ import { accountRoutes } from './accounts.ts';
 import { fleetRoutes } from './fleet.ts';
 import { MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
+import { releaseRoutes } from './release.ts';
 import { Router, type Ctx } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { supervisorRoutes } from './supervisor.ts';
@@ -24,6 +25,7 @@ export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA): Router {
   accountRoutes(router, hub);
   supervisorRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);
+  releaseRoutes(router, hub);
   return router;
 }
 

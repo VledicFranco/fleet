@@ -1,0 +1,72 @@
+# ADR-006 · Fleet updates itself through fleet-keeper: canary releases of the hub and the nodes, rolled back on failure
+
+- **Status:** Accepted (2026-12-12, by the owner: «implement a canary release of the servers so that Fleet can change
+  itself and update itself without losing communciation»).
+- **Date:** 2026-12-12
+- **Decided by:** the owner (the request); the shape below by the agent that built it. Decision 5 lets the supervisor
+  start a release. The owner confirms it, by name, when granting the merge to `main`.
+
+## Context
+- Fleet's sessions edit Fleet's own repository. Before this, the new code ran only when the owner restarted the hub and
+  each node by hand (`npm run hub`, `npm run node`: `tsx` on the checkout). That restart closed every socket with 1001;
+  nodes redialled with a 0.5 s backoff, and the page lost its live view meanwhile (docs/spec.md, «Node <-> hub»). A
+  broken hub left the owner with no hub at all, and a broken node left that computer's sessions stopped.
+- A node restart already keeps conversations: the daemon saves running sessions on SIGTERM and resumes them with
+  `claude --resume` (RFC N-6). A hub restart already keeps the fleet: nodes reconnect and resend their inventories
+  (`packages/e2e/tests/durability.spec.ts`).
+- Node can hand an accepted socket to a child process over IPC (`child.send(msg, socket)`), and the child serves it with
+  `server.emit('connection', socket)`. A prototype on 2026-12-12 served HTTP and WebSocket that way. Keep-alive
+  connections were handed over only when the child also called `listen()` (on a private port): without it, the HTTP
+  server does not track connections, so `closeIdleConnections()` does nothing.
+- On the owner's machine, cloning `node_modules` (169 MB, 4563 files) with `fs.cpSync` and `COPYFILE_FICLONE` took
+  about 1 s, and `npm run build:web` about 0.3 s, so a release builds in about 1.5 s when the lockfile is unchanged
+  (logged as `built in … (dependencies cloned)`).
+
+## Decision
+1. **A release is a commit.** It is built immutably in `<FLEET_KEEPER_DATA>/releases/<sha>/`, holding the commit's
+   files (`git archive`), its dependencies (cloned when the lockfile is unchanged, else `npm ci`) and the built web UI.
+   It is built in a temp dir and renamed into place only when complete. The checkout is never what a release runs, so
+   a session editing it cannot change running code.
+2. **A new package, `@fleet/keeper` (level 1, a process).** It runs the hub or a node as a child and imports neither:
+   it runs them by path and talks to them over Node's IPC channel (messages in `@fleet/protocol`'s `keeper.ts`).
+   Running without it stays supported: a hub or node without a keeper behaves exactly as before.
+3. **The hub's port belongs to the keeper,** which passes each accepted connection, unread, to the active hub.
+   Switching hubs is a pointer change, and no connection is ever refused. The old hub hands its peers over (1012:
+   nodes redial after 50 ms, the page after 100 ms) and stays as the fallback until the new hub has passed its watch.
+   That watch means staying alive and having every node the old hub had.
+4. **Nodes follow the hub, one at a time,** each when its sessions are between turns. A node stops as on SIGTERM, so
+   its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
+   running; otherwise the release before it starts again and resumes the same sessions. The rollout goes in order of
+   least to lose (no supervisor, fewest live sessions) and stops at the first failure.
+5. **The supervisor may release, but only commits already on `FLEET_RELEASE_BRANCH`** (default `origin/main`). The
+   keeper checks with `git merge-base --is-ancestor`, and every request is audited. What reaches `main` already passed
+   the owner's gates (Law 7, the owner's push grant or ADR-003's lane). So the supervisor can deploy what the owner let
+   in, never what a session just wrote. The owner may release any ref.
+6. **A release that keeps crashing goes back** (3 exits in 2 minutes). At start the keeper tries the committed release,
+   then the one before it, then the checkout it runs from.
+
+## Alternatives rejected
+- **SO_REUSEPORT, two hubs on one port:** Node does not offer it on macOS, and the kernel, not Fleet, would choose
+  which hub serves each connection. That gives no switch and no fallback.
+- **A reverse proxy in front of the hub** (the keeper reads and forwards each request): every byte of every terminal
+  stream would pass through one more process. Passing the socket costs nothing after the handoff.
+- **A blue/green pair of ports with the page told to move:** every client (nodes, pages, supervisors' MCP servers)
+  would have to learn the new port. The public port is what they already know.
+- **Updating all nodes at once:** one bad release would stop every computer's sessions together; one at a time, a bad
+  release stops at the first.
+- **Letting the supervisor release any ref:** a session could then write code and run it as the hub without the
+  owner's review. Restricting it to the release branch keeps the owner's gates in front of every release.
+
+## Consequences
+- The owner runs `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`; data dirs
+  are unchanged. A release is one button on the dashboard, or `fleet_release` for the supervisor.
+- Two hubs share the SQLite database during a canary (`busy_timeout` 5 s). Both write events; the old hub stops writing
+  once it is stopped.
+- A session's turn is never cut by an update, but an update can wait up to an hour for one to end. A prompt that
+  arrives in the instant between the last check and the stop is interrupted, and the conversation resumes without it.
+- The keeper itself is not released: changing `packages/keeper` takes a manual restart of the keeper, as before.
+- Not covered: a new release that is healthy by these checks but wrong in what it does. The canary catches a hub or
+  node that does not start, dies, or loses its peers or sessions, not a logic bug.
+
+**Wrong if:** `packages/e2e/tests/release.spec.ts` fails, or during a release `GET /api/me` on the public port, asked
+every 100 ms on a fresh connection, gets anything but a 401 (that spec's first test counts every miss).

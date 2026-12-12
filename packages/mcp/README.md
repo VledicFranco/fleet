@@ -7,10 +7,10 @@ can never widen its own permissions (RFC §4.5, D-3). Level 1
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
-- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the thirteen `fleet_*` tools
+- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fourteen `fleet_*` tools
   (`fleet_status`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
-  `fleet_probe_usage`, `fleet_kill`); `registerStudioTools(server, client, files?)` registers the five studio tools
+  `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
@@ -30,14 +30,15 @@ tool error, not a stuck supervisor.
 ## Domain
 How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
-tool error with the hub's words.
+tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006); the hub's keeper
+refuses the supervisor any commit not on it (403).
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),
 `tools.ts` (the fleet tool table), `studio.ts` (the studio tools), `main.ts` (process wiring and exit).
 
 ## Verification
-`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, suggestion versus accepted, refusals as tool errors,
+`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, suggestion versus accepted, refusals as tool errors,
 probe sessions hidden, and the client's bearer token and error text; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the

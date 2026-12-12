@@ -16,3 +16,4 @@ new ADR that names it, never edited to say something else.
 | [ADR-003](ADR-003-the-autonomous-lane.md) | The autonomous lane: a standard change an agent may push to main without asking | Accepted 2026-12-11, switch off |
 | [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) | Agent tooling: one home per rule, hooks that never prompt, `/auto-*` skills, agents that cannot spawn agents | Accepted 2026-12-11 |
 | [ADR-005](ADR-005-lysica-the-commander.md) | Lysica, the commander: the supervisor with a persona, a voice and Gemini's studio, on the owner's own accounts; drive on every worker is an owner switch | Accepted 2026-12-12 |
+| [ADR-006](ADR-006-canary-releases-through-fleet-keeper.md) | Fleet updates itself through fleet-keeper: canary releases of the hub and the nodes, rolled back on failure; the supervisor releases only the release branch | Accepted 2026-12-12 |

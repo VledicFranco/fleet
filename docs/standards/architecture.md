@@ -12,7 +12,7 @@ methodology runtime this repository used to be (RFC 001 §7: "FCA conventions ca
 | Package | `packages/<name>` | the `exports` map of its `package.json`: `.` (always `src/index.ts`, its door) and each subpath it lists (`@fleet/protocol/browser`, `@fleet/mcp/main`). A process package (`hub`, `node`) also has its bin and its wire surface; the suite (`e2e`) has none | everything else |
 | Sub-component | a folder under a package's `src/` (`hub/src/fleet/`, `node/src/session/`, `web/src/kit/`, …) | its `index.ts` (`index.mjs` in fake-claude), and nothing else, at every depth | the rest of the folder |
 | Leaf file | a file directly in `src/` that is not `index.ts` or `main.ts` (`hub/src/errors.ts`, `node/src/util.ts`) | its exports | |
-| Process | `fleet-hub`, `fleet-node`, the `fleet` MCP server, fake-claude | its configuration (`docs/spec.md` «Configuration») and its wire messages (`@fleet/protocol`) | its package |
+| Process | `fleet-hub`, `fleet-node`, `fleet-keeper`, the `fleet` MCP server, fake-claude | its configuration (`docs/spec.md` «Configuration») and its wire messages (`@fleet/protocol`) | its package |
 
 ## The levels (who may import whom)
 Packages import only packages on a lower level, by name, through the other's `exports`. `tools/gates/fca-map.mjs`
@@ -21,7 +21,7 @@ holds this table for the gate; a package missing from it fails.
 | Level | Packages | They import |
 |---|---|---|
 | 0 | `protocol` | no other package |
-| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini` | level 0 only (`terminal`, `fake-claude` and `gemini` nothing at all) |
+| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini`, `keeper` | level 0 only (`terminal`, `fake-claude` and `gemini` nothing at all; `keeper` runs the hub and the node by path, ADR-006) |
 | 2 | `node`, `hub` | levels 0 and 1; never each other: they talk only through `@fleet/protocol` messages |
 | 3 | `e2e` | anything below, and the processes through their bins |
 

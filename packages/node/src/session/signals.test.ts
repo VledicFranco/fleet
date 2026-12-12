@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
-import { hookOutcome, screenOutcome } from './signals.ts';
+import { hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
 const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
@@ -36,4 +36,18 @@ test('the screen: gates before hooks, the prompt box after, permission while bus
   assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), 'weekly limit').limited, null, 'the notice the owner moved past stays on screen without re-firing');
   assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), null).limited, null);
   assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), null), { patch: {}, limited: null });
+});
+
+test('a node restarts under a session only between its turns', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s(), true), null, 'idle: the conversation resumes');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true), null);
+  assert.equal(restartBlocker(s({ state: 'gate' }), true), null, 'a gate shows again after the restart');
+  assert.equal(restartBlocker(s({ state: 'exited' }), false), null);
+  assert.equal(restartBlocker(s({ state: 'busy' }), true), 'w (working)');
+  assert.equal(restartBlocker(s({ state: 'awaiting-permission' }), true), 'w (waiting for permission)');
+  assert.equal(restartBlocker(s({ state: 'spawning' }), false), 'w (starting)', 'a start under way, even before its PTY');
+  assert.equal(restartBlocker(s({ role: 'login', state: 'idle' }), true), 'w (a login)', 'a login cannot be resumed');
+  assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a usage check)');
+  assert.equal(restartBlocker(s({ role: 'login', state: 'exited' }), false), null, 'a finished login is no reason to wait');
 });

@@ -12,6 +12,8 @@ when the two disagree, this package wins.
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
+  - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between
+    `fleet-keeper` and the hub or node it runs, and `RELEASE_ID` (a release is a full commit sha);
   - the frame codec and keys below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005).
@@ -31,8 +33,8 @@ The vocabulary of the whole system: session states and their meaning, account st
 a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`).
 
 ## Inside
-Four files, one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `frames.ts` (the binary
-terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
+Files with one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `keeper.ts` (the keeper
+channel), `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), and the browser door

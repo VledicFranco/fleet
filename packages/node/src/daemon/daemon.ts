@@ -1,7 +1,7 @@
 // The node daemon (RFC §4.1): it owns this computer's accounts and sessions and answers the hub. This is where the
 // parts are wired: the data dir and its lock, the hook receiver, the hub link, the sessions (spawn, handoff, forget,
 // resume after a restart), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
-// and a graceful or forced stop.
+// updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,8 +17,10 @@ import { DataDirLock, loadState, saveState, type PersistedSession } from '../sto
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now, sleep } from '../util.ts';
 import { AccountBook } from './account-book.ts';
+import { currentExtras, fleetMcpServer } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { dispatchRpc, type RpcTarget } from './rpc.ts';
+import { Updater, type KeeperPort } from './update.ts';
 
 export interface DaemonConfig {
   name: string;
@@ -32,6 +34,10 @@ export interface DaemonConfig {
   version: string;
   /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
   heartbeatMs?: number;
+  /** The release this daemon runs (ADR-006), or null for a source checkout. */
+  release?: string | null;
+  /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
+  keeper?: KeeperPort | null;
 }
 
 const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
@@ -55,6 +61,10 @@ export class Daemon implements RpcTarget {
   private recoveryTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
+  private readonly updater: Updater;
+  /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
+  private readonly resumed = new Set<string>();
+  private saidUp = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
@@ -79,6 +89,13 @@ export class Daemon implements RpcTarget {
       mayWrite: () => this.lock.held,
       reaped: (id, info, pids) => this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: info ? id : null, accountId: info?.accountId ?? null, kind: 'session.orphan.reaped', actor: 'system', data: { pids, sessionId: id } } }),
     });
+    this.updater = new Updater({
+      keeper: cfg.keeper ?? null,
+      release: cfg.release ?? null,
+      sessions: () => [...this.sessions.values()],
+      shuttingDown: () => this.shuttingDown,
+      event: (kind, data) => this.emit(null, kind, data),
+    });
   }
 
   private get stateFile() { return path.join(this.cfg.dataDir, 'state.json'); }
@@ -101,8 +118,9 @@ export class Daemon implements RpcTarget {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
       // Created even if a signal arrived meanwhile: it stays in state.json as running and resumes next time.
-      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, ps.extras);
+      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
       if (!wasRunning || this.shuttingDown) continue;
+      this.resumed.add(s.id);
       try {
         this.startSession(s);
         this.emit(s, 'session.resumed', { reason: 'node-restart' });
@@ -169,7 +187,10 @@ export class Daemon implements RpcTarget {
 
   // ================================================================== hub link
   private hello(): NodeToHub {
-    return { t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots };
+    return {
+      t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`,
+      version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper),
+    };
   }
 
   private onHubOpen(): void {
@@ -181,7 +202,9 @@ export class Daemon implements RpcTarget {
   private send(m: NodeToHub): void { this.outbox.send(m); }
 
   private async onHubMessage(m: HubToNode): Promise<void> {
-    if (m.t === 'rpc') {
+    if (m.t === 'welcome') {
+      if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
+    } else if (m.t === 'rpc') {
       try {
         const result = await dispatchRpc(this, m.method as RpcMethod, m.params);
         this.flushSessionUpdates();
@@ -212,6 +235,22 @@ export class Daemon implements RpcTarget {
   refreshAccount(id: string): Promise<AccountInfo> { return this.accounts.refresh(id); }
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
+
+  update(release: string, drainMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs); }
+
+  /** The keeper's canary question (ADR-006): linked to the hub, and every session this start resumed still running. */
+  health(): { ok: boolean; detail: string } {
+    if (!this.link?.connected) return { ok: false, detail: 'not linked to the hub' };
+    const down = [...this.resumed].map((id) => this.sessions.get(id)).filter((s): s is ManagedSession => s !== undefined && !s.pty && !s.killRequested);
+    if (down.length) return { ok: false, detail: `${down.length} of ${this.resumed.size} resumed session(s) not running: ${down.map((s) => s.info.name).join(', ')}` };
+    return { ok: true, detail: `${this.resumed.size} session(s) resumed and running` };
+  }
+
+  /** The keeper committed this daemon's release, or rolled a newer one back to it: say so on the timeline. */
+  updateSettled(outcome: { release: string; committed: true; previous: string | null } | { release: string; committed: false; reason: string }): void {
+    if (outcome.committed) this.emit(null, 'node.update.done', { release: outcome.release, from: outcome.previous });
+    else this.emit(null, 'node.update.failed', { release: outcome.release, stage: 'canary', reason: outcome.reason, rolledBackTo: this.cfg.release ?? null });
+  }
 
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] } {
     const items = listWorkdirItems(this.roots, query);
@@ -269,10 +308,8 @@ export class Daemon implements RpcTarget {
     };
     let extras: LaunchExtras | undefined;
     if (p.mcp) {
-      const mcpMain = fileFromUrl(import.meta.resolve('@fleet/mcp/main'));
-      const tsx = import.meta.resolve('tsx');
       extras = {
-        mcpConfig: { mcpServers: { fleet: { command: process.execPath, args: ['--import', tsx, mcpMain], env: { FLEET_HUB_URL: p.mcp.hubUrl, FLEET_API_TOKEN: p.mcp.apiToken } } } },
+        mcpConfig: { mcpServers: { fleet: fleetMcpServer(p.mcp.hubUrl, p.mcp.apiToken) } },
         appendSystemPrompt: p.appendSystemPrompt,
         allowedTools: ['mcp__fleet'],
       };
@@ -408,8 +445,4 @@ export class Daemon implements RpcTarget {
       .map((s) => ({ info: s.info, extras: this.extras.get(s.id) }));
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
   }
-}
-
-function fileFromUrl(u: string): string {
-  return u.startsWith('file:') ? new URL(u).pathname : u;
 }

@@ -1,0 +1,117 @@
+// What the hub runs, and the rollout of a release to the nodes (ADR-006). A release request goes to the hub's keeper (a
+// port, null when no keeper runs this hub), which builds the release and canaries a new hub. The steps it reports
+// become release.* events. Once the new hub's release is committed, it moves the nodes to it one at a time, in the order
+// of rules/rollout.ts. It waits for each node's node.update.done (its keeper committed it) or node.update.failed (its
+// keeper rolled it back, or it could not update), and stops at the first failure.
+import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import { rolloutPlan } from '../rules/index.ts';
+
+/** The hub's keeper, as the release desk uses it. */
+export interface KeeperPort {
+  release(ref: string, actor: Actor): Promise<{ release: string; current: boolean }>;
+}
+
+export interface ReleaseHost {
+  nodes(): NodeInfo[];
+  sessions(): SessionInfo[];
+  update(nodeId: string, release: string): Promise<RpcResults['node.update']>;
+  event(e: Omit<NewFleetEvent, 'at'>): FleetEvent;
+  changed(info: HubInfo): void;
+  onEvent(fn: (e: FleetEvent) => void): () => void;
+}
+
+/** A node gets this long to finish its turns, restart and pass its canary before the rollout gives up on it. */
+const NODE_UPDATE_MS = 75 * 60_000;
+const short = (r: string | null) => (r ? r.slice(0, 12) : 'source');
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export class ReleaseDesk {
+  keeper: KeeperPort | null = null;
+  private rollout: Rollout | null = null;
+  private releasing = false;
+  private announced = false;
+
+  constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {}
+
+  info(): HubInfo {
+    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, rollout: this.rollout };
+  }
+
+  /** Asks the keeper for a release of `ref`; it answers once the ref is resolved, and the rest is reported as events. */
+  async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
+    if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');
+    if (this.rollout?.state === 'running') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
+    return this.keeper.release(ref, actor);
+  }
+
+  /** A step of a release the keeper runs (preparing, starting, switched, failed, rolled-back). */
+  keeperEvent(kind: string, data: Record<string, unknown>): void {
+    this.releasing = kind === 'preparing' || kind === 'starting' || kind === 'switched';
+    this.host.event({ kind: `release.${kind}`, actor: 'system', data });
+    this.host.changed(this.info());
+  }
+
+  /** This hub's release is final: move the nodes to it. */
+  committed(release: string, previous: string | null): void {
+    this.releasing = false;
+    if (!this.announced) {
+      this.announced = true;
+      this.host.event({ kind: 'release.committed', actor: 'system', data: { release, previous } });
+    }
+    void this.rollOut(release);
+  }
+
+  private async rollOut(release: string): Promise<void> {
+    if (this.rollout?.state === 'running') return;
+    const plan = rolloutPlan(this.host.nodes(), this.host.sessions(), release);
+    const r: Rollout = {
+      release,
+      state: 'running',
+      startedAt: new Date().toISOString(),
+      nodes: [
+        ...plan.update.map((n) => ({ nodeId: n.id, name: n.name, state: 'pending' as const })),
+        ...plan.skipped.map(({ node, reason }) => ({ nodeId: node.id, name: node.name, state: 'skipped' as const, detail: reason })),
+      ],
+    };
+    this.rollout = r;
+    this.host.event({ kind: 'release.rollout.started', actor: 'system', data: { release, nodes: plan.update.map((n) => n.name), skipped: plan.skipped.map((s) => `${s.node.name}: ${s.reason}`) } });
+    this.host.changed(this.info());
+    for (const n of plan.update) {
+      const entry = r.nodes.find((x) => x.nodeId === n.id)!;
+      entry.state = 'updating';
+      this.host.changed(this.info());
+      const outcome = await this.updateNode(n, release);
+      entry.state = outcome.ok ? 'done' : 'failed';
+      entry.detail = outcome.detail;
+      this.host.changed(this.info());
+      if (!outcome.ok) {
+        r.state = 'failed';
+        this.host.event({ kind: 'release.rollout.failed', nodeId: n.id, actor: 'system', data: { release, node: n.name, reason: outcome.detail } });
+        this.host.changed(this.info());
+        return;
+      }
+    }
+    r.state = 'done';
+    this.host.event({ kind: 'release.rollout.done', actor: 'system', data: { release, nodes: plan.update.map((n) => n.name) } });
+    this.host.changed(this.info());
+  }
+
+  /** Asks one node to update and waits for its keeper's verdict. */
+  private updateNode(n: NodeInfo, release: string): Promise<{ ok: boolean; detail: string }> {
+    return new Promise((resolve) => {
+      let off = () => {};
+      const timer = setTimeout(() => finish(false, `no outcome within ${NODE_UPDATE_MS / 60_000} min`), NODE_UPDATE_MS);
+      const finish = (ok: boolean, detail: string) => { clearTimeout(timer); off(); resolve({ ok, detail }); };
+      off = this.host.onEvent((e) => {
+        if (e.nodeId !== n.id || e.data.release !== release) return;
+        if (e.kind === 'node.update.done') finish(true, `now on ${short(release)}`);
+        else if (e.kind === 'node.update.failed') finish(false, String(e.data.reason ?? 'the update failed'));
+      });
+      this.host.update(n.id, release).then(
+        (res) => { if (!res.started) finish(true, res.reason ?? 'already on it'); },
+        (e) => finish(false, msg(e)),
+      );
+    });
+  }
+}

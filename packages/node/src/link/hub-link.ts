@@ -1,5 +1,6 @@
-// Outbound WebSocket to the hub (nodes dial out: NAT-friendly, no inbound ports). Reconnects with backoff.
-// A ping/pong heartbeat notices a link that died silently (sleep, network change, a hub that hangs) and redials.
+// Outbound WebSocket to the hub (nodes dial out: NAT-friendly, no inbound ports). Reconnects with backoff, or at once
+// when the hub hands its links to a new release (1012, ADR-006). A ping/pong heartbeat notices a link that died
+// silently (sleep, network change, a hub that hangs) and redials.
 import WebSocket from 'ws';
 import type { HubToNode, NodeToHub } from '@fleet/protocol';
 import { HubToNode as HubToNodeSchema } from '@fleet/protocol';
@@ -11,6 +12,8 @@ export interface HubLinkHandlers {
 }
 
 const MAX_BACKOFF = 10_000;
+/** 1012 (service restart): another hub took the port and is waiting for this node now. */
+const HANDED_OVER = 1012;
 
 export class HubLink {
   private ws: WebSocket | null = null;
@@ -55,8 +58,9 @@ export class HubLink {
       if (code === 4409) this.backoff = MAX_BACKOFF;
       if (was) this.h.onClose();
       if (!this.closed) {
-        this.timer = setTimeout(() => this.connect(), this.backoff);
-        this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF);
+        const delay = code === HANDED_OVER ? 50 : this.backoff;
+        this.timer = setTimeout(() => this.connect(), delay);
+        if (code !== HANDED_OVER) this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF);
       }
     });
   }

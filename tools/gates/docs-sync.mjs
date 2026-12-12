@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { ROOT, exists, read } from './checkout.mjs';
 import { isTestFile } from './fca.mjs';
 
-const ENV_SOURCES = /^packages\/(hub|node|mcp|claude|terminal|protocol|web|fake-claude)\/(src|bin|relay)\/.*\.(ts|tsx|mjs)$/;
+const ENV_SOURCES = /^packages\/(hub|node|keeper|mcp|claude|terminal|protocol|web|fake-claude)\/(src|bin|relay)\/.*\.(ts|tsx|mjs)$/;
 const DOCS = /^(CLAUDE\.md|README\.md|docs\/spec\.md|docs\/standards\/[^/]+\.md|docs\/decisions\/README\.md|packages\/[^/]+\/(README|UX)\.md|\.claude\/.+\.md|tools\/[^/]+\/README\.md)$/;
 const PATH_ROOTS = /^(packages|tools|docs|scripts|\.claude|\.github)\//;
 

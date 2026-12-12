@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Releases } from './releases.ts';
+import { StateFile } from './state.ts';
+
+/** A throwaway repository shaped like Fleet (a lockfile and a web build), and a source checkout with node_modules. */
+function world() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-keeper-test-')));
+  const repo = path.join(dir, 'repo');
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=fleet-test', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  fs.mkdirSync(path.join(repo, 'packages', 'web'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"lock":1}\n');
+  fs.writeFileSync(path.join(repo, 'packages', 'web', 'build.mjs'), "import fs from 'node:fs'; fs.mkdirSync(new URL('./dist', import.meta.url), { recursive: true }); fs.writeFileSync(new URL('./dist/index.html', import.meta.url), '<p>built</p>');\n");
+  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const source = path.join(dir, 'source');
+  fs.mkdirSync(path.join(source, 'node_modules', 'dep'), { recursive: true });
+  fs.writeFileSync(path.join(source, 'node_modules', 'dep', 'index.js'), 'export default 1;\n');
+  fs.symlinkSync('../../repo-pkg', path.join(source, 'node_modules', 'link'));
+  fs.copyFileSync(path.join(repo, 'package-lock.json'), path.join(source, 'package-lock.json'));
+  const lines: string[] = [];
+  const releases = new Releases({ repo, dir: path.join(dir, 'keeper', 'releases'), source, log: (l) => lines.push(l) });
+  return { dir, repo, git, releases, lines, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a release is the commit, its dependencies and its built web UI, built once and complete', async () => {
+  const w = world();
+  try {
+    const sha = await w.releases.resolve('main');
+    assert.match(sha, /^[0-9a-f]{40}$/);
+    assert.equal(w.releases.ready(sha), false);
+    const [a, b] = await Promise.all([w.releases.prepare(sha), w.releases.prepare(sha)]);
+    assert.equal(a, b, 'two callers share one build');
+    assert.equal(w.releases.ready(sha), true);
+    assert.equal(fs.readFileSync(path.join(a, 'packages', 'web', 'dist', 'index.html'), 'utf8'), '<p>built</p>');
+    assert.equal(fs.readFileSync(path.join(a, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n', 'cloned from the source checkout (same lockfile)');
+    assert.equal(fs.readlinkSync(path.join(a, 'node_modules', 'link')), '../../repo-pkg', 'workspace links stay relative');
+    assert.equal(fs.readdirSync(path.dirname(a)).filter((n) => n.startsWith('.tmp-')).length, 0, 'no half-built leftovers');
+    assert.match(w.lines.join('\n'), /built in .* \(dependencies cloned\)/);
+  } finally { w.done(); }
+});
+
+test('resolve refuses what is not a commit; contains follows ancestry', async () => {
+  const w = world();
+  try {
+    await assert.rejects(w.releases.resolve('--upload-pack=x'), /not a branch, tag or commit/);
+    await assert.rejects(w.releases.resolve('nope'), /no commit named nope/);
+    const first = await w.releases.resolve('main');
+    w.git('checkout', '-q', '-b', 'side');
+    fs.writeFileSync(path.join(w.repo, 'x.txt'), 'x\n');
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'side');
+    const side = await w.releases.resolve('side');
+    assert.equal(await w.releases.contains('main', first), true);
+    assert.equal(await w.releases.contains('main', side), false, 'a commit only on another branch');
+    await assert.rejects(w.releases.prepare('f'.repeat(40)), /is not in/);
+  } finally { w.done(); }
+});
+
+test('the state file says what runs; cleanup keeps what any keeper uses', async () => {
+  const w = world();
+  try {
+    const data = path.join(w.dir, 'keeper');
+    const hub = new StateFile(data, 'hub');
+    assert.deepEqual(hub.load(), { current: null, previous: null });
+    hub.save({ current: 'a'.repeat(40), previous: null });
+    new StateFile(data, 'node-alpha').save({ current: 'b'.repeat(40), previous: 'c'.repeat(40) });
+    assert.deepEqual([...hub.inUse()].sort(), ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]);
+    const sha = await w.releases.resolve('main');
+    await w.releases.prepare(sha);
+    w.releases.gc(new Set());
+    assert.equal(w.releases.ready(sha), true, 'one of the newest three is kept even when unused');
+  } finally { w.done(); }
+});

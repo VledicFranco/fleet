@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { arbitrate, pickAccount, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { arbitrate, pickAccount, rolloutPlan, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -52,4 +52,17 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('node session cap reached (8)').status, 409);
   assert.equal(nodeError('the session was stopped during the handoff').status, 409);
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
+});
+
+test('a rollout moves online nodes with a keeper, the one with the least to lose first', () => {
+  const R = 'f'.repeat(40);
+  const node = (id: string, over: Partial<NodeInfo> = {}) => ({ id, name: id, online: true, keeper: true, release: 'old', ...over }) as NodeInfo;
+  const run = (nodeId: string, role = 'worker', state = 'idle') => ({ nodeId, role, state }) as SessionInfo;
+  const plan = rolloutPlan(
+    [node('lys'), node('busy'), node('calm'), node('done', { release: R }), node('off', { online: false }), node('bare', { keeper: false })],
+    [run('lys', 'supervisor'), run('busy'), run('busy'), run('calm'), run('calm', 'worker', 'exited'), run('calm', 'login')],
+    R,
+  );
+  assert.deepEqual(plan.update.map((n) => n.name), ['calm', 'busy', 'lys'], 'fewest live sessions first; the supervisor\'s node last');
+  assert.deepEqual(plan.skipped.map((s) => `${s.node.name}: ${s.reason}`), ['off: offline', 'bare: not run by fleet-keeper']);
 });

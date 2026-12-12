@@ -1,0 +1,131 @@
+// A node's keeper (ADR-006). It runs the node daemon from a release and restarts it when it dies. When the hub asks the
+// daemon to update, the daemon has the keeper build the release, waits until its sessions are quiet, saves them and
+// exits. The keeper then starts the new release and watches it: it must reach the hub, stay up for the watch, and
+// have every session it resumed running. Otherwise the keeper stops it and starts the previous release again, which
+// resumes the same sessions and is told why (rolled-back).
+import type { ToKeeper } from '@fleet/protocol';
+import type { Releases, StateFile } from '../releases/index.ts';
+import { crashLoop, label, restartDelay, startChain } from '../rules.ts';
+import { Child, describeExit, type ChildExit } from './child.ts';
+
+export interface NodeKeeperConfig {
+  /** How long a new release must stay healthy after reaching the hub before it is committed. */
+  watchMs: number;
+  env: NodeJS.ProcessEnv;
+  log(line: string): void;
+  /** The node refused its configuration (exit code 2): restarting it cannot help. */
+  fatal(code: number): void;
+}
+
+/** How long a new release may take to start and reach the hub. */
+const UP_MS = 60_000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export class NodeKeeper {
+  /** The daemon that runs for good (null while a new release is in its canary). */
+  private child: Child | null = null;
+  private readonly children = new Set<Child>();
+  /** The release the running daemon said it is exiting to start. */
+  private switching: string | null = null;
+  private stopping = false;
+  private exits: number[] = [];
+
+  constructor(private readonly cfg: NodeKeeperConfig, private readonly releases: Releases, private readonly state: StateFile) {}
+
+  start(): void {
+    const st = this.state.load();
+    const release = startChain(st.current, st.previous).find((r) => r === null || this.releases.ready(r)) ?? null;
+    if (release !== st.current) this.cfg.log(`release ${label(st.current)} is not on this computer; running ${label(release)}`);
+    this.spawn(release, true);
+  }
+
+  async stop(): Promise<void> {
+    this.stopping = true;
+    await Promise.all([...this.children].map((c) => c.stop()));
+  }
+
+  kill(): void {
+    this.stopping = true;
+    for (const c of this.children) c.signal('SIGKILL');
+  }
+
+  /** Starts the daemon from `release`; `settled` makes it the one that runs (not a canary). */
+  private spawn(release: string | null, settled: boolean): Child {
+    const c = new Child('node', release, this.releases.root(release), this.cfg.env);
+    this.children.add(c);
+    if (settled) this.child = c;
+    c.onMessage((m) => this.onMessage(c, m));
+    void c.exited.then((e) => { this.children.delete(c); this.onExit(c, e); });
+    this.cfg.log(`started ${c.name}`);
+    return c;
+  }
+
+  private onMessage(c: Child, m: ToKeeper): void {
+    if (m.t === 'prepare') {
+      this.releases.prepare(m.release).then(
+        () => c.send({ t: 'prepared', id: m.id, ok: true }),
+        (e) => c.send({ t: 'prepared', id: m.id, ok: false, error: msg(e) }),
+      );
+    } else if (m.t === 'switch' && c === this.child && this.releases.ready(m.release)) {
+      this.switching = m.release;
+    }
+  }
+
+  private onExit(c: Child, e: ChildExit): void {
+    if (this.stopping || c !== this.child) return; // a canary's exit is its watch's to handle
+    this.child = null;
+    const target = this.switching;
+    this.switching = null;
+    if (target && e.code === 0) { void this.canary(c.release, target); return; }
+    if (e.code === 2) { this.cfg.log(`${c.name} refused its configuration (exit code 2); not restarting it`); this.cfg.fatal(2); return; }
+    this.cfg.log(`${c.name} exited (${describeExit(e)}); restarting it`);
+    this.exits.push(Date.now());
+    void this.restart(c.release);
+  }
+
+  private async restart(release: string | null): Promise<void> {
+    const st = this.state.load();
+    if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
+      this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(st.previous)}`);
+      this.state.save({ current: st.previous, previous: release });
+      release = st.previous;
+      this.exits = [];
+    }
+    const recent = this.exits.filter((t) => Date.now() - t < 120_000).length;
+    await sleep(restartDelay(recent));
+    if (!this.stopping && !this.child) this.spawn(release, true);
+  }
+
+  /** The canary: start `to`, watch it, then commit it or go back to `from`. */
+  private async canary(from: string | null, to: string): Promise<void> {
+    this.cfg.log(`switching to release ${label(to)} (from ${label(from)})`);
+    const next = this.spawn(to, false);
+    const verdict = await this.watch(next);
+    if (this.stopping) return;
+    if (verdict.ok) {
+      this.state.save({ current: to, previous: from });
+      this.child = next;
+      next.send({ t: 'committed', release: to, previous: from });
+      this.cfg.log(`release ${label(to)} committed (${verdict.reason})`);
+      try { this.releases.gc(this.state.inUse()); } catch (e) { this.cfg.log(`release cleanup failed: ${msg(e)}`); }
+      return;
+    }
+    this.cfg.log(`release ${label(to)} failed its canary: ${verdict.reason}; going back to ${label(from)}`);
+    await next.stop();
+    if (this.stopping) return;
+    const back = this.spawn(from, true);
+    back.waitFor('up', UP_MS).then(() => back.send({ t: 'rolled-back', release: to, reason: verdict.reason }), () => undefined);
+  }
+
+  private async watch(next: Child): Promise<{ ok: boolean; reason: string }> {
+    try { await next.waitFor('up', UP_MS); } catch (e) { return { ok: false, reason: msg(e) }; }
+    const died = next.exited.then((e) => ({ ok: false, reason: `it exited (${describeExit(e)}) during the watch` }));
+    const waited = sleep(this.cfg.watchMs).then(async () => {
+      if (!next.alive) return died;
+      const h = await next.health();
+      return { ok: h.ok, reason: h.detail };
+    });
+    return Promise.race([died, waited]);
+  }
+}

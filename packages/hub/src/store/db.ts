@@ -15,7 +15,9 @@ export class Db {
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.db = new DatabaseSync(path.join(dataDir, 'fleet.db'));
+    // busy_timeout: during a release (ADR-006) the old hub, in standby, and the new one share this file for a moment.
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, node_id TEXT, session_id TEXT, account_id TEXT, kind TEXT NOT NULL, actor TEXT, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_session ON events(session_id, id);

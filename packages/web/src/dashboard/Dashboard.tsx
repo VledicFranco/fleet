@@ -1,7 +1,7 @@
 // The fleet at a glance. Order follows attention: what needs you, then live sessions, then the
 // supporting cast (accounts, computers, supervisor, activity).
 import { useEffect, useMemo, useState } from 'react';
-import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, HubInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
 import { attention, baseName, EventList, Icon, Kbd, Meter, navigate, relTime, shortPath, StateBadge, useFleet, useTick, burst } from '../kit/index.ts';
 import { MODELS } from '../new-session/index.ts';
@@ -109,7 +109,8 @@ export function Dashboard() {
           <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} />
           <section className="card panel">
             <div className="section-head"><h2><Icon name="computer" /> Computers</h2></div>
-            {fleet.nodes.map((n) => <NodeCard key={n.id} node={n} sessions={fleet.sessions.filter((s) => s.nodeId === n.id && s.state !== 'exited' && s.role !== 'probe').length} />)}
+            {fleet.hub && <ReleaseBar hub={fleet.hub} />}
+            {fleet.nodes.map((n) => <NodeCard key={n.id} node={n} hubRelease={fleet.hub?.release ?? null} sessions={fleet.sessions.filter((s) => s.nodeId === n.id && s.state !== 'exited' && s.role !== 'probe').length} />)}
             {fleet.nodes.length === 0 && <p className="muted small">None connected.</p>}
           </section>
           <SupervisorPanel nodes={fleet.nodes} sessions={fleet.sessions} canStart={readyAccounts > 0} />
@@ -226,7 +227,39 @@ function SessionCard({ s, node, account, suggestions, index, showNode }: { s: Se
   );
 }
 
-function NodeCard({ node, sessions }: { node: NodeInfo; sessions: number }) {
+const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
+
+/**
+ * What Fleet runs and a way to release another commit (ADR-006). The keeper builds it, starts it beside the running
+ * hub, switches only once it is healthy, then updates each computer when its sessions are between turns.
+ */
+function ReleaseBar({ hub }: { hub: HubInfo }) {
+  const r = hub.rollout;
+  const moving = r?.state === 'running' ? r.nodes.filter((n) => n.state === 'done').length : null;
+  const failed = r?.state === 'failed' ? r.nodes.find((n) => n.state === 'failed') : null;
+  const release = () => ui.open({
+    kind: 'confirm', title: `Release ${hub.branch}?`, confirmLabel: 'Release',
+    body: 'Fleet builds this commit and starts the new hub beside the running one. It switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; their conversations resume.',
+    onConfirm: async () => {
+      const out = await post<{ release: string; current: boolean }>('/api/release', { ref: hub.branch });
+      ui.toast('ok', out.current ? `Already on ${short(out.release)}: updating the computers` : `Releasing ${short(out.release)}`);
+    },
+  });
+  return (
+    <div className="muted small" data-testid="release-bar">
+      <div className="row between">
+        <span>Fleet runs <b className="mono" data-testid="hub-release">{short(hub.release)}</b>{hub.releasing && <> · releasing…</>}</span>
+        {moving !== null && <span data-testid="rollout-progress">updating computers {moving}/{r!.nodes.filter((n) => n.state !== 'skipped').length}</span>}
+        {hub.keeper && moving === null && (
+          <button className="btn btn-small" disabled={hub.releasing} onClick={release} data-testid="release-go" title={`Build ${hub.branch} and switch to it with a canary`}>Release {hub.branch}</button>
+        )}
+      </div>
+      {failed && <div className="row gap" data-testid="rollout-failed"><span className="badge badge-warn">stayed back</span> {failed.name}: {failed.detail}</div>}
+    </div>
+  );
+}
+
+function NodeCard({ node, sessions, hubRelease }: { node: NodeInfo; sessions: number; hubRelease: string | null }) {
   return (
     <div className="node" data-testid={`node-card-${node.name}`}>
       <i className={`dot ${node.online ? 'dot-ok' : 'dot-off'}`} />
@@ -236,6 +269,9 @@ function NodeCard({ node, sessions }: { node: NodeInfo; sessions: number }) {
           <span className={`badge ${node.online ? 'badge-ok' : 'badge-off'}`} data-testid="node-online">{node.online ? 'online' : 'offline'}</span>
         </div>
         <div className="muted small">{node.hostname} · Claude Code {node.claudeVersion ?? '?'}</div>
+        {(node.keeper || node.release) && (
+          <div className="muted small" data-testid="node-release">release <span className="mono">{short(node.release)}</span>{node.online && hubRelease && node.release !== hubRelease && <> · <span className="badge badge-warn">behind</span></>}</div>
+        )}
         <div className="muted small">{sessions} session{sessions === 1 ? '' : 's'} · {node.roots.map(shortPath).join(', ')}{!node.online && <> · seen {relTime(node.lastSeen)}</>}</div>
       </div>
     </div>

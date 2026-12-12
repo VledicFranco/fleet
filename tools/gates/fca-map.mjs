@@ -4,8 +4,8 @@
 // A package imports another only on a lower level, and only by name and through the other's `exports` map. Levels
 // follow the imports, not the runtime: the hub serves the web UI's built files, so `web` sits below `hub`.
 //   0  protocol                        the contract: schemas, frames, keys; imports no other package
-//   1  terminal, claude, mcp, web,     adapters and the UI, each on the contract only (gemini on nothing at all)
-//      fake-claude, gemini
+//   1  terminal, claude, mcp, web,     adapters and the UI, each on the contract only (gemini on nothing at all);
+//      fake-claude, gemini, keeper     keeper runs the hub and the node by path (ADR-006), so it imports neither
 //   2  node, hub                       the two processes; they never import each other (same level), only talk
 //                                      through @fleet/protocol messages
 //   3  e2e                             the end-to-end suite, above everything it drives
@@ -20,6 +20,7 @@ export const PACKAGES = {
   web: { level: 1, kind: 'app' },
   'fake-claude': { level: 1, kind: 'test-double' },
   gemini: { level: 1, kind: 'adapter' },
+  keeper: { level: 1, kind: 'process' },
   node: { level: 2, kind: 'process' },
   hub: { level: 2, kind: 'process' },
   e2e: { level: 3, kind: 'suite' },

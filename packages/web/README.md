@@ -22,12 +22,13 @@ the hub's `FleetState` and terminal frames; everything it does is a REST call th
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state,
-terminal streams, reconnect and re-attach), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
+terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
 `store.ts` (UI-only state). Views never call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
-What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`), Lysica's conversation built from
+What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`, releases and updates included),
+what Fleet runs and the «Release» button with its rollout (`dashboard/Dashboard.tsx`, ADR-006), Lysica's conversation built from
 her session's hook events and her code-picked mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin
 each moving picture shows under reduced motion (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md): sessions
 are the page, forms are dialogs with working defaults, trust, approve and switch-account are one click.

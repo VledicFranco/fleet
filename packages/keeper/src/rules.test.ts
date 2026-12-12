@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
+
+test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
+  for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
+  for (const bad of ['', '-x', 'main@{1}', '--upload-pack=evil', 'a..b', 'a b', 'x;rm', `${'a'.repeat(201)}`]) assert.equal(validRef(bad), false, bad);
+});
+
+test('at start: the committed release, the one before it, then the source checkout, each once', () => {
+  assert.deepEqual(startChain('b', 'a'), ['b', 'a', null]);
+  assert.deepEqual(startChain('b', null), ['b', null]);
+  assert.deepEqual(startChain(null, null), [null]);
+  assert.deepEqual(startChain('b', 'b'), ['b', null]);
+});
+
+test('a process that keeps dying waits longer each time, at most 30 s; three exits in two minutes is a crash loop', () => {
+  assert.deepEqual([1, 2, 3, 4, 9].map(restartDelay), [1000, 2000, 4000, 8000, 30_000]);
+  assert.equal(crashLoop([0, 1000, 2000], 3000), true);
+  assert.equal(crashLoop([0, 1000], 3000), false);
+  assert.equal(crashLoop([0, 1000, 200_000], 200_500), false, 'old exits do not count');
+});
+
+test('the hub canary: healthy, and every node the old hub had is linked to the new one', () => {
+  assert.equal(hubVerdict(['n1', 'n2'], { ok: true, detail: '', nodes: ['n2', 'n1', 'n3'] }).ok, true);
+  const lost = hubVerdict(['n1', 'n2'], { ok: true, detail: '', nodes: ['n1'] });
+  assert.equal(lost.ok, false);
+  assert.match(lost.reason, /1 of 2 node\(s\) did not reconnect/);
+  assert.equal(hubVerdict([], { ok: false, detail: 'no answer within 5s' }).ok, false, 'no answer is a failure even with no nodes');
+  assert.equal(hubVerdict([], { ok: true, detail: '' }).ok, true, 'a fleet with no node');
+});
+
+test('release cleanup keeps the three newest and every release in use', () => {
+  const dirs = ['a', 'b', 'c', 'd', 'e'].map((name, i) => ({ name, mtimeMs: 100 - i }));
+  assert.deepEqual(releasesToDelete(dirs, new Set()), ['d', 'e']);
+  assert.deepEqual(releasesToDelete(dirs, new Set(['e'])), ['d'], 'a hub or node may go back to it');
+  assert.deepEqual(releasesToDelete(dirs.slice(0, 3), new Set()), []);
+  assert.equal(label(null), 'source');
+  assert.equal(label('0123456789abcdef0123'), '0123456789ab');
+});

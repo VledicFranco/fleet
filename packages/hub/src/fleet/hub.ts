@@ -8,6 +8,7 @@ import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
 import { pickAccount } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
+import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 
 export interface HubConfig {
@@ -17,7 +18,14 @@ export interface HubConfig {
   humanActiveMs: number;
   /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
   heartbeatMs: number;
+  /** The release this hub runs (ADR-006), or null for a source checkout. */
+  release?: string | null;
+  /** What a release defaults to, and all the supervisor may release (the keeper enforces it). */
+  releaseBranch?: string;
 }
+
+/** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
+const RECONNECT_GRACE_MS = 5000;
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
@@ -31,6 +39,7 @@ export class Hub {
   readonly bus = new EventEmitter();
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
+  readonly releases: ReleaseDesk;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
@@ -48,6 +57,14 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       markHuman: (id) => this.markHuman(id),
     }, cfg.heartbeatMs);
+    this.releases = new ReleaseDesk({
+      nodes: () => [...this.nodes.values()],
+      sessions: () => [...this.sessions.values()],
+      update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release }),
+      event: (e) => this.event(e),
+      changed: (hub) => this.broadcast({ t: 'hub', hub }),
+      onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
+    }, cfg.release ?? null, cfg.releaseBranch ?? 'origin/main');
   }
 
   // ================================================================== state, events, audit
@@ -58,6 +75,7 @@ export class Hub {
       sessions: [...this.sessions.values()],
       events: this.db.recentEvents(200),
       suggestions: this.db.pendingSuggestions(),
+      hub: this.releases.info(),
     };
   }
 
@@ -66,6 +84,7 @@ export class Hub {
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
     const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
     this.broadcast({ t: 'event', event: ev });
+    this.bus.emit('event', ev);
     return ev;
   }
 
@@ -84,18 +103,34 @@ export class Hub {
 
   /** Hub shutdown: tell every peer, so nodes redial at once and browsers show "reconnecting". */
   closeAll(): void {
-    this.links.closeAll();
-    this.relay.closeAll();
+    this.links.closeAll(1001, 'hub shutting down');
+    this.relay.closeAll(1001, 'hub shutting down');
   }
+
+  /**
+   * Another hub took the public port (ADR-006): close every socket with 1012 (service restart) so nodes and browsers
+   * redial it at once, and end the long polls (they answer timedOut and the caller asks the new hub).
+   */
+  standby(): void {
+    this.links.closeAll(1012, 'hub replaced by a new release');
+    this.relay.closeAll(1012, 'hub replaced by a new release');
+    this.bus.emit('standby');
+  }
+
+  /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
+  activate(): void { this.links.expectReconnects(RECONNECT_GRACE_MS); }
+
+  /** The ids of the nodes linked to this hub right now. */
+  linkedNodes(): string[] { return this.links.linked(); }
 
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
     const t = new Date().toISOString();
-    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t };
+    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false };
     this.nodes.set(info.id, info);
     this.db.saveNode(info);
     this.broadcast({ t: 'node', node: info });
-    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: info.name, claudeVersion: info.claudeVersion } });
+    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: info.name, claudeVersion: info.claudeVersion, release: info.release } });
   }
 
   private nodeClosed(nodeId: string): void {
@@ -202,9 +237,10 @@ export class Hub {
         if (pred(s)) done(true);
       };
       const abort = () => done(false);
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); signal?.removeEventListener('abort', abort); resolve(v); };
+      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('standby', abort); signal?.removeEventListener('abort', abort); resolve(v); };
       const t = setTimeout(() => done(false), timeoutMs);
       this.bus.on(key, on);
+      this.bus.on('standby', abort);
       signal?.addEventListener('abort', abort, { once: true });
     });
   }

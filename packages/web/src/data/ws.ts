@@ -1,5 +1,6 @@
 // Single browser WebSocket to the hub (/ws): keeps the FleetState store and routes terminal output
-// to attached viewers. Reconnects with backoff and re-attaches viewers on reconnect.
+// to attached viewers. Reconnects with backoff (at once when a hub hands over to a new release, 1012) and re-attaches
+// viewers on reconnect.
 import type { BrowserToHub, FleetState, HubToBrowser, TermSnapshot } from '@fleet/protocol';
 import { decodeTermFrame } from '@fleet/protocol/browser';
 
@@ -115,7 +116,7 @@ class WsManager {
       try { msg = JSON.parse(ev.data) as HubToBrowser; } catch { return; }
       this.apply(msg);
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.patch({ connected: false });
@@ -124,6 +125,8 @@ class WsManager {
       fetch('/api/me', { credentials: 'same-origin' })
         .then((r) => { if (r.status === 401) this.lostAuth?.(); })
         .catch(() => undefined);
+      // 1012: the hub was replaced by a new release, which is already waiting on the same address.
+      if (ev.code === 1012) { this.timer = setTimeout(() => this.connect(), 100); return; }
       this.timer = setTimeout(() => this.connect(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, 10000);
     };
@@ -139,6 +142,7 @@ class WsManager {
           sessions: msg.sessions,
           events: msg.events.slice(-MAX_EVENTS),
           suggestions: msg.suggestions.filter((x) => x.status === 'pending'),
+          hub: msg.hub,
           connected: true,
           loaded: true,
         });
@@ -169,6 +173,9 @@ class WsManager {
         this.patch({ suggestions: msg.suggestion.status === 'pending' ? [...rest, msg.suggestion] : rest });
         break;
       }
+      case 'hub':
+        this.patch({ hub: msg.hub });
+        break;
       case 'term.snapshot':
         this.attached.get(msg.sessionId)?.onSnapshot(msg);
         break;

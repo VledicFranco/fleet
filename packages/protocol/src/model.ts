@@ -99,6 +99,10 @@ export const NodeInfo = z.object({
   online: z.boolean(),
   connectedAt: z.string().nullable().optional(),
   lastSeen: z.string(),
+  /** The release (commit sha) this node runs, or null when it runs from a source checkout (ADR-006). */
+  release: z.string().nullable().optional(),
+  /** Run by fleet-keeper, so the hub may ask it to update itself (`node.update`). */
+  keeper: z.boolean().optional(),
 });
 export type NodeInfo = z.infer<typeof NodeInfo>;
 

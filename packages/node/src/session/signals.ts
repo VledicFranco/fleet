@@ -1,6 +1,7 @@
 // The session state machine (RFC §4.1, docs/spec.md «State transitions»), as pure functions: what a Claude Code hook
-// means for the session, and what the screen classifier's reading means. ManagedSession applies the results; this
-// file decides them, so every transition is tested without a PTY.
+// means for the session, what the screen classifier's reading means, and whether the node may restart under the
+// session now (ADR-006). ManagedSession applies the results; this file decides them, so every transition is tested
+// without a PTY.
 import type { SessionInfo, SessionState } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
 
@@ -95,4 +96,19 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
     if (c.limit && (st !== 'limited' || info.limitHit?.message !== c.limit) && !recentlyCleared) limited = c.limit;
   }
   return { patch, limited };
+}
+
+/**
+ * Why the node may not restart under this session now (ADR-006), or null if it may. A restart resumes a conversation,
+ * so a session between turns (idle, limited, at a gate, exited) is fine. A turn, a permission question or a start under
+ * way would be cut, and a login or a usage probe cannot be resumed.
+ */
+export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, running: boolean): string | null {
+  if (!running && s.state !== 'spawning') return null;
+  if (s.role === 'login') return `${s.name} (a login)`;
+  if (s.role === 'probe') return `${s.name} (a usage check)`;
+  if (s.state === 'busy') return `${s.name} (working)`;
+  if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
+  if (s.state === 'spawning') return `${s.name} (starting)`;
+  return null;
 }

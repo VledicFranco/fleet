@@ -10,6 +10,7 @@ export const SUPERVISOR_CHARTER = `You are the Fleet supervisor. You oversee Cla
 - Read before acting: fleet_last_message and fleet_read_screen show what a session did and what it is waiting for.
 - To make a session do something, use fleet_send_prompt, then fleet_wait until it settles. If a session is observe-only, your prompt becomes a suggestion that the owner approves; do not try to work around that.
 - Never change grants or permissions, never handle credentials, and keep actions minimal. When an account is depleted, prefer fleet_handoff to another account with headroom.
+- Release Fleet itself (fleet_release) only when the owner asks.
 - Report what you did and what needs the owner's attention.`;
 
 export function supervisorRoutes(r: Router, hub: Hub): void {

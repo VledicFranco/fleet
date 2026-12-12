@@ -1,0 +1,47 @@
+// The keeper channel (ADR-006): what fleet-keeper and the hub or node process it runs say to each other over Node's IPC
+// channel (child_process stdio 'ipc'). The keeper owns the hub's public port and the releases; the process it runs says
+// when it is ready and whether it is healthy, and asks for a release (the hub) or for a restart into one (a node).
+import { z } from 'zod';
+import { Actor } from './model.ts';
+
+/** A release id: the full sha of the commit it was built from. */
+export const RELEASE_ID = /^[0-9a-f]{40}$/;
+
+/** From the hub or node process to its keeper. */
+export const ToKeeper = z.discriminatedUnion('t', [
+  /** Hub: initialised and serving on its private loopback `port`, where the keeper probes it before routing to it. */
+  z.object({ t: z.literal('ready'), port: z.number().int() }),
+  /** Node: the hub accepted its link (welcome), after the sessions it had to resume were started. */
+  z.object({ t: z.literal('up') }),
+  /** The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it right now. */
+  z.object({ t: z.literal('health'), id: z.number(), ok: z.boolean(), detail: z.string(), nodes: z.array(z.string()).optional() }),
+  /** Hub: the owner or the supervisor asks for a release of `ref` (a branch, tag or sha of the keeper's repository). */
+  z.object({ t: z.literal('release'), id: z.number(), ref: z.string().min(1).max(200), actor: Actor }),
+  /** Node: build `release` on this computer; the keeper answers `prepared`. */
+  z.object({ t: z.literal('prepare'), id: z.number(), release: z.string().regex(RELEASE_ID) }),
+  /** Node: its sessions are saved and it is stopping now; start `release` once it has exited. */
+  z.object({ t: z.literal('switch'), release: z.string().regex(RELEASE_ID) }),
+]);
+export type ToKeeper = z.infer<typeof ToKeeper>;
+
+/** From the keeper to the process it runs. A `conn` message carries the accepted socket as its handle. */
+export const FromKeeper = z.discriminatedUnion('t', [
+  /** Hub: a connection accepted on the public port, for you to serve. */
+  z.object({ t: z.literal('conn') }),
+  /** Hub: the public port is routed to you now (start, promotion, or a rollback back to you). */
+  z.object({ t: z.literal('active') }),
+  /** Hub: another hub took the public port: close your sockets with 1012 so every peer redials it, and serve no more. */
+  z.object({ t: z.literal('standby') }),
+  z.object({ t: z.literal('health?'), id: z.number() }),
+  /** Hub: the answer to `release`: accepted (with the commit it resolved to; `current` when it already runs it) or why not. */
+  z.object({ t: z.literal('release.answer'), id: z.number(), ok: z.boolean(), release: z.string().optional(), current: z.boolean().optional(), status: z.number().optional(), error: z.string().optional() }),
+  /** Hub: a step of the release under way, recorded as the event `release.<kind>`. */
+  z.object({ t: z.literal('release.event'), kind: z.string(), data: z.record(z.unknown()) }),
+  /** Node: the answer to `prepare`. */
+  z.object({ t: z.literal('prepared'), id: z.number(), ok: z.boolean(), error: z.string().optional() }),
+  /** The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes. */
+  z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable() }),
+  /** Node: `release` failed its canary and you are what runs again. */
+  z.object({ t: z.literal('rolled-back'), release: z.string(), reason: z.string() }),
+]);
+export type FromKeeper = z.infer<typeof FromKeeper>;

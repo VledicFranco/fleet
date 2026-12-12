@@ -1,0 +1,150 @@
+// Canary releases (ADR-006). The hub and a node run under fleet-keeper and release commits of a throwaway copy of this
+// checkout. A good release reaches the hub and the node with no request dropped, the page still connected and no
+// session lost. A hub that will not start, a hub that dies after the switch and a node that fails its canary are each
+// rolled back. The supervisor may release only what is on the release branch.
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import type { HubInfo, SessionInfo } from '@fleet/protocol';
+import { Fleet } from '../src/harness.ts';
+import { TestRepo } from '../src/repo.ts';
+import { login } from '../src/ui.ts';
+
+let fleet: Fleet;
+let repo: TestRepo;
+let main = '';
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(async () => {
+  repo = TestRepo.snapshot();
+  main = repo.sha('main');
+  fleet = await Fleet.start({ nodes: ['alpha'], keeper: { repo: repo.dir, watchMs: 2000, releaseBranch: 'main' } });
+  await fleet.loggedInAccount('alpha', 'acct');
+});
+test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
+const event = async (kind: string, release: string) => (await fleet.state()).events.find((e) => e.kind === kind && e.data.release === release);
+
+/** Asks the public port every 100 ms, each time on a new connection, and counts what no hub answered. */
+function watchPort(port: number) {
+  let stop = false;
+  const seen = { answered: 0, failed: [] as string[] };
+  const loop = (async () => {
+    while (!stop) {
+      await new Promise<void>((resolve) => {
+        const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: 5000 }, (res) => {
+          if (res.statusCode === 401) seen.answered++; else seen.failed.push(`HTTP ${res.statusCode}`);
+          res.resume();
+          res.on('end', resolve);
+        });
+        req.on('timeout', () => req.destroy(new Error('no answer within 5s')));
+        req.on('error', (e) => { seen.failed.push(e.message); resolve(); });
+      });
+      await sleep(100);
+    }
+  })();
+  return async () => { stop = true; await loop; return seen; };
+}
+
+test('a release reaches the hub and the node with no request dropped and no session lost', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'steady');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'before the release' });
+  await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: before the release');
+  const sup = await fleet.ok<SessionInfo>('POST', '/api/supervisor', { nodeId: await fleet.nodeId('alpha') });
+  await login(page, fleet);
+  await expect(page.getByTestId('hub-release')).toHaveText('source');
+  await expect(page.getByTestId('ws-status')).toHaveText(/live/);
+
+  const watched = watchPort(fleet.port);
+  const r = await fleet.api<{ release: string; current: boolean }>('POST', '/api/release', { ref: 'main' });
+  expect(r.status).toBe(202);
+  expect(r.data).toEqual({ release: main, current: false });
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+  const seen = await watched();
+  expect(seen.failed, 'every request to the public port was answered by a hub').toEqual([]);
+  expect(seen.answered).toBeGreaterThan(10);
+
+  const info = await hubInfo();
+  expect(info).toMatchObject({ release: main, keeper: true, releasing: false, branch: 'main' });
+  expect(info.rollout?.nodes.map((n) => [n.name, n.state])).toEqual([['alpha', 'done']]);
+  const st = await fleet.state();
+  expect(st.nodes.find((n) => n.name === 'alpha')).toMatchObject({ online: true, release: main, keeper: true });
+  expect(st.events.map((e) => e.kind)).toEqual(expect.arrayContaining(['release.preparing', 'release.starting', 'release.switched', 'release.committed', 'release.rollout.started', 'node.update.restarting', 'node.update.done', 'release.rollout.done']));
+
+  // The worker came back with its conversation, on the same session id, and takes prompts.
+  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  expect((await fleet.session('steady')).id).toBe(s.id);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the release' });
+  await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the release');
+  // The supervisor's fleet MCP server runs from the release now, not from the code it was started with.
+  const mcp = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', sup.id, 'mcp.json'), 'utf8');
+  expect(mcp).toContain(path.join(fleet.dir, 'keeper', 'releases', main));
+
+  // The page reconnected by itself (no second login) and shows what runs.
+  await expect(page.getByTestId('ws-status')).toHaveText(/live/);
+  await expect(page.getByTestId('hub-release')).toHaveText(main.slice(0, 8));
+  await expect(page.getByTestId('node-card-alpha').getByTestId('node-release')).toContainText(main.slice(0, 8));
+  await expect(page.getByTestId('node-card-alpha')).not.toContainText('behind');
+});
+
+test('a hub release that will not start changes nothing, and the running hub never stops answering', async () => {
+  const broken = repo.commit('broken-hub', 'packages/hub/src/main.ts', (t) => `throw new Error('this hub is broken on purpose');\n${t}`, 'a hub that cannot start');
+  const watched = watchPort(fleet.port);
+  const r = await fleet.api<{ release: string }>('POST', '/api/release', { ref: 'broken-hub' });
+  expect(r.status).toBe(202);
+  expect(r.data.release).toBe(broken);
+  await expect.poll(async () => (await event('release.failed', broken))?.data.stage, { timeout: 60_000 }).toBe('start');
+  expect((await watched()).failed).toEqual([]);
+  expect(await hubInfo()).toMatchObject({ release: main, releasing: false });
+  expect(await event('release.switched', broken)).toBeUndefined();
+  expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')).toMatchObject({ online: true, release: main });
+});
+
+test('a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
+  const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
+    (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
+    'a hub that dies once it has the port');
+  expect((await fleet.api('POST', '/api/release', { ref: flaky })).status).toBe(202);
+  await expect.poll(async () => (await event('release.rolled-back', flaky))?.data.reason, { timeout: 60_000 }).toMatch(/the new hub exited/);
+  await expect.poll(async () => (await hubInfo()).release, { timeout: 20_000 }).toBe(main);
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on the old hub');
+  expect(await event('release.committed', flaky)).toBeUndefined();
+  const s = await fleet.session('steady');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the rollback' });
+  await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the rollback');
+});
+
+test('a node release that fails its canary is rolled back, and its sessions resume on the release before', async () => {
+  const s = await fleet.session('steady');
+  const broken = repo.commit('broken-node', 'packages/node/src/main.ts', (t) => `throw new Error('this node is broken on purpose');\n${t}`, 'a node that cannot start');
+  expect((await fleet.api('POST', '/api/release', { ref: broken })).status).toBe(202);
+  // The hub part of this commit is fine: it is committed, then the node's canary fails.
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('failed');
+  const info = await hubInfo();
+  expect(info.release).toBe(broken);
+  expect(info.rollout?.nodes[0]).toMatchObject({ name: 'alpha', state: 'failed' });
+  expect(info.rollout?.nodes[0].detail).toMatch(/exited .* before it said 'up'/);
+  const failed = await event('node.update.failed', broken);
+  expect(failed?.data).toMatchObject({ stage: 'canary', rolledBackTo: main });
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on its release');
+  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  expect((await fleet.session('steady')).id).toBe(s.id);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the node rollback' });
+  await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the node rollback');
+});
+
+test('the supervisor may release only commits on the release branch', async () => {
+  repo.commit('side', 'README.md', (t) => `${t}\nNot on main.\n`, 'a commit only on a side branch');
+  const refused = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'side' }, 'supervisor');
+  expect(refused.status).toBe(403);
+  expect(refused.data.error).toMatch(/only commits on main/);
+  const ok = await fleet.api<{ release: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');
+  expect(ok.status).toBe(202);
+  expect(ok.data.release).toBe(main);
+  await expect.poll(async () => (await hubInfo()).release, { timeout: 60_000 }).toBe(main);
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 60_000 }).toBe('done');
+  const audit = (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.filter((e) => e.kind === 'audit.release' && e.actor === 'supervisor');
+  expect(audit.map((e) => e.data.status ?? 202)).toEqual(expect.arrayContaining([403, 202]));
+});

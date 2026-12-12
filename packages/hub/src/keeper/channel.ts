@@ -1,0 +1,89 @@
+// The hub's end of the keeper channel (ADR-006), when fleet-keeper runs it. Connections the keeper accepted on the
+// public port are served here. `standby` hands every peer over to the hub that replaced this one: sockets close with
+// 1012, every response closes its connection, idle keep-alive connections are closed and long polls end. `active`
+// takes them back. `health?` answers with the nodes linked here. Release requests go up to the keeper, and the steps it
+// reports come back as events. If the keeper goes away, this hub stops (main.ts).
+import type http from 'node:http';
+import type net from 'node:net';
+import { FromKeeper, type ToKeeper } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import type { Hub, KeeperPort } from '../fleet/index.ts';
+
+/** The process side of the channel: Node's own `process` when a keeper started this hub with an IPC channel. */
+export interface KeeperProcess {
+  send?(m: unknown): boolean;
+  on(event: 'message', fn: (m: unknown, handle?: unknown) => void): unknown;
+}
+
+/** How long a release request may take to be answered (the keeper may fetch from the remote first). */
+const ANSWER_MS = 120_000;
+
+export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
+  let standby = false;
+  let sweeper: NodeJS.Timeout | null = null;
+  let nextId = 1;
+  const pending = new Map<number, { resolve: (v: { release: string; current: boolean }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  const send = (m: ToKeeper) => { try { proc.send?.(m); } catch { /* the keeper is gone: its 'disconnect' stops this hub */ } };
+
+  // In standby a hub finishes what is in flight and nothing more: each response closes its connection, so the client's
+  // next request reaches the active hub.
+  server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => { if (standby) res.setHeader('connection', 'close'); });
+
+  const port: KeeperPort = {
+    release: (ref, actor) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => { pending.delete(id); reject(new HttpError(504, 'the keeper did not answer the release request')); }, ANSWER_MS);
+      pending.set(id, { resolve, reject, timer });
+      send({ t: 'release', id, ref, actor });
+    }),
+  };
+  hub.releases.keeper = port;
+
+  proc.on('message', (raw, handle) => {
+    const p = FromKeeper.safeParse(raw);
+    if (!p.success) return;
+    const m = p.data;
+    switch (m.t) {
+      case 'conn': {
+        const socket = handle as net.Socket | undefined;
+        if (!socket) break;
+        if (standby) socket.destroy();
+        else server.emit('connection', socket);
+        break;
+      }
+      case 'active':
+        standby = false;
+        if (sweeper) { clearInterval(sweeper); sweeper = null; }
+        hub.activate();
+        break;
+      case 'standby':
+        standby = true;
+        hub.standby();
+        server.closeIdleConnections();
+        if (!sweeper) sweeper = setInterval(() => server.closeIdleConnections(), 500);
+        break;
+      case 'health?':
+        send({ t: 'health', id: m.id, ok: true, detail: '', nodes: hub.linkedNodes() });
+        break;
+      case 'release.answer': {
+        const w = pending.get(m.id);
+        if (!w) break;
+        pending.delete(m.id);
+        clearTimeout(w.timer);
+        if (m.ok && m.release) w.resolve({ release: m.release, current: Boolean(m.current) });
+        else w.reject(new HttpError(m.status ?? 400, m.error ?? 'the keeper refused the release'));
+        break;
+      }
+      case 'release.event':
+        hub.releases.keeperEvent(m.kind, m.data);
+        break;
+      case 'committed':
+        hub.releases.committed(m.release, m.previous);
+        break;
+      default:
+        break;
+    }
+  });
+
+  return { ready: (p) => send({ t: 'ready', port: p }) };
+}

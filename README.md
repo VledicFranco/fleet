@@ -77,6 +77,12 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    `fleet_spawn`, `fleet_handoff`, …). Per session you grant it **observe** (its prompts become suggestions
    you accept) or **drive**. While you are typing in a session it is refused. Everything it does is in
    **Audit**.
+6. **Releases.** Run the hub and the nodes under the keeper (`npm run hub:keeper`, `npm run node:keeper`, same
+   variables) and Fleet updates itself: **Release origin/main** on the fleet page builds that commit and starts the
+   new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a
+   computer. Then each computer restarts into it once its sessions are between turns, and their conversations resume.
+   A computer that fails its canary goes back too. The supervisor may release only what is on `origin/main`.
+   [ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md), docs/spec.md «Releases».
 
 Shortcuts: `N` new session, `A` add account, `F` fleet, `L` audit log, `⌘↵` send, `?` the list. The
 design rules and the research behind them are in [`packages/web/UX.md`](packages/web/UX.md).

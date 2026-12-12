@@ -1,5 +1,7 @@
 // fleet-hub's entry: configuration from the environment (docs/spec.md «Configuration»), the store, auth, the Hub
-// and its server wired together, and a clean shutdown on SIGINT, SIGTERM, SIGHUP or a fatal error.
+// and its server wired together, and a clean shutdown on SIGINT, SIGTERM, SIGHUP or a fatal error. Run by fleet-keeper
+// (ADR-006), it serves the connections the keeper hands it instead of listening on the public port.
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { webDistDir } from '@fleet/web';
@@ -8,9 +10,15 @@ import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub } from './fleet/index.ts';
 import { createServer } from './api/index.ts';
+import { attachKeeper } from './keeper/index.ts';
 import { MediaStore } from './lysica/index.ts';
 
 const env = process.env;
+const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
+const release = underKeeper && env.FLEET_RELEASE ? env.FLEET_RELEASE : null;
+// Not inherited by anything this hub starts: those are not run by the keeper.
+delete env.FLEET_KEEPER;
+delete env.FLEET_RELEASE;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
 const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
 const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
@@ -22,6 +30,8 @@ const hub = new Hub(db, {
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+  release,
+  releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',
 });
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
@@ -46,11 +56,23 @@ server.on('error', (e: NodeJS.ErrnoException) => {
   console.error(`[fleet-hub] cannot listen: ${msg}`);
   stop('', 1);
 });
-server.listen(port, host, () => {
-  console.log(`[fleet-hub] listening on http://${host}:${port} · data=${dataDir}`);
+const started = (where: string) => {
+  console.log(`[fleet-hub] ${where} · data=${dataDir}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
-});
+};
+if (underKeeper) {
+  // The keeper owns the public port and hands connections over; this private loopback port is where it probes the hub.
+  const keeper = attachKeeper(hub, server, process);
+  process.on('disconnect', () => stop('the keeper went away', 0));
+  server.listen(0, '127.0.0.1', () => {
+    const p = (server.address() as AddressInfo).port;
+    started(`run by fleet-keeper for http://${host}:${port} (probe port ${p})`);
+    keeper.ready(p);
+  });
+} else {
+  server.listen(port, host, () => started(`listening on http://${host}:${port}`));
+}
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(sig, 0));
 process.on('uncaughtException', (e) => {
