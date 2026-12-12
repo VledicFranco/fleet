@@ -32,9 +32,9 @@ test('every icon the manifest names exists, is a PNG, and has the size it claims
   assert.equal(pngSize(at('../assets/icons/apple-touch-icon.png')), '180x180');
 });
 
-test('a hub that answers asks for the password; a hub that does not answer is unreachable, never a logout', () => {
+test('only a 401 asks for the password; no answer, or a proxy answering for a hub that is down, is unreachable', () => {
   assert.equal(authAfterFailedCheck(new ApiError(401, 'not logged in', null)), 'out');
-  assert.equal(authAfterFailedCheck(new ApiError(503, 'web UI not built', null)), 'out');
+  for (const status of [500, 502, 503, 504]) assert.equal(authAfterFailedCheck(new ApiError(status, 'Bad Gateway', null)), 'unreachable', String(status));
   assert.equal(authAfterFailedCheck(new TypeError('Failed to fetch')), 'unreachable');
 });
 

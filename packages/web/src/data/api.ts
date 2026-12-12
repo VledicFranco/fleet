@@ -37,12 +37,12 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 
 /**
- * What a failed `/api/me` means. Any answer from the hub (401 and the rest) asks for the password; no answer at all
- * (fetch rejected: the hub's computer is off or the tailnet is down) is "unreachable", never a logout: an installed
- * app opens from its cached shell then, and a login form there could not work.
+ * What a failed `/api/me` means. Only a 401 asks for the password (as `ws.ts` treats the socket). Anything else is
+ * "unreachable", never a logout: no answer at all (the computer is off, the tailnet is down) or a proxy's 502/503/504
+ * while the hub process is down behind `tailscale serve`. A login form there could not work.
  */
 export function authAfterFailedCheck(e: unknown): 'out' | 'unreachable' {
-  return e instanceof ApiError ? 'out' : 'unreachable';
+  return e instanceof ApiError && e.status === 401 ? 'out' : 'unreachable';
 }
 
 export const get = <T = unknown>(path: string) => api<T>('GET', path);

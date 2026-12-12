@@ -32,17 +32,21 @@ const result = await esbuild.build({
 fs.copyFileSync(path.join(here, 'src', 'index.html'), path.join(dist, 'index.html'));
 fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
 fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true });
-// A change to anything the worker keeps changes its bytes, so browsers install the new worker and refresh the shell.
-const shellFiles = ['index.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
-const hash = crypto.createHash('sha256');
-for (const f of shellFiles) hash.update(fs.readFileSync(path.join(dist, f)));
-fs.writeFileSync(path.join(dist, 'sw.js'), fs.readFileSync(path.join(here, 'src', 'sw.js'), 'utf8').replace('__FLEET_BUILD__', hash.digest('hex').slice(0, 12)));
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
 const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
 fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, appCss, ...viewCss].join('\n'));
 const art = path.join(here, 'assets', 'lysica');
 if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
+
+// Last, once every file it keeps is written: a change to any of them changes the worker's bytes, so browsers install
+// the new worker and refresh the shell.
+const shellFiles = ['index.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const hash = crypto.createHash('sha256');
+for (const f of shellFiles) hash.update(fs.readFileSync(path.join(dist, f)));
+const sw = fs.readFileSync(path.join(here, 'src', 'sw.js'), 'utf8');
+if (!sw.includes('__FLEET_BUILD__')) throw new Error('src/sw.js lost its __FLEET_BUILD__ marker: the worker would never update');
+fs.writeFileSync(path.join(dist, 'sw.js'), sw.replace('__FLEET_BUILD__', hash.digest('hex').slice(0, 12)));
 
 const kb = (f) => (fs.statSync(path.join(dist, f)).size / 1024).toFixed(1);
 console.log(`web: dist/app.js ${kb('app.js')} KiB, dist/app.css ${kb('app.css')} KiB` + (result.warnings.length ? `, ${result.warnings.length} warning(s)` : ''));

@@ -18,8 +18,13 @@ const RECHECK_MS = 3000;
 export function App() {
   const [auth, setAuth] = useState<Auth>('checking');
 
+  // One check at a time: on a dead tailnet a check can hang for many seconds, and an old one failing after a newer one
+  // succeeded would throw the owner out of the fleet view.
+  const checking = useRef(false);
   const check = useCallback(() => {
-    get('/api/me').then(() => setAuth('in')).catch((e) => setAuth(authAfterFailedCheck(e)));
+    if (checking.current) return;
+    checking.current = true;
+    get('/api/me').then(() => setAuth('in'), (e) => setAuth(authAfterFailedCheck(e))).finally(() => { checking.current = false; });
   }, []);
   useEffect(check, [check]);
 

@@ -23,7 +23,12 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
-  event.respondWith(
-    fetch(req).catch(async () => (await caches.match(req.mode === 'navigate' ? '/' : req, { cacheName: CACHE })) ?? Response.error()),
-  );
+  const cached = () => caches.match(req.mode === 'navigate' ? '/' : req, { cacheName: CACHE });
+  event.respondWith((async () => {
+    let res;
+    try { res = await fetch(req); } catch { return (await cached()) ?? Response.error(); }
+    // A proxy in front of a stopped hub (tailscale serve) answers 502-504: the shell still opens and says so.
+    if (res.status >= 502 && res.status <= 504) return (await cached()) ?? res;
+    return res;
+  })());
 });
