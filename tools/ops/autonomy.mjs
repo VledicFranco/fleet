@@ -35,6 +35,7 @@ export const OWNER_ONLY = [
   { re: /^packages\/(claude|terminal)\/src\/index\.ts$/i, why: 'the door that re-exports the code that holds P-3 and process cleanup (a local export there shadows it)' },
   { re: /^packages\/node\/src\/accounts\/index\.ts$/i, why: 'the door that re-exports account adoption' },
   { re: /^packages\/e2e\/src\/ui\.ts$/i, why: 'the browser helpers every held e2e spec relies on' },
+  { re: /^packages\/e2e\/src\/repo\.ts$/i, why: 'the test repository the held release spec builds its releases from' },
   { re: /^tsconfig\.json$/i, why: 'what the typecheck checks' },
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
@@ -52,6 +53,7 @@ export const ATTENTION = [
   { re: /^packages\/mcp\/src\/client\.ts$/i, why: 'what each supervisor tool sends to the hub' },
   { re: /^packages\/node\/src\/session\/managed-session\.ts$/i, why: 'it writes the MCP config (with the API token) and passes allowedTools to claude' },
   { re: /^packages\/node\/src\/daemon\/(extras|update)\.ts$/i, why: 'the supervisor\'s MCP server (with the API token), and when a node stops its sessions to update' },
+  { re: /^packages\/node\/src\/session\/signals\.ts$/i, why: 'when a node may restart under a session (turns, typing) and whether a node release passes its canary' },
 ];
 
 /** Existing tests that hold the rules: a new test may be added beside them, these change only with the owner. */
@@ -68,6 +70,8 @@ export const HELD_TESTS = [
   'packages/hub/src/fleet/fleet.test.ts',
   'packages/hub/src/api/handover.test.ts',
   'packages/keeper/src/releases/procs.test.ts',
+  'packages/node/src/session/signals.test.ts',
+  'packages/node/src/daemon/update.test.ts',
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;

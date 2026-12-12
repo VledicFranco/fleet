@@ -25,11 +25,15 @@ process.on('disconnect', () => process.exit(0));
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
 count(b.name + '-starts');
+const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
 setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
 process.on('message', (m, h) => {
   if (m.t === 'conn' && h) server.emit('connection', h);
-  if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: b.nodes ?? [] });
+  if (m.t === 'health?' && b.dieOnHealth) process.exit(5);
+  // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
+  const late = b.nodesLater && Date.now() - t0 < b.nodesLater.ms;
+  if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: late ? [] : (b.nodes ?? b.nodesLater?.ids ?? []), restarting: late ? b.nodesLater.ids : [] });
   if (m.t === 'active') {
     const n = count(b.name + '-actives');
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
@@ -183,5 +187,27 @@ test('hub: while a new hub that died in its watch is rolled back, the hub it rep
     assert.deepEqual(answers, Array(5).fill('HTTP 401'), 'B is dying: A answers, nothing is refused');
     await until('rolled back to A', () => w.logs.some((l) => /failed its canary: the new hub exited/.test(l)));
     assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a node restarting into its own release gets longer than the others to reach the new hub', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: ['n1'] }, [B]: { nodesLater: { ids: ['n1'], ms: 1500 } } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 200, reconnectMs: 300, restartingMs: 5000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B is committed', () => w.logs.some((l) => /release bbbbbbbbbbbb committed/.test(l)));
+    assert.ok(!w.logs.some((l) => /failed its canary/.test(l)), 'not rolled back after reconnectMs');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a running hub that dies during the check before a switch is restarted; nothing is switched', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnHealth: true }, [B]: {} });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('A is restarted', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2);
+    assert.equal(await get(k.port), 'HTTP 401');
+    assert.ok(!w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)), 'no switch');
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
   } finally { await k.stop(); w.done(); }
 });

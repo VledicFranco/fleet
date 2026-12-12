@@ -44,6 +44,13 @@ export class Releases {
   /** The commit `ref` names. Unless it is a full sha already here, the repository's remote is fetched first (best effort). */
   async resolve(ref: string): Promise<string> {
     if (!validRef(ref)) throw new Error(`not a branch, tag or commit: ${JSON.stringify(ref)}`);
+    // A remote branch (the release button's origin/main) is what the remote says now, for the owner too: the local
+    // ref is anyone's to move.
+    if ((await this.remoteOf(ref)) !== null) {
+      const tip = await this.tip(ref);
+      if (!tip) throw new Error(`could not read ${ref} from its remote (offline?); release a commit by its sha instead`);
+      return tip;
+    }
     if (!(RELEASE_ID.test(ref) && (await this.has(ref)))) await this.fetch();
     const r = await git(this.cfg.repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
     if (r.code !== 0) throw new Error(`no commit named ${ref} in ${this.cfg.repo}`);
@@ -57,7 +64,7 @@ export class Releases {
    */
   async tip(branch: string): Promise<string | null> {
     if (!validRef(branch)) return null;
-    const remotes = (await git(this.cfg.repo, ['remote'])).out.split('\n').map((r) => r.trim()).filter(Boolean);
+    const remotes = await this.remotes();
     const slash = branch.indexOf('/');
     const remote = slash > 0 ? branch.slice(0, slash) : '';
     if (!remotes.includes(remote)) {
@@ -74,6 +81,18 @@ export class Releases {
     if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }
     if (!(await this.has(sha))) await this.fetch();
     return (await this.has(sha)) ? sha : null;
+  }
+
+  private async remotes(): Promise<string[]> {
+    return (await git(this.cfg.repo, ['remote'])).out.split('\n').map((r) => r.trim()).filter(Boolean);
+  }
+
+  /** The remote a ref names a branch of (`origin/main` → origin), or null for anything else (`origin/main~1` too). */
+  private async remoteOf(ref: string): Promise<string | null> {
+    const slash = ref.indexOf('/');
+    if (slash <= 0 || /[~^]/.test(ref)) return null;
+    const remote = ref.slice(0, slash);
+    return (await this.remotes()).includes(remote) ? remote : null;
   }
 
   /** Ends any build still running (the keeper is stopping). */

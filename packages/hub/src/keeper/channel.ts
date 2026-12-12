@@ -46,10 +46,10 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
     const m = p.data;
     switch (m.t) {
       case 'conn': {
+        // On standby too: the keeper routes one here only while the hub that replaced this one is gone (its rollback is
+        // under way). Served as any late peer: the response closes its connection, a WebSocket upgrade gets 1012.
         const socket = handle as net.Socket | undefined;
-        if (!socket) break;
-        if (standby) socket.destroy();
-        else server.emit('connection', socket);
+        if (socket) server.emit('connection', socket);
         break;
       }
       case 'active':

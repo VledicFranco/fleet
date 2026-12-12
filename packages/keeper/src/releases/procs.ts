@@ -23,11 +23,11 @@ function killGroup(p: ChildProcess): void {
 const DRAIN_MS = 2000;
 
 /** Runs `cmd` to the end and collects its output (the last MiB). A timeout kills its group and says so in `err`. */
-export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number }): Promise<Ran> {
+export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number; git?: boolean }): Promise<Ran> {
   return new Promise((resolve) => {
     if (stopped) { resolve({ code: -1, out: '', err: 'the keeper is stopping' }); return; }
     const p = spawn(cmd, args, {
-      cwd: o.cwd, env: buildEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: o.cwd, env: buildEnv(process.env, o.git), stdio: ['ignore', 'pipe', 'pipe'],
       shell: cmd.endsWith('.cmd'), detached: process.platform !== 'win32',
     });
     live.add(p);
@@ -65,7 +65,7 @@ export async function run(cmd: string, args: string[], cwd: string, timeoutMs: n
 }
 
 export function git(repo: string, args: string[], timeoutMs = 30_000): Promise<Ran> {
-  return capture('git', ['-C', repo, ...args], { timeoutMs });
+  return capture('git', ['-C', repo, ...args], { timeoutMs, git: true });
 }
 
 /** Ends every build tool still running and refuses new ones (the keeper is stopping). */

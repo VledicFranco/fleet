@@ -70,7 +70,8 @@
 - **Letting the supervisor release any ref:** a session could then write code and run it as the hub without the
   owner's review. Restricting it to the release branch keeps the owner's gates in front of every release.
 - **The supervisor releasing with no switch:** whether an agent may restart the owner's computers into new code is
-  the owner's call, as drive on every worker is. The switch makes it one, revocable at any time.
+  the owner's call, as drive on every worker is. The switch makes it one, revocable at any time; turning it off refuses
+  the supervisor's next request; one already handed to the keeper goes on (the canary still guards it).
 - **Never cloning dependencies from the checkout** (always `npm ci` when no release has them): every computer's first
   release would need the network and take minutes. It would close one same-user write path among several: the
   keeper itself runs from that checkout, and `releases/` is writable by the same user.
@@ -80,8 +81,10 @@
   are unchanged. A release is one button on the dashboard, or `fleet_release` for the supervisor.
 - Two hubs share the SQLite database during a canary (`busy_timeout` 5 s). Both write events; the old hub stops writing
   once it is stopped.
-- A session's turn is never cut by an update, but an update can wait up to an hour for one to end. A prompt that
+- An update never stops a node in the middle of a turn, but it can wait up to an hour for one to end. A prompt that
   arrives in the instant between the last check and the stop is interrupted, and the conversation resumes without it.
+  A rollback does cut turns: a turn started in a new release during its watch is stopped with that release, and the
+  release before resumes the conversation without its end.
 - The keeper itself is not released: changing `packages/keeper` takes a manual restart of the keeper, as before.
 - Not covered: a new release that is healthy by these checks but wrong in what it does. The canary catches a hub or
   node that does not start, dies, or loses its peers or sessions, not a logic bug.

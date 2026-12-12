@@ -16,16 +16,18 @@ export interface HubKeeperConfig {
   port: number;
   /** How long a new hub must stay healthy, with the port routed to it, before its release is committed. */
   watchMs: number;
-  /** The supervisor may release only commits contained in this ref. */
+  /** The supervisor may release only this branch's current tip. */
   releaseBranch: string;
   env: NodeJS.ProcessEnv;
   log(line: string): void;
+  /** After the watch, how long nodes may still take to reach the new hub (the old one finishes their RPCs first). */
+  reconnectMs?: number;
+  /** The same for a node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
+  restartingMs?: number;
 }
 
 const READY_MS = 30_000;
-/** After the watch, how long nodes may still take to reach the new hub (the old one finishes their RPCs first). */
 const RECONNECT_MS = 10_000;
-/** A node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
 const RESTARTING_MS = 150_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -209,15 +211,16 @@ export class HubKeeper {
       await next.stop();
       return;
     }
+    // Not yet the hub being replaced: if it dies during this check, that is a crash, restarted as any other.
+    const before = await old.health();
+    if (!before.ok || this.active !== old || this.stopping) {
+      // Without the old hub's nodes the canary could not tell whether any came back: no switch.
+      tell('failed', { stage: 'start', error: `the running hub did not answer its health check (${before.detail || 'it was replaced meanwhile'})` });
+      await next.stop();
+      return;
+    }
     this.replacing = old;
     try {
-      const before = await old.health();
-      if (!before.ok) {
-        // Without the old hub's nodes the canary could not tell whether any came back: no switch.
-        tell('failed', { stage: 'start', error: `the running hub did not answer its health check (${before.detail})` });
-        await next.stop();
-        return;
-      }
       // The switch: new connections reach the new hub; the old one hands its peers over and stays as the fallback.
       this.watching = next;
       this.activate(next);
@@ -259,7 +262,8 @@ export class HubKeeper {
         if (!next.alive) return died;
         const health = await next.health();
         const verdict = hubVerdict(before, health, [...restarting, ...(health.restarting ?? [])]);
-        if (verdict.ok || !health.ok || Date.now() - t0 >= (verdict.slow ? RESTARTING_MS : RECONNECT_MS)) return verdict;
+        const wait = verdict.slow ? this.cfg.restartingMs ?? RESTARTING_MS : this.cfg.reconnectMs ?? RECONNECT_MS;
+        if (verdict.ok || !health.ok || Date.now() - t0 >= wait) return verdict;
         await sleep(500);
       }
     });

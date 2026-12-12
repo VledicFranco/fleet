@@ -73,7 +73,10 @@ if (underKeeper) {
     keeper.ready(p);
   });
 } else {
-  server.listen(port, host, () => started(`listening on http://${host}:${port}`));
+  server.listen(port, host, () => {
+    started(`listening on http://${host}:${port}`);
+    hub.resumePending(); // rotations a hub before this one (a crash, a restart) did not finish resuming
+  });
 }
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(sig, 0));

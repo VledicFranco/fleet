@@ -57,9 +57,11 @@ test('a build sees what git and npm need, and no credential (P-3)', () => {
     ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', GEMINI_API_KEY: 'x', FLEET_NODE_TOKEN: 'x', FLEET_API_TOKEN: 'x',
     FLEET_OWNER_TOKEN: 'x', FLEET_HUB_PASSWORD: 'x', GITHUB_TOKEN: 'x', npm_config__authToken: 'x', NODE_OPTIONS: '--require=evil',
   });
-  assert.deepEqual(Object.keys(env).sort(), ['GIT_GRAFT_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT', 'HOME', 'HTTPS_PROXY', 'LANG', 'PATH', 'SSH_AUTH_SOCK', 'npm_config_cache']);
+  assert.deepEqual(Object.keys(env).sort(), ['GIT_GRAFT_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_TERMINAL_PROMPT', 'HOME', 'HTTPS_PROXY', 'LANG', 'PATH', 'npm_config_cache'], 'npm and the build: not even the ssh agent');
   assert.equal(env.GIT_TERMINAL_PROMPT, '0');
-  assert.equal(buildEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND, 'ssh -i k');
+  const git = buildEnv({ PATH: '/bin', SSH_AUTH_SOCK: '/s', GITHUB_TOKEN: 'x' }, true);
+  assert.deepEqual([git.SSH_AUTH_SOCK, git.GIT_SSH_COMMAND, git.GITHUB_TOKEN], ['/s', 'ssh -o BatchMode=yes', undefined], 'git: the agent, never a prompt');
+  assert.equal(buildEnv({ GIT_SSH_COMMAND: 'ssh -i k' }, true).GIT_SSH_COMMAND, 'ssh -i k');
 });
 
 test('the hub or node a keeper runs keeps its settings, never Claude\'s credentials (P-3), and knows its release', () => {

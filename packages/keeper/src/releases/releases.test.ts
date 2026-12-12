@@ -93,12 +93,15 @@ test('a remote branch is read from the remote: not the local ref, not a branch w
     const rogue = g('rev-parse', 'HEAD');
     g('update-ref', 'refs/remotes/origin/main', rogue);
     assert.equal(await releases.tip('origin/main'), onMain, 'the local ref says rogue; the remote says main');
+    assert.equal(await releases.resolve('origin/main'), onMain, 'the owner\'s release button too');
     // ls-remote matches the end of a name: refs/heads/a/refs/heads/main also "matches" refs/heads/main, and sorts first.
     g('push', '-q', 'origin', `${rogue}:refs/heads/a/refs/heads/main`);
     assert.equal(await releases.tip('origin/main'), onMain, 'only the branch named exactly main');
     assert.equal(await releases.tip('main'), null, 'a local branch where there is a remote: any commit here would move it');
     g('remote', 'set-url', 'origin', path.join(w.dir, 'nowhere'));
     assert.equal(await releases.tip('origin/main'), null, 'remote unreachable: unknown');
+    await assert.rejects(releases.resolve('origin/main'), /could not read origin\/main from its remote/);
+    assert.equal(await releases.resolve(onMain), onMain, 'a sha still works offline');
   } finally { w.done(); }
 });
 

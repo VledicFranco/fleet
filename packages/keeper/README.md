@@ -19,7 +19,7 @@ still there and takes over again. Level 1 ([`architecture.md`](../../docs/standa
 ## Boundary
 It never reads a credential, never opens the hub's data, and never parses a request: a connection on the public port
 is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git (`fetch`, `ls-remote`, `rev-parse`,
-`archive`, `merge-base`) on its repository with prompts off, `npm ci` when a release's dependencies are new, and the web
+`archive`) on its repository with prompts off, `npm ci` when a release's dependencies are new, and the web
 UI's build. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
 the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
 groups, which end when each tool exits and with the keeper (`releases/procs.ts`). The hub or node it runs gets the
@@ -33,7 +33,8 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
 
 ## Domain
 - **Hub** (`run/hub-keeper.ts`). A release request comes from the active hub (owner: any commit; supervisor, when the
-  owner allows it, only one on `FLEET_RELEASE_BRANCH`, whose tip a remote branch gives from the remote itself). The keeper builds the release, starts a second hub from it and probes it (`/api/me` answers
+  owner allows it, only the current tip of `FLEET_RELEASE_BRANCH`, which a remote branch reads from the remote
+  itself). The keeper builds the release, starts a second hub from it and probes it (`/api/me` answers
   401, `/` serves the page). Then it routes the public port to the new hub. The old hub goes to standby: its sockets
   close with 1012, so nodes and browsers redial the new one at once. The keeper watches the new hub for
   `FLEET_KEEPER_WATCH_MS`: it must stay alive and then have every node the old hub had (`hubVerdict`; nodes get 10 s

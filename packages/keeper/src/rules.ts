@@ -38,25 +38,28 @@ export function afterCrashLoop(previous: string | null, ready: (release: string)
 const BUILD_VARS = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TMP|TEMP|LANG|LC_[A-Z]+|TERM|SSH_AUTH_SOCK|GIT_SSH|GIT_SSH_COMMAND|GIT_SSL_CAINFO|HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|npm_config_[A-Za-z_]+|NPM_CONFIG_[A-Za-z_]+|XDG_[A-Z_]+|SystemRoot|ComSpec|PATHEXT|APPDATA|LOCALAPPDATA|USERPROFILE|ProgramData)$/;
 /** Never, whatever its name matches above: anything that reads like a credential. */
 const SECRET_NAME = /AUTH|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|_KEY$|^KEY|APIKEY/i;
+const SSH_VARS = new Set(['SSH_AUTH_SOCK', 'GIT_SSH', 'GIT_SSH_COMMAND']);
 
 /**
  * The environment of a release's build (git, tar, npm ci and its install scripts, the web build): an allowlist, so no
  * Claude, Gemini or Fleet credential in the keeper's own environment reaches code from the commit (P-3). Git never
- * prompts; ssh never asks.
+ * prompts; ssh never asks. Only git itself (`forGit`) gets the ssh agent: npm's install scripts and the web build are
+ * code from the commit, and the owner's ssh keys are not theirs to use.
  */
-export function buildEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+export function buildEnv(env: NodeJS.ProcessEnv, forGit = false): Record<string, string> {
   const out: Record<string, string> = {};
-  // SSH_AUTH_SOCK is a socket's path, not a secret: git over ssh needs the agent.
-  for (const [k, v] of Object.entries(env)) if (v !== undefined && BUILD_VARS.test(k) && (k === 'SSH_AUTH_SOCK' || !SECRET_NAME.test(k))) out[k] = v;
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined || !BUILD_VARS.test(k)) continue;
+    if (SSH_VARS.has(k)) { if (forGit) out[k] = v; } // SSH_AUTH_SOCK is a socket's path, not a secret: git needs it
+    else if (!SECRET_NAME.test(k)) out[k] = v;
+  }
   out.GIT_TERMINAL_PROMPT = '0';
-  out.GIT_SSH_COMMAND = out.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes';
+  if (forGit) out.GIT_SSH_COMMAND = out.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes';
   // History is what the commits say: no replace refs and no grafts, which anything in the repository could add.
   out.GIT_NO_REPLACE_OBJECTS = '1';
   out.GIT_GRAFT_FILE = os.devNull;
   return out;
 }
-
-/** Never passed to the hub or node a release runs (P-3): their own children are Claude Code. */
 
 /**
  * The environment of the hub or node a keeper runs: its own (they need their FLEET_* settings, and the hub its Gemini

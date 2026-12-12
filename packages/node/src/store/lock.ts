@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isAlive, processTable } from '@fleet/terminal';
 
+/** Another live daemon holds the data dir: starting again cannot help (the node exits 2, its keeper stops). */
+export class DataDirInUse extends Error {}
+
 export class DataDirLock {
   private file: string | null = null;
 
@@ -31,7 +34,7 @@ export class DataDirLock {
         const cmd = (await processTable()).get(held.pid)?.command;
         // Without ps (Windows, or ps failed) a live pid is taken at its word; a recycled pid runs something else.
         if (cmd === undefined || !held.command || cmd === held.command) {
-          throw new Error(`another fleet-node (pid ${held.pid}) is already running with data dir ${this.dataDir}`);
+          throw new DataDirInUse(`another fleet-node (pid ${held.pid}) is already running with data dir ${this.dataDir}`);
         }
       }
       fs.rmSync(file, { force: true });

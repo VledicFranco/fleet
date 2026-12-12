@@ -185,8 +185,9 @@ are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sh
 `npm ci`), the built web UI and a `.fleet-release.json` marker. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest.
 - **Asking:** `POST /api/release {ref}` (the owner, the page's «Release» button, or the supervisor's `fleet_release`).
-  The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there. The owner
-  may release any commit. The supervisor may release only while the owner's switch is on (`POST
+  The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there. A remote
+  branch (`origin/main`, what the button sends) is read from the remote itself, for the owner too; offline, release a
+  commit by its sha. The owner may release any commit. The supervisor may release only while the owner's switch is on (`POST
   /api/release/supervisor`, «Lysica may release» on the page; off by default), and only the current tip of
   `FLEET_RELEASE_BRANCH` (403 otherwise; never an older commit, which could undo a fix). A remote branch's tip
   (`origin/main`) is read from the remote itself, by its exact name, so moving the local ref does not help; an
@@ -196,12 +197,12 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
   moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409.
 - **Building:** git, tar, `npm ci` (with install scripts) and the web build run with an allowlisted environment (no
-  credential variable; git ignores replace refs and grafts), each in its own process group, ended on a timeout, once
-  the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a keeper runs get the keeper's
-  environment minus `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (they need their own settings, such as
-  `FLEET_NODE_TOKEN` and `GEMINI_API_KEY`), plus `FLEET_KEEPER=1` and `FLEET_RELEASE`. What the check
-  cannot stop: anything running as the owner's user can write to `releases/`, to the checkout (whose dependencies a
-  first release clones) and to the keeper's own code.
+  credential variable; git ignores replace refs and grafts; only git gets the ssh agent), each in its own process
+  group, ended on a timeout, once the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a
+  keeper runs get the keeper's environment minus `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
+  `CLAUDE_CODE_OAUTH_TOKEN` (they need their own settings, such as `FLEET_NODE_TOKEN` and `GEMINI_API_KEY`), plus
+  `FLEET_KEEPER=1` and `FLEET_RELEASE`. What the check cannot stop: anything running as the owner's user can write to
+  `releases/`, to the checkout (whose dependencies a first release clones) and to the keeper's own code.
 - **The hub's canary:** the keeper owns the public port and passes each accepted connection, unread, to the active
   hub over the IPC channel. The hub also listens on a private `127.0.0.1` port, which the keeper probes.
   1. Build the release; start the new hub beside the running one; it must say `ready` within 30 s. Its private port
@@ -215,7 +216,10 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      the new hub cannot know whether they were.
   3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had (they
      get 10 s more to reconnect, 150 s if each one missing told either hub it is restarting into a release of its
-     own). If the new hub dies before the rollback, connections go to the old one meanwhile.
+     own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
+     on standby (each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
+     its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
+     is idle on its new account (within 3 minutes of the handoff).
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
@@ -238,8 +242,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
-  one again. At start the keeper tries the committed release, then the one before,
-  then the checkout it runs from. A node that exits with code 2 (bad configuration) is not restarted.
+  one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
+  node that exits with code 2 (bad configuration, or another node already running on its data dir) is not restarted.
 - **Keeper channel** (Node IPC, `packages/protocol/src/keeper.ts`): the child sends `ready {port}` (hub), `up` (node,
   after the hub's welcome), `health {id, ok, detail, nodes?}`, `release {id, ref, actor}`, `prepare {id, release}` and
   `switch {release}`. The keeper sends `conn` (with the socket), `active`, `standby`, `health? {id}`,

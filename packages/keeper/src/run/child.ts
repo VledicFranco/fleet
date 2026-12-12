@@ -84,7 +84,7 @@ export class Child {
     const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => { this.answers.delete(id); resolve({ ok: false, detail: `no answer within ${timeoutMs / 1000}s` }); }, timeoutMs);
-      this.answers.set(id, (m) => { clearTimeout(timer); resolve({ ok: m.ok, detail: m.detail, nodes: m.nodes }); });
+      this.answers.set(id, (m) => { clearTimeout(timer); resolve({ ok: m.ok, detail: m.detail, nodes: m.nodes, restarting: m.restarting }); });
       if (!this.send({ t: 'health?', id })) { clearTimeout(timer); this.answers.delete(id); resolve({ ok: false, detail: 'it is not running' }); }
     });
   }
