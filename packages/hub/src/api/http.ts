@@ -28,7 +28,12 @@ export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<R
 export function serveStatic(dir: string, pathname: string, res: http.ServerResponse): void {
   const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
   let file = path.join(dir, safe);
-  if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, 'index.html');
+  if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // A missing file (a removed sw.js, an old bundle name) is a 404, never the page: a browser must be able to tell
+    // that a service worker is gone, or it keeps the old one forever.
+    if (path.extname(safe)) { res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('not found'); return; }
+    file = path.join(dir, 'index.html');
+  }
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
   const fresh = path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file));
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300' });

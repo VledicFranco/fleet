@@ -1,11 +1,13 @@
 // The service worker that makes Fleet installable: it keeps the app shell so the installed app opens even while the
-// hub is unreachable (it then shows itself disconnected). Network first, always; /api/ and the sockets are never touched.
+// hub is unreachable (the app then says "Can't reach the hub" and retries). Network first, always; /api/ and the
+// sockets are never touched.
 const VERSION = '__FLEET_BUILD__';
 const CACHE = `fleet-shell-${VERSION}`;
 const SHELL = ['/', '/app.js', '/app.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the HTTP cache, so a new worker never stores the previous build's bundle.
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

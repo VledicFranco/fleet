@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { ApiError, authAfterFailedCheck } from './data/index.ts';
 
 const at = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(at('./manifest.webmanifest'), 'utf8'));
@@ -29,6 +30,12 @@ test('every icon the manifest names exists, is a PNG, and has the size it claims
     assert.equal(pngSize(at(`../assets${icon.src}`)), icon.sizes, icon.src);
   }
   assert.equal(pngSize(at('../assets/icons/apple-touch-icon.png')), '180x180');
+});
+
+test('a hub that answers asks for the password; a hub that does not answer is unreachable, never a logout', () => {
+  assert.equal(authAfterFailedCheck(new ApiError(401, 'not logged in', null)), 'out');
+  assert.equal(authAfterFailedCheck(new ApiError(503, 'web UI not built', null)), 'out');
+  assert.equal(authAfterFailedCheck(new TypeError('Failed to fetch')), 'unreachable');
 });
 
 test('the page links the manifest and the icons it uses, and the worker carries the build marker', () => {

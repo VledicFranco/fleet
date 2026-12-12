@@ -47,6 +47,16 @@ test('bundles and icons keep their short cache; a same-named file deeper down is
   });
 });
 
+test('a missing file is a 404, never the page, so a removed service worker can be noticed and dropped', async () => {
+  await withDist(async (base) => {
+    for (const p of ['/gone.js', '/icons/nope.png', '/old.webmanifest']) {
+      const r = await fetch(`${base}${p}`);
+      assert.equal(r.status, 404, p);
+      assert.equal(r.headers.get('content-type'), 'text/plain');
+    }
+  });
+});
+
 test('an unknown path or one that climbs out of the folder gets the page', async () => {
   await withDist(async (base) => {
     for (const p of ['/sessions/abc', '/..%2f..%2fetc%2fpasswd']) {

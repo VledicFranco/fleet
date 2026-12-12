@@ -38,6 +38,16 @@ test('installable: the page links a manifest with its icons, and its service wor
   expect(scope).toBe(new URL('/', fleet.url).href);
   await login(page, fleet);
   await expect(page.getByTestId('node-card-alpha')).toBeVisible();
+
+  // The installed app opening while the hub is down: the worker serves the cached shell, and the page must say the hub
+  // is unreachable (not ask for a password it cannot check), then come back on its own, still logged in.
+  await fleet.stopHub();
+  await page.reload();
+  await expect(page.getByTestId('hub-unreachable')).toBeVisible();
+  await expect(page.getByTestId('login-password')).toHaveCount(0);
+  await fleet.startHub();
+  await expect(page.getByTestId('nav-fleet')).toBeVisible({ timeout: 30_000 });
+  for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`node-card-${n}`).getByTestId('node-online')).toHaveText(/online/i, { timeout: 30_000 });
 });
 
 test('API and browser WebSocket require auth; cross-origin WebSocket is refused', async () => {

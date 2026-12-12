@@ -43,8 +43,9 @@ FLEET_NODE_NAME=laptop FLEET_ROOTS=~/code npm run node
 
 Open the hub URL and sign in with the password. The page leads with whatever needs you; forms are dialogs.
 
-**On a phone, as an app.** Browsers install a web app only from HTTPS. With Tailscale, keep the hub on 127.0.0.1 and
-let Tailscale add HTTPS for your tailnet only (no port on the internet):
+**On a phone, as an app.** Browsers install a web app only from HTTPS. With Tailscale (HTTPS certificates enabled for
+the tailnet in its admin console), keep the hub on 127.0.0.1 and let Tailscale add HTTPS for your tailnet only (no
+port on the internet):
 
 ```bash
 tailscale serve --bg --https=7443 http://127.0.0.1:7300   # then open https://<computer>.<tailnet>.ts.net:7443

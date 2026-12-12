@@ -17,8 +17,11 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 **The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
 (`application/manifest+json`: standalone, Lysica's portrait as 192 and 512 px icons, maskable too) and `/sw.js`, the
 service worker (scope `/`; network first, the app shell from its cache only when the hub cannot be reached; it never
-answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. Browsers offer to
-install it only on a secure origin: HTTPS (for example `tailscale serve`, see the README) or `localhost`.
+answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. A path with no
+file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
+dropped. When `/api/me` gets no answer at all, the page says "Can't reach the hub" and retries; only an answer (401)
+shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
+README) or `localhost`.
 
 ### Configuration (environment variables)
 

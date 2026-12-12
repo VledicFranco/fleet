@@ -1,7 +1,7 @@
 // The app shell: login, the top bar, routing between the fleet, session and audit views, keyboard shortcuts and
 // the global dialogs. It owns the hub socket's life (start on login, stop on logout).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, errorText, get, onUnauthorized, post, wsManager, ui, useUi } from '../data/index.ts';
+import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, post, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -10,14 +10,25 @@ import { NewSessionDialog } from '../new-session/index.ts';
 import { AddAccountDialog } from '../accounts/index.ts';
 import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
 
-type Auth = 'checking' | 'in' | 'out';
+type Auth = 'checking' | 'in' | 'out' | 'unreachable';
+
+/** How often the "can't reach the hub" screen asks again on its own. */
+const RECHECK_MS = 3000;
 
 export function App() {
   const [auth, setAuth] = useState<Auth>('checking');
 
-  useEffect(() => {
-    get('/api/me').then(() => setAuth('in')).catch(() => setAuth('out'));
+  const check = useCallback(() => {
+    get('/api/me').then(() => setAuth('in')).catch((e) => setAuth(authAfterFailedCheck(e)));
   }, []);
+  useEffect(check, [check]);
+
+  useEffect(() => {
+    if (auth !== 'unreachable') return;
+    const t = setInterval(check, RECHECK_MS);
+    window.addEventListener('online', check);
+    return () => { clearInterval(t); window.removeEventListener('online', check); };
+  }, [auth, check]);
 
   useEffect(() => {
     const out = () => setAuth('out');
@@ -43,6 +54,7 @@ export function App() {
       <ParticleField />
       {auth === 'checking' && <div className="center muted">Loading…</div>}
       {auth === 'out' && <Login onLoggedIn={() => setAuth('in')} />}
+      {auth === 'unreachable' && <Unreachable onRetry={check} />}
       {auth === 'in' && <Shell onLogout={logout} />}
       <Toasts />
     </>
@@ -141,6 +153,20 @@ function Shortcuts() {
       <ul className="shortcuts">{rows.map(([k, v]) => <li key={k}><Kbd>{k}</Kbd><span>{v}</span></li>)}</ul>
       <p className="fineprint">Single-letter shortcuts are off while you type or while the terminal has focus.</p>
     </Modal>
+  );
+}
+
+function Unreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="center">
+      <div className="card login" data-testid="hub-unreachable">
+        <Logo size={44} />
+        <h1>Can't reach the hub</h1>
+        <p className="muted">The computer running Fleet's hub isn't answering from here. Check that it's on and on your
+          network (Tailscale); this page reconnects by itself as soon as it answers.</p>
+        <button className="btn btn-primary btn-big" type="button" onClick={onRetry} data-testid="hub-retry">Try again</button>
+      </div>
+    </div>
   );
 }
 
