@@ -9,9 +9,11 @@ import { KeeperChannel } from './keeper/index.ts';
 const env = process.env;
 const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
 const release = underKeeper && env.FLEET_RELEASE ? env.FLEET_RELEASE : null;
+const onTrial = underKeeper && env.FLEET_KEEPER_CANARY === '1';
 // Not inherited by the sessions or anything they start: those are not run by the keeper.
 delete env.FLEET_KEEPER;
 delete env.FLEET_RELEASE;
+delete env.FLEET_KEEPER_CANARY;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
 const cfg = {
@@ -27,6 +29,7 @@ const cfg = {
   version: '0.1.0',
   release,
   keeper,
+  onTrial,
 };
 if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(2); }
 
@@ -59,6 +62,8 @@ const stop = async (why: string, code: number) => {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => void stop(sig, 0));
 // The keeper went away: stop with the sessions saved; the next keeper resumes them.
 if (underKeeper) process.on('disconnect', () => void stop('the keeper went away', 0));
+// A keeper gone while this node was still loading: 'disconnect' has fired already and will not again.
+if (underKeeper && !process.connected) void stop('the keeper went away while this node was starting', 0);
 process.on('uncaughtException', (e) => {
   console.error('[fleet-node] fatal error:', e);
   void stop('fatal error', 1);

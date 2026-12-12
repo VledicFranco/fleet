@@ -38,7 +38,9 @@
    its watch, which means staying alive and having every node the old hub had.
 4. **Nodes follow the hub, one at a time,** each when its sessions are between turns. A node stops as on SIGTERM, so
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
-   running; otherwise the release before it starts again and resumes the same sessions. The rollout goes in order of
+   running; otherwise the release before it starts again and resumes the same sessions (a new release on trial keeps
+   a resumed session that dies saved as it was, so the rollback resumes it). A node stops only once its keeper says
+   yes, and the keeper says "not yet" while it still watches the release the node runs. The rollout goes in order of
    least to lose (no supervisor, fewest live sessions) and stops at the first failure.
 5. **The supervisor may release only while the owner's switch is on (off by default), and then only the current tip
    of `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
@@ -86,8 +88,9 @@
 - Not covered: anything running as the owner's user (a worker session included) can write to `releases/`, to the
   checkout or to the keeper. The branch check guards the API, not the disk; Fleet has no sandbox between the owner's
   sessions and the owner's files (RFC O-1, the threat model, is open).
-- A new release that changes the shared database's schema meets the old hub on a rollback. Such a change must stay
-  readable by the release before it (add, never rename or drop), or the rollback lands on a hub that cannot read it.
+- A new release that changes what it saves meets the release before it on a rollback: the hub's database, and a
+  node's `state.json` and `procs.json`. Such a change must stay readable by the release before it (add, never rename
+  or drop), or the rollback lands on a hub or node that cannot read it.
 - Right after a hub takes the port, supervisor writes are refused as if the owner were typing, for
   `FLEET_HUMAN_ACTIVE_MS`: the new hub cannot know whether the owner was.
 

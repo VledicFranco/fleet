@@ -46,7 +46,7 @@ README) or `localhost`.
   - `FLEET_KEEPER_REPO` (default the checkout the keeper runs from): the git repository releases are built from.
   - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
-  - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel) and `FLEET_RELEASE` (the release's commit; empty for the source checkout).
+  - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session that dies stays saved as it was, so a rollback resumes it).
 
 ### Node data dir
 
@@ -105,7 +105,7 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, rollout}
+GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout}
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
@@ -190,7 +190,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   /api/release/supervisor`, «Lysica may release» on the page; off by default), and only the current tip of
   `FLEET_RELEASE_BRANCH` (403 otherwise; never an older commit, which could undo a fix). A remote branch's tip
   (`origin/main`) is read from the remote itself, by its exact name, so moving the local ref does not help; an
-  unreachable remote means no. A ref that is not a branch, tag or commit name is refused with 400 before the keeper is
+  unreachable remote means no. A local branch is accepted only in a repository with no remote (any commit made there
+  moves it). A ref that is not a branch, tag or commit name is refused with 400 before the keeper is
   asked. Every request and every change of the switch is audited (`audit.release`, `audit.release.supervisor`). A ref
   the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
   moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409.
@@ -213,21 +214,27 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      after a hub takes the port (a switch, or its start under the keeper) are refused as if the owner were typing:
      the new hub cannot know whether they were.
   3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had (they
-     get 10 s more to reconnect).
+     get 10 s more to reconnect, 150 s if each one missing told either hub it is restarting into a release of its
+     own). If the new hub dies before the rollback, connections go to the old one meanwhile.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a
-  new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again.
+  new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again. A hub that
+  crashed and was restarted, or a restarted keeper, does not pick a rollout up: release again (the hub already runs
+  it, `current: true`) to move the nodes left.
 - **A node's canary** (`node.update {release, humanActiveMs}`): the node has its keeper build the release, then waits
   up to an hour until no session is mid-turn, waiting for permission, starting, logging in, checking usage or typed
   in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`); a newer `node.update` meanwhile replaces the
-  release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it stops as on SIGTERM,
+  release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it asks its keeper to
+  switch (`switch` → `switched`): not yet while the keeper still watches the release this node runs (its own canary;
+  the node waits on), no if the release is no longer built here (stage `switch`). On yes it stops as on SIGTERM,
   with its sessions saved as running. The keeper starts the new release, which resumes them. The new release must
   reach the hub within 60 s, stay up for the watch, and have every resumed session running (or stopped cleanly: killed,
-  or exited 0 by itself). Otherwise the keeper stops it and starts the release before, which resumes the same sessions
-  and is told why once it is up. After it says it is restarting, the hub waits 5 minutes for the outcome (before that,
+  or exited 0 by itself); a health check that fails is asked again for 10 s (a hub handing over unlinks it a moment).
+  Until it is committed, a resumed session that dies stays saved as it was. Otherwise the keeper stops it and starts
+  the release before, which resumes the same sessions and is told why once it is up. After it says it is restarting, the hub waits 5 minutes for the outcome (before that,
   up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
@@ -244,7 +251,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
     `release.rolled-back {reason, to}` and `release.committed {previous}`.
   - `release.rollout.started {nodes, skipped}`, `release.rollout.done` and `release.rollout.failed {node, reason}`.
   - On the node: `node.update.preparing`, `node.update.draining {waitingFor}`, `node.update.restarting`,
-    `node.update.done {from}` and `node.update.failed {stage: 'prepare'|'drain'|'canary', reason, rolledBackTo?}`.
+    `node.update.done {from}` and `node.update.failed {stage: 'prepare'|'drain'|'switch'|'superseded'|'canary', reason,
+    rolledBackTo?}`.
   - Every one carries `release`.
   - A node restarting into a release is `node.disconnected {name, update: true, reason}`, and the page shows no
     "went offline" alarm for it. A hub in standby records no node as offline: the node is handed over, not gone.

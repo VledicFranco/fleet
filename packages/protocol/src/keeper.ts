@@ -7,6 +7,9 @@ import { Actor } from './model.ts';
 /** A release id: the full sha of the commit it was built from. */
 export const RELEASE_ID = /^[0-9a-f]{40}$/;
 
+/** Claude's credentials (P-3): never passed to a process Fleet starts, whether `claude` or a hub or node a keeper runs. */
+export const CLAUDE_CREDENTIAL_ENV: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
+
 /** A ref the keeper hands to git: a branch, tag, sha or `HEAD~n`-style name, never an option, a range or `@{…}`. */
 export function validRef(ref: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$/.test(ref) && !ref.includes('..');
@@ -18,14 +21,17 @@ export const ToKeeper = z.discriminatedUnion('t', [
   z.object({ t: z.literal('ready'), port: z.number().int() }),
   /** Node: the hub accepted its link (welcome), after the sessions it had to resume were started. */
   z.object({ t: z.literal('up') }),
-  /** The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it right now. */
-  z.object({ t: z.literal('health'), id: z.number(), ok: z.boolean(), detail: z.string(), nodes: z.array(z.string()).optional() }),
+  /**
+   * The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it right now; `restarting`, those not
+   * linked that told it they are restarting into a release (their own update), which take longer to come back.
+   */
+  z.object({ t: z.literal('health'), id: z.number(), ok: z.boolean(), detail: z.string(), nodes: z.array(z.string()).optional(), restarting: z.array(z.string()).optional() }),
   /** Hub: the owner or the supervisor asks for a release of `ref` (a branch, tag or sha of the keeper's repository). */
   z.object({ t: z.literal('release'), id: z.number(), ref: z.string().refine(validRef), actor: Actor }),
   /** Node: build `release` on this computer; the keeper answers `prepared`. */
   z.object({ t: z.literal('prepare'), id: z.number(), release: z.string().regex(RELEASE_ID) }),
-  /** Node: its sessions are saved and it is stopping now; start `release` once it has exited. */
-  z.object({ t: z.literal('switch'), release: z.string().regex(RELEASE_ID) }),
+  /** Node: its sessions are quiet; may it stop now for the keeper to start `release`? The keeper answers `switched`. */
+  z.object({ t: z.literal('switch'), id: z.number(), release: z.string().regex(RELEASE_ID) }),
 ]);
 export type ToKeeper = z.infer<typeof ToKeeper>;
 
@@ -46,6 +52,11 @@ export const FromKeeper = z.discriminatedUnion('t', [
   z.object({ t: z.literal('prepared'), id: z.number(), ok: z.boolean(), error: z.string().optional() }),
   /** The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes. */
   z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable() }),
+  /**
+   * Node: the answer to `switch`. `ok`: stop now, the keeper starts the release once you have exited. Otherwise
+   * `error` says why not; `retry` when it is only not yet (the keeper is still watching this release's canary).
+   */
+  z.object({ t: z.literal('switched'), id: z.number(), ok: z.boolean(), retry: z.boolean().optional(), error: z.string().optional() }),
   /** Node: `release` failed its canary and you are what runs again. */
   z.object({ t: z.literal('rolled-back'), release: z.string(), reason: z.string() }),
 ]);

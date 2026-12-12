@@ -52,5 +52,7 @@ test('nothing a build tool started survives it: after it exits, when it holds it
     const r = await running;
     assert.notEqual(r.code, 0);
     assert.ok(await gone(Number(fs.readFileSync(busy, 'utf8'))), 'the keeper stopping ends the whole group');
+    const after = await capture(process.execPath, ['-e', 'process.exit(0)'], { timeoutMs: 10_000 });
+    assert.deepEqual(after, { code: -1, out: '', err: 'the keeper is stopping' }, 'the next step of a build does not start');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

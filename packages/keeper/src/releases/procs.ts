@@ -9,6 +9,8 @@ import { buildEnv } from '../rules.ts';
 export interface Ran { code: number | null; out: string; err: string }
 
 const live = new Set<ChildProcess>();
+/** Set by stopAll: a build step that would start after it (the next tool of a build) fails instead. */
+let stopped = false;
 
 /** Ends everything in the group the process led, even after the process itself has exited (its leftovers). */
 function killGroup(p: ChildProcess): void {
@@ -23,6 +25,7 @@ const DRAIN_MS = 2000;
 /** Runs `cmd` to the end and collects its output (the last MiB). A timeout kills its group and says so in `err`. */
 export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number }): Promise<Ran> {
   return new Promise((resolve) => {
+    if (stopped) { resolve({ code: -1, out: '', err: 'the keeper is stopping' }); return; }
     const p = spawn(cmd, args, {
       cwd: o.cwd, env: buildEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'],
       shell: cmd.endsWith('.cmd'), detached: process.platform !== 'win32',
@@ -65,7 +68,8 @@ export function git(repo: string, args: string[], timeoutMs = 30_000): Promise<R
   return capture('git', ['-C', repo, ...args], { timeoutMs });
 }
 
-/** Ends every build tool still running (the keeper is stopping). */
+/** Ends every build tool still running and refuses new ones (the keeper is stopping). */
 export function stopAll(): void {
+  stopped = true;
   for (const p of live) killGroup(p);
 }

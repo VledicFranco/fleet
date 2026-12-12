@@ -143,6 +143,23 @@ test('a node release that fails its canary is rolled back, and its sessions resu
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the node rollback');
 });
 
+test('a node release whose resumed session dies is rolled back, and the release before resumes that session', async () => {
+  const s = await fleet.session('steady');
+  // This release's node resumes every session under an id no transcript has: claude says "No conversation found".
+  const lost = repo.commit('lost-resume', 'packages/claude/src/launch.ts',
+    (t) => t.replace("a.push(i.resume ? '--resume' : '--session-id', i.sessionId);", "a.push(i.resume ? '--resume' : '--session-id', i.resume ? '00000000-0000-4000-8000-000000000000' : i.sessionId);"),
+    'a node that loses the sessions it resumes');
+  expect((await fleet.api('POST', '/api/release', { ref: lost })).status).toBe(202);
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === lost ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('failed');
+  expect((await hubInfo()).rollout?.nodes[0].detail).toMatch(/resumed session\(s\) not running: .*steady/);
+  expect((await event('node.update.failed', lost))?.data).toMatchObject({ stage: 'canary', rolledBackTo: main });
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on its release');
+  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  expect((await fleet.session('steady')).id).toBe(s.id);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the lost resume' });
+  await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the lost resume');
+});
+
 test('the supervisor releases only once the owner allows it, and only the tip of the release branch', async ({ page }) => {
   repo.commit('side', 'README.md', (t) => `${t}\nNot on main.\n`, 'a commit only on a side branch');
   const off = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');

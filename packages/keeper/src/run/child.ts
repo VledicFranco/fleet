@@ -49,6 +49,8 @@ export class Child {
   }
 
   get alive(): boolean { return this.exit === null; }
+  /** Alive with its channel open: a socket sent now reaches it. */
+  get reachable(): boolean { return this.alive && this.proc.connected; }
   get name(): string { return `${this.role} ${label(this.release)} (pid ${this.proc.pid ?? '?'})`; }
 
   onMessage(fn: (m: ToKeeper) => void): void { this.listeners.add(fn); }

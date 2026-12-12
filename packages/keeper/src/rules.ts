@@ -2,6 +2,7 @@
 // it waits before restarting a process that died, when a release that keeps dying goes back and to what, whether a new
 // hub passed its canary, which release directories it may delete, and what environment a build and a release get.
 import os from 'node:os';
+import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 
 /** Which refs reach git: the channel's own rule, so the hub refuses the same ones before asking (protocol keeper.ts). */
 export { validRef } from '@fleet/protocol';
@@ -56,7 +57,6 @@ export function buildEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 /** Never passed to the hub or node a release runs (P-3): their own children are Claude Code. */
-const CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'];
 
 /**
  * The environment of the hub or node a keeper runs: its own (they need their FLEET_* settings, and the hub its Gemini
@@ -64,21 +64,29 @@ const CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'];
  */
 export function childEnv(env: NodeJS.ProcessEnv, release: string | null): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) if (v !== undefined && !CLAUDE_CREDENTIALS.includes(k)) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !CLAUDE_CREDENTIAL_ENV.includes(k)) out[k] = v;
   out.FLEET_KEEPER = '1';
   out.FLEET_RELEASE = release ?? '';
   return out;
 }
 
 /** What a hub says about itself when asked (`health?`). */
-export interface HubHealth { ok: boolean; detail: string; nodes?: string[] }
+export interface HubHealth { ok: boolean; detail: string; nodes?: string[]; restarting?: string[] }
 
-/** The hub canary: the new hub answers its health check and has every node the old hub had before the switch. */
-export function hubVerdict(before: string[], after: HubHealth): { ok: boolean; reason: string } {
+/**
+ * The hub canary: the new hub answers its health check and has every node the old hub had before the switch. `slow`:
+ * every node still missing is one that said it is restarting into a release of its own, so it gets longer.
+ */
+export function hubVerdict(before: string[], after: HubHealth, restarting: string[] = []): { ok: boolean; reason: string; slow?: boolean } {
   if (!after.ok) return { ok: false, reason: `the new hub is not healthy: ${after.detail || 'no answer'}` };
   const linked = new Set(after.nodes ?? []);
   const missing = before.filter((id) => !linked.has(id));
-  if (missing.length) return { ok: false, reason: `${missing.length} of ${before.length} node(s) did not reconnect to the new hub` };
+  if (missing.length) {
+    // A node restarting into a release of its own (a rollout under way) is gone for its start, maybe a rollback too.
+    const own = new Set(restarting);
+    const slow = missing.every((id) => own.has(id));
+    return { ok: false, slow, reason: `${missing.length} of ${before.length} node(s) did not reconnect to the new hub${slow ? ' (restarting into a release of their own)' : ''}` };
+  }
   return { ok: true, reason: `${linked.size} node(s) linked` };
 }
 

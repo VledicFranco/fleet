@@ -1,7 +1,7 @@
 // The hub's end of the keeper channel (ADR-006), when fleet-keeper runs it. Connections the keeper accepted on the
 // public port are served here. `standby` hands every peer over to the hub that replaced this one: sockets close with
 // 1012, every response closes its connection, idle keep-alive connections are closed and long polls end. `active`
-// takes them back. `health?` answers with the nodes linked here. Release requests go up to the keeper, and the steps it
+// takes them back. `health?` answers with the nodes linked here, and those restarting into a release of their own. Release requests go up to the keeper, and the steps it
 // reports come back as events. If the keeper goes away, this hub stops (main.ts).
 import type http from 'node:http';
 import type net from 'node:net';
@@ -64,7 +64,7 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         if (!sweeper) sweeper = setInterval(() => server.closeIdleConnections(), 500);
         break;
       case 'health?':
-        send({ t: 'health', id: m.id, ok: true, detail: '', nodes: hub.linkedNodes() });
+        send({ t: 'health', id: m.id, ok: true, detail: '', nodes: hub.linkedNodes(), restarting: hub.releases.restarting() });
         break;
       case 'release.answer': {
         const w = pending.get(m.id);

@@ -115,3 +115,17 @@ export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, 
   if (s.state === 'spawning') return `${s.name} (starting)`;
   return null;
 }
+
+/** A session this start resumed, as the keeper's canary sees it (`undefined`: removed since, which is no failure). */
+export interface ResumedSession { name: string; running: boolean; killRequested: boolean; exitCode?: number | null }
+
+/**
+ * The node's answer to its keeper's canary (ADR-006): linked to the hub, and every session this start resumed still
+ * running, or stopped on purpose (killed, or exited 0 by itself, as after /exit). One that died is a failed release.
+ */
+export function canaryHealth(linked: boolean, resumed: Array<ResumedSession | undefined>): { ok: boolean; detail: string } {
+  if (!linked) return { ok: false, detail: 'not linked to the hub' };
+  const down = resumed.filter((s): s is ResumedSession => s !== undefined && !s.running && !s.killRequested && s.exitCode !== 0);
+  if (down.length) return { ok: false, detail: `${down.length} of ${resumed.length} resumed session(s) not running: ${down.map((s) => s.name).join(', ')}` };
+  return { ok: true, detail: `${resumed.length} session(s) resumed and running` };
+}

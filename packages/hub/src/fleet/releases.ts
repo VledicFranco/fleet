@@ -29,8 +29,8 @@ export interface ReleaseHost {
 const NODE_UPDATE_MS = 75 * 60_000;
 /** Once it is restarting, this long: start (60 s), the watch, a rollback and its start again, with room to spare. */
 const NODE_RESTART_MS = 5 * 60_000;
-/** The owner's switch: the supervisor may release (the release branch only). Off unless the owner turned it on. */
-const SUPERVISOR_RELEASES = 'release.supervisor';
+/** The owner's switch: the supervisor may release (the release branch's tip only). Off unless the owner turned it on. */
+export const SUPERVISOR_RELEASES = 'release.supervisor';
 const short = (r: string | null) => (r ? r.slice(0, 12) : 'source');
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -44,8 +44,22 @@ export class ReleaseDesk {
   private readonly interrupts = new Set<() => void>();
   /** The release whose rollout a stand-by interrupted, to pick up again if this hub becomes the active one again. */
   private interrupted: string | null = null;
+  /** Nodes that said they are restarting into a release (their update), and when; cleared when they link again. */
+  private readonly restartingAt = new Map<string, number>();
 
-  constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {}
+  constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {
+    host.onEvent((e) => {
+      if (!e.nodeId) return;
+      if (e.kind === 'node.update.restarting') this.restartingAt.set(e.nodeId, Date.now());
+      else if (e.kind === 'node.connected') this.restartingAt.delete(e.nodeId);
+    });
+  }
+
+  /** The nodes not linked now that said in the last NODE_RESTART_MS they are restarting: the keeper gives them longer. */
+  restarting(): string[] {
+    const online = new Set(this.host.nodes().filter((n) => n.online).map((n) => n.id));
+    return [...this.restartingAt].filter(([id, at]) => Date.now() - at < NODE_RESTART_MS && !online.has(id)).map(([id]) => id);
+  }
 
   info(): HubInfo {
     return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout };

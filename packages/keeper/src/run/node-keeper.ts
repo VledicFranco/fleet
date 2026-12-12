@@ -19,6 +19,8 @@ export interface NodeKeeperConfig {
 
 /** How long a new release may take to start and reach the hub. */
 const UP_MS = 60_000;
+/** After the watch, how long a release that is not healthy yet is asked again (a hub handing over unlinks it a moment). */
+const SETTLE_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -55,9 +57,11 @@ export class NodeKeeper {
     await Promise.all([...this.children].map((c) => c.kill()));
   }
 
-  /** Starts the daemon from `release`; `settled` makes it the one that runs (not a canary). */
+  /** Starts the daemon from `release`; `settled` makes it the one that runs (not a canary). Never once stopping. */
   private spawn(release: string | null, settled: boolean): Child {
-    const c = new Child('node', release, this.releases.root(release), this.cfg.env);
+    if (this.stopping) throw new Error('the keeper is stopping');
+    // A canary knows it is on trial: until it is committed it keeps the saved state the release before needs.
+    const c = new Child('node', release, this.releases.root(release), settled ? this.cfg.env : { ...this.cfg.env, FLEET_KEEPER_CANARY: '1' });
     this.children.add(c);
     if (settled) this.child = c;
     c.onMessage((m) => this.onMessage(c, m));
@@ -72,8 +76,13 @@ export class NodeKeeper {
         () => c.send({ t: 'prepared', id: m.id, ok: true }),
         (e) => c.send({ t: 'prepared', id: m.id, ok: false, error: msg(e) }),
       );
-    } else if (m.t === 'switch' && c === this.child && this.releases.ready(m.release)) {
-      this.switching = m.release;
+    } else if (m.t === 'switch') {
+      // The daemon stops only on yes: one that exited unasked would be restarted as it was, or taken for a failed canary.
+      const answer = (a: { ok: boolean; retry?: boolean; error?: string }) => c.send({ t: 'switched', id: m.id, ...a });
+      if (this.stopping) answer({ ok: false, error: 'the keeper is stopping' });
+      else if (c !== this.child) answer({ ok: false, retry: true, error: `the keeper is still watching ${label(c.release)} (its canary)` });
+      else if (!this.releases.ready(m.release)) answer({ ok: false, error: `release ${label(m.release)} is not built here any more (cleaned up); release it again` });
+      else { this.switching = m.release; answer({ ok: true }); }
     } else if (m.t === 'up' && c === this.child && this.notice) {
       c.send(this.notice);
       this.notice = null;
@@ -132,9 +141,13 @@ export class NodeKeeper {
     try { await next.waitFor('up', UP_MS); } catch (e) { return { ok: false, reason: msg(e) }; }
     const died = next.exited.then((e) => ({ ok: false, reason: `it exited (${describeExit(e)}) during the watch` }));
     const waited = sleep(this.cfg.watchMs).then(async () => {
-      if (!next.alive) return died;
-      const h = await next.health();
-      return { ok: h.ok, reason: h.detail };
+      const t0 = Date.now();
+      for (;;) {
+        if (!next.alive) return died;
+        const h = await next.health();
+        if (h.ok || Date.now() - t0 >= SETTLE_MS) return { ok: h.ok, reason: h.detail };
+        await sleep(500);
+      }
     });
     return Promise.race([died, waited]);
   }

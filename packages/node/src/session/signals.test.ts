@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
-import { hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
+import { canaryHealth, hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
 const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
@@ -53,4 +53,14 @@ test('a node restarts under a session only between its turns', () => {
   assert.equal(restartBlocker(s({ role: 'login', state: 'idle' }), true), 'w (a login)', 'a login cannot be resumed');
   assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a usage check)');
   assert.equal(restartBlocker(s({ role: 'login', state: 'exited' }), false), null, 'a finished login is no reason to wait');
+});
+
+test('a node passes its canary linked, with every resumed session running or stopped on purpose', () => {
+  const s = (o: Partial<{ name: string; running: boolean; killRequested: boolean; exitCode: number | null }>) => ({ name: 'w', running: true, killRequested: false, exitCode: null, ...o });
+  assert.deepEqual(canaryHealth(false, []), { ok: false, detail: 'not linked to the hub' });
+  assert.deepEqual(canaryHealth(true, [s({}), undefined]), { ok: true, detail: '2 session(s) resumed and running' }, 'one removed since: no failure');
+  assert.equal(canaryHealth(true, [s({ running: false, killRequested: true })]).ok, true, 'killed by someone');
+  assert.equal(canaryHealth(true, [s({ running: false, exitCode: 0 })]).ok, true, 'exited by itself (/exit)');
+  assert.deepEqual(canaryHealth(true, [s({}), s({ name: 'b', running: false, exitCode: 1 })]), { ok: false, detail: '1 of 2 resumed session(s) not running: b' });
+  assert.equal(canaryHealth(true, [s({ name: 'c', running: false, exitCode: null })]).ok, false, 'never started (a resume that failed)');
 });

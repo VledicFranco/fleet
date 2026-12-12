@@ -24,8 +24,9 @@ process.on('disconnect', () => process.exit(0));
 `;
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
+count(b.name + '-starts');
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
-server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port }));
+setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
 process.on('message', (m, h) => {
   if (m.t === 'conn' && h) server.emit('connection', h);
   if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: b.nodes ?? [] });
@@ -33,6 +34,8 @@ process.on('message', (m, h) => {
     const n = count(b.name + '-actives');
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
     if (b.dieOnActive === n) setTimeout(() => process.exit(7), 200);
+    // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
+    if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);
   }
 });
 // A hub takes a moment to close its sockets when stopped: that moment is when the race of a rollback lived.
@@ -46,10 +49,12 @@ process.on('SIGTERM', () => { terms++; if (act === 'slow-stop' && terms === 1) r
 process.on('message', (m) => {
   if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: true, detail: 'fine' });
   if (m.t === 'committed' || m.t === 'rolled-back') told(m.t);
+  if (m.t === 'switched') { told('switched:' + m.ok + (m.retry ? ':retry' : '')); if (m.ok) process.exit(1); }
 });
 if (act === 'exit1') setTimeout(() => process.exit(1), 100);
 else setTimeout(() => process.send({ t: 'up' }), 50);
-if (act === 'switch-exit1') setTimeout(() => process.send({ t: 'switch', release: b.to }, () => process.exit(1)), 200);
+// Asks to switch; on yes exits 1 (a stop watchdog), as a daemon may.
+if (act === 'switch-exit1' || act === 'switch-in-canary') setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), act === 'switch-exit1' ? 200 : 120);
 setInterval(() => {}, 1000);
 `;
 
@@ -74,10 +79,11 @@ function world(role: 'hub' | 'node', behaviors: Record<string, Record<string, un
     stop: () => undefined,
   } as unknown as Releases;
   const state = new StateFile(path.join(dir, 'state'), role === 'hub' ? 'hub' : 'node-x');
+  const started = (name: string) => fs.existsSync(path.join(shared, `${name}-starts`));
   state.save({ current: A, previous: null });
   const logs: string[] = [];
   const told = () => { try { return fs.readFileSync(path.join(shared, 'told'), 'utf8').trim().split('\n'); } catch { return []; } };
-  return { dir, releases, state, logs, log: (l: string) => logs.push(l), told, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, releases, state, logs, log: (l: string) => logs.push(l), told, started, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 const until = async (what: string, fn: () => boolean, ms = 8000) => {
@@ -136,4 +142,46 @@ test('node: a forced stop tells the daemon twice (it kills its sessions), never 
     await stopping;
     assert.deepEqual(w.told(), ['A:sigterm2']);
   } finally { w.done(); }
+});
+
+test('hub: a keeper stopped while its first hub loads starts no other one after it (none outlives the keeper)', async () => {
+  // A loads slowly; stopped, it never says ready, and the start chain would go on to the checkout ("none" here).
+  const w = world('hub', { [A]: { loadMs: 1500 }, none: { name: 'S' } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    const starting = k.start().then(() => 'returned', (e: Error) => e.message);
+    await until('A is loading', () => w.started('A'));
+    await k.stop();
+    assert.equal(await starting, 'returned');
+    await sleep(500);
+    assert.equal(w.started('S'), false, 'nothing started after the stop');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('node: a release in its canary that asks to switch hears "not yet", and is committed, not rolled back', async () => {
+  const w = world('node', { [A]: { starts: ['switch-exit1'], to: B }, [B]: { starts: ['switch-in-canary'], to: A } });
+  const k = new NodeKeeper({ watchMs: 600, env: process.env, log: w.log, fatal: () => assert.fail('not fatal') }, w.releases, w.state);
+  try {
+    k.start();
+    await until('B is committed', () => w.told().includes('B:committed'));
+    assert.ok(w.told().includes('B:switched:false:retry'), 'asked during its watch: not yet');
+    assert.ok(w.told().includes('A:switched:true'));
+    assert.deepEqual(w.state.load(), { current: B, previous: A });
+    assert.ok(!w.logs.some((l) => /failed its canary/.test(l)));
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: while a new hub that died in its watch is rolled back, the hub it replaced serves every connection', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { dyingOnActive: true } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 3000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    await sleep(400);
+    const answers: string[] = [];
+    for (let i = 0; i < 5; i++) { answers.push(await get(k.port)); await sleep(100); }
+    assert.deepEqual(answers, Array(5).fill('HTTP 401'), 'B is dying: A answers, nothing is refused');
+    await until('rolled back to A', () => w.logs.some((l) => /failed its canary: the new hub exited/.test(l)));
+    assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
 });

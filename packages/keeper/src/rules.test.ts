@@ -26,6 +26,11 @@ test('the hub canary: healthy, and every node the old hub had is linked to the n
   const lost = hubVerdict(['n1', 'n2'], { ok: true, detail: '', nodes: ['n1'] });
   assert.equal(lost.ok, false);
   assert.match(lost.reason, /1 of 2 node\(s\) did not reconnect/);
+  assert.equal(lost.slow, false);
+  const own = hubVerdict(['n1', 'n2', 'n3'], { ok: true, detail: '', nodes: ['n1'] }, ['n2', 'n3']);
+  assert.deepEqual([own.ok, own.slow], [false, true], 'every missing node is restarting into its own release: wait longer');
+  assert.match(own.reason, /restarting into a release of their own/);
+  assert.equal(hubVerdict(['n1', 'n2', 'n3'], { ok: true, detail: '', nodes: ['n1'] }, ['n2']).slow, false, 'n3 has no excuse');
   assert.equal(hubVerdict([], { ok: false, detail: 'no answer within 5s' }).ok, false, 'no answer is a failure even with no nodes');
   assert.equal(hubVerdict([], { ok: true, detail: '' }).ok, true, 'a fleet with no node');
 });
@@ -58,7 +63,7 @@ test('a build sees what git and npm need, and no credential (P-3)', () => {
 });
 
 test('the hub or node a keeper runs keeps its settings, never Claude\'s credentials (P-3), and knows its release', () => {
-  const env = childEnv({ FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x' }, 'a'.repeat(40));
+  const env = childEnv({ FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x' }, 'a'.repeat(40));
   assert.deepEqual(env, { FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', FLEET_KEEPER: '1', FLEET_RELEASE: 'a'.repeat(40) });
   assert.equal(childEnv({}, null).FLEET_RELEASE, '', 'the checkout');
 });

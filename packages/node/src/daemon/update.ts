@@ -1,18 +1,24 @@
 // A node updating itself (ADR-006), when the hub asks (`node.update`). It has its keeper build the release, then waits
 // until every session is quiet (restartBlocker: nothing mid-turn, mid-permission, starting, logging in, checking usage
-// or being typed in). Then it tells the keeper to switch and stops with its sessions saved, so the keeper starts the new
-// release, which resumes them. Until it switches, a newer release replaces the one it was waiting to go to (the owner
-// released again). Whether the new release stays is the keeper's canary; each step is a node.update.* event.
+// or being typed in). Then it asks its keeper to switch, and on yes stops with its sessions saved, so the keeper starts
+// the new release, which resumes them. The keeper says "not yet" while it still watches the release this node runs
+// (its canary), and the node waits on. Until it stops, a newer release replaces the one it was waiting to go to (the
+// owner released again). Whether the new release stays is the keeper's canary; each step is a node.update.* event.
 import type { ManagedSession } from '../session/index.ts';
 import { restartBlocker } from '../session/index.ts';
 import { sleep } from '../util.ts';
+
+/** The keeper's answer to a switch: yes, or why not (`retry`: not yet, ask again). */
+export interface SwitchAnswer { ok: boolean; retry?: boolean; error?: string }
 
 /** What the daemon needs from the keeper that runs it. */
 export interface KeeperPort {
   /** Build `release` on this computer; rejects with the reason it could not. */
   prepare(release: string): Promise<void>;
-  /** This daemon is about to stop so that `release` starts; the node stops itself right after (sessions saved). */
-  switchTo(release: string): void;
+  /** May this daemon stop now for `release` to start? Yes means the keeper starts it once the daemon has exited. */
+  switchTo(release: string): Promise<SwitchAnswer>;
+  /** After a yes: stop the node (sessions saved). Once only. */
+  exit(release: string): void;
   /** The hub accepted the link. */
   up(): void;
 }
@@ -32,6 +38,7 @@ const HUMAN_ACTIVE_MS = 10_000;
 
 export class Updater {
   private target: string | null = null;
+  /** Asking the keeper, or told yes and stopping: the release can no longer change. */
   private switched = false;
 
   constructor(private readonly host: UpdateHost) {}
@@ -68,14 +75,20 @@ export class Updater {
       if (this.host.shuttingDown()) { this.fail(release, 'drain', 'node is shutting down'); return; }
       const now = Date.now();
       const busy = this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs)).filter((b): b is string => b !== null);
-      if (busy.length === 0) break;
+      if (busy.length === 0) {
+        this.switched = true;
+        const a = await keeper.switchTo(release);
+        if (a.ok) break;
+        this.switched = false;
+        if (!a.retry) { this.fail(release, 'switch', a.error ?? 'the keeper said no'); return; }
+        busy.push(`the keeper (${a.error ?? 'not yet'})`);
+      }
       if (Date.now() - t0 > drainMs) { this.fail(release, 'drain', `sessions stayed busy for ${Math.round(drainMs / 1000)}s: ${busy.join(', ')}`); return; }
       if (!told) { this.host.event('node.update.draining', { release, waitingFor: busy }); told = true; }
       await sleep(POLL_MS);
     }
-    this.switched = true;
     this.host.event('node.update.restarting', { release });
-    keeper.switchTo(release);
+    keeper.exit(release);
   }
 
   private fail(release: string, stage: string, reason: string): void {

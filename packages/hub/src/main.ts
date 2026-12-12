@@ -65,6 +65,8 @@ if (underKeeper) {
   // The keeper owns the public port and hands connections over; this private loopback port is where it probes the hub.
   const keeper = attachKeeper(hub, server, process);
   process.on('disconnect', () => stop('the keeper went away', 0));
+  // A keeper gone while this hub was still loading: 'disconnect' has fired already and will not again.
+  if (!process.connected) stop('the keeper went away while this hub was starting', 0);
   server.listen(0, '127.0.0.1', () => {
     const p = (server.address() as AddressInfo).port;
     started(`run by fleet-keeper for http://${host}:${port} (probe port ${p})`);

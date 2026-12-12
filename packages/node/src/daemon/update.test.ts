@@ -3,16 +3,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ManagedSession } from '../session/index.ts';
-import { Updater, type KeeperPort, type UpdateHost } from './update.ts';
+import { Updater, type KeeperPort, type SwitchAnswer, type UpdateHost } from './update.ts';
 
 const R = 'e'.repeat(40);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function node(over: { prepare?: () => Promise<void>; keeper?: boolean } = {}) {
+function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[] } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
   const session = { info: { name: 'builder', role: 'worker', state: 'busy' }, pty: {}, lastHumanInputAt: 0 };
-  const keeper: KeeperPort = { prepare: over.prepare ?? (async () => undefined), switchTo: (r) => { switched.push(r); }, up: () => undefined };
+  const asked: string[] = [];
+  const keeper: KeeperPort = {
+    prepare: over.prepare ?? (async () => undefined),
+    switchTo: async (r) => { asked.push(r); return over.answers?.shift() ?? { ok: true }; },
+    exit: (r) => { switched.push(r); },
+    up: () => undefined,
+  };
   const host: UpdateHost = {
     keeper: over.keeper === false ? null : keeper,
     release: 'old',
@@ -20,7 +26,7 @@ function node(over: { prepare?: () => Promise<void>; keeper?: boolean } = {}) {
     shuttingDown: () => false,
     event: (kind, data) => { events.push([kind, data]); },
   };
-  return { u: new Updater(host), events, switched, session, kinds: () => events.map(([k]) => k) };
+  return { u: new Updater(host), events, switched, asked, session, kinds: () => events.map(([k]) => k) };
 }
 
 test('an update waits for the turn to end, then switches', async () => {
@@ -79,4 +85,26 @@ test('a newer release replaces one still waiting; once restarting, the node is c
   await sleep(700);
   assert.deepEqual(n.switched, [D], 'only the newer one');
   assert.throws(() => n.u.request(R), /already restarting into/);
+});
+
+test('the node stops only when its keeper says yes: it waits out the keeper\'s canary, and gives up on a no', async () => {
+  const watching = { ok: false, retry: true, error: 'the keeper is still watching bbbbbbbbbbbb (its canary)' };
+  const n = node({ answers: [watching, watching, watching] });
+  n.session.info.state = 'idle';
+  n.u.request(R, 5000);
+  await sleep(500);
+  assert.deepEqual(n.switched, [], 'not while the keeper still watches the release this node runs');
+  assert.deepEqual(n.events.find(([k]) => k === 'node.update.draining')?.[1].waitingFor, [`the keeper (${watching.error})`]);
+  await sleep(1000);
+  assert.deepEqual(n.switched, [R], 'the canary is over: yes');
+  assert.ok(n.asked.length >= 4);
+  assert.equal(n.kinds().filter((k) => k === 'node.update.restarting').length, 1);
+
+  const no = node({ answers: [{ ok: false, error: 'release eeeeeeeeeeee is not built here any more' }] });
+  no.session.info.state = 'idle';
+  no.u.request(R, 5000);
+  await sleep(300);
+  assert.deepEqual(no.switched, []);
+  assert.deepEqual(no.events.at(-1), ['node.update.failed', { release: R, stage: 'switch', reason: 'release eeeeeeeeeeee is not built here any more' }]);
+  assert.deepEqual(no.u.request(R, 5000), { started: true }, 'it may be asked again');
 });

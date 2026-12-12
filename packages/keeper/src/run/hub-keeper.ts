@@ -25,6 +25,8 @@ export interface HubKeeperConfig {
 const READY_MS = 30_000;
 /** After the watch, how long nodes may still take to reach the new hub (the old one finishes their RPCs first). */
 const RECONNECT_MS = 10_000;
+/** A node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
+const RESTARTING_MS = 150_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
@@ -46,12 +48,14 @@ export class HubKeeper {
     await this.listen();
     const st = this.state.load();
     for (const release of startChain(st.current, st.previous)) {
+      if (this.stopping) return;
       if (release && !this.releases.ready(release)) { this.cfg.log(`release ${label(release)} is not on this computer; skipping it`); continue; }
       try {
         this.activate(await this.launch(release));
         if (release !== st.current) this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
         return;
       } catch (e) {
+        if (this.stopping) return;
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
       }
     }
@@ -93,14 +97,20 @@ export class HubKeeper {
     });
   }
 
-  /** A connection on the public port goes to the active hub, or is closed (the client retries) while none is. */
+  /**
+   * A connection on the public port goes to the active hub. If that is a new hub that just died in its watch, the hub
+   * it replaced (still up, on standby until the rollback) serves it. With neither, it is closed and the client retries.
+   */
   private route(socket: net.Socket): void {
     socket.on('error', () => socket.destroy());
-    if (!this.active?.send({ t: 'conn' }, socket)) socket.destroy();
+    const to = [this.active, this.replacing].find((c) => c?.reachable);
+    if (!to?.send({ t: 'conn' }, socket)) socket.destroy();
   }
 
   /** Starts a hub from `release` and proves it serves: it says ready, and its private port answers the API and the page. */
   private async launch(release: string | null): Promise<Child> {
+    // Once stop() has taken its list of hubs, a hub started now would outlive the keeper.
+    if (this.stopping) throw new Error('the keeper is stopping');
     const child = new Child('hub', release, this.releases.root(release), this.cfg.env);
     this.children.add(child);
     child.onMessage((m) => this.onMessage(child, m));
@@ -167,7 +177,7 @@ export class HubKeeper {
       // the owner's switch existed).
       if (actor !== 'human') {
         const tip = await this.releases.tip(this.cfg.releaseBranch);
-        if (release !== tip) return void answer({ ok: false, status: 403, error: `the supervisor may release only the tip of ${this.cfg.releaseBranch} (${tip ? label(tip) : 'unknown: the remote did not answer'}), and ${label(release)} is not it` });
+        if (release !== tip) return void answer({ ok: false, status: 403, error: `the supervisor may release only the tip of ${this.cfg.releaseBranch} (${tip ? label(tip) : 'unknown: see the keeper\'s log'}), and ${label(release)} is not it` });
       }
       if (from !== this.active) return void answer({ ok: false, status: 409, error: 'this hub is no longer the active one' });
       if (release === from.release) {
@@ -188,6 +198,7 @@ export class HubKeeper {
     const tell = (kind: string, data: Record<string, unknown> = {}) => { this.active?.send({ t: 'release.event', kind, data: { release, ...data } }); };
     tell('preparing');
     try { await this.releases.prepare(release); } catch (e) { tell('failed', { stage: 'prepare', error: msg(e) }); return; }
+    if (this.stopping) return;
     tell('starting');
     let next: Child;
     try { next = await this.launch(release); } catch (e) { tell('failed', { stage: 'start', error: msg(e) }); this.cfg.log(`release ${label(release)} did not start: ${msg(e)}`); return; }
@@ -212,7 +223,7 @@ export class HubKeeper {
       this.activate(next);
       old.send({ t: 'standby' });
       tell('switched', { from: old.release });
-      const verdict = await this.watch(next, before.nodes ?? []);
+      const verdict = await this.watch(next, before.nodes ?? [], before.restarting ?? []);
       this.watching = null;
       if (!verdict.ok) {
         this.cfg.log(`release ${label(release)} failed its canary: ${verdict.reason}; going back to ${label(old.release)}`);
@@ -236,16 +247,19 @@ export class HubKeeper {
     this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
   }
 
-  /** The canary: the new hub stays up for the watch, then has every node the old one had (they get RECONNECT_MS more). */
-  private watch(next: Child, before: string[]): Promise<{ ok: boolean; reason: string }> {
+  /**
+   * The canary: the new hub stays up for the watch, then has every node the old one had (they get RECONNECT_MS more,
+   * and RESTARTING_MS if each one missing said it is restarting into a release of its own).
+   */
+  private watch(next: Child, before: string[], restarting: string[]): Promise<{ ok: boolean; reason: string }> {
     const died = next.exited.then((e) => ({ ok: false, reason: `the new hub exited (${describeExit(e)})` }));
     const waited = sleep(this.cfg.watchMs).then(async () => {
-      const until = Date.now() + RECONNECT_MS;
+      const t0 = Date.now();
       for (;;) {
         if (!next.alive) return died;
         const health = await next.health();
-        const verdict = hubVerdict(before, health);
-        if (verdict.ok || !health.ok || Date.now() >= until) return verdict;
+        const verdict = hubVerdict(before, health, [...restarting, ...(health.restarting ?? [])]);
+        if (verdict.ok || !health.ok || Date.now() - t0 >= (verdict.slow ? RESTARTING_MS : RECONNECT_MS)) return verdict;
         await sleep(500);
       }
     });

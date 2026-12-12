@@ -96,6 +96,7 @@ test('a remote branch is read from the remote: not the local ref, not a branch w
     // ls-remote matches the end of a name: refs/heads/a/refs/heads/main also "matches" refs/heads/main, and sorts first.
     g('push', '-q', 'origin', `${rogue}:refs/heads/a/refs/heads/main`);
     assert.equal(await releases.tip('origin/main'), onMain, 'only the branch named exactly main');
+    assert.equal(await releases.tip('main'), null, 'a local branch where there is a remote: any commit here would move it');
     g('remote', 'set-url', 'origin', path.join(w.dir, 'nowhere'));
     assert.equal(await releases.tip('origin/main'), null, 'remote unreachable: unknown');
   } finally { w.done(); }

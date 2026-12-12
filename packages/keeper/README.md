@@ -56,12 +56,14 @@ role runs) ← `run/`
 ## Verification
 `npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
 throwaway git repository, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
-(`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the keepers' state
-machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero exit, a rolled-back
-node that needs several starts, a forced stop (`run/run.test.ts`). `packages/e2e/tests/release.spec.ts` runs real keepers, hubs
-and nodes. A good release reaches the hub and the node with no dropped request and no lost session. A hub that will not
-start, a hub that dies after the switch and a node that fails its canary are each rolled back. The supervisor may
-release only once the owner allows it, and only the tip of the release branch.
+(`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
+keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
+exit, a rolled-back node that needs several starts, a forced stop, a stop while the first hub loads, a switch asked
+during a canary, a dying hub whose connections go to the one it replaced (`run/run.test.ts`).
+`packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
+with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
+does not start and a node whose resumed session dies are each rolled back (that session resumed on the release
+before). The supervisor may release only once the owner allows it, and only the tip of the release branch.
 
 ## Observability
 It logs to stderr with a `[fleet-keeper]` prefix (what runs, every switch, every rollback and why); the process it runs

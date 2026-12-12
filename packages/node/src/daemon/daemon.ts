@@ -12,7 +12,7 @@ import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { HubLink, Outbox } from '../link/index.ts';
-import { ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
+import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now, sleep } from '../util.ts';
@@ -38,6 +38,11 @@ export interface DaemonConfig {
   release?: string | null;
   /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
   keeper?: KeeperPort | null;
+  /**
+   * A new release in its keeper's canary: until it is committed, a resumed session that dies unasked stays saved as it
+   * was, so that the release before, started again on a rollback, resumes it.
+   */
+  onTrial?: boolean;
 }
 
 const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
@@ -64,6 +69,8 @@ export class Daemon implements RpcTarget {
   private readonly updater: Updater;
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
+  /** On trial (cfg.onTrial): the saved record of each resumed session, written back for one that dies before the commit. */
+  private readonly held = new Map<string, PersistedSession>();
   private saidUp = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
@@ -121,6 +128,7 @@ export class Daemon implements RpcTarget {
       const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
       if (!wasRunning || this.shuttingDown) continue;
       this.resumed.add(s.id);
+      if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
         this.startSession(s);
         this.emit(s, 'session.resumed', { reason: 'node-restart' });
@@ -243,16 +251,19 @@ export class Daemon implements RpcTarget {
    * stopped on purpose (killed, or it exited cleanly by itself, as after /exit). A start that failed counts as down.
    */
   health(): { ok: boolean; detail: string } {
-    if (!this.link?.connected) return { ok: false, detail: 'not linked to the hub' };
-    const down = [...this.resumed].map((id) => this.sessions.get(id)).filter((s): s is ManagedSession => s !== undefined && !s.pty && !s.killRequested && s.info.exitCode !== 0);
-    if (down.length) return { ok: false, detail: `${down.length} of ${this.resumed.size} resumed session(s) not running: ${down.map((s) => s.info.name).join(', ')}` };
-    return { ok: true, detail: `${this.resumed.size} session(s) resumed and running` };
+    return canaryHealth(Boolean(this.link?.connected), [...this.resumed].map((id) => {
+      const s = this.sessions.get(id);
+      return s && { name: s.info.name, running: s.pty !== null, killRequested: s.killRequested, exitCode: s.info.exitCode };
+    }));
   }
 
   /** The keeper committed this daemon's release, or rolled a newer one back to it: say so on the timeline. */
   updateSettled(outcome: { release: string; committed: true; previous: string | null } | { release: string; committed: false; reason: string }): void {
-    if (outcome.committed) this.emit(null, 'node.update.done', { release: outcome.release, from: outcome.previous });
-    else this.emit(null, 'node.update.failed', { release: outcome.release, stage: 'canary', reason: outcome.reason, rolledBackTo: this.cfg.release ?? null });
+    if (outcome.committed) {
+      this.held.clear();
+      this.persist();
+      this.emit(null, 'node.update.done', { release: outcome.release, from: outcome.previous });
+    } else this.emit(null, 'node.update.failed', { release: outcome.release, stage: 'canary', reason: outcome.reason, rolledBackTo: this.cfg.release ?? null });
   }
 
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] } {
@@ -445,7 +456,11 @@ export class Daemon implements RpcTarget {
     if (!this.lock.held) return;
     const sessions: PersistedSession[] = [...this.sessions.values()]
       .filter((s) => RESUMABLE_ROLES.has(s.info.role))
-      .map((s) => ({ info: s.info, extras: this.extras.get(s.id) }));
+      .map((s) => {
+        const held = this.held.get(s.id);
+        if (held && !s.pty && !s.killRequested && s.info.exitCode !== 0) return held; // died on trial: the rollback resumes it
+        return { info: s.info, extras: this.extras.get(s.id) };
+      });
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
   }
 }

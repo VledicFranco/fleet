@@ -61,6 +61,8 @@ export class Releases {
     const slash = branch.indexOf('/');
     const remote = slash > 0 ? branch.slice(0, slash) : '';
     if (!remotes.includes(remote)) {
+      // A local branch moves with any commit made here (a session's): only a repository with no remote may use one.
+      if (remotes.length) { this.cfg.log(`${branch} is a local branch of a repository with a remote: name the remote's (${remotes[0]}/${branch})`); return null; }
       const r = await git(this.cfg.repo, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`]);
       return r.code === 0 ? r.out.trim() : null;
     }
