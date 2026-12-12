@@ -234,6 +234,9 @@ const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
  * hub, switches only once it is healthy, then updates each computer when its sessions are between turns.
  */
 function ReleaseBar({ hub }: { hub: HubInfo }) {
+  // Optimistic: the switch moves under the owner's finger; the hub's broadcast (or an error) settles it.
+  const [allow, setAllow] = useState(hub.supervisor);
+  useEffect(() => setAllow(hub.supervisor), [hub.supervisor]);
   const r = hub.rollout;
   const moving = r?.state === 'running' ? r.nodes.filter((n) => n.state === 'done').length : null;
   const failed = r?.state === 'failed' ? r.nodes.find((n) => n.state === 'failed') : null;
@@ -255,6 +258,18 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
         )}
       </div>
       {failed && <div className="row gap" data-testid="rollout-failed"><span className="badge badge-warn">stayed back</span> {failed.name}: {failed.detail}</div>}
+      {hub.keeper && (
+        <label className="switch-row" title="Lets Lysica, and any supervisor you start, release commits that are already on the release branch">
+          <input type="checkbox" checked={allow} data-testid="release-supervisor" onChange={async (e) => {
+            const want = e.target.checked;
+            setAllow(want);
+            try { setAllow((await post<HubInfo>('/api/release/supervisor', { allow: want })).supervisor); } catch (err) { setAllow(!want); ui.toast('err', 'That did not work', errorText(err)); }
+          }} />
+          <span><b>Lysica may release {hub.branch}</b><small className="muted">{allow
+            ? `On: she can put what is on ${hub.branch} on every computer, with the same canary.`
+            : 'Off: only you release.'}</small></span>
+        </label>
+      )}
     </div>
   );
 }

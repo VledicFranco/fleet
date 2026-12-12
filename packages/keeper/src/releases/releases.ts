@@ -2,13 +2,14 @@
 // the commit's files (git archive), its dependencies and its built web UI. The dependencies are cloned from a release
 // or the source checkout with the same package-lock.json (a copy-on-write clone where the filesystem has one), else
 // installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
-// so a half-built one is never run. Git runs with prompts off; a ref is checked (validRef) before git sees it.
-import { spawn } from 'node:child_process';
+// so a half-built one is never run. Its tools run without credentials and end with the keeper (procs.ts). A ref is
+// checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RELEASE_ID } from '@fleet/protocol';
 import { label, releasesToDelete, validRef } from '../rules.ts';
+import { capture, git, run, stopAll } from './procs.ts';
 
 const MARKER = '.fleet-release.json';
 const FETCH_MS = 60_000;
@@ -49,11 +50,35 @@ export class Releases {
     return r.out.trim();
   }
 
-  /** `release` is `branch` or one of its ancestors. */
+  /**
+   * `release` is the tip of `branch` or one of its ancestors. A remote branch (`origin/main`) is read from the remote
+   * itself, never from the local ref, which anything in the repository can move; unreachable, the answer is no. A
+   * local branch (a repository with no remote) is only as trustworthy as the ref.
+   */
   async contains(branch: string, release: string): Promise<boolean> {
     if (!validRef(branch) || !RELEASE_ID.test(release)) return false;
-    return (await git(this.cfg.repo, ['merge-base', '--is-ancestor', release, branch])).code === 0;
+    const tip = await this.tip(branch);
+    return tip !== null && (await git(this.cfg.repo, ['merge-base', '--is-ancestor', release, tip])).code === 0;
   }
+
+  /** The commit at the tip of `branch` (see contains), present here; null if it cannot be known. */
+  private async tip(branch: string): Promise<string | null> {
+    const remotes = (await git(this.cfg.repo, ['remote'])).out.split('\n').map((r) => r.trim()).filter(Boolean);
+    const slash = branch.indexOf('/');
+    const remote = slash > 0 ? branch.slice(0, slash) : '';
+    if (!remotes.includes(remote)) {
+      const r = await git(this.cfg.repo, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`]);
+      return r.code === 0 ? r.out.trim() : null;
+    }
+    const r = await git(this.cfg.repo, ['ls-remote', '--exit-code', remote, `refs/heads/${branch.slice(slash + 1)}`], FETCH_MS);
+    const sha = r.code === 0 ? r.out.split(/\s/)[0] ?? '' : '';
+    if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }
+    if (!(await this.has(sha))) await this.fetch();
+    return (await this.has(sha)) ? sha : null;
+  }
+
+  /** Ends any build still running (the keeper is stopping). */
+  stop(): void { stopAll(); }
 
   /** Builds `release` (once: concurrent callers share the build) and returns its directory. */
   prepare(release: string): Promise<string> {
@@ -101,7 +126,7 @@ export class Releases {
     const tmp = path.join(this.cfg.dir, `.tmp-${release.slice(0, 12)}-${process.pid}-${t0}`);
     fs.mkdirSync(tmp, { recursive: true });
     try {
-      await extract(this.cfg.repo, release, tmp);
+      await extract(this.cfg.repo, release, tmp, `${tmp}.tar`);
       const lock = lockHash(tmp);
       const from = this.depsFrom(lock);
       if (from) cloneTree(path.join(from, 'node_modules'), path.join(tmp, 'node_modules'));
@@ -123,6 +148,8 @@ export class Releases {
     } catch (e) {
       fs.rmSync(tmp, { recursive: true, force: true });
       throw e;
+    } finally {
+      fs.rmSync(`${tmp}.tar`, { force: true });
     }
   }
 
@@ -149,51 +176,10 @@ function cloneTree(from: string, to: string): void {
   fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
 }
 
-interface Ran { code: number | null; out: string; err: string }
-
-function git(repo: string, args: string[], timeoutMs = 30_000): Promise<Ran> {
-  return capture('git', ['-C', repo, ...args], { timeoutMs });
-}
-
-function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number }): Promise<Ran> {
-  return new Promise((resolve) => {
-    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
-    const p = spawn(cmd, args, { cwd: o.cwd, env, stdio: ['ignore', 'pipe', 'pipe'], shell: cmd.endsWith('.cmd') });
-    let out = '';
-    let err = '';
-    p.stdout.on('data', (d) => { out += d; if (out.length > 1 << 20) out = out.slice(-(1 << 19)); });
-    p.stderr.on('data', (d) => { err += d; if (err.length > 1 << 16) err = err.slice(-(1 << 15)); });
-    const t = setTimeout(() => { err += `\n(timed out after ${o.timeoutMs / 1000}s)`; p.kill('SIGKILL'); }, o.timeoutMs);
-    p.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: e.message }); });
-    p.on('close', (code) => { clearTimeout(t); resolve({ code, out, err }); });
-  });
-}
-
-async function run(cmd: string, args: string[], cwd: string, timeoutMs: number): Promise<void> {
-  const r = await capture(cmd, args, { cwd, timeoutMs });
-  if (r.code !== 0) throw new Error(`${path.basename(cmd)} ${args[0] ?? ''} failed (${r.code}): ${(r.err || r.out).trim().split('\n').slice(-5).join(' | ')}`);
-}
-
-/** The commit's files into `dest`: git archive piped into tar. */
-function extract(repo: string, sha: string, dest: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const g = spawn('git', ['-C', repo, 'archive', '--format=tar', sha], { stdio: ['ignore', 'pipe', 'pipe'] });
-    const t = spawn('tar', ['-x', '-f', '-', '-C', dest], { stdio: ['pipe', 'ignore', 'pipe'] });
-    g.stdout.pipe(t.stdin);
-    let err = '';
-    g.stderr.on('data', (d) => { err += d; });
-    t.stderr.on('data', (d) => { err += d; });
-    let left = 2;
-    let failed = false;
-    const fail = (why: string) => { if (!failed) { failed = true; g.kill(); t.kill(); reject(new Error(`${why}: ${err.trim()}`)); } };
-    g.on('error', (e) => fail(`git archive: ${e.message}`));
-    t.on('error', (e) => fail(`tar: ${e.message}`));
-    t.stdin.on('error', () => { /* tar ended early; its close reports why */ });
-    const closed = (who: string) => (code: number | null) => {
-      if (code !== 0) fail(`${who} exited ${code}`);
-      else if (--left === 0 && !failed) resolve();
-    };
-    g.on('close', closed('git archive'));
-    t.on('close', closed('tar'));
-  });
+/** The commit's files into `dest`: `git archive` to a file, then `tar -x`. */
+async function extract(repo: string, sha: string, dest: string, tarball: string): Promise<void> {
+  const a = await git(repo, ['archive', '--format=tar', '-o', tarball, sha], 5 * 60_000);
+  if (a.code !== 0) throw new Error(`git archive failed (${a.code}): ${a.err.trim()}`);
+  const t = await capture('tar', ['-x', '-f', tarball, '-C', dest], { timeoutMs: 5 * 60_000 });
+  if (t.code !== 0) throw new Error(`tar failed (${t.code}): ${t.err.trim()}`);
 }

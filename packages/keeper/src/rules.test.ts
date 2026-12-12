@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
+import { afterCrashLoop, buildEnv, crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
 
 test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
   for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
@@ -37,4 +37,22 @@ test('release cleanup keeps the three newest and every release in use', () => {
   assert.deepEqual(releasesToDelete(dirs.slice(0, 3), new Set()), []);
   assert.equal(label(null), 'source');
   assert.equal(label('0123456789abcdef0123'), '0123456789ab');
+});
+
+test('a release that keeps dying goes back once: to the one before if it is here, else the checkout, never to it again', () => {
+  const here = (r: string) => r === 'b';
+  assert.deepEqual(afterCrashLoop('b', here), { run: 'b', save: { current: 'b', previous: null } });
+  assert.deepEqual(afterCrashLoop('gone', here), { run: null, save: { current: null, previous: null } }, 'deleted: the checkout');
+  assert.deepEqual(afterCrashLoop(null, here), { run: null, save: { current: null, previous: null } });
+});
+
+test('a build sees what git and npm need, and no credential (P-3)', () => {
+  const env = buildEnv({
+    PATH: '/bin', HOME: '/h', LANG: 'C', SSH_AUTH_SOCK: '/s', npm_config_cache: '/c', HTTPS_PROXY: 'http://p',
+    ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', GEMINI_API_KEY: 'x', FLEET_NODE_TOKEN: 'x', FLEET_API_TOKEN: 'x',
+    FLEET_OWNER_TOKEN: 'x', FLEET_HUB_PASSWORD: 'x', GITHUB_TOKEN: 'x', npm_config__authToken: 'x', NODE_OPTIONS: '--require=evil',
+  });
+  assert.deepEqual(Object.keys(env).sort(), ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT', 'HOME', 'HTTPS_PROXY', 'LANG', 'PATH', 'SSH_AUTH_SOCK', 'npm_config_cache']);
+  assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+  assert.equal(buildEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND, 'ssh -i k');
 });

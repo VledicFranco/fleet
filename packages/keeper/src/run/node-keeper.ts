@@ -3,9 +3,9 @@
 // exits. The keeper then starts the new release and watches it: it must reach the hub, stay up for the watch, and
 // have every session it resumed running. Otherwise the keeper stops it and starts the previous release again, which
 // resumes the same sessions and is told why (rolled-back).
-import type { ToKeeper } from '@fleet/protocol';
+import type { FromKeeper, ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
-import { crashLoop, label, restartDelay, startChain } from '../rules.ts';
+import { afterCrashLoop, crashLoop, label, restartDelay, startChain } from '../rules.ts';
 import { Child, describeExit, type ChildExit } from './child.ts';
 
 export interface NodeKeeperConfig {
@@ -30,6 +30,8 @@ export class NodeKeeper {
   private switching: string | null = null;
   private stopping = false;
   private exits: number[] = [];
+  /** Told to the daemon that runs once it says `up` (rolled-back), however long it takes to come up. */
+  private notice: FromKeeper | null = null;
 
   constructor(private readonly cfg: NodeKeeperConfig, private readonly releases: Releases, private readonly state: StateFile) {}
 
@@ -42,12 +44,15 @@ export class NodeKeeper {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.releases.stop();
     await Promise.all([...this.children].map((c) => c.stop()));
   }
 
-  kill(): void {
+  /** A second signal: the node is told twice (it then kills its sessions at once), and killed if it still runs. */
+  async kill(): Promise<void> {
     this.stopping = true;
-    for (const c of this.children) c.signal('SIGKILL');
+    this.releases.stop();
+    await Promise.all([...this.children].map((c) => c.kill()));
   }
 
   /** Starts the daemon from `release`; `settled` makes it the one that runs (not a canary). */
@@ -69,6 +74,9 @@ export class NodeKeeper {
       );
     } else if (m.t === 'switch' && c === this.child && this.releases.ready(m.release)) {
       this.switching = m.release;
+    } else if (m.t === 'up' && c === this.child && this.notice) {
+      c.send(this.notice);
+      this.notice = null;
     }
   }
 
@@ -77,7 +85,8 @@ export class NodeKeeper {
     this.child = null;
     const target = this.switching;
     this.switching = null;
-    if (target && e.code === 0) { void this.canary(c.release, target); return; }
+    // After `switch`, whatever the exit (its stop watchdog exits 1, a signal): the sessions are saved; start the release.
+    if (target) { void this.canary(c.release, target); return; }
     if (e.code === 2) { this.cfg.log(`${c.name} refused its configuration (exit code 2); not restarting it`); this.cfg.fatal(2); return; }
     this.cfg.log(`${c.name} exited (${describeExit(e)}); restarting it`);
     this.exits.push(Date.now());
@@ -87,9 +96,10 @@ export class NodeKeeper {
   private async restart(release: string | null): Promise<void> {
     const st = this.state.load();
     if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
-      this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(st.previous)}`);
-      this.state.save({ current: st.previous, previous: release });
-      release = st.previous;
+      const back = afterCrashLoop(st.previous, (r) => this.releases.ready(r));
+      this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(back.run)}`);
+      this.state.save(back.save);
+      release = back.run;
       this.exits = [];
     }
     const recent = this.exits.filter((t) => Date.now() - t < 120_000).length;
@@ -114,8 +124,8 @@ export class NodeKeeper {
     this.cfg.log(`release ${label(to)} failed its canary: ${verdict.reason}; going back to ${label(from)}`);
     await next.stop();
     if (this.stopping) return;
-    const back = this.spawn(from, true);
-    back.waitFor('up', UP_MS).then(() => back.send({ t: 'rolled-back', release: to, reason: verdict.reason }), () => undefined);
+    this.notice = { t: 'rolled-back', release: to, reason: verdict.reason };
+    this.spawn(from, true);
   }
 
   private async watch(next: Child): Promise<{ ok: boolean; reason: string }> {

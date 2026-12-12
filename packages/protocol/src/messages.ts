@@ -126,9 +126,10 @@ export interface Rollout { release: string; state: 'running' | 'done' | 'failed'
 
 /**
  * What the hub runs (ADR-006): its release (null: a source checkout), whether fleet-keeper runs it, whether a release is
- * under way, the release branch (what a release defaults to, and all the supervisor may release), and the last rollout.
+ * under way, the release branch (what a release defaults to, and all the supervisor may release), whether the owner lets
+ * the supervisor release at all (off by default), and the last rollout.
  */
-export interface HubInfo { release: string | null; keeper: boolean; releasing: boolean; branch: string; rollout: Rollout | null }
+export interface HubInfo { release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null }
 
 export interface FleetState {
   nodes: NodeInfo[];

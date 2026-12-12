@@ -13,6 +13,8 @@ export interface KeeperPort {
 }
 
 export interface ReleaseHost {
+  setting(key: string): string | null;
+  setSetting(key: string, value: string): void;
   nodes(): NodeInfo[];
   sessions(): SessionInfo[];
   update(nodeId: string, release: string): Promise<RpcResults['node.update']>;
@@ -23,6 +25,10 @@ export interface ReleaseHost {
 
 /** A node gets this long to finish its turns, restart and pass its canary before the rollout gives up on it. */
 const NODE_UPDATE_MS = 75 * 60_000;
+/** Once it is restarting, this long: start (60 s), the watch, a rollback and its start again, with room to spare. */
+const NODE_RESTART_MS = 5 * 60_000;
+/** The owner's switch: the supervisor may release (the release branch only). Off unless the owner turned it on. */
+const SUPERVISOR_RELEASES = 'release.supervisor';
 const short = (r: string | null) => (r ? r.slice(0, 12) : 'source');
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -35,12 +41,29 @@ export class ReleaseDesk {
   constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {}
 
   info(): HubInfo {
-    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, rollout: this.rollout };
+    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout };
+  }
+
+  get supervisorMay(): boolean { return this.host.setting(SUPERVISOR_RELEASES) === 'true'; }
+
+  /** The owner's switch (the route is owner-only). */
+  allowSupervisor(allow: boolean): HubInfo {
+    this.host.setSetting(SUPERVISOR_RELEASES, String(allow));
+    const info = this.info();
+    this.host.changed(info);
+    return info;
+  }
+
+  /** The rollout is moving this node now: its link closing is the node restarting into the release, not a failure. */
+  updating(nodeId: string): string | null {
+    const r = this.rollout;
+    return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && n.state === 'updating') ? r.release : null;
   }
 
   /** Asks the keeper for a release of `ref`; it answers once the ref is resolved, and the rest is reported as events. */
   async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
     if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');
+    if (actor !== 'human' && !this.supervisorMay) throw new HttpError(403, 'the owner has not let the supervisor release (the switch is on the fleet page)');
     if (this.rollout?.state === 'running') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
     return this.keeper.release(ref, actor);
   }
@@ -101,11 +124,14 @@ export class ReleaseDesk {
   private updateNode(n: NodeInfo, release: string): Promise<{ ok: boolean; detail: string }> {
     return new Promise((resolve) => {
       let off = () => {};
-      const timer = setTimeout(() => finish(false, `no outcome within ${NODE_UPDATE_MS / 60_000} min`), NODE_UPDATE_MS);
+      let timer = setTimeout(() => finish(false, `no outcome within ${NODE_UPDATE_MS / 60_000} min`), NODE_UPDATE_MS);
       const finish = (ok: boolean, detail: string) => { clearTimeout(timer); off(); resolve({ ok, detail }); };
       off = this.host.onEvent((e) => {
         if (e.nodeId !== n.id || e.data.release !== release) return;
-        if (e.kind === 'node.update.done') finish(true, `now on ${short(release)}`);
+        if (e.kind === 'node.update.restarting') {
+          clearTimeout(timer);
+          timer = setTimeout(() => finish(false, `restarted, but said nothing more within ${NODE_RESTART_MS / 60_000} min`), NODE_RESTART_MS);
+        } else if (e.kind === 'node.update.done') finish(true, `now on ${short(release)}`);
         else if (e.kind === 'node.update.failed') finish(false, String(e.data.reason ?? 'the update failed'));
       });
       this.host.update(n.id, release).then(

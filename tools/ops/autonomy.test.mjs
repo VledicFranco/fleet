@@ -29,8 +29,13 @@ test('the switch, the fast-forward and local CI each close it', () => {
 });
 
 test('the rules, dependencies and the code that holds the scope rules are the owner\'s', () => {
-  for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/decisions/ADR-001-x.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts']) {
+  for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/decisions/ADR-001-x.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
+    'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
+  }
+  for (const p of ['packages/node/src/daemon/extras.ts', 'packages/node/src/daemon/update.ts']) {
+    const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+    assert.ok(v.lane === 'autonomous' && v.attention.some((a) => a.includes(p)), `${p} is named for the reviewer`);
   }
   assert.equal(classify({ ...ok, files: [{ status: 'R100', path: 'packages/web/src/x.ts', oldPath: 'tools/x.mjs' }] }).lane, 'owner', 'a rename out of tools/ is a change to tools/');
 });

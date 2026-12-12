@@ -77,3 +77,23 @@ test('the state file says what runs; cleanup keeps what any keeper uses', async 
     assert.equal(w.releases.ready(sha), true, 'one of the newest three is kept even when unused');
   } finally { w.done(); }
 });
+
+test('a remote branch is read from the remote: moving the local origin/main does not put a commit on it', async () => {
+  const w = world();
+  try {
+    const clone = path.join(w.dir, 'clone');
+    execFileSync('git', ['clone', '-q', w.repo, clone]);
+    const g = (...args: string[]) => execFileSync('git', ['-C', clone, '-c', 'user.name=fleet-test', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+    const releases = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper2', 'releases'), source: path.join(w.dir, 'source'), log: () => undefined });
+    const onMain = g('rev-parse', 'origin/main');
+    fs.writeFileSync(path.join(clone, 'y.txt'), 'y\n');
+    g('add', '-A');
+    g('commit', '-q', '-m', 'only here');
+    const local = g('rev-parse', 'HEAD');
+    g('update-ref', 'refs/remotes/origin/main', local);
+    assert.equal(await releases.contains('origin/main', onMain), true, 'what the remote has');
+    assert.equal(await releases.contains('origin/main', local), false, 'the local ref says yes; the remote says no');
+    g('remote', 'set-url', 'origin', path.join(w.dir, 'nowhere'));
+    assert.equal(await releases.contains('origin/main', onMain), false, 'remote unreachable: no');
+  } finally { w.done(); }
+});

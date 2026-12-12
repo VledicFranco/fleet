@@ -20,6 +20,7 @@ const OWNER_ONLY = [
   'POST /api/suggestions/:id/dismiss',
   'POST /api/lysica',
   'POST /api/lysica/drive',
+  'POST /api/release/supervisor',
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
 ].sort();

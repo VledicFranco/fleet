@@ -1,0 +1,57 @@
+// A node updating itself (ADR-006): it builds first, waits while a session is mid-turn, and switches only once every
+// session is quiet; a failure at any step is an event, and the node keeps running.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ManagedSession } from '../session/index.ts';
+import { Updater, type KeeperPort, type UpdateHost } from './update.ts';
+
+const R = 'e'.repeat(40);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function node(over: { prepare?: () => Promise<void>; keeper?: boolean } = {}) {
+  const events: Array<[string, Record<string, unknown>]> = [];
+  const switched: string[] = [];
+  const session = { info: { name: 'builder', role: 'worker', state: 'busy' }, pty: {} };
+  const keeper: KeeperPort = { prepare: over.prepare ?? (async () => undefined), switchTo: (r) => { switched.push(r); }, up: () => undefined };
+  const host: UpdateHost = {
+    keeper: over.keeper === false ? null : keeper,
+    release: 'old',
+    sessions: () => [session as unknown as ManagedSession],
+    shuttingDown: () => false,
+    event: (kind, data) => { events.push([kind, data]); },
+  };
+  return { u: new Updater(host), events, switched, session, kinds: () => events.map(([k]) => k) };
+}
+
+test('an update waits for the turn to end, then switches', async () => {
+  const n = node();
+  assert.deepEqual(n.u.request(R, 5000), { started: true });
+  assert.deepEqual(n.u.request(R, 5000), { started: true }, 'asking again for the same release is the same update');
+  assert.throws(() => n.u.request('d'.repeat(40)), /already under way/);
+  await sleep(700);
+  assert.deepEqual(n.switched, [], 'mid-turn: no switch');
+  assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining']);
+  assert.deepEqual(n.events[1][1].waitingFor, ['builder (working)']);
+  n.session.info.state = 'idle';
+  await sleep(700);
+  assert.deepEqual(n.switched, [R]);
+  assert.equal(n.kinds().at(-1), 'node.update.restarting');
+});
+
+test('a node that cannot build, or whose sessions stay busy, says so and stays as it is', async () => {
+  const broken = node({ prepare: async () => { throw new Error('npm ci failed'); } });
+  broken.u.request(R);
+  await sleep(50);
+  assert.deepEqual(broken.events.at(-1), ['node.update.failed', { release: R, stage: 'prepare', reason: 'npm ci failed' }]);
+  assert.deepEqual(broken.u.request(R), { started: true }, 'a failed update can be asked again');
+
+  const busy = node();
+  busy.u.request(R, 400);
+  await sleep(1000);
+  assert.deepEqual(busy.switched, []);
+  assert.equal(busy.events.at(-1)?.[0], 'node.update.failed');
+  assert.match(String(busy.events.at(-1)?.[1].reason), /stayed busy .*builder \(working\)/);
+
+  assert.deepEqual(node().u.request('old'), { started: false, reason: 'already on this release' });
+  assert.throws(() => node({ keeper: false }).u.request(R), /does not run under fleet-keeper/);
+});

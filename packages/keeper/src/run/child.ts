@@ -97,6 +97,18 @@ export class Child {
     return e;
   }
 
+  /**
+   * No more waiting (a second Ctrl-C): a second SIGTERM, which the hub and the node take as "now" (the node then kills
+   * its sessions' process groups, which are not in its own), then SIGKILL of its group after `graceMs`.
+   */
+  async kill(graceMs = 3000): Promise<void> {
+    if (!this.alive) return;
+    this.signal('SIGTERM');
+    const t = setTimeout(() => this.signal('SIGKILL'), graceMs);
+    await this.exited;
+    clearTimeout(t);
+  }
+
   /** Signals the process (and its group, which it leads, on a SIGKILL). */
   signal(sig: NodeJS.Signals): void {
     const pid = this.proc.pid;

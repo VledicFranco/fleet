@@ -3,8 +3,9 @@
 - **Status:** Accepted (2026-12-12, by the owner: «implement a canary release of the servers so that Fleet can change
   itself and update itself without losing communciation»).
 - **Date:** 2026-12-12
-- **Decided by:** the owner (the request); the shape below by the agent that built it. Decision 5 lets the supervisor
-  start a release. The owner confirms it, by name, when granting the merge to `main`.
+- **Decided by:** the owner (the request); the shape below by the agent that built it. Decision 5 gives the owner a
+  switch that lets the supervisor start a release. It is off, so nothing changes for the supervisor until the owner
+  turns it on.
 
 ## Context
 - Fleet's sessions edit Fleet's own repository. Before this, the new code ran only when the owner restarted the hub and
@@ -32,18 +33,24 @@
    Running without it stays supported: a hub or node without a keeper behaves exactly as before.
 3. **The hub's port belongs to the keeper,** which passes each accepted connection, unread, to the active hub.
    Switching hubs is a pointer change, and no connection is ever refused. The old hub hands its peers over (1012:
-   nodes redial after 50 ms, the page after 100 ms) and stays as the fallback until the new hub has passed its watch.
-   That watch means staying alive and having every node the old hub had.
+   nodes redial after 50 ms, the page after 100 ms). A node link first finishes the RPCs in flight on it, so a call
+   made just before the switch is answered, not failed. The old hub stays as the fallback until the new hub has passed
+   its watch, which means staying alive and having every node the old hub had.
 4. **Nodes follow the hub, one at a time,** each when its sessions are between turns. A node stops as on SIGTERM, so
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
    running; otherwise the release before it starts again and resumes the same sessions. The rollout goes in order of
    least to lose (no supervisor, fewest live sessions) and stops at the first failure.
-5. **The supervisor may release, but only commits already on `FLEET_RELEASE_BRANCH`** (default `origin/main`). The
-   keeper checks with `git merge-base --is-ancestor`, and every request is audited. What reaches `main` already passed
-   the owner's gates (Law 7, the owner's push grant or ADR-003's lane). So the supervisor can deploy what the owner let
-   in, never what a session just wrote. The owner may release any ref.
-6. **A release that keeps crashing goes back** (3 exits in 2 minutes). At start the keeper tries the committed release,
-   then the one before it, then the checkout it runs from.
+5. **The supervisor may release only while the owner's switch is on (off by default), and then only commits already
+   on `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
+   worker". The keeper checks the branch with `git merge-base --is-ancestor` against the tip it reads from the remote
+   itself (`ls-remote`), not the local ref. Every request and every flip of the switch is audited. What reaches `main`
+   already passed the owner's gates (Law 7, the owner's push grant or ADR-003's lane), so the supervisor can deploy
+   what the owner let in, not what a session just wrote. The owner may release any ref.
+6. **A release that keeps crashing goes back once** (3 exits in 2 minutes): to the release before it if it is built
+   here, else the checkout, never to the broken one again. At start the keeper tries the committed release, then the
+   one before it, then the checkout it runs from.
+7. **Code from a commit never sees a credential.** The build (`npm ci` with its install scripts, the web build) runs
+   with an allowlisted environment, in its own process group, and ends with the keeper (P-3).
 
 ## Alternatives rejected
 - **SO_REUSEPORT, two hubs on one port:** Node does not offer it on macOS, and the kernel, not Fleet, would choose
@@ -56,6 +63,11 @@
   release stops at the first.
 - **Letting the supervisor release any ref:** a session could then write code and run it as the hub without the
   owner's review. Restricting it to the release branch keeps the owner's gates in front of every release.
+- **The supervisor releasing with no switch:** whether an agent may restart the owner's computers into new code is
+  the owner's call, as drive on every worker is. The switch makes it one, revocable at any time.
+- **Never cloning dependencies from the checkout** (always `npm ci` when no release has them): every computer's first
+  release would need the network and take minutes. It would close one same-user write path among several: the
+  keeper itself runs from that checkout, and `releases/` is writable by the same user.
 
 ## Consequences
 - The owner runs `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`; data dirs
@@ -67,6 +79,13 @@
 - The keeper itself is not released: changing `packages/keeper` takes a manual restart of the keeper, as before.
 - Not covered: a new release that is healthy by these checks but wrong in what it does. The canary catches a hub or
   node that does not start, dies, or loses its peers or sessions, not a logic bug.
+- Not covered: anything running as the owner's user (a worker session included) can write to `releases/`, to the
+  checkout or to the keeper. The branch check guards the API, not the disk; Fleet has no sandbox between the owner's
+  sessions and the owner's files (RFC O-1, the threat model, is open).
+- A new release that changes the shared database's schema meets the old hub on a rollback. Such a change must stay
+  readable by the release before it (add, never rename or drop), or the rollback lands on a hub that cannot read it.
+- Right after a hub takes the port, supervisor writes are refused as if the owner were typing, for
+  `FLEET_HUMAN_ACTIVE_MS`: the new hub cannot know whether the owner was.
 
 **Wrong if:** `packages/e2e/tests/release.spec.ts` fails, or during a release `GET /api/me` on the public port, asked
 every 100 ms on a fresh connection, gets anything but a 401 (that spec's first test counts every miss).

@@ -99,7 +99,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return (await c.call('POST', `/api/accounts/${acc.id}/probe`)).data;
   });
 
-  tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main); you may release only commits on it. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. Returns at once: follow it in fleet_status (release) and the events.", {
+  tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main). You may release only when the owner has switched it on (403 otherwise), and only commits on that branch. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. Returns at once: follow it in fleet_status (release) and the events.", {
     ref: z.string().optional().describe('branch, tag or commit; default: the release branch'),
   }, async (a) => {
     const ref = a.ref ?? (await c.fleet()).hub?.branch ?? 'origin/main';

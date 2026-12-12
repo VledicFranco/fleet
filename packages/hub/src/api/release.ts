@@ -1,6 +1,7 @@
 // The release routes (ADR-006): what the hub runs and the rollout to the nodes, and a release of a commit, which the
-// hub's keeper builds and canaries. The owner may release any commit of the keeper's repository; the supervisor only
-// one on the release branch (the keeper checks, since it holds the repository). Every request is audited.
+// hub's keeper builds and canaries. The owner may release any commit of the keeper's repository. The supervisor may
+// only when the owner has switched it on, and then only a commit on the release branch (the keeper checks, since it
+// holds the repository). Every request and every change of the switch is audited.
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { str } from './common.ts';
@@ -20,4 +21,10 @@ export function releaseRoutes(r: Router, hub: Hub): void {
       throw e;
     }
   });
+  r.route('POST', '/api/release/supervisor', (c) => {
+    const allow = c.body.allow === true;
+    const info = hub.releases.allowSupervisor(allow);
+    hub.audit(c.actor, 'release.supervisor', {}, { allow });
+    return info;
+  }, true);
 }

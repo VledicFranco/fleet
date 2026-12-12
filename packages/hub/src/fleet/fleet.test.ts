@@ -1,0 +1,116 @@
+// The hub's side of a release (ADR-006): node links handed over without dropping a call in flight, and the release
+// desk (the owner's switch for the supervisor, which node a rollout is moving).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { WebSocket } from 'ws';
+import type { FleetEvent, NodeInfo } from '@fleet/protocol';
+import { NodeLinks } from './nodes.ts';
+import { ReleaseDesk, type ReleaseHost } from './releases.ts';
+
+class FakeWs extends EventEmitter {
+  readyState = 1;
+  sent: Array<Record<string, unknown>> = [];
+  closed: number | null = null;
+  send(d: string): void { this.sent.push(JSON.parse(d)); }
+  close(code: number): void {
+    if (this.readyState !== 1) return;
+    this.readyState = 3;
+    this.closed = code;
+    setImmediate(() => this.emit('close'));
+  }
+  ping(): void {}
+  terminate(): void { this.close(1006); }
+  say(m: Record<string, unknown>): void { this.emit('message', Buffer.from(JSON.stringify(m)), false); }
+}
+
+function linked() {
+  const closed: string[] = [];
+  const links = new NodeLinks({ hello: () => undefined, message: () => undefined, frame: () => undefined, closed: (id) => closed.push(id) }, 60_000, (id) => id);
+  const ws = new FakeWs();
+  links.accept(ws as unknown as WebSocket);
+  ws.say({ t: 'hello', protocol: 1, nodeId: 'n1', name: 'alpha', hostname: 'h', os: 'darwin', version: '0', claudeVersion: null, roots: [] });
+  return { links, ws, closed };
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('handing over: a link with a call in flight stays open until its answer arrives, then closes with 1012', async () => {
+  const { links, ws } = linked();
+  const call = links.rpc('n1', 'session.list' as never, {} as never, 5000);
+  await sleep(10);
+  links.handOver(1012, 'replaced', 2000);
+  await sleep(150);
+  assert.equal(ws.closed, null, 'still open: the node is answering');
+  const rpc = ws.sent.find((m) => m.t === 'rpc')!;
+  ws.say({ t: 'rpc.result', id: rpc.id, ok: true, result: { sessions: [] } });
+  assert.deepEqual(await call, { sessions: [] }, 'the caller gets the answer, not a 503');
+  await sleep(150);
+  assert.equal(ws.closed, 1012);
+});
+
+test('handing over: an idle link closes at once; one whose call never ends closes at the deadline', async () => {
+  const idle = linked();
+  idle.links.handOver(1012, 'replaced', 2000);
+  assert.equal(idle.ws.closed, 1012);
+  const stuck = linked();
+  const call = stuck.links.rpc('n1', 'session.list' as never, {} as never, 60_000).catch((e: Error) => e.message);
+  await sleep(10);
+  stuck.links.handOver(1012, 'replaced', 300);
+  await sleep(500);
+  assert.equal(stuck.ws.closed, 1012);
+  assert.equal(await call, 'node disconnected');
+});
+
+test('back in service before the hand-over finished (a rollback): the links stay', async () => {
+  const { links, ws } = linked();
+  void links.rpc('n1', 'session.list' as never, {} as never, 5000).catch(() => undefined);
+  await sleep(10);
+  links.handOver(1012, 'replaced', 300);
+  links.expectReconnects(5000);
+  await sleep(500);
+  assert.equal(ws.closed, null);
+  ws.close(1000);
+});
+
+function desk() {
+  const settings = new Map<string, string>();
+  const events: FleetEvent[] = [];
+  const listeners = new Set<(e: FleetEvent) => void>();
+  const host: ReleaseHost = {
+    setting: (k) => settings.get(k) ?? null,
+    setSetting: (k, v) => { settings.set(k, v); },
+    nodes: () => [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo],
+    sessions: () => [],
+    update: async () => ({ started: true }),
+    event: (e) => { const full = { ...e, id: events.length + 1, at: '' } as FleetEvent; events.push(full); for (const fn of listeners) fn(full); return full; },
+    changed: () => undefined,
+    onEvent: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  };
+  const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
+  d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
+  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e) };
+}
+
+test('the supervisor releases only once the owner switched it on; the owner always', async () => {
+  const { d } = desk();
+  assert.equal(d.info().supervisor, false, 'off by default');
+  await assert.rejects(d.request('origin/main', 'supervisor'), (e: Error & { status?: number }) => e.status === 403 && /owner has not let/.test(e.message));
+  assert.equal((await d.request('origin/main', 'human')).release, 'f'.repeat(40));
+  assert.equal(d.allowSupervisor(true).supervisor, true);
+  assert.equal((await d.request('origin/main', 'supervisor')).release, 'f'.repeat(40));
+  assert.equal(d.allowSupervisor(false).supervisor, false);
+});
+
+test('while a rollout moves a node, that node is restarting into the release, not going offline', async () => {
+  const { d, events, emit } = desk();
+  assert.equal(d.updating('n1'), null);
+  d.committed('f'.repeat(40), null);
+  await sleep(10);
+  assert.equal(d.updating('n1'), 'f'.repeat(40));
+  assert.equal(d.updating('n2'), null);
+  emit({ kind: 'node.update.done', nodeId: 'n1', actor: 'system', data: { release: 'f'.repeat(40) } });
+  await sleep(10);
+  assert.equal(d.info().rollout?.state, 'done');
+  assert.equal(d.updating('n1'), null);
+  assert.ok(events.some((e) => e.kind === 'release.rollout.done'));
+});

@@ -1,6 +1,6 @@
 // The keeper's decisions, as pure functions (ADR-006): which refs it accepts, what it tries to run at start, how long
-// it waits before restarting a process that died, when a release that keeps dying goes back to the one before, whether
-// a new hub passed its canary, and which release directories it may delete.
+// it waits before restarting a process that died, when a release that keeps dying goes back and to what, whether a new
+// hub passed its canary, which release directories it may delete, and what environment a release's build gets.
 
 /** A ref the keeper hands to git: a branch, tag, sha or `HEAD~n`-style name, never an option or a range. */
 export function validRef(ref: string): boolean {
@@ -23,6 +23,34 @@ export function restartDelay(failures: number): number {
 /** Three exits within two minutes: this release cannot stay up. */
 export function crashLoop(exits: number[], now: number, windowMs = 120_000, limit = 3): boolean {
   return exits.filter((t) => now - t <= windowMs).length >= limit;
+}
+
+/**
+ * A release that keeps dying goes back to the one before it, if that one is built here, else to the source checkout.
+ * The broken one is forgotten (previous: null), so two broken releases never take turns forever.
+ */
+export function afterCrashLoop(previous: string | null, ready: (release: string) => boolean): { run: string | null; save: { current: string | null; previous: null } } {
+  const run = previous && ready(previous) ? previous : null;
+  return { run, save: { current: run, previous: null } };
+}
+
+/** Variables a build may see: what git, npm and node need to run and reach the network, nothing else. */
+const BUILD_VARS = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TMP|TEMP|LANG|LC_[A-Z]+|TERM|SSH_AUTH_SOCK|GIT_SSH|GIT_SSH_COMMAND|GIT_SSL_CAINFO|HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|npm_config_[A-Za-z_]+|NPM_CONFIG_[A-Za-z_]+|XDG_[A-Z_]+|SystemRoot|ComSpec|PATHEXT|APPDATA|LOCALAPPDATA|USERPROFILE|ProgramData)$/;
+/** Never, whatever its name matches above: anything that reads like a credential. */
+const SECRET_NAME = /AUTH|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|_KEY$|^KEY|APIKEY/i;
+
+/**
+ * The environment of a release's build (git, tar, npm ci and its install scripts, the web build): an allowlist, so no
+ * Claude, Gemini or Fleet credential in the keeper's own environment reaches code from the commit (P-3). Git never
+ * prompts; ssh never asks.
+ */
+export function buildEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  // SSH_AUTH_SOCK is a socket's path, not a secret: git over ssh needs the agent.
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && BUILD_VARS.test(k) && (k === 'SSH_AUTH_SOCK' || !SECRET_NAME.test(k))) out[k] = v;
+  out.GIT_TERMINAL_PROMPT = '0';
+  out.GIT_SSH_COMMAND = out.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes';
+  return out;
 }
 
 /** What a hub says about itself when asked (`health?`). */

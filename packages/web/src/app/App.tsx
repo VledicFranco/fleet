@@ -88,7 +88,7 @@ function useFleetMoments(): void {
       if (e.kind === 'rotation.complete') { burst(); ui.toast('ok', `${sessionName(e.sessionId)} switched accounts and kept going`, typeof e.data.to === 'string' ? `Now on ${accountName(e.data.to)}` : undefined); }
       else if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') ui.toast('warn', `${sessionName(e.sessionId)} is out of usage`, 'No other account on that computer has headroom.');
       else if (e.kind === 'account.depleted') ui.toast('warn', `${accountName(e.accountId)} ran out of usage`);
-      else if (e.kind === 'node.disconnected') ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
+      else if (e.kind === 'node.disconnected' && e.data.update !== true) ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
     }
     lastEvent.current = Math.max(lastEvent.current, maxId);
     for (const a of fleet.accounts) {

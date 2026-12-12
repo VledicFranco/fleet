@@ -41,7 +41,8 @@ supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`chann
 channel) ← `main.ts`.
 
 ## Verification
-`npm --workspace @fleet/node test`: the state machine (`session/signals.test.ts`), account rules and folders
+`npm --workspace @fleet/node test`: the state machine (`session/signals.test.ts`), an update waiting for the turns to
+end (`daemon/update.test.ts`), account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).

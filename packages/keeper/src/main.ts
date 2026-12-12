@@ -32,7 +32,7 @@ if (role === 'hub') {
     host: env.FLEET_HUB_HOST ?? '127.0.0.1',
     port: Number(env.FLEET_HUB_PORT ?? 7300),
     watchMs,
-    releaseBranch: env.FLEET_RELEASE_BRANCH ?? 'origin/main',
+    releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',
     env,
     log,
   }, releases, new StateFile(dataDir, 'hub'));
@@ -45,7 +45,7 @@ let stopping = false;
 async function stop(why: string, code: number): Promise<void> {
   if (stopping) {
     log(`${why} again: killing what runs now`);
-    keeper.kill();
+    await keeper.kill();
     process.exit(code || 1);
   }
   stopping = true;

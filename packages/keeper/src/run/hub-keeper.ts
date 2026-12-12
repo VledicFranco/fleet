@@ -8,7 +8,7 @@ import http from 'node:http';
 import net from 'node:net';
 import type { Actor, FromKeeper, ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
-import { crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
+import { afterCrashLoop, crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
 import { Child, describeExit } from './child.ts';
 
 export interface HubKeeperConfig {
@@ -23,6 +23,8 @@ export interface HubKeeperConfig {
 }
 
 const READY_MS = 30_000;
+/** After the watch, how long nodes may still take to reach the new hub (the old one finishes their RPCs first). */
+const RECONNECT_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
@@ -56,17 +58,25 @@ export class HubKeeper {
     throw new Error('no release of the hub would start');
   }
 
+  /** The public port it listens on (the configured one, or the one the system chose for 0). */
+  get port(): number {
+    const a = this.server?.address();
+    return typeof a === 'object' && a ? a.port : this.cfg.port;
+  }
+
   /** Stops every hub it runs. */
   async stop(): Promise<void> {
     this.stopping = true;
     this.server?.close();
+    this.releases.stop();
     await Promise.all([...this.children].map((c) => c.stop()));
   }
 
   /** A second signal: no more waiting. */
-  kill(): void {
+  async kill(): Promise<void> {
     this.stopping = true;
-    for (const c of this.children) c.signal('SIGKILL');
+    this.releases.stop();
+    await Promise.all([...this.children].map((c) => c.kill()));
   }
 
   private listen(): Promise<void> {
@@ -123,9 +133,10 @@ export class HubKeeper {
     for (let failures = 1; !this.stopping; failures++) {
       const st = this.state.load();
       if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
-        this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(st.previous)}`);
-        this.state.save({ current: st.previous, previous: release });
-        release = st.previous;
+        const back = afterCrashLoop(st.previous, (r) => this.releases.ready(r));
+        this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(back.run)}`);
+        this.state.save(back.save);
+        release = back.run;
         this.exits = [];
       }
       await sleep(restartDelay(failures));
@@ -152,7 +163,7 @@ export class HubKeeper {
     try {
       let release: string;
       try { release = await this.releases.resolve(ref); } catch (e) { return void answer({ ok: false, status: 400, error: msg(e) }); }
-      if (actor === 'supervisor' && !(await this.releases.contains(this.cfg.releaseBranch, release))) {
+      if (actor !== 'human' && !(await this.releases.contains(this.cfg.releaseBranch, release))) {
         return void answer({ ok: false, status: 403, error: `the supervisor may release only commits on ${this.cfg.releaseBranch}, and ${label(release)} is not one` });
       }
       if (from !== this.active) return void answer({ ok: false, status: 409, error: 'this hub is no longer the active one' });
@@ -196,6 +207,8 @@ export class HubKeeper {
       this.watching = null;
       if (!verdict.ok) {
         this.cfg.log(`release ${label(release)} failed its canary: ${verdict.reason}; going back to ${label(old.release)}`);
+        // From here the old hub is the active one again: if it dies, that is a crash to restart, not the canary's.
+        this.replacing = null;
         if (next.alive) next.send({ t: 'standby' });
         if (old.alive) this.activate(old);
         else { this.active = null; void this.restart(old.release); }
@@ -214,10 +227,19 @@ export class HubKeeper {
     try { this.releases.gc(this.state.inUse()); } catch (e) { this.cfg.log(`release cleanup failed: ${msg(e)}`); }
   }
 
-  /** The canary: the new hub stays up for the watch, then has every node the old one had. */
+  /** The canary: the new hub stays up for the watch, then has every node the old one had (they get RECONNECT_MS more). */
   private watch(next: Child, before: string[]): Promise<{ ok: boolean; reason: string }> {
     const died = next.exited.then((e) => ({ ok: false, reason: `the new hub exited (${describeExit(e)})` }));
-    const waited = sleep(this.cfg.watchMs).then(async () => (next.alive ? hubVerdict(before, await next.health()) : died));
+    const waited = sleep(this.cfg.watchMs).then(async () => {
+      const until = Date.now() + RECONNECT_MS;
+      for (;;) {
+        if (!next.alive) return died;
+        const health = await next.health();
+        const verdict = hubVerdict(before, health);
+        if (verdict.ok || !health.ok || Date.now() >= until) return verdict;
+        await sleep(500);
+      }
+    });
     return Promise.race([died, waited]);
   }
 }

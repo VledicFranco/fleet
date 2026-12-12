@@ -1,7 +1,7 @@
 // Canary releases (ADR-006). The hub and a node run under fleet-keeper and release commits of a throwaway copy of this
 // checkout. A good release reaches the hub and the node with no request dropped, the page still connected and no
 // session lost. A hub that will not start, a hub that dies after the switch and a node that fails its canary are each
-// rolled back. The supervisor may release only what is on the release branch.
+// rolled back. The supervisor may release only once the owner allows it, and only what is on the release branch.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -57,10 +57,12 @@ test('a release reaches the hub and the node with no request dropped and no sess
   await expect(page.getByTestId('hub-release')).toHaveText('source');
   await expect(page.getByTestId('ws-status')).toHaveText(/live/);
 
+  const since = Math.max(0, ...(await fleet.state()).events.map((e) => e.id));
   const watched = watchPort(fleet.port);
-  const r = await fleet.api<{ release: string; current: boolean }>('POST', '/api/release', { ref: 'main' });
-  expect(r.status).toBe(202);
-  expect(r.data).toEqual({ release: main, current: false });
+  // The owner's way: the dashboard's button, then the confirmation.
+  await page.getByTestId('release-go').click();
+  await page.getByTestId('confirm-yes').click();
+  await expect(page.getByTestId('toast').filter({ hasText: `Releasing ${main.slice(0, 8)}` })).toBeVisible();
   await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
   const seen = await watched();
   expect(seen.failed, 'every request to the public port was answered by a hub').toEqual([]);
@@ -71,6 +73,10 @@ test('a release reaches the hub and the node with no request dropped and no sess
   expect(info.rollout?.nodes.map((n) => [n.name, n.state])).toEqual([['alpha', 'done']]);
   const st = await fleet.state();
   expect(st.nodes.find((n) => n.name === 'alpha')).toMatchObject({ online: true, release: main, keeper: true });
+  // The hub handing alpha over is not alpha going offline; alpha restarting into the release is, and says why.
+  const offline = st.events.filter((e) => e.id > since && e.kind === 'node.disconnected');
+  expect(offline.map((e) => e.data)).toEqual([{ name: 'alpha', update: true, reason: `restarting into release ${main.slice(0, 12)}` }]);
+  expect(st.nodes.find((n) => n.name === 'alpha')?.online).toBe(true);
   expect(st.events.map((e) => e.kind)).toEqual(expect.arrayContaining(['release.preparing', 'release.starting', 'release.switched', 'release.committed', 'release.rollout.started', 'node.update.restarting', 'node.update.done', 'release.rollout.done']));
 
   // The worker came back with its conversation, on the same session id, and takes prompts.
@@ -87,6 +93,8 @@ test('a release reaches the hub and the node with no request dropped and no sess
   await expect(page.getByTestId('hub-release')).toHaveText(main.slice(0, 8));
   await expect(page.getByTestId('node-card-alpha').getByTestId('node-release')).toContainText(main.slice(0, 8));
   await expect(page.getByTestId('node-card-alpha')).not.toContainText('behind');
+  await expect(page.getByTestId('toast').filter({ hasText: 'went offline' }), 'an update is not an alarm').toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('released.png') });
 });
 
 test('a hub release that will not start changes nothing, and the running hub never stops answering', async () => {
@@ -135,8 +143,16 @@ test('a node release that fails its canary is rolled back, and its sessions resu
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the node rollback');
 });
 
-test('the supervisor may release only commits on the release branch', async () => {
+test('the supervisor releases only once the owner allows it, and only commits on the release branch', async ({ page }) => {
   repo.commit('side', 'README.md', (t) => `${t}\nNot on main.\n`, 'a commit only on a side branch');
+  const off = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');
+  expect(off.status).toBe(403);
+  expect(off.data.error).toMatch(/owner has not let the supervisor release/);
+  expect((await fleet.api('POST', '/api/release/supervisor', { allow: true }, 'supervisor')).status, 'the switch is the owner\'s').toBe(403);
+  await login(page, fleet);
+  await expect(page.getByTestId('release-supervisor')).not.toBeChecked();
+  await page.getByTestId('release-supervisor').check();
+  await expect.poll(async () => (await hubInfo()).supervisor).toBe(true);
   const refused = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'side' }, 'supervisor');
   expect(refused.status).toBe(403);
   expect(refused.data.error).toMatch(/only commits on main/);
@@ -147,4 +163,5 @@ test('the supervisor may release only commits on the release branch', async () =
   await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 60_000 }).toBe('done');
   const audit = (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.filter((e) => e.kind === 'audit.release' && e.actor === 'supervisor');
   expect(audit.map((e) => e.data.status ?? 202)).toEqual(expect.arrayContaining([403, 202]));
+  expect((await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.find((e) => e.kind === 'audit.release.supervisor')).toMatchObject({ actor: 'human', data: { allow: true } });
 });

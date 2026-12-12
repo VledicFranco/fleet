@@ -56,6 +56,7 @@ const EVENT_TEXT: Record<string, string> = {
   'hook.Notification': 'Notification',
   'hook.SessionEnd': 'Claude Code closed',
   'audit.release': 'Asked for a release',
+  'audit.release.supervisor': 'Changed whether Lysica may release',
   'release.preparing': 'Building a release',
   'release.starting': 'Starting the new hub beside the running one',
   'release.switched': 'Switched to the new hub; watching it',
@@ -80,9 +81,11 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
 
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
+  if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
+  if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
   return EVENT_TONE[e.kind] ?? 'plain';
 }
 /** The one detail worth showing next to an event, if any. */

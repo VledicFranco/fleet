@@ -26,6 +26,8 @@ export interface HubConfig {
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
 const RECONNECT_GRACE_MS = 5000;
+/** Handing over, how long a node link stays open for the answers to RPCs in flight. Under the keeper's reconnect wait. */
+const HAND_OVER_MS = 5000;
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
@@ -36,6 +38,10 @@ export class Hub {
   readonly sessions = new Map<string, SessionInfo>();
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
+  /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
+  private standingBy = false;
+  /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
+  private activatedAt = 0;
   readonly bus = new EventEmitter();
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
@@ -58,6 +64,8 @@ export class Hub {
       markHuman: (id) => this.markHuman(id),
     }, cfg.heartbeatMs);
     this.releases = new ReleaseDesk({
+      setting: (k) => this.db.setting(k),
+      setSetting: (k, v) => this.db.setSetting(k, v),
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
       update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release }),
@@ -95,7 +103,13 @@ export class Hub {
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
-  humanIsActive(sessionId: string): boolean { return Date.now() - (this.humanActive.get(sessionId) ?? 0) < this.cfg.humanActiveMs; }
+  /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
+  humanIsActive(sessionId: string): boolean {
+    return Date.now() - Math.max(this.humanActive.get(sessionId) ?? 0, this.activatedAt) < this.cfg.humanActiveMs;
+  }
+
+  /** This hub is handing its peers over to a new release: a new socket is told to go there (1012). */
+  get handingOver(): boolean { return this.standingBy; }
 
   // ================================================================== sockets
   acceptNode(ws: WebSocket): void { this.links.accept(ws); }
@@ -112,13 +126,18 @@ export class Hub {
    * redial it at once, and end the long polls (they answer timedOut and the caller asks the new hub).
    */
   standby(): void {
-    this.links.closeAll(1012, 'hub replaced by a new release');
+    this.standingBy = true;
+    this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
     this.bus.emit('standby');
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
-  activate(): void { this.links.expectReconnects(RECONNECT_GRACE_MS); }
+  activate(): void {
+    this.standingBy = false;
+    this.activatedAt = Date.now();
+    this.links.expectReconnects(RECONNECT_GRACE_MS);
+  }
 
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
@@ -135,9 +154,14 @@ export class Hub {
 
   private nodeClosed(nodeId: string): void {
     const n = this.nodes.get(nodeId);
-    if (n) { const off = { ...n, online: false, lastSeen: new Date().toISOString() }; this.nodes.set(n.id, off); this.db.saveNode(off); this.broadcast({ t: 'node', node: off }); }
+    if (n) this.nodes.set(n.id, { ...n, online: false, lastSeen: new Date().toISOString() });
     this.relay.nodeGone(nodeId);
-    this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: {} });
+    // Handed over to the hub that replaced this one: not offline. The database is shared with that hub, which records
+    // the node as linked; writing here would undo it.
+    if (this.standingBy) return;
+    if (n) { this.db.saveNode(this.nodes.get(n.id)!); this.broadcast({ t: 'node', node: this.nodes.get(n.id)! }); }
+    const release = this.releases.updating(nodeId);
+    this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: { name: n?.name, ...(release ? { update: true, reason: `restarting into release ${release.slice(0, 12)}` } : {}) } });
   }
 
   private onNodeMessage(nodeId: string, m: NodeToHub): void {

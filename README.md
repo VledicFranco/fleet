@@ -81,7 +81,8 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    variables) and Fleet updates itself: **Release origin/main** on the fleet page builds that commit and starts the
    new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a
    computer. Then each computer restarts into it once its sessions are between turns, and their conversations resume.
-   A computer that fails its canary goes back too. The supervisor may release only what is on `origin/main`.
+   A computer that fails its canary goes back too. **Lysica may release origin/main** (off by default) lets the
+   supervisor do the same, only with what is already on `origin/main`.
    [ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md), docs/spec.md «Releases».
 
 Shortcuts: `N` new session, `A` add account, `F` fleet, `L` audit log, `⌘↵` send, `?` the list. The

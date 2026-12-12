@@ -2,7 +2,7 @@
 // routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts, lysica.ts, release.ts), /ws for browsers and /ws/node for
 // nodes. Who is calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -82,12 +82,14 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
     socket.on('error', () => socket.destroy());
     const p = new URL(req.url ?? '/', 'http://localhost').pathname;
     const reject = (code: number) => { socket.write(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : 'Not Found'}\r\n\r\n`); socket.destroy(); };
+    // A socket the keeper passed here just before this hub was replaced: told to redial the hub that replaced it.
+    const handedOver = (ws: WebSocket) => { ws.on('error', () => undefined); ws.close(1012, 'hub replaced by a new release'); };
     if (p === '/ws/node') {
       if (!auth.checkNodeToken(req)) return reject(401);
-      nodeWss.handleUpgrade(req, socket, head, (ws) => hub.acceptNode(ws));
+      nodeWss.handleUpgrade(req, socket, head, (ws) => (hub.handingOver ? handedOver(ws) : hub.acceptNode(ws)));
     } else if (p === '/ws') {
       if (!auth.browserWsAllowed(req)) return reject(401);
-      browserWss.handleUpgrade(req, socket, head, (ws) => hub.acceptBrowser(ws));
+      browserWss.handleUpgrade(req, socket, head, (ws) => (hub.handingOver ? handedOver(ws) : hub.acceptBrowser(ws)));
     } else reject(404);
   });
   return server;
