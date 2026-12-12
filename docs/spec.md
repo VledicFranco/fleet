@@ -187,19 +187,25 @@ complete. Cleanup keeps every release a state file names, and the three newest.
 - **Asking:** `POST /api/release {ref}` (the owner, the page's «Release» button, or the supervisor's `fleet_release`).
   The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there. The owner
   may release any commit. The supervisor may release only while the owner's switch is on (`POST
-  /api/release/supervisor`, «Lysica may release» on the page; off by default), and only commits on
-  `FLEET_RELEASE_BRANCH` (403 otherwise). A remote branch's tip (`origin/main`) is read from the remote itself, so
-  moving the local ref does not help; an unreachable remote means no. Every request and every change of the switch is
-  audited (`audit.release`, `audit.release.supervisor`). A ref the hub already runs answers `current: true`, and the hub
-  goes straight to the rollout.
+  /api/release/supervisor`, «Lysica may release» on the page; off by default), and only the current tip of
+  `FLEET_RELEASE_BRANCH` (403 otherwise; never an older commit, which could undo a fix). A remote branch's tip
+  (`origin/main`) is read from the remote itself, by its exact name, so moving the local ref does not help; an
+  unreachable remote means no. A ref that is not a branch, tag or commit name is refused with 400 before the keeper is
+  asked. Every request and every change of the switch is audited (`audit.release`, `audit.release.supervisor`). A ref
+  the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
+  moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409.
 - **Building:** git, tar, `npm ci` (with install scripts) and the web build run with an allowlisted environment (no
-  credential variable), each in its own process group, ended on a timeout or when the keeper stops. What the check
+  credential variable; git ignores replace refs and grafts), each in its own process group, ended on a timeout, once
+  the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a keeper runs get the keeper's
+  environment minus `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (they need their own settings, such as
+  `FLEET_NODE_TOKEN` and `GEMINI_API_KEY`), plus `FLEET_KEEPER=1` and `FLEET_RELEASE`. What the check
   cannot stop: anything running as the owner's user can write to `releases/`, to the checkout (whose dependencies a
   first release clones) and to the keeper's own code.
 - **The hub's canary:** the keeper owns the public port and passes each accepted connection, unread, to the active
   hub over the IPC channel. The hub also listens on a private `127.0.0.1` port, which the keeper probes.
   1. Build the release; start the new hub beside the running one; it must say `ready` within 30 s. Its private port
-     must answer `GET /api/me` 401 and `GET /` 200 HTML.
+     must answer `GET /api/me` 401 and `GET /` 200 HTML. The running hub must answer its health check (it says which
+     nodes it has, for the watch); if it does not, there is no switch.
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
      connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012.
@@ -212,14 +218,17 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
-  release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails.
-- **A node's canary** (`node.update`): the node has its keeper build the release, then waits up to an hour until no
-  session is mid-turn, waiting for permission, starting, logging in or checking usage. Then it stops as on SIGTERM,
+  release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a
+  new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again.
+- **A node's canary** (`node.update {release, humanActiveMs}`): the node has its keeper build the release, then waits
+  up to an hour until no session is mid-turn, waiting for permission, starting, logging in, checking usage or typed
+  in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`); a newer `node.update` meanwhile replaces the
+  release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it stops as on SIGTERM,
   with its sessions saved as running. The keeper starts the new release, which resumes them. The new release must
-  reach the hub within 60 s, stay up for the watch, and have every resumed session running. Otherwise the keeper
-  stops it and starts the release before, which resumes the same sessions and is told why once it is up. After it
-  says it is restarting, the hub waits 5 minutes for the outcome (before that, up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at
-  the release it resumes in.
+  reach the hub within 60 s, stay up for the watch, and have every resumed session running (or stopped cleanly: killed,
+  or exited 0 by itself). Otherwise the keeper stops it and starts the release before, which resumes the same sessions
+  and is told why once it is up. After it says it is restarting, the hub waits 5 minutes for the outcome (before that,
+  up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
   one again. At start the keeper tries the committed release, then the one before,

@@ -45,7 +45,7 @@ test('a release is the commit, its dependencies and its built web UI, built once
   } finally { w.done(); }
 });
 
-test('resolve refuses what is not a commit; contains follows ancestry', async () => {
+test('resolve refuses what is not a commit; a local branch\'s tip is its ref', async () => {
   const w = world();
   try {
     await assert.rejects(w.releases.resolve('--upload-pack=x'), /not a branch, tag or commit/);
@@ -56,8 +56,9 @@ test('resolve refuses what is not a commit; contains follows ancestry', async ()
     w.git('add', '-A');
     w.git('commit', '-q', '-m', 'side');
     const side = await w.releases.resolve('side');
-    assert.equal(await w.releases.contains('main', first), true);
-    assert.equal(await w.releases.contains('main', side), false, 'a commit only on another branch');
+    assert.equal(await w.releases.tip('main'), first);
+    assert.equal(await w.releases.tip('side'), side);
+    assert.equal(await w.releases.tip('--all'), null);
     await assert.rejects(w.releases.prepare('f'.repeat(40)), /is not in/);
   } finally { w.done(); }
 });
@@ -73,12 +74,12 @@ test('the state file says what runs; cleanup keeps what any keeper uses', async 
     assert.deepEqual([...hub.inUse()].sort(), ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]);
     const sha = await w.releases.resolve('main');
     await w.releases.prepare(sha);
-    w.releases.gc(new Set());
+    await w.releases.gc(new Set());
     assert.equal(w.releases.ready(sha), true, 'one of the newest three is kept even when unused');
   } finally { w.done(); }
 });
 
-test('a remote branch is read from the remote: moving the local origin/main does not put a commit on it', async () => {
+test('a remote branch is read from the remote: not the local ref, not a branch whose name ends like it', async () => {
   const w = world();
   try {
     const clone = path.join(w.dir, 'clone');
@@ -89,11 +90,27 @@ test('a remote branch is read from the remote: moving the local origin/main does
     fs.writeFileSync(path.join(clone, 'y.txt'), 'y\n');
     g('add', '-A');
     g('commit', '-q', '-m', 'only here');
-    const local = g('rev-parse', 'HEAD');
-    g('update-ref', 'refs/remotes/origin/main', local);
-    assert.equal(await releases.contains('origin/main', onMain), true, 'what the remote has');
-    assert.equal(await releases.contains('origin/main', local), false, 'the local ref says yes; the remote says no');
+    const rogue = g('rev-parse', 'HEAD');
+    g('update-ref', 'refs/remotes/origin/main', rogue);
+    assert.equal(await releases.tip('origin/main'), onMain, 'the local ref says rogue; the remote says main');
+    // ls-remote matches the end of a name: refs/heads/a/refs/heads/main also "matches" refs/heads/main, and sorts first.
+    g('push', '-q', 'origin', `${rogue}:refs/heads/a/refs/heads/main`);
+    assert.equal(await releases.tip('origin/main'), onMain, 'only the branch named exactly main');
     g('remote', 'set-url', 'origin', path.join(w.dir, 'nowhere'));
-    assert.equal(await releases.contains('origin/main', onMain), false, 'remote unreachable: no');
+    assert.equal(await releases.tip('origin/main'), null, 'remote unreachable: unknown');
+  } finally { w.done(); }
+});
+
+test('a release is what its commit says: a replace ref in the repository cannot swap the files', async () => {
+  const w = world();
+  try {
+    const sha = await w.releases.resolve('main');
+    w.git('checkout', '-q', '-b', 'swap');
+    fs.writeFileSync(path.join(w.repo, 'package-lock.json'), '{"lock":"swapped"}\n');
+    w.git('commit', '-q', '-am', 'swapped');
+    w.git('replace', sha, w.git('rev-parse', 'HEAD'));
+    assert.match(w.git('show', `${sha}:package-lock.json`), /swapped/, 'git itself now reads the swapped files');
+    const dir = await w.releases.prepare(sha);
+    assert.equal(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'), '{"lock":1}\n');
   } finally { w.done(); }
 });

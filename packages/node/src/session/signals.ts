@@ -101,10 +101,13 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
 /**
  * Why the node may not restart under this session now (ADR-006), or null if it may. A restart resumes a conversation,
  * so a session between turns (idle, limited, at a gate, exited) is fine. A turn, a permission question or a start under
- * way would be cut, and a login or a usage probe cannot be resumed.
+ * way would be cut, a login or a usage probe cannot be resumed, and a prompt being typed (input within `humanActiveMs`,
+ * the hub's "the owner is typing" window) would be lost.
  */
-export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, running: boolean): string | null {
+export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0): string | null {
   if (!running && s.state !== 'spawning') return null;
+  // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
+  if (typedAgoMs < humanActiveMs) return `${s.name} (being typed in)`;
   if (s.role === 'login') return `${s.name} (a login)`;
   if (s.role === 'probe') return `${s.name} (a usage check)`;
   if (s.state === 'busy') return `${s.name} (working)`;

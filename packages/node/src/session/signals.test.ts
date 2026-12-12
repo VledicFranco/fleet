@@ -44,6 +44,9 @@ test('a node restarts under a session only between its turns', () => {
   assert.equal(restartBlocker(s({ state: 'limited' }), true), null);
   assert.equal(restartBlocker(s({ state: 'gate' }), true), null, 'a gate shows again after the restart');
   assert.equal(restartBlocker(s({ state: 'exited' }), false), null);
+  assert.match(restartBlocker(s(), true, 2000, 10_000) ?? '', /being typed in/, 'idle, but someone typed 2 s ago');
+  assert.equal(restartBlocker(s(), true, 12_000, 10_000), null, 'typed 12 s ago: the window has passed');
+  assert.equal(restartBlocker(s({ state: 'exited' }), false, 0, 10_000), null, 'nothing to lose in an exited session');
   assert.equal(restartBlocker(s({ state: 'busy' }), true), 'w (working)');
   assert.equal(restartBlocker(s({ state: 'awaiting-permission' }), true), 'w (waiting for permission)');
   assert.equal(restartBlocker(s({ state: 'spawning' }), false), 'w (starting)', 'a start under way, even before its PTY');

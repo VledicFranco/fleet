@@ -15,8 +15,9 @@ export interface KeeperProcess {
   on(event: 'message', fn: (m: unknown, handle?: unknown) => void): unknown;
 }
 
-/** How long a release request may take to be answered (the keeper may fetch from the remote first). */
-const ANSWER_MS = 120_000;
+/** How long a release request may take to be answered: past the keeper's worst case (fetch, then for the supervisor
+ * ls-remote and another fetch, each up to 60 s), so a request is never audited as refused while it goes ahead. */
+const ANSWER_MS = 300_000;
 
 export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
   let standby = false;

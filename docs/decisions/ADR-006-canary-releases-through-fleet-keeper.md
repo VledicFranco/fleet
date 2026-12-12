@@ -40,17 +40,21 @@
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
    running; otherwise the release before it starts again and resumes the same sessions. The rollout goes in order of
    least to lose (no supervisor, fewest live sessions) and stops at the first failure.
-5. **The supervisor may release only while the owner's switch is on (off by default), and then only commits already
-   on `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
-   worker". The keeper checks the branch with `git merge-base --is-ancestor` against the tip it reads from the remote
-   itself (`ls-remote`), not the local ref. Every request and every flip of the switch is audited. What reaches `main`
+5. **The supervisor may release only while the owner's switch is on (off by default), and then only the current tip
+   of `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
+   worker". The keeper reads the tip from the remote itself (`ls-remote`, keeping only the ref with that exact name),
+   not the local ref. Not any commit on the branch: an older one could take back a fix, or go to a version from before
+   the switch existed. Every request and every flip of the switch is audited. What reaches `main`
    already passed the owner's gates (Law 7, the owner's push grant or ADR-003's lane), so the supervisor can deploy
-   what the owner let in, not what a session just wrote. The owner may release any ref.
+   what the owner let in, not what a session just wrote. The owner may release any ref, also while the nodes are still
+   moving to the last one (the supervisor then gets 409).
 6. **A release that keeps crashing goes back once** (3 exits in 2 minutes): to the release before it if it is built
    here, else the checkout, never to the broken one again. At start the keeper tries the committed release, then the
    one before it, then the checkout it runs from.
-7. **Code from a commit never sees a credential.** The build (`npm ci` with its install scripts, the web build) runs
-   with an allowlisted environment, in its own process group, and ends with the keeper (P-3).
+7. **Code from a commit never sees a credential it does not need.** The build (`npm ci` with its install scripts, the
+   web build) runs with an allowlisted environment, in its own process group, and ends with the keeper; git ignores
+   replace refs and grafts, so a release is what its commit says. The hub and node it runs need their own settings
+   (node token, Gemini key), so they get the keeper's environment minus the Claude credentials (P-3).
 
 ## Alternatives rejected
 - **SO_REUSEPORT, two hubs on one port:** Node does not offer it on macOS, and the kernel, not Fleet, would choose

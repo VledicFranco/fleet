@@ -42,6 +42,7 @@ export const OWNER_ONLY = [
   { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
   { re: /^packages\/(hub|node)\/src\/keeper\//i, why: 'the keeper channel: the release requests and the sockets the keeper hands over (ADR-006)' },
   { re: /^packages\/hub\/src\/fleet\/releases\.ts$/i, why: 'who may release (the owner\'s switch for the supervisor) and the rollout to the nodes (ADR-006)' },
+  { re: /^packages\/protocol\/src\/keeper\.ts$/i, why: 'the keeper channel: the release id and ref rules that keep release paths inside the keeper\'s folder and options away from git (ADR-006)' },
 ];
 
 /** In the lane, but a reviewer checks them as rules: the classifier names them (it does not refuse them). */
@@ -63,6 +64,10 @@ export const HELD_TESTS = [
   'packages/hub/src/api/routes.test.ts',
   'packages/claude/src/launch.test.ts',
   'packages/claude/src/classify.test.ts',
+  'packages/e2e/tests/release.spec.ts',
+  'packages/hub/src/fleet/fleet.test.ts',
+  'packages/hub/src/api/handover.test.ts',
+  'packages/keeper/src/releases/procs.test.ts',
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;

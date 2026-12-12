@@ -2,6 +2,7 @@
 // hub's keeper builds and canaries. The owner may release any commit of the keeper's repository. The supervisor may
 // only when the owner has switched it on, and then only a commit on the release branch (the keeper checks, since it
 // holds the repository). Every request and every change of the switch is audited.
+import { validRef } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { str } from './common.ts';
@@ -12,6 +13,7 @@ export function releaseRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/release', async (c) => {
     const ref = str(c.body.ref, 'ref');
     try {
+      if (!validRef(ref)) throw new HttpError(400, `not a branch, tag or commit: ${JSON.stringify(ref.slice(0, 80))}`);
       const out = await hub.releases.request(ref, c.actor);
       hub.audit(c.actor, 'release', {}, { ref, release: out.release, current: out.current });
       c.res.statusCode = 202;

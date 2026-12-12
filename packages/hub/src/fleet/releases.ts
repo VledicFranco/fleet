@@ -2,7 +2,9 @@
 // port, null when no keeper runs this hub), which builds the release and canaries a new hub. The steps it reports
 // become release.* events. Once the new hub's release is committed, it moves the nodes to it one at a time, in the order
 // of rules/rollout.ts. It waits for each node's node.update.done (its keeper committed it) or node.update.failed (its
-// keeper rolled it back, or it could not update), and stops at the first failure.
+// keeper rolled it back, or it could not update), and stops at the first failure. The owner may release again while
+// the nodes are moving; the supervisor may not. A hub replaced by a new one stops its rollout without a word, and picks
+// it up again if the new hub is rolled back (nodes already moved are skipped).
 import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { rolloutPlan } from '../rules/index.ts';
@@ -37,6 +39,11 @@ export class ReleaseDesk {
   private rollout: Rollout | null = null;
   private releasing = false;
   private announced = false;
+  /** Bumped when this hub is replaced: a rollout of an older generation stops. */
+  private generation = 0;
+  private readonly interrupts = new Set<() => void>();
+  /** The release whose rollout a stand-by interrupted, to pick up again if this hub becomes the active one again. */
+  private interrupted: string | null = null;
 
   constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {}
 
@@ -64,7 +71,8 @@ export class ReleaseDesk {
   async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
     if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');
     if (actor !== 'human' && !this.supervisorMay) throw new HttpError(403, 'the owner has not let the supervisor release (the switch is on the fleet page)');
-    if (this.rollout?.state === 'running') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
+    // The owner may go past a rollout under way (a fix, or back); the supervisor waits for it.
+    if (this.rollout?.state === 'running' && actor !== 'human') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
     return this.keeper.release(ref, actor);
   }
 
@@ -85,8 +93,23 @@ export class ReleaseDesk {
     void this.rollOut(release);
   }
 
+  /** This hub was replaced (standby): its rollout stops here, silently; the new hub runs its own. */
+  standby(): void {
+    this.generation++;
+    if (this.rollout?.state === 'running') { this.interrupted = this.rollout.release; this.rollout = { ...this.rollout, state: 'failed' }; }
+    for (const stop of [...this.interrupts]) stop();
+  }
+
+  /** This hub has the port again (a rollback): a rollout it had under way starts again from where the nodes are. */
+  resume(): void {
+    const r = this.interrupted;
+    this.interrupted = null;
+    if (r) void this.rollOut(r);
+  }
+
   private async rollOut(release: string): Promise<void> {
     if (this.rollout?.state === 'running') return;
+    const gen = this.generation;
     const plan = rolloutPlan(this.host.nodes(), this.host.sessions(), release);
     const r: Rollout = {
       release,
@@ -105,6 +128,7 @@ export class ReleaseDesk {
       entry.state = 'updating';
       this.host.changed(this.info());
       const outcome = await this.updateNode(n, release);
+      if (gen !== this.generation) return;
       entry.state = outcome.ok ? 'done' : 'failed';
       entry.detail = outcome.detail;
       this.host.changed(this.info());
@@ -125,7 +149,9 @@ export class ReleaseDesk {
     return new Promise((resolve) => {
       let off = () => {};
       let timer = setTimeout(() => finish(false, `no outcome within ${NODE_UPDATE_MS / 60_000} min`), NODE_UPDATE_MS);
-      const finish = (ok: boolean, detail: string) => { clearTimeout(timer); off(); resolve({ ok, detail }); };
+      const finish = (ok: boolean, detail: string) => { clearTimeout(timer); off(); this.interrupts.delete(interrupt); resolve({ ok, detail }); };
+      const interrupt = () => finish(false, 'this hub was replaced');
+      this.interrupts.add(interrupt);
       off = this.host.onEvent((e) => {
         if (e.nodeId !== n.id || e.data.release !== release) return;
         if (e.kind === 'node.update.restarting') {

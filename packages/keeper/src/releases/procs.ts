@@ -1,6 +1,7 @@
 // The tools a release's build runs (git, tar, npm, node). Each one runs in its own process group with an environment
 // that carries no credential (buildEnv, P-3), and is tracked: a timeout ends its whole group (npm's install scripts
-// included), and so does the keeper stopping (stopAll). A build never outlives its keeper.
+// included), and so does the keeper stopping (stopAll). Once a tool exits, whatever it left in its group is ended too,
+// and a group that keeps its output open cannot hold the build up. A build never outlives its keeper.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { buildEnv } from '../rules.ts';
@@ -9,11 +10,15 @@ export interface Ran { code: number | null; out: string; err: string }
 
 const live = new Set<ChildProcess>();
 
-/** Ends a process and everything it started (it leads its own group). */
+/** Ends everything in the group the process led, even after the process itself has exited (its leftovers). */
 function killGroup(p: ChildProcess): void {
-  if (!p.pid || p.exitCode !== null || p.signalCode !== null) return;
-  try { process.kill(process.platform === 'win32' ? p.pid : -p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* gone */ } }
+  if (!p.pid) return;
+  if (process.platform === 'win32') { try { p.kill('SIGKILL'); } catch { /* gone */ } return; }
+  try { process.kill(-p.pid, 'SIGKILL'); } catch { /* the group is empty */ }
 }
+
+/** After its exit, how long a tool's output may stay open (a leftover holding it) before the group is ended. */
+const DRAIN_MS = 2000;
 
 /** Runs `cmd` to the end and collects its output (the last MiB). A timeout kills its group and says so in `err`. */
 export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number }): Promise<Ran> {
@@ -27,9 +32,25 @@ export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutM
     let err = '';
     p.stdout.on('data', (d) => { out += d; if (out.length > 1 << 20) out = out.slice(-(1 << 19)); });
     p.stderr.on('data', (d) => { err += d; if (err.length > 1 << 16) err = err.slice(-(1 << 15)); });
-    const t = setTimeout(() => { err += `\n(timed out after ${o.timeoutMs / 1000}s)`; killGroup(p); }, o.timeoutMs);
-    const done = (r: Ran) => { clearTimeout(t); live.delete(p); resolve(r); };
+    let exitCode: number | null = null;
+    let settled = false;
+    const done = (r: Ran) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t);
+      clearTimeout(drain);
+      killGroup(p);
+      live.delete(p);
+      resolve(r);
+    };
+    let drain: NodeJS.Timeout | undefined;
+    const t = setTimeout(() => {
+      err += `\n(timed out after ${o.timeoutMs / 1000}s)`;
+      killGroup(p);
+      drain = setTimeout(() => done({ code: null, out, err }), DRAIN_MS);
+    }, o.timeoutMs);
     p.on('error', (e) => done({ code: -1, out, err: e.message }));
+    p.on('exit', (code) => { exitCode = code; drain ??= setTimeout(() => done({ code: exitCode, out, err }), DRAIN_MS); });
     p.on('close', (code) => done({ code, out, err }));
   });
 }

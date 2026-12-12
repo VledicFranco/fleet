@@ -163,8 +163,11 @@ export class HubKeeper {
     try {
       let release: string;
       try { release = await this.releases.resolve(ref); } catch (e) { return void answer({ ok: false, status: 400, error: msg(e) }); }
-      if (actor !== 'human' && !(await this.releases.contains(this.cfg.releaseBranch, release))) {
-        return void answer({ ok: false, status: 403, error: `the supervisor may release only commits on ${this.cfg.releaseBranch}, and ${label(release)} is not one` });
+      // The supervisor: only what the release branch says now, never an older commit (one from before a fix, or before
+      // the owner's switch existed).
+      if (actor !== 'human') {
+        const tip = await this.releases.tip(this.cfg.releaseBranch);
+        if (release !== tip) return void answer({ ok: false, status: 403, error: `the supervisor may release only the tip of ${this.cfg.releaseBranch} (${tip ? label(tip) : 'unknown: the remote did not answer'}), and ${label(release)} is not it` });
       }
       if (from !== this.active) return void answer({ ok: false, status: 409, error: 'this hub is no longer the active one' });
       if (release === from.release) {
@@ -198,6 +201,12 @@ export class HubKeeper {
     this.replacing = old;
     try {
       const before = await old.health();
+      if (!before.ok) {
+        // Without the old hub's nodes the canary could not tell whether any came back: no switch.
+        tell('failed', { stage: 'start', error: `the running hub did not answer its health check (${before.detail})` });
+        await next.stop();
+        return;
+      }
       // The switch: new connections reach the new hub; the old one hands its peers over and stays as the fallback.
       this.watching = next;
       this.activate(next);
@@ -224,7 +233,7 @@ export class HubKeeper {
       this.watching = null;
       this.replacing = null;
     }
-    try { this.releases.gc(this.state.inUse()); } catch (e) { this.cfg.log(`release cleanup failed: ${msg(e)}`); }
+    this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
   }
 
   /** The canary: the new hub stays up for the watch, then has every node the old one had (they get RECONNECT_MS more). */

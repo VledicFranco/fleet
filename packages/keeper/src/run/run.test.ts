@@ -68,9 +68,9 @@ function world(role: 'hub' | 'node', behaviors: Record<string, Record<string, un
     root: (r: string | null) => path.join(dir, r ?? 'none'),
     ready: (r: string) => r in behaviors,
     resolve: async () => B,
-    contains: async () => true,
+    tip: async () => B,
     prepare: async (r: string) => path.join(dir, r),
-    gc: () => undefined,
+    gc: async () => undefined,
     stop: () => undefined,
   } as unknown as Releases;
   const state = new StateFile(path.join(dir, 'state'), role === 'hub' ? 'hub' : 'node-x');

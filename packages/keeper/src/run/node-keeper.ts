@@ -118,7 +118,7 @@ export class NodeKeeper {
       this.child = next;
       next.send({ t: 'committed', release: to, previous: from });
       this.cfg.log(`release ${label(to)} committed (${verdict.reason})`);
-      try { this.releases.gc(this.state.inUse()); } catch (e) { this.cfg.log(`release cleanup failed: ${msg(e)}`); }
+      this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
       return;
     }
     this.cfg.log(`release ${label(to)} failed its canary: ${verdict.reason}; going back to ${label(from)}`);

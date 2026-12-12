@@ -21,8 +21,9 @@ It never reads a credential, never opens the hub's data, and never parses a requ
 is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git (`fetch`, `ls-remote`, `rev-parse`,
 `archive`, `merge-base`) on its repository with prompts off, `npm ci` when a release's dependencies are new, and the web
 UI's build. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
-the keeper's own environment reaches code from a commit (P-3). They run in their own process groups and end with the
-keeper (`releases/procs.ts`). Everything it writes is under `FLEET_KEEPER_DATA`: its state files and `releases/`.
+the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
+groups, which end when each tool exits and with the keeper (`releases/procs.ts`). The hub or node it runs gets the
+keeper's environment minus the Claude credentials (`childEnv`): they need their own settings. Everything it writes is under `FLEET_KEEPER_DATA`: its state files and `releases/`.
 What it cannot stop: anything running as the same user can write to `releases/`, to the checkout the keeper runs from
 (and clones dependencies from), or to the keeper itself. The release branch check holds the API, not the disk.
 
@@ -54,12 +55,13 @@ role runs) ← `run/`
 
 ## Verification
 `npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
-throwaway git repository, and a moved local `origin/main` refused (`releases/releases.test.ts`); the keepers' state
+throwaway git repository, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
+(`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the keepers' state
 machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero exit, a rolled-back
 node that needs several starts, a forced stop (`run/run.test.ts`). `packages/e2e/tests/release.spec.ts` runs real keepers, hubs
 and nodes. A good release reaches the hub and the node with no dropped request and no lost session. A hub that will not
 start, a hub that dies after the switch and a node that fails its canary are each rolled back. The supervisor may
-release only once the owner allows it, and only commits on the release branch.
+release only once the owner allows it, and only the tip of the release branch.
 
 ## Observability
 It logs to stderr with a `[fleet-keeper]` prefix (what runs, every switch, every rollback and why); the process it runs

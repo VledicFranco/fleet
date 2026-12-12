@@ -143,7 +143,7 @@ test('a node release that fails its canary is rolled back, and its sessions resu
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the node rollback');
 });
 
-test('the supervisor releases only once the owner allows it, and only commits on the release branch', async ({ page }) => {
+test('the supervisor releases only once the owner allows it, and only the tip of the release branch', async ({ page }) => {
   repo.commit('side', 'README.md', (t) => `${t}\nNot on main.\n`, 'a commit only on a side branch');
   const off = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');
   expect(off.status).toBe(403);
@@ -155,7 +155,7 @@ test('the supervisor releases only once the owner allows it, and only commits on
   await expect.poll(async () => (await hubInfo()).supervisor).toBe(true);
   const refused = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'side' }, 'supervisor');
   expect(refused.status).toBe(403);
-  expect(refused.data.error).toMatch(/only commits on main/);
+  expect(refused.data.error).toMatch(/only the tip of main/);
   const ok = await fleet.api<{ release: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');
   expect(ok.status).toBe(202);
   expect(ok.data.release).toBe(main);
@@ -164,4 +164,10 @@ test('the supervisor releases only once the owner allows it, and only commits on
   const audit = (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.filter((e) => e.kind === 'audit.release' && e.actor === 'supervisor');
   expect(audit.map((e) => e.data.status ?? 202)).toEqual(expect.arrayContaining([403, 202]));
   expect((await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.find((e) => e.kind === 'audit.release.supervisor')).toMatchObject({ actor: 'human', data: { allow: true } });
+  // Once main moves on, the commit it was is an older one: never the supervisor's to release (it could undo a fix).
+  repo.commit('main', 'README.md', (t) => `${t}\nA newer main.\n`, 'main moves on');
+  const older = await fleet.api<{ error: string }>('POST', '/api/release', { ref: main }, 'supervisor');
+  expect(older.status).toBe(403);
+  expect(older.data.error).toMatch(/only the tip of main/);
+  expect((await fleet.api('POST', '/api/release', { ref: '--upload-pack=x' }, 'supervisor')).status, 'not a ref: refused by the hub').toBe(400);
 });

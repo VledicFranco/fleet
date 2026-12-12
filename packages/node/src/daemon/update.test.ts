@@ -11,7 +11,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
-  const session = { info: { name: 'builder', role: 'worker', state: 'busy' }, pty: {} };
+  const session = { info: { name: 'builder', role: 'worker', state: 'busy' }, pty: {}, lastHumanInputAt: 0 };
   const keeper: KeeperPort = { prepare: over.prepare ?? (async () => undefined), switchTo: (r) => { switched.push(r); }, up: () => undefined };
   const host: UpdateHost = {
     keeper: over.keeper === false ? null : keeper,
@@ -27,7 +27,6 @@ test('an update waits for the turn to end, then switches', async () => {
   const n = node();
   assert.deepEqual(n.u.request(R, 5000), { started: true });
   assert.deepEqual(n.u.request(R, 5000), { started: true }, 'asking again for the same release is the same update');
-  assert.throws(() => n.u.request('d'.repeat(40)), /already under way/);
   await sleep(700);
   assert.deepEqual(n.switched, [], 'mid-turn: no switch');
   assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining']);
@@ -54,4 +53,30 @@ test('a node that cannot build, or whose sessions stay busy, says so and stays a
 
   assert.deepEqual(node().u.request('old'), { started: false, reason: 'already on this release' });
   assert.throws(() => node({ keeper: false }).u.request(R), /does not run under fleet-keeper/);
+});
+
+test('an idle session someone is typing in holds the update until the typing stops', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.session.lastHumanInputAt = Date.now();
+  n.u.request(R, 5000, 600);
+  await sleep(300);
+  assert.deepEqual(n.switched, [], 'typed in 300 ms ago');
+  assert.deepEqual(n.events.find(([k]) => k === 'node.update.draining')?.[1].waitingFor, ['builder (being typed in)']);
+  await sleep(700);
+  assert.deepEqual(n.switched, [R], 'quiet for the window: the update goes');
+});
+
+test('a newer release replaces one still waiting; once restarting, the node is committed to it', async () => {
+  const n = node();
+  const D = 'd'.repeat(40);
+  n.u.request(R, 5000);
+  await sleep(400);
+  assert.deepEqual(n.u.request(D, 5000), { started: true });
+  await sleep(400);
+  assert.deepEqual(n.events.find(([k, d]) => k === 'node.update.failed' && d.release === R)?.[1], { release: R, stage: 'superseded', reason: `replaced by ${D.slice(0, 12)}` });
+  n.session.info.state = 'idle';
+  await sleep(700);
+  assert.deepEqual(n.switched, [D], 'only the newer one');
+  assert.throws(() => n.u.request(R), /already restarting into/);
 });

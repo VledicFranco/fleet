@@ -19,6 +19,13 @@ export interface StoreState extends FleetState {
 const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], connected: false, loaded: false };
 const MAX_EVENTS = 500;
 
+/** When to reconnect after a close with `code`, and the backoff after that: 100 ms when a new release of the hub took
+ * over (1012), without growing the backoff; else the backoff, doubled up to 10 s. */
+export function reconnectDelay(code: number, backoff: number): { delay: number; backoff: number } {
+  if (code === 1012) return { delay: 100, backoff };
+  return { delay: backoff, backoff: Math.min(backoff * 2, 10_000) };
+}
+
 function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
   const k = key(item);
   const i = list.findIndex((x) => key(x) === k);
@@ -126,9 +133,9 @@ class WsManager {
         .then((r) => { if (r.status === 401) this.lostAuth?.(); })
         .catch(() => undefined);
       // 1012: the hub was replaced by a new release, which is already waiting on the same address.
-      if (ev.code === 1012) { this.timer = setTimeout(() => this.connect(), 100); return; }
-      this.timer = setTimeout(() => this.connect(), this.backoff);
-      this.backoff = Math.min(this.backoff * 2, 10000);
+      const next = reconnectDelay(ev.code, this.backoff);
+      this.timer = setTimeout(() => this.connect(), next.delay);
+      this.backoff = next.backoff;
     };
   }
 

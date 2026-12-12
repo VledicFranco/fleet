@@ -1,11 +1,10 @@
 // The keeper's decisions, as pure functions (ADR-006): which refs it accepts, what it tries to run at start, how long
 // it waits before restarting a process that died, when a release that keeps dying goes back and to what, whether a new
-// hub passed its canary, which release directories it may delete, and what environment a release's build gets.
+// hub passed its canary, which release directories it may delete, and what environment a build and a release get.
+import os from 'node:os';
 
-/** A ref the keeper hands to git: a branch, tag, sha or `HEAD~n`-style name, never an option or a range. */
-export function validRef(ref: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$/.test(ref) && !ref.includes('..');
-}
+/** Which refs reach git: the channel's own rule, so the hub refuses the same ones before asking (protocol keeper.ts). */
+export { validRef } from '@fleet/protocol';
 
 /** What to run at start, in order: the committed release, the one before it, then the source checkout (null). */
 export function startChain(current: string | null, previous: string | null): Array<string | null> {
@@ -50,6 +49,24 @@ export function buildEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   for (const [k, v] of Object.entries(env)) if (v !== undefined && BUILD_VARS.test(k) && (k === 'SSH_AUTH_SOCK' || !SECRET_NAME.test(k))) out[k] = v;
   out.GIT_TERMINAL_PROMPT = '0';
   out.GIT_SSH_COMMAND = out.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes';
+  // History is what the commits say: no replace refs and no grafts, which anything in the repository could add.
+  out.GIT_NO_REPLACE_OBJECTS = '1';
+  out.GIT_GRAFT_FILE = os.devNull;
+  return out;
+}
+
+/** Never passed to the hub or node a release runs (P-3): their own children are Claude Code. */
+const CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'];
+
+/**
+ * The environment of the hub or node a keeper runs: its own (they need their FLEET_* settings, and the hub its Gemini
+ * key) without Claude's credentials, and the keeper channel's two variables.
+ */
+export function childEnv(env: NodeJS.ProcessEnv, release: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !CLAUDE_CREDENTIALS.includes(k)) out[k] = v;
+  out.FLEET_KEEPER = '1';
+  out.FLEET_RELEASE = release ?? '';
   return out;
 }
 

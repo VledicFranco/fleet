@@ -7,6 +7,11 @@ import { Actor } from './model.ts';
 /** A release id: the full sha of the commit it was built from. */
 export const RELEASE_ID = /^[0-9a-f]{40}$/;
 
+/** A ref the keeper hands to git: a branch, tag, sha or `HEAD~n`-style name, never an option, a range or `@{…}`. */
+export function validRef(ref: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$/.test(ref) && !ref.includes('..');
+}
+
 /** From the hub or node process to its keeper. */
 export const ToKeeper = z.discriminatedUnion('t', [
   /** Hub: initialised and serving on its private loopback `port`, where the keeper probes it before routing to it. */
@@ -16,7 +21,7 @@ export const ToKeeper = z.discriminatedUnion('t', [
   /** The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it right now. */
   z.object({ t: z.literal('health'), id: z.number(), ok: z.boolean(), detail: z.string(), nodes: z.array(z.string()).optional() }),
   /** Hub: the owner or the supervisor asks for a release of `ref` (a branch, tag or sha of the keeper's repository). */
-  z.object({ t: z.literal('release'), id: z.number(), ref: z.string().min(1).max(200), actor: Actor }),
+  z.object({ t: z.literal('release'), id: z.number(), ref: z.string().refine(validRef), actor: Actor }),
   /** Node: build `release` on this computer; the keeper answers `prepared`. */
   z.object({ t: z.literal('prepare'), id: z.number(), release: z.string().regex(RELEASE_ID) }),
   /** Node: its sessions are saved and it is stopping now; start `release` once it has exited. */

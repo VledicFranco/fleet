@@ -30,8 +30,9 @@ tool error, not a stuck supervisor.
 ## Domain
 How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
-tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006); the hub's keeper
-refuses the supervisor any commit not on it (403).
+tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
+unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
+current tip (403).
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),

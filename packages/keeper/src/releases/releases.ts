@@ -51,18 +51,12 @@ export class Releases {
   }
 
   /**
-   * `release` is the tip of `branch` or one of its ancestors. A remote branch (`origin/main`) is read from the remote
-   * itself, never from the local ref, which anything in the repository can move; unreachable, the answer is no. A
-   * local branch (a repository with no remote) is only as trustworthy as the ref.
+   * The commit at the tip of `branch`, present here; null if it cannot be known. A remote branch (`origin/main`) is
+   * read from the remote itself, never from the local ref, which anything in the repository can move; unreachable, the
+   * answer is null. A local branch (a repository with no remote) is only as trustworthy as the ref.
    */
-  async contains(branch: string, release: string): Promise<boolean> {
-    if (!validRef(branch) || !RELEASE_ID.test(release)) return false;
-    const tip = await this.tip(branch);
-    return tip !== null && (await git(this.cfg.repo, ['merge-base', '--is-ancestor', release, tip])).code === 0;
-  }
-
-  /** The commit at the tip of `branch` (see contains), present here; null if it cannot be known. */
-  private async tip(branch: string): Promise<string | null> {
+  async tip(branch: string): Promise<string | null> {
+    if (!validRef(branch)) return null;
     const remotes = (await git(this.cfg.repo, ['remote'])).out.split('\n').map((r) => r.trim()).filter(Boolean);
     const slash = branch.indexOf('/');
     const remote = slash > 0 ? branch.slice(0, slash) : '';
@@ -70,8 +64,11 @@ export class Releases {
       const r = await git(this.cfg.repo, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`]);
       return r.code === 0 ? r.out.trim() : null;
     }
-    const r = await git(this.cfg.repo, ['ls-remote', '--exit-code', remote, `refs/heads/${branch.slice(slash + 1)}`], FETCH_MS);
-    const sha = r.code === 0 ? r.out.split(/\s/)[0] ?? '' : '';
+    // ls-remote matches the end of a ref name (refs/heads/x/refs/heads/main matches refs/heads/main): keep the exact one.
+    const want = `refs/heads/${branch.slice(slash + 1)}`;
+    const r = await git(this.cfg.repo, ['ls-remote', '--exit-code', remote, want], FETCH_MS);
+    const line = r.code === 0 ? r.out.split('\n').map((l) => l.split('\t')).find(([, name]) => name?.trim() === want) : undefined;
+    const sha = line?.[0]?.trim() ?? '';
     if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }
     if (!(await this.has(sha))) await this.fetch();
     return (await this.has(sha)) ? sha : null;
@@ -92,20 +89,20 @@ export class Releases {
     return p;
   }
 
-  /** Deletes releases nobody uses past the newest three, and builds abandoned over an hour ago. */
-  gc(inUse: Set<string>): void {
+  /** Deletes releases nobody uses past the newest three, and builds abandoned over an hour ago (off the event loop). */
+  async gc(inUse: Set<string>): Promise<void> {
     const dirs: Array<{ name: string; mtimeMs: number }> = [];
     for (const name of fs.readdirSync(this.cfg.dir)) {
       const full = path.join(this.cfg.dir, name);
       try {
         const st = fs.statSync(full);
-        if (name.startsWith('.tmp-') && Date.now() - st.mtimeMs > 3600_000) fs.rmSync(full, { recursive: true, force: true });
+        if (name.startsWith('.tmp-') && Date.now() - st.mtimeMs > 3600_000) await fs.promises.rm(full, { recursive: true, force: true });
         else if (RELEASE_ID.test(name) && this.ready(name)) dirs.push({ name, mtimeMs: st.mtimeMs });
       } catch { /* gone meanwhile */ }
     }
     for (const name of releasesToDelete(dirs, inUse)) {
       this.cfg.log(`deleting release ${label(name)} (unused)`);
-      fs.rmSync(path.join(this.cfg.dir, name), { recursive: true, force: true });
+      await fs.promises.rm(path.join(this.cfg.dir, name), { recursive: true, force: true });
     }
   }
 
@@ -129,7 +126,7 @@ export class Releases {
       await extract(this.cfg.repo, release, tmp, `${tmp}.tar`);
       const lock = lockHash(tmp);
       const from = this.depsFrom(lock);
-      if (from) cloneTree(path.join(from, 'node_modules'), path.join(tmp, 'node_modules'));
+      if (from) await cloneTree(path.join(from, 'node_modules'), path.join(tmp, 'node_modules'));
       else await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], tmp, NPM_CI_MS);
       const webBuild = path.join(tmp, 'packages', 'web', 'build.mjs');
       if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS);
@@ -146,7 +143,7 @@ export class Releases {
       this.cfg.log(`release ${label(release)} built in ${((Date.now() - t0) / 1000).toFixed(1)}s (dependencies ${from ? 'cloned' : 'installed'})`);
       return done;
     } catch (e) {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      await fs.promises.rm(tmp, { recursive: true, force: true });
       throw e;
     } finally {
       fs.rmSync(`${tmp}.tar`, { force: true });
@@ -172,8 +169,8 @@ function lockHash(dir: string): string {
 }
 
 /** Copies a tree, symlinks as they are (workspace links stay relative), cloning file data where the filesystem can. */
-function cloneTree(from: string, to: string): void {
-  fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+function cloneTree(from: string, to: string): Promise<void> {
+  return fs.promises.cp(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
 }
 
 /** The commit's files into `dest`: `git archive` to a file, then `tar -x`. */

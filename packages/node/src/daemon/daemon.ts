@@ -236,12 +236,15 @@ export class Daemon implements RpcTarget {
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
 
-  update(release: string, drainMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs); }
+  update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs, humanActiveMs); }
 
-  /** The keeper's canary question (ADR-006): linked to the hub, and every session this start resumed still running. */
+  /**
+   * The keeper's canary question (ADR-006): linked to the hub, and every session this start resumed still running, or
+   * stopped on purpose (killed, or it exited cleanly by itself, as after /exit). A start that failed counts as down.
+   */
   health(): { ok: boolean; detail: string } {
     if (!this.link?.connected) return { ok: false, detail: 'not linked to the hub' };
-    const down = [...this.resumed].map((id) => this.sessions.get(id)).filter((s): s is ManagedSession => s !== undefined && !s.pty && !s.killRequested);
+    const down = [...this.resumed].map((id) => this.sessions.get(id)).filter((s): s is ManagedSession => s !== undefined && !s.pty && !s.killRequested && s.info.exitCode !== 0);
     if (down.length) return { ok: false, detail: `${down.length} of ${this.resumed.size} resumed session(s) not running: ${down.map((s) => s.info.name).join(', ')}` };
     return { ok: true, detail: `${this.resumed.size} session(s) resumed and running` };
   }

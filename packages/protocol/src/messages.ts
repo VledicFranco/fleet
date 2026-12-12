@@ -70,7 +70,8 @@ export const RpcMethods = {
   'account.remove': z.object({ accountId: z.string() }),
   'workdirs.list': z.object({ query: z.string().optional() }),
   /** ADR-006: restart into <release> once every session is quiet (at most drainMs), with a canary and rollback by the keeper. */
-  'node.update': z.object({ release: z.string().regex(/^[0-9a-f]{40}$/), drainMs: z.number().int().positive().optional() }),
+  /** ADR-006: restart into `release` once no session is mid-turn and none was typed in for `humanActiveMs`. */
+  'node.update': z.object({ release: z.string().regex(/^[0-9a-f]{40}$/), drainMs: z.number().int().positive().optional(), humanActiveMs: z.number().int().nonnegative().optional() }),
 } as const;
 export type RpcMethod = keyof typeof RpcMethods;
 export type RpcParams<M extends RpcMethod> = z.infer<(typeof RpcMethods)[M]>;

@@ -114,3 +114,31 @@ test('while a rollout moves a node, that node is restarting into the release, no
   assert.equal(d.updating('n1'), null);
   assert.ok(events.some((e) => e.kind === 'release.rollout.done'));
 });
+
+test('a hub replaced mid-rollout stops it without a word, and starts it again if it gets the port back', async () => {
+  const { d, events } = desk();
+  d.committed('f'.repeat(40), null);
+  await sleep(10);
+  assert.equal(d.info().rollout?.state, 'running');
+  const before = events.length;
+  d.standby();
+  await sleep(10);
+  assert.equal(d.info().rollout?.state, 'failed');
+  assert.deepEqual(events.slice(before), [], 'no rollout.failed in the shared timeline: the new hub runs its own');
+  assert.equal(d.updating('n1'), null);
+  d.resume();
+  await sleep(10);
+  assert.equal(d.info().rollout?.state, 'running', 'rolled back to: the rollout starts again');
+  assert.equal(d.updating('n1'), 'f'.repeat(40));
+  d.standby();
+});
+
+test('the owner may release while computers are moving; the supervisor waits', async () => {
+  const { d } = desk();
+  d.allowSupervisor(true);
+  d.committed('f'.repeat(40), null);
+  await sleep(10);
+  await assert.rejects(d.request('origin/main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409);
+  assert.equal((await d.request('origin/main', 'human')).release, 'f'.repeat(40));
+  d.standby();
+});

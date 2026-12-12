@@ -253,8 +253,9 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
       <div className="row between">
         <span>Fleet runs <b className="mono" data-testid="hub-release">{short(hub.release)}</b>{hub.releasing && <> · releasing…</>}</span>
         {moving !== null && <span data-testid="rollout-progress">updating computers {moving}/{r!.nodes.filter((n) => n.state !== 'skipped').length}</span>}
-        {hub.keeper && moving === null && (
-          <button className="btn btn-small" disabled={hub.releasing} onClick={release} data-testid="release-go" title={`Build ${hub.branch} and switch to it with a canary`}>Release {hub.branch}</button>
+        {hub.keeper && (
+          <button className="btn btn-small" disabled={hub.releasing} onClick={release} data-testid="release-go"
+            title={moving === null ? `Build ${hub.branch} and switch to it with a canary` : `Release ${hub.branch} now: computers still moving go to it instead`}>Release {hub.branch}</button>
         )}
       </div>
       {failed && <div className="row gap" data-testid="rollout-failed"><span className="badge badge-warn">stayed back</span> {failed.name}: {failed.detail}</div>}

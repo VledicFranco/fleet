@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterCrashLoop, buildEnv, crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
+import { afterCrashLoop, buildEnv, childEnv, crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
 
 test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
   for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
@@ -52,7 +52,13 @@ test('a build sees what git and npm need, and no credential (P-3)', () => {
     ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', GEMINI_API_KEY: 'x', FLEET_NODE_TOKEN: 'x', FLEET_API_TOKEN: 'x',
     FLEET_OWNER_TOKEN: 'x', FLEET_HUB_PASSWORD: 'x', GITHUB_TOKEN: 'x', npm_config__authToken: 'x', NODE_OPTIONS: '--require=evil',
   });
-  assert.deepEqual(Object.keys(env).sort(), ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT', 'HOME', 'HTTPS_PROXY', 'LANG', 'PATH', 'SSH_AUTH_SOCK', 'npm_config_cache']);
+  assert.deepEqual(Object.keys(env).sort(), ['GIT_GRAFT_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT', 'HOME', 'HTTPS_PROXY', 'LANG', 'PATH', 'SSH_AUTH_SOCK', 'npm_config_cache']);
   assert.equal(env.GIT_TERMINAL_PROMPT, '0');
   assert.equal(buildEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND, 'ssh -i k');
+});
+
+test('the hub or node a keeper runs keeps its settings, never Claude\'s credentials (P-3), and knows its release', () => {
+  const env = childEnv({ FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x' }, 'a'.repeat(40));
+  assert.deepEqual(env, { FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', FLEET_KEEPER: '1', FLEET_RELEASE: 'a'.repeat(40) });
+  assert.equal(childEnv({}, null).FLEET_RELEASE, '', 'the checkout');
 });

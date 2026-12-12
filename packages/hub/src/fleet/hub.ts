@@ -68,7 +68,7 @@ export class Hub {
       setSetting: (k, v) => this.db.setSetting(k, v),
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
-      update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release }),
+      update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, humanActiveMs: cfg.humanActiveMs }),
       event: (e) => this.event(e),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
       onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
@@ -127,6 +127,7 @@ export class Hub {
    */
   standby(): void {
     this.standingBy = true;
+    this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
     this.bus.emit('standby');
@@ -136,6 +137,7 @@ export class Hub {
   activate(): void {
     this.standingBy = false;
     this.activatedAt = Date.now();
+    this.releases.resume();
     this.links.expectReconnects(RECONNECT_GRACE_MS);
   }
 

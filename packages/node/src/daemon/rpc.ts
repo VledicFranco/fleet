@@ -15,7 +15,7 @@ export interface RpcTarget {
   probeAccount(id: string): Promise<AccountInfo>;
   removeAccount(id: string): Promise<{ ok: true }>;
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
-  update(release: string, drainMs?: number): { started: boolean; reason?: string };
+  update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
 }
 
 export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown): Promise<unknown> {
@@ -49,7 +49,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.probe': return d.probeAccount(p.accountId);
     case 'account.remove': return d.removeAccount(p.accountId);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
-    case 'node.update': return d.update(String(p.release), typeof p.drainMs === 'number' ? p.drainMs : undefined);
+    case 'node.update': return d.update(String(p.release), typeof p.drainMs === 'number' ? p.drainMs : undefined, typeof p.humanActiveMs === 'number' ? p.humanActiveMs : undefined);
   }
   throw new Error(`unhandled ${method}`);
 }

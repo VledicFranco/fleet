@@ -12,7 +12,8 @@ paths:
 - Decisions are pure functions with unit tests: the hub's `rules/`, the node's `session/signals.ts` and
   `accounts/rules.ts`, the keeper's `rules.ts`. Wire them in; do not grow them inside a class.
 - fleet-keeper (ADR-006): code from a commit (`npm ci`, its build) runs only with `buildEnv`'s allowlist, in its own
-  process group, and ends with the keeper. Its state machines are tested against stand-in processes (`run/run.test.ts`).
+  process group, and ends with the keeper; the hub and nodes it runs get `childEnv` (no Claude credential). Its state
+  machines are tested against stand-in processes (`run/run.test.ts`).
 - Process hygiene (RFC O-7): a stopped session takes everything it started; one daemon per data dir (`store/lock.ts`);
   `procs.json` remembers what each claude started. The hygiene suite (`packages/e2e/tests/hygiene.spec.ts`) proves it.
 - New env var or route: its line in `docs/spec.md` in the same commit. Never `~/.fleet` in a test: the harness makes

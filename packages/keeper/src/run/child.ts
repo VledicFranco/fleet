@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type net from 'node:net';
 import { ToKeeper, type FromKeeper } from '@fleet/protocol';
-import { label, type HubHealth } from '../rules.ts';
+import { childEnv, label, type HubHealth } from '../rules.ts';
 
 export type Role = 'hub' | 'node';
 export interface ChildExit { code: number | null; signal: NodeJS.Signals | null }
@@ -29,7 +29,7 @@ export class Child {
     const bin = path.join(root, 'packages', role, 'bin', `fleet-${role}.mjs`);
     this.proc = spawn(process.execPath, [bin], {
       cwd: process.cwd(),
-      env: { ...env, FLEET_KEEPER: '1', FLEET_RELEASE: release ?? '' },
+      env: childEnv(env, release),
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       detached: process.platform !== 'win32',
     });
