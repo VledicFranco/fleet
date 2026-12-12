@@ -11,6 +11,9 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
 - The built bundle (`npm run build:web` → `dist/index.html`, `dist/app.js`, `dist/app.css` with each view's own
   stylesheet appended, and `dist/lysica/`: her art from `assets/lysica/`, built by `scripts/lysica/`), entered at
   `src/main.tsx`. It talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
+- The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
+  `assets/icons/`: Lysica's portrait, `assets/lysica/profile.webp`, resized to 192, 512 and 180 px) and `dist/sw.js`
+  (from `src/sw.js`, stamped with a hash of `app.js` so each build installs a fresh worker), registered by `main.tsx`.
 
 ## Boundary
 Runs in the browser with the owner's cookie and nothing else: no token, no node, no PTY. Everything it shows comes from
@@ -36,7 +39,7 @@ dashboard reuses the New session choices and the account naming rule through tho
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`). The views are verified in a real browser by the e2e suite
+`lysica/lysica.test.ts`) and the install surface against Chrome's criteria (`pwa.test.ts`). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

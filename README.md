@@ -43,6 +43,16 @@ FLEET_NODE_NAME=laptop FLEET_ROOTS=~/code npm run node
 
 Open the hub URL and sign in with the password. The page leads with whatever needs you; forms are dialogs.
 
+**On a phone, as an app.** Browsers install a web app only from HTTPS. With Tailscale, keep the hub on 127.0.0.1 and
+let Tailscale add HTTPS for your tailnet only (no port on the internet):
+
+```bash
+tailscale serve --bg --https=7443 http://127.0.0.1:7300   # then open https://<computer>.<tailnet>.ts.net:7443
+```
+
+In Chrome on Android, open that URL and choose **Install app** (or **Add to Home screen**) from the ⋮ menu: Fleet
+opens full screen with Lysica as its icon.
+
 1. **Accounts.** On first run the page offers one button: **Use the Claude login on <computer>** (your
    existing `~/.claude` login, ready in seconds). **Add account** also offers **Log in another
    subscription**: it opens the real Claude Code login in a browser terminal; open the link on any device

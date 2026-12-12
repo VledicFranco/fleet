@@ -14,6 +14,12 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 | `fake-claude` | `packages/fake-claude/bin/fake-claude.mjs` | Scripted Claude Code TUI test double; the node uses it when `FLEET_CLAUDE_BIN` points at it |
 | fleet MCP | `packages/mcp/src/main.ts` | stdio MCP server that the supervisor's Claude Code session loads; calls the hub REST API with a bearer token |
 
+**The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
+(`application/manifest+json`: standalone, Lysica's portrait as 192 and 512 px icons, maskable too) and `/sw.js`, the
+service worker (scope `/`; network first, the app shell from its cache only when the hub cannot be reached; it never
+answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. Browsers offer to
+install it only on a secure origin: HTTPS (for example `tailscale serve`, see the README) or `localhost`.
+
 ### Configuration (environment variables)
 
 - **Hub**

@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError } from '../errors.ts';
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+/** The page, the service worker and the manifest decide which build runs: never served from a stale HTTP cache. */
+const ALWAYS_FRESH = new Set(['index.html', 'sw.js', 'manifest.webmanifest']);
 
 export const MAX_BODY = 1 << 20;
 export const MAX_MEDIA_BODY = 24 << 20;
@@ -28,7 +30,8 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
   let file = path.join(dir, safe);
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, 'index.html');
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': file.endsWith('index.html') ? 'no-store' : 'max-age=300' });
+  const fresh = path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file));
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300' });
   // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }

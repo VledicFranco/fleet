@@ -25,6 +25,21 @@ test('owner login: wrong password rejected, right password opens the fleet with 
   await page.screenshot({ path: test.info().outputPath('fleet-two-nodes.png'), fullPage: true });
 });
 
+test('installable: the page links a manifest with its icons, and its service worker takes the whole app', async ({ page }) => {
+  await page.goto(fleet.url);
+  const manifest = await page.evaluate(async () => {
+    const r = await fetch(document.querySelector('link[rel=manifest]')!.getAttribute('href')!);
+    const body = await r.json();
+    const icons = await Promise.all(body.icons.map(async (i: { src: string }) => (await fetch(i.src)).status));
+    return { type: r.headers.get('content-type'), display: body.display, icons };
+  });
+  expect(manifest).toEqual({ type: 'application/manifest+json', display: 'standalone', icons: [200, 200, 200] });
+  const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+  expect(scope).toBe(new URL('/', fleet.url).href);
+  await login(page, fleet);
+  await expect(page.getByTestId('node-card-alpha')).toBeVisible();
+});
+
 test('API and browser WebSocket require auth; cross-origin WebSocket is refused', async () => {
   expect((await fetch(`${fleet.url}/api/fleet`)).status).toBe(401);
   const status = (headers: Record<string, string>) => new Promise<number>((resolve) => {

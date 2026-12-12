@@ -1,7 +1,9 @@
 // Bundles the Fleet web UI into dist/ (app.js + app.css + index.html), with each view's own stylesheet appended to
-// app.css and Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/. Run:
+// app.css, Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/, and what makes it installable:
+// the manifest, its icons and the service worker stamped with this build. Run:
 // npm --workspace @fleet/web run build
 import * as esbuild from 'esbuild';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -28,6 +30,11 @@ const result = await esbuild.build({
 });
 
 fs.copyFileSync(path.join(here, 'src', 'index.html'), path.join(dist, 'index.html'));
+fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
+fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true });
+// A new bundle changes the worker's bytes, so browsers install the new worker and refresh its cached shell.
+const build = crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, 'app.js'))).digest('hex').slice(0, 12);
+fs.writeFileSync(path.join(dist, 'sw.js'), fs.readFileSync(path.join(here, 'src', 'sw.js'), 'utf8').replace('__FLEET_BUILD__', build));
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
 const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
