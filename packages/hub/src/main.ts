@@ -3,10 +3,12 @@
 import os from 'node:os';
 import path from 'node:path';
 import { webDistDir } from '@fleet/web';
+import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub } from './fleet/index.ts';
 import { createServer } from './api/index.ts';
+import { MediaStore } from './lysica/index.ts';
 
 const env = process.env;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
@@ -21,7 +23,10 @@ const hub = new Hub(db, {
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
 });
-const server = createServer(hub, new Auth(secrets), webDistDir);
+// Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
+const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
+const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE };
+const server = createServer(hub, new Auth(secrets), webDistDir, lysica);
 
 let stopping = false;
 const stop = (why: string, code: number) => {
@@ -44,6 +49,7 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 server.listen(port, host, () => {
   console.log(`[fleet-hub] listening on http://${host}:${port} · data=${dataDir}`);
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
+  if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 });
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(sig, 0));

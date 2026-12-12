@@ -18,6 +18,10 @@ const OWNER_ONLY = [
   'POST /api/supervisor',
   'POST /api/suggestions/:id/accept',
   'POST /api/suggestions/:id/dismiss',
+  'POST /api/lysica',
+  'POST /api/lysica/drive',
+  'POST /api/lysica/speech',
+  'POST /api/lysica/transcribe',
 ].sort();
 
 function stubHub(session: Partial<SessionInfo>) {
@@ -27,6 +31,7 @@ function stubHub(session: Partial<SessionInfo>) {
   const hub = {
     sessions: new Map([[s.id, s]]),
     humanIsActive: () => false,
+    db: { setting: () => null },
     audit: (_a: Actor, action: string) => { audits.push(action); },
     rpc: async (_n: string, method: string) => { rpcs.push(method); return { ok: true }; },
   } as unknown as Hub;

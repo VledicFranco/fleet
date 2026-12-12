@@ -14,6 +14,7 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@fleet/gemini": "*",
     "@fleet/protocol": "*",
     "@fleet/web": "*",
     "ws": "^8.18.0"

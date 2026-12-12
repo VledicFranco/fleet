@@ -1,0 +1,131 @@
+// Lysica's pure rules in the browser: the conversation from hook events, safe markdown (pictures only from her studio
+// or her art), what she says aloud and in what pieces, her mood and her stickers (code picks them, never the model).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
+import { herSession, strandedLysica } from './her.ts';
+import { stillOf } from './still.ts';
+import type { LysicaManifest } from '../data/index.ts';
+import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
+
+const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
+
+test('long messages: a prompt the node cut still matches what was sent; a cut reply says so', () => {
+  const long = 'x'.repeat(PROMPT_CAP + 500);
+  assert.equal(sameMessage(long, long.slice(0, PROMPT_CAP)), true, 'the node keeps only the first 2000 characters');
+  assert.equal(sameMessage(' hi ', 'hi'), true);
+  assert.equal(sameMessage('hi there', 'hi'), false, 'a short record must match whole');
+  assert.equal(sameMessage(long, ''), false);
+  const [reply] = threadFrom([ev(1, 'hook.Stop', { lastMessage: 'y'.repeat(REPLY_CAP) })]);
+  assert.equal(reply.kind === 'her' && reply.cut, true);
+  const [short] = threadFrom([ev(2, 'hook.Stop', { lastMessage: 'done' })]);
+  assert.equal(short.kind === 'her' && short.cut, undefined);
+});
+
+test('which session is Lysica: the newest live one on an online computer; one on an offline computer is stranded', () => {
+  const sess = (id: string, nodeId: string, at: string, extra: Partial<SessionInfo> = {}) =>
+    ({ id, nodeId, role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: at, ...extra }) as SessionInfo;
+  const nodes = [{ id: 'up', name: 'desk', online: true }, { id: 'down', name: 'laptop', online: false }] as NodeInfo[];
+  const old = sess('a', 'up', '2026-12-01');
+  const away = sess('b', 'down', '2026-12-02');
+  assert.equal(herSession([old, away], nodes)?.id, 'a', 'the newer one is on an offline computer');
+  assert.deepEqual(strandedLysica([old, away], nodes), { session: away, node: 'laptop' });
+  assert.equal(herSession([away], nodes), null);
+  assert.equal(herSession([sess('w', 'up', '2026-12-03', { role: 'worker' }), sess('x', 'up', '2026-12-04', { state: 'exited' })], nodes), null);
+  assert.equal(strandedLysica([old], nodes), null);
+});
+
+test('the thread: prompts, her acts and replies, in event order, once each', () => {
+  const events = [
+    ev(5, 'hook.Stop', { lastMessage: 'Two workers are on it.' }),
+    ev(1, 'hook.UserPromptSubmit', { prompt: 'fix the build' }),
+    ev(2, 'hook.PreToolUse', { tool: 'mcp__fleet__fleet_spawn', input: 'build-fix' }),
+    ev(3, 'session.state', { from: 'idle', to: 'busy' }),
+    ev(4, 'hook.PermissionRequest', { tool: 'Bash', input: 'rm -rf dist' }),
+    ev(2, 'hook.PreToolUse', { tool: 'mcp__fleet__fleet_spawn', input: 'build-fix' }),
+    ev(6, 'hook.StopFailure', { error: 'rate_limit' }),
+    ev(7, 'hook.UserPromptSubmit', { prompt: '   ' }),
+  ];
+  const t = threadFrom(events);
+  assert.deepEqual(t.map((i) => i.kind), ['you', 'act', 'ask', 'her', 'error']);
+  assert.deepEqual(t[1], { kind: 'act', id: 2, at: events[2].at, tool: 'fleet_spawn', label: 'Started a worker', icon: 'spawn', detail: 'build-fix' });
+  assert.equal(lastReplyId(t), 5);
+  assert.equal(bareTool('mcp__claude_ai_Docs__batch'), 'batch');
+  assert.equal(actOf('mcp__fleet__gemini_design_image').label, 'Painted a picture');
+  assert.equal(actOf('mcp__other__do_thing').label, 'do thing');
+});
+
+test('markdown: paragraphs, lists, code, links; pictures only from her studio or her art; stickers on their own line', () => {
+  const b = blocks('Hi **there**, see [docs](https://x.dev/a).\n\n- one `a`\n- two\n\n```ts\nconst x = 1;\n```\n![moon](/api/lysica/media/0123456789abcdef)\n![evil](https://evil.example/p.png)\n[sticker: Hello]');
+  assert.deepEqual(b.map((x) => x.t), ['p', 'ul', 'code', 'img', 'p', 'sticker']);
+  assert.deepEqual(b[0], { t: 'p', inl: [{ t: 'text', v: 'Hi ' }, { t: 'b', v: 'there' }, { t: 'text', v: ', see ' }, { t: 'link', v: 'docs', href: 'https://x.dev/a' }, { t: 'text', v: '.' }] });
+  assert.deepEqual(b[4], { t: 'p', inl: [{ t: 'text', v: 'evil' }] }, 'a foreign picture becomes its alt text');
+  assert.deepEqual(b[5], { t: 'sticker', id: 'hello' });
+  assert.equal(safeImage('/lysica/stickers/hello.webp'), true);
+  assert.equal(safeImage('/lysica/../api/secret.png'), false);
+  assert.equal(safeImage('javascript:alert(1)'), false);
+  assert.deepEqual(blocks('[link](javascript:alert(1))'), [{ t: 'p', inl: [{ t: 'text', v: '[link](javascript:alert(1))' }] }]);
+});
+
+test('her voice: words only, in short pieces, the first one shortest', () => {
+  assert.equal(speechText('**Done!** Two workers: `build-fix` and _docs_.\n```sh\nnpm test\n```\n![x](/api/lysica/media/0123456789abcdef)\nSee https://x.dev and [the PR](https://x.dev/1).'),
+    'Done! Two workers: build-fix and docs. I put the code on screen. See a link and the PR.');
+  assert.equal(speechText('- one\n- two\n# Head\n[sticker: hello]'), 'one two Head');
+  const chunks = speechChunks('First sentence here. ' + 'Another sentence that goes on for a while. '.repeat(12));
+  assert.ok(chunks[0].length <= 160 * 1.6 && chunks[0].startsWith('First'));
+  assert.ok(chunks.every((c) => c.length <= 320 * 1.6 && c.length > 0));
+  assert.equal(chunks.join(' ').replace(/\s+/g, ' '), ('First sentence here. ' + 'Another sentence that goes on for a while. '.repeat(12)).trim());
+  assert.deepEqual(speechChunks(''), []);
+});
+
+test('her mood: listening, commanding, thinking, the reply\'s mood for a while, then idle, a witch at night, sleepy when alone', () => {
+  const base: MoodInput = { state: 'idle', recording: false, speaking: false, commanding: false, lastReply: null, lastReplyAt: null, lastInteractionAt: 1000, now: 2000, hour: 14 };
+  assert.equal(moodFor({ ...base, recording: true, state: 'busy' }), 'listening');
+  assert.equal(moodFor({ ...base, state: 'busy' }), 'thinking');
+  assert.equal(moodFor({ ...base, state: 'busy', commanding: true }), 'determined');
+  assert.equal(moodFor({ ...base, state: 'awaiting-permission' }), 'surprised');
+  assert.equal(moodFor({ ...base, state: null }), 'sleepy');
+  assert.equal(moodFor({ ...base, lastReply: 'All green, shipped! ✅', lastReplyAt: 1500 }), 'celebrate');
+  assert.equal(moodFor({ ...base, lastReply: 'All green, shipped!', lastReplyAt: 2000 - HOLD_MS - 1 }), 'idle');
+  assert.equal(moodFor({ ...base, speaking: true, lastReply: 'Sorry, the build failed.', lastReplyAt: 0 }), 'sorry');
+  assert.equal(moodFor({ ...base, hour: 23 }), 'witch');
+  assert.equal(moodFor({ ...base, now: 1000 + SLEEP_AFTER_MS + 1 }), 'sleepy');
+  assert.equal(replyMood('Gracias a ti 💜'), 'love');
+  assert.equal(replyMood('On it: I started two workers.'), 'proud');
+  assert.equal(replyMood('Should I merge it?'), 'thinking');
+  assert.ok(isNight(5) && isNight(20) && !isNight(6) && !isNight(19));
+  assert.equal(pickMood('determined', { idle: 1, proud: 1 }), 'proud');
+  assert.equal(pickMood('love', { idle: 1 }), 'idle');
+  assert.equal(pickMood('love', {}), null);
+});
+
+test('stickers: code picks them from strong readings only, never twice in a row', () => {
+  const available = new Set(['hello', 'good-morning', 'victory', 'sorry', 'on-it', 'out-of-mana', 'switching', 'love', 'good-night']);
+  const c = { prompt: 'run the tests', reply: 'Okay.', sinceLast: 5, hour: 15, available };
+  assert.equal(stickerFor(c), null);
+  assert.equal(stickerFor({ ...c, prompt: 'hola Lysica' }), 'hello');
+  assert.equal(stickerFor({ ...c, prompt: 'good morning!', hour: 8 }), 'good-morning');
+  assert.equal(stickerFor({ ...c, reply: 'Done! All green ✅' }), 'victory');
+  assert.equal(stickerFor({ ...c, reply: 'Done! All green ✅', sinceLast: 1 }), null);
+  assert.equal(stickerFor({ ...c, reply: 'Your main account ran out, so…' }), 'out-of-mana');
+  assert.equal(stickerFor({ ...c, reply: 'On it: I started two workers.' }), 'on-it');
+  assert.equal(stickerFor({ ...c, reply: 'Sorry, the build failed.' }), 'sorry');
+  assert.equal(stickerFor({ ...c, prompt: 'thanks!', available: new Set(['thanks']) }), 'thanks');
+  assert.equal(stickerFor({ ...c, reply: 'Done! ✅', available: new Set() }), null, 'only stickers that exist');
+});
+
+test('reduced motion: every moving picture has a still twin; a still one needs none', () => {
+  const m = {
+    avatar: { size: 768, moods: { idle: { base: 'avatar/idle.webp' } }, animated: { idle: 'avatar/animated/idle.webp', talk: 'avatar/animated/talk.webp' } },
+    stickers: [{ id: 'hello', file: 'stickers/hello.webp', caption: 'Hi!', tags: [], witch: false }],
+    animated: [{ id: 'hello-animated', file: 'stickers/animated/hello.webp', caption: 'Hi!' }],
+    hero: 'hero.webp', profile: 'profile.webp', tray: 'stickers/tray.png',
+  } as unknown as LysicaManifest;
+  assert.equal(stillOf(m, 'stickers/animated/hello.webp'), 'stickers/hello.webp');
+  assert.equal(stillOf(m, 'avatar/animated/talk.webp'), 'avatar/idle.webp');
+  assert.equal(stillOf(m, 'avatar/animated/idle.webp'), 'avatar/idle.webp');
+  assert.equal(stillOf(m, 'stickers/animated/nobody.webp'), undefined); // no twin: the moving one stays
+  assert.equal(stillOf(m, 'stickers/hello.webp'), undefined);
+  assert.equal(stillOf(null, 'stickers/animated/hello.webp'), undefined);
+});

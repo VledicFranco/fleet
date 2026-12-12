@@ -1,0 +1,137 @@
+// Lysica's routes with a stub hub and a stub Gemini: waking her picks an online computer and the account with the most
+// headroom and is idempotent; the drive switch is the owner's and is audited; the studio saves and audits what it
+// paints; a Gemini refusal keeps its status; without a key the studio answers 503 and the rest still works.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Actor, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { GeminiError, type Gemini } from '@fleet/gemini';
+import type { Hub } from '../fleet/index.ts';
+import { HttpError } from '../errors.ts';
+import { Db } from '../store/index.ts';
+import { MediaStore } from '../lysica/index.ts';
+import { apiRouter } from './server.ts';
+import type { Ctx } from './router.ts';
+
+/** Real picture signatures: the store judges bytes, not the claimed type. */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('painted')]);
+const WEBP = Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1');
+
+function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[] } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-lysica-api-'));
+  const db = new Db(dir);
+  const audits: Array<{ kind: string; data: unknown }> = [];
+  const spawns: Array<Record<string, unknown>> = [];
+  const nodes = new Map<string, NodeInfo>([
+    ['off', { id: 'off', name: 'old', online: false, roots: ['/r0'] } as unknown as NodeInfo],
+    ['n1', { id: 'n1', name: 'desk', online: true, roots: ['/r1', '/r2'] } as unknown as NodeInfo],
+  ]);
+  const hub = {
+    db, nodes, sessions: new Map((opts.sessions ?? []).map((s) => [s.id, s])), cfg: { publicUrl: 'http://hub' },
+    pickAccount: (nodeId: string) => (nodeId === 'n1' ? { id: 'acc-best' } : null),
+    audit: (_a: Actor, kind: string, _r: unknown, data: unknown) => { audits.push({ kind, data }); },
+    rpc: async (_n: string, _m: string, p: Record<string, unknown>) => { spawns.push(p); return { id: 'lys', name: p.name, role: p.role, model: null } as unknown as SessionInfo; },
+  } as unknown as Hub;
+  const gemini = opts.gemini === null ? null : ({ image: async () => ({ mimeType: 'image/png', data: PNG }), ...opts.gemini } as Gemini);
+  const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda' });
+  const call = async (method: string, p: string, actor: Actor, body: Record<string, unknown> = {}) => {
+    const hit = router.match(method, p.split('?')[0]);
+    assert.ok(hit, `${method} ${p} exists`);
+    if (hit.route.humanOnly && actor !== 'human') throw new HttpError(403, 'only the owner can do this');
+    const res = { headersSent: false, writeHead() { this.headersSent = true; }, end() {} };
+    return hit.route.h({ actor, body, params: hit.raw.map(decodeURIComponent), url: new URL(`http://x${p}`), res, apiToken: 'api-tok' } as unknown as Ctx);
+  };
+  const done = () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
+  return { call, audits, spawns, db, done };
+}
+
+test('waking Lysica: an online computer, the account with the most headroom, her charter and the fleet MCP; idempotent', async () => {
+  const t = setup();
+  try {
+    await t.call('POST', '/api/lysica', 'human');
+    const p = t.spawns[0];
+    assert.equal(p.name, 'Lysica');
+    assert.equal(p.role, 'supervisor');
+    assert.equal(p.accountId, 'acc-best');
+    assert.equal(p.cwd, '/r1');
+    assert.equal(p.autoRotate, true, 'she follows the owner\'s accounts as they run out');
+    assert.match(String(p.appendSystemPrompt), /<identity>/);
+    assert.deepEqual(p.mcp, { hubUrl: 'http://hub', apiToken: 'api-tok' });
+    assert.ok(t.audits.some((a) => a.kind === 'lysica.start'));
+    await assert.rejects(t.call('POST', '/api/lysica', 'supervisor'), (e: unknown) => e instanceof HttpError && e.status === 403);
+  } finally { t.done(); }
+  const awake = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
+  try {
+    assert.equal(((await awake.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'l1');
+    assert.equal(awake.spawns.length, 0, 'a live Lysica is returned, not doubled');
+  } finally { awake.done(); }
+  const stranded = setup({ sessions: [{ id: 'l0', nodeId: 'off', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
+  try {
+    assert.equal(((await stranded.call('GET', '/api/lysica', 'human')) as { session: unknown }).session, null, 'her computer is offline');
+    assert.equal(((await stranded.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'lys', 'so a new Lysica wakes on an online one');
+  } finally { stranded.done(); }
+});
+
+test('the drive switch is the owner\'s, persists and is audited', async () => {
+  const t = setup();
+  try {
+    assert.equal(((await t.call('GET', '/api/lysica', 'human')) as { driveAll: boolean }).driveAll, false);
+    await assert.rejects(t.call('POST', '/api/lysica/drive', 'supervisor', { drive: true }), (e: unknown) => e instanceof HttpError && e.status === 403);
+    await t.call('POST', '/api/lysica/drive', 'human', { drive: true });
+    assert.equal(((await t.call('GET', '/api/lysica', 'supervisor')) as { driveAll: boolean }).driveAll, true);
+    assert.deepEqual(t.audits.at(-1), { kind: 'lysica.drive', data: { driveAll: true } });
+    await t.call('POST', '/api/lysica/drive', 'human', { drive: 'yes' });
+    assert.equal(t.db.setting('supervisor.driveAll'), 'false', 'only a literal true turns it on');
+  } finally { t.done(); }
+});
+
+test('the studio: a painting is saved, listed, served by id and audited; refs must exist; Gemini refusals keep their status', async () => {
+  const seen: unknown[] = [];
+  const t = setup({ gemini: {
+    image: async (req) => { seen.push(req); return { mimeType: 'image/png', data: PNG }; },
+    edit: async () => { throw new GeminiError(422, 'Gemini returned no image (SAFETY)'); },
+  } });
+  try {
+    const m = (await t.call('POST', '/api/lysica/images', 'supervisor', { prompt: 'a moonlit glade', aspectRatio: '16:9', size: '2K' })) as { id: string; markdown: string };
+    assert.match(m.markdown, /^!\[a moonlit glade\]\(\/api\/lysica\/media\/[a-f0-9]{16}\)$/);
+    assert.deepEqual((seen[0] as { aspectRatio: string }).aspectRatio, '16:9');
+    assert.ok(t.audits.some((a) => a.kind === 'lysica.image'));
+    const list = (await t.call('GET', '/api/lysica/media', 'human')) as { items: Array<{ id: string }> };
+    assert.deepEqual(list.items.map((x) => x.id), [m.id]);
+    assert.equal(await t.call('GET', `/api/lysica/media/${m.id}`, 'human'), null, 'bytes went out on the response');
+    await assert.rejects(t.call('GET', '/api/lysica/media/..%2Ffleet.db', 'human'), (e: unknown) => e instanceof HttpError && e.status === 404);
+    await assert.rejects(t.call('POST', '/api/lysica/images', 'human', { prompt: 'x', refs: ['0123456789abcdef'] }), (e: unknown) => e instanceof HttpError && e.status === 404);
+    await assert.rejects(t.call('POST', '/api/lysica/images', 'human', { prompt: 'x', aspectRatio: '7:3' }), (e: unknown) => e instanceof HttpError && e.status === 400);
+    await assert.rejects(t.call('POST', `/api/lysica/images/${m.id}/edit`, 'human', { change: 'add a cat' }), (e: unknown) => e instanceof HttpError && e.status === 422 && /SAFETY/.test(e.message));
+    await assert.rejects(t.call('POST', '/api/lysica/media', 'supervisor', { mimeType: 'text/html', data: 'PGI+' }), (e: unknown) => e instanceof HttpError && e.status === 415);
+    await assert.rejects(t.call('POST', '/api/lysica/media', 'supervisor', { mimeType: 'image/png', data: Buffer.from('NOT-AN-IMAGE secret').toString('base64') }),
+      (e: unknown) => e instanceof HttpError && e.status === 415, 'a claimed type is not enough: the bytes must be a picture');
+    const up = (await t.call('POST', '/api/lysica/media', 'supervisor', { mimeType: 'image/png', data: WEBP.toString('base64'), name: 'ref.webp' })) as { kind: string; mime: string };
+    assert.equal(up.kind, 'upload');
+    assert.equal(up.mime, 'image/webp', 'the bytes decide the type');
+    for (const limit of ['abc', '2.5', '-1', '9999']) assert.ok(Array.isArray(((await t.call('GET', `/api/lysica/media?limit=${limit}`, 'human')) as { items: unknown[] }).items), limit);
+  } finally { t.done(); }
+});
+
+test('without a Gemini key the studio and voice answer 503; status, waking and pictures still work', async () => {
+  const t = setup({ gemini: null });
+  try {
+    assert.equal(((await t.call('GET', '/api/lysica', 'human')) as { gemini: boolean }).gemini, false);
+    for (const [p, body] of [['/api/lysica/images', { prompt: 'x' }], ['/api/lysica/ask', { question: 'x' }], ['/api/lysica/speech', { text: 'hi' }]] as const) {
+      await assert.rejects(t.call('POST', p, 'human', body), (e: unknown) => e instanceof HttpError && e.status === 503 && /GEMINI_API_KEY/.test(e.message), p);
+    }
+    assert.deepEqual(await t.call('GET', '/api/lysica/media', 'human'), { items: [] });
+  } finally { t.done(); }
+});
+
+test('voice is the owner\'s: speech and transcription refuse the supervisor and odd types', async () => {
+  const t = setup({ gemini: { transcribe: async (req) => (req.names?.includes('Lysica') ? 'wake the fleet' : '') } });
+  try {
+    await assert.rejects(t.call('POST', '/api/lysica/transcribe', 'supervisor', { audio: 'AAAA', mimeType: 'audio/webm' }), (e: unknown) => e instanceof HttpError && e.status === 403);
+    await assert.rejects(t.call('POST', '/api/lysica/transcribe', 'human', { audio: 'AAAA', mimeType: 'video/mp4' }), (e: unknown) => e instanceof HttpError && e.status === 415);
+    assert.deepEqual(await t.call('POST', '/api/lysica/transcribe', 'human', { audio: 'AAAA', mimeType: 'audio/webm;codecs=opus' }), { text: 'wake the fleet' });
+    await assert.rejects(t.call('POST', '/api/lysica/speech', 'human', { text: 'x'.repeat(2000) }), (e: unknown) => e instanceof HttpError && e.status === 400);
+  } finally { t.done(); }
+});

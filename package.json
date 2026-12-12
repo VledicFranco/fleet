@@ -21,7 +21,7 @@
     "verify": "npm run typecheck && npm test && npm run test:tools && npm run gates",
     "ci": "bash tools/ci-local.sh",
     "build:web": "npm --workspace @fleet/web run build",
-    "hub": "tsx packages/hub/src/main.ts",
+    "hub": "tsx --env-file-if-exists=.env.local packages/hub/src/main.ts",
     "node": "tsx packages/node/src/main.ts",
     "e2e": "npm run build:web && npm --workspace @fleet/e2e test",
     "e2e:live": "npm run build:web && FLEET_LIVE=1 npm --workspace @fleet/e2e test -- live.spec.ts",

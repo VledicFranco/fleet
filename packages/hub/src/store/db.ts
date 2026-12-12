@@ -1,5 +1,6 @@
 // Hub persistence: node:sqlite (built into Node 24; no native dependency). Events (incl. audit),
-// known nodes (so offline nodes still show after a hub restart) and supervisor suggestions.
+// known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
+// (key/value, such as whether Lysica drives every worker) and the index of Lysica's media (the bytes are files).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,6 +22,8 @@ export class Db {
       CREATE INDEX IF NOT EXISTS events_kind ON events(kind, id);
       CREATE TABLE IF NOT EXISTS nodes (id TEXT PRIMARY KEY, info TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, resolved_at TEXT);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, file TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL, prompt TEXT, parent TEXT, actor TEXT, created_at TEXT NOT NULL);
     `);
   }
 
@@ -75,5 +78,35 @@ export class Db {
     return (this.db.prepare("SELECT id FROM suggestions WHERE status = 'pending' ORDER BY id").all() as Row[]).map((r) => this.suggestion(Number(r.id))!);
   }
 
+  setting(key: string): string | null {
+    const r = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as Row | undefined;
+    return r ? String(r.value) : null;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  }
+
+  addMedia(m: MediaRow): void {
+    this.db.prepare('INSERT INTO media (id, file, mime, kind, prompt, parent, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(m.id, m.file, m.mime, m.kind, m.prompt ?? null, m.parent ?? null, m.actor ?? null, m.createdAt);
+  }
+
+  media(id: string): MediaRow | null {
+    const r = this.db.prepare('SELECT * FROM media WHERE id = ?').get(id) as Row | undefined;
+    return r ? toMedia(r) : null;
+  }
+
+  recentMedia(limit = 60): MediaRow[] {
+    return (this.db.prepare('SELECT * FROM media ORDER BY created_at DESC, rowid DESC LIMIT ?').all(limit) as Row[]).map(toMedia);
+  }
+
   close(): void { this.db.close(); }
+}
+
+/** One stored picture or recording: what it is, where its bytes are (a file name in the media folder), how it was made. */
+export interface MediaRow { id: string; file: string; mime: string; kind: string; prompt?: string | null; parent?: string | null; actor?: string | null; createdAt: string }
+
+function toMedia(r: Row): MediaRow {
+  return { id: String(r.id), file: String(r.file), mime: String(r.mime), kind: String(r.kind), prompt: (r.prompt as string) ?? null, parent: (r.parent as string) ?? null, actor: (r.actor as string) ?? null, createdAt: String(r.created_at) };
 }

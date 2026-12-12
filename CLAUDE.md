@@ -72,12 +72,13 @@ one command undoes it → do it; otherwise ask first.
 |---|---|---|
 | `packages/protocol/` | L0 contract: Zod schemas for every message, binary terminal frames, key encoding | [`protocol.md`](.claude/rules/protocol.md) |
 | `packages/terminal/`, `packages/claude/`, `packages/fake-claude/` | L1: node-pty and the headless screen; the `claude` adapter (command line, settings, classifier, usage); its scripted stand-in | [`claude-tui.md`](.claude/rules/claude-tui.md) |
-| `packages/mcp/`, `packages/web/` | L1: the supervisor's `fleet` MCP tools; the React + xterm.js UI (rules in [`UX.md`](packages/web/UX.md)) | [`web.md`](.claude/rules/web.md) |
+| `packages/mcp/`, `packages/web/` | L1: the supervisor's `fleet` MCP tools and studio; the React + xterm.js UI, Lysica's page included (rules in [`UX.md`](packages/web/UX.md)) | [`web.md`](.claude/rules/web.md) |
+| `packages/gemini/` | L1: the Gemini REST adapter (pictures, look, search, speech, transcription) the hub uses for Lysica ([ADR-005](docs/decisions/ADR-005-lysica-the-commander.md)); the key is `GEMINI_API_KEY`, hub only | |
 | `packages/node/`, `packages/hub/` | L2: the node daemon (accounts, sessions, hooks, hub link, durability); the hub (HTTP + WS, auth, arbitration, rotation, SQLite) | [`processes.md`](.claude/rules/processes.md) |
 | `packages/e2e/` | L3: Playwright suites; the harness starts real hub and node processes | [`e2e.md`](.claude/rules/e2e.md) |
 | `docs/` | `rfcs/001-fleet.md` (design and roadmap; task IDs such as N-7, H-3, O-1 are stable: cite them), `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
 | `tools/`, `.claude/`, `.github/` | Gates, local CI, hooks, the lane's classifier; rules, skills, agents, settings; GitHub CI | [`tooling.md`](.claude/rules/tooling.md) |
-| `scripts/`, `tmp/` | `fix-node-pty.mjs` (postinstall); scratch (gitignored: move what is worth keeping to `docs/`) | |
+| `scripts/`, `tmp/` | `fix-node-pty.mjs` (postinstall); `lysica/` (her art and sticker kit, Python + Gemini, `README.md` there); scratch (gitignored: move what is worth keeping to `docs/`) | |
 
 `@fleet/protocol` is the shared base. The hub and node only talk through `@fleet/protocol` messages; neither imports
 the other. Package levels and every folder's door: [`architecture.md`](docs/standards/architecture.md).

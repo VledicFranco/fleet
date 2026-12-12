@@ -7,13 +7,14 @@ export function useFleet(): StoreState {
   return useSyncExternalStore(wsManager.subscribe, wsManager.getState);
 }
 
-export type Route = { name: 'fleet' } | { name: 'session'; id: string } | { name: 'audit' };
+export type Route = { name: 'fleet' } | { name: 'session'; id: string } | { name: 'audit' } | { name: 'lysica' };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
   const m = h.match(/^\/session\/([^/?#]+)/);
   if (m) return { name: 'session', id: decodeURIComponent(m[1]) };
   if (h.startsWith('/audit')) return { name: 'audit' };
+  if (h.startsWith('/lysica')) return { name: 'lysica' };
   return { name: 'fleet' };
 }
 

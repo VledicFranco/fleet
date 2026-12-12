@@ -3,13 +3,16 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { FleetClient } from './client.ts';
 import { registerFleetTools } from './tools.ts';
+import { registerStudioTools } from './studio.ts';
 
 const hubUrl = process.env.FLEET_HUB_URL;
 const token = process.env.FLEET_API_TOKEN;
 if (!hubUrl || !token) { console.error('fleet MCP: FLEET_HUB_URL and FLEET_API_TOKEN are required'); process.exit(2); }
 
 const server = new McpServer({ name: 'fleet', version: '0.1.0' });
-registerFleetTools(server, new FleetClient(hubUrl, token));
+const client = new FleetClient(hubUrl, token);
+registerFleetTools(server, client);
+registerStudioTools(server, client);
 // The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is
 // killed) our stdin closes, and nothing should keep this process around.
 const exit = () => process.exit(0);

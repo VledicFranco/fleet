@@ -1,0 +1,485 @@
+{
+  "avatar": {
+    "size": 768,
+    "moods": {
+      "idle": {
+        "base": "avatar/idle.webp",
+        "blink": "avatar/idle-blink.webp",
+        "talk": "avatar/idle-talk.webp"
+      },
+      "listening": {
+        "base": "avatar/listening.webp",
+        "blink": "avatar/listening-blink.webp"
+      },
+      "thinking": {
+        "base": "avatar/thinking.webp",
+        "blink": "avatar/thinking-blink.webp"
+      },
+      "happy": {
+        "base": "avatar/happy.webp",
+        "talk": "avatar/happy-talk.webp"
+      },
+      "proud": {
+        "base": "avatar/proud.webp"
+      },
+      "surprised": {
+        "base": "avatar/surprised.webp"
+      },
+      "sorry": {
+        "base": "avatar/sorry.webp"
+      },
+      "sleepy": {
+        "base": "avatar/sleepy.webp"
+      },
+      "determined": {
+        "base": "avatar/determined.webp",
+        "talk": "avatar/determined-talk.webp"
+      },
+      "love": {
+        "base": "avatar/love.webp"
+      },
+      "celebrate": {
+        "base": "avatar/celebrate.webp"
+      },
+      "witch": {
+        "base": "avatar/witch.webp",
+        "blink": "avatar/witch-blink.webp",
+        "talk": "avatar/witch-talk.webp"
+      }
+    },
+    "animated": {
+      "idle": "avatar/animated/idle.webp",
+      "talk": "avatar/animated/talk.webp"
+    }
+  },
+  "stickers": [
+    {
+      "id": "hello",
+      "file": "stickers/hello.webp",
+      "caption": "Hi!",
+      "tags": [
+        "greeting"
+      ],
+      "witch": false
+    },
+    {
+      "id": "good-morning",
+      "file": "stickers/good-morning.webp",
+      "caption": "Good morning!",
+      "tags": [
+        "greeting"
+      ],
+      "witch": false
+    },
+    {
+      "id": "good-night",
+      "file": "stickers/good-night.webp",
+      "caption": "Good night",
+      "tags": [
+        "greeting",
+        "sleep"
+      ],
+      "witch": false
+    },
+    {
+      "id": "on-it",
+      "file": "stickers/on-it.webp",
+      "caption": "On it!",
+      "tags": [
+        "ack",
+        "work"
+      ],
+      "witch": false
+    },
+    {
+      "id": "done",
+      "file": "stickers/done.webp",
+      "caption": "Done!",
+      "tags": [
+        "done"
+      ],
+      "witch": false
+    },
+    {
+      "id": "victory",
+      "file": "stickers/victory.webp",
+      "caption": "Victory!",
+      "tags": [
+        "celebrate",
+        "done"
+      ],
+      "witch": false
+    },
+    {
+      "id": "thinking",
+      "file": "stickers/thinking.webp",
+      "caption": "Hmm\u2026",
+      "tags": [
+        "thinking"
+      ],
+      "witch": false
+    },
+    {
+      "id": "confused",
+      "file": "stickers/confused.webp",
+      "caption": "Huh?",
+      "tags": [
+        "thinking",
+        "error"
+      ],
+      "witch": false
+    },
+    {
+      "id": "surprised",
+      "file": "stickers/surprised.webp",
+      "caption": "Whoa!",
+      "tags": [
+        "emotion"
+      ],
+      "witch": false
+    },
+    {
+      "id": "love",
+      "file": "stickers/love.webp",
+      "caption": "Love it!",
+      "tags": [
+        "love",
+        "emotion"
+      ],
+      "witch": false
+    },
+    {
+      "id": "thanks",
+      "file": "stickers/thanks.webp",
+      "caption": "Thank you!",
+      "tags": [
+        "ack",
+        "love"
+      ],
+      "witch": false
+    },
+    {
+      "id": "sorry",
+      "file": "stickers/sorry.webp",
+      "caption": "Sorry!",
+      "tags": [
+        "error",
+        "emotion"
+      ],
+      "witch": false
+    },
+    {
+      "id": "crying",
+      "file": "stickers/crying.webp",
+      "caption": "Waaah!",
+      "tags": [
+        "emotion",
+        "error"
+      ],
+      "witch": false
+    },
+    {
+      "id": "pouting",
+      "file": "stickers/pouting.webp",
+      "caption": "Hmph!",
+      "tags": [
+        "emotion"
+      ],
+      "witch": false
+    },
+    {
+      "id": "facepalm",
+      "file": "stickers/facepalm.webp",
+      "caption": "Ugh\u2026",
+      "tags": [
+        "error",
+        "humor"
+      ],
+      "witch": false
+    },
+    {
+      "id": "laughing",
+      "file": "stickers/laughing.webp",
+      "caption": "Haha!",
+      "tags": [
+        "emotion",
+        "humor"
+      ],
+      "witch": false
+    },
+    {
+      "id": "wink",
+      "file": "stickers/wink.webp",
+      "caption": "You got this!",
+      "tags": [
+        "love",
+        "ack"
+      ],
+      "witch": true
+    },
+    {
+      "id": "tea-time",
+      "file": "stickers/tea-time.webp",
+      "caption": "Tea time",
+      "tags": [
+        "emotion"
+      ],
+      "witch": true
+    },
+    {
+      "id": "working",
+      "file": "stickers/working.webp",
+      "caption": "Working\u2026",
+      "tags": [
+        "work"
+      ],
+      "witch": false
+    },
+    {
+      "id": "commanding",
+      "file": "stickers/commanding.webp",
+      "caption": "Fleet, go!",
+      "tags": [
+        "work"
+      ],
+      "witch": false
+    },
+    {
+      "id": "got-your-back",
+      "file": "stickers/got-your-back.webp",
+      "caption": "Got your back",
+      "tags": [
+        "ack",
+        "love"
+      ],
+      "witch": false
+    },
+    {
+      "id": "ok",
+      "file": "stickers/ok.webp",
+      "caption": "OK!",
+      "tags": [
+        "ack"
+      ],
+      "witch": false
+    },
+    {
+      "id": "nope",
+      "file": "stickers/nope.webp",
+      "caption": "Nope",
+      "tags": [
+        "error"
+      ],
+      "witch": false
+    },
+    {
+      "id": "cheering",
+      "file": "stickers/cheering.webp",
+      "caption": "Go go go!",
+      "tags": [
+        "celebrate"
+      ],
+      "witch": false
+    },
+    {
+      "id": "sleepy",
+      "file": "stickers/sleepy.webp",
+      "caption": "So sleepy\u2026",
+      "tags": [
+        "sleep"
+      ],
+      "witch": false
+    },
+    {
+      "id": "party",
+      "file": "stickers/party.webp",
+      "caption": "Party!",
+      "tags": [
+        "celebrate"
+      ],
+      "witch": false
+    },
+    {
+      "id": "shrug",
+      "file": "stickers/shrug.webp",
+      "caption": "Who knows?",
+      "tags": [
+        "humor",
+        "thinking"
+      ],
+      "witch": false
+    },
+    {
+      "id": "peek",
+      "file": "stickers/peek.webp",
+      "caption": "Psst\u2026",
+      "tags": [
+        "humor",
+        "greeting"
+      ],
+      "witch": true
+    },
+    {
+      "id": "owl-friend",
+      "file": "stickers/owl-friend.webp",
+      "caption": "Best buddy",
+      "tags": [
+        "love"
+      ],
+      "witch": true
+    },
+    {
+      "id": "out-of-mana",
+      "file": "stickers/out-of-mana.webp",
+      "caption": "Out of mana!",
+      "tags": [
+        "usage",
+        "humor"
+      ],
+      "witch": true
+    },
+    {
+      "id": "switching",
+      "file": "stickers/switching.webp",
+      "caption": "Switching!",
+      "tags": [
+        "usage",
+        "work"
+      ],
+      "witch": true
+    },
+    {
+      "id": "bug-hunt",
+      "file": "stickers/bug-hunt.webp",
+      "caption": "Bug fixed!",
+      "tags": [
+        "work",
+        "humor"
+      ],
+      "witch": false
+    },
+    {
+      "id": "ship-it",
+      "file": "stickers/ship-it.webp",
+      "caption": "Ship it!",
+      "tags": [
+        "work",
+        "celebrate"
+      ],
+      "witch": false
+    },
+    {
+      "id": "this-is-fine",
+      "file": "stickers/this-is-fine.webp",
+      "caption": "This is fine",
+      "tags": [
+        "humor",
+        "error"
+      ],
+      "witch": false
+    },
+    {
+      "id": "waiting",
+      "file": "stickers/waiting.webp",
+      "caption": "Waiting\u2026",
+      "tags": [
+        "work"
+      ],
+      "witch": false
+    },
+    {
+      "id": "approve",
+      "file": "stickers/approve.webp",
+      "caption": "Approved!",
+      "tags": [
+        "done",
+        "ack"
+      ],
+      "witch": false
+    },
+    {
+      "id": "spell",
+      "file": "stickers/spell.webp",
+      "caption": "Magic!",
+      "tags": [
+        "witch"
+      ],
+      "witch": true
+    },
+    {
+      "id": "broom",
+      "file": "stickers/broom.webp",
+      "caption": "Off I go!",
+      "tags": [
+        "witch",
+        "greeting"
+      ],
+      "witch": true
+    },
+    {
+      "id": "potion",
+      "file": "stickers/potion.webp",
+      "caption": "Brewing\u2026",
+      "tags": [
+        "witch",
+        "work"
+      ],
+      "witch": true
+    },
+    {
+      "id": "stargazing",
+      "file": "stickers/stargazing.webp",
+      "caption": "Stargazing",
+      "tags": [
+        "witch",
+        "thinking"
+      ],
+      "witch": true
+    }
+  ],
+  "animated": [
+    {
+      "id": "hello-animated",
+      "file": "stickers/animated/hello.webp",
+      "caption": "Hi!"
+    },
+    {
+      "id": "love-animated",
+      "file": "stickers/animated/love.webp",
+      "caption": "Love it!"
+    },
+    {
+      "id": "sleepy-animated",
+      "file": "stickers/animated/sleepy.webp",
+      "caption": "So sleepy\u2026"
+    },
+    {
+      "id": "victory-animated",
+      "file": "stickers/animated/victory.webp",
+      "caption": "Victory!"
+    },
+    {
+      "id": "thinking-animated",
+      "file": "stickers/animated/thinking.webp",
+      "caption": "Hmm\u2026"
+    },
+    {
+      "id": "laughing-animated",
+      "file": "stickers/animated/laughing.webp",
+      "caption": "Haha!"
+    },
+    {
+      "id": "on-it-animated",
+      "file": "stickers/animated/on-it.webp",
+      "caption": "On it!"
+    },
+    {
+      "id": "out-of-mana-animated",
+      "file": "stickers/animated/out-of-mana.webp",
+      "caption": "Out of mana!"
+    }
+  ],
+  "hero": "hero.webp",
+  "profile": "profile.webp",
+  "tray": "stickers/tray.png"
+}

@@ -21,7 +21,7 @@ holds this table for the gate; a package missing from it fails.
 | Level | Packages | They import |
 |---|---|---|
 | 0 | `protocol` | no other package |
-| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude` | level 0 only (`terminal` and `fake-claude` nothing at all) |
+| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini` | level 0 only (`terminal`, `fake-claude` and `gemini` nothing at all) |
 | 2 | `node`, `hub` | levels 0 and 1; never each other: they talk only through `@fleet/protocol` messages |
 | 3 | `e2e` | anything below, and the processes through their bins |
 

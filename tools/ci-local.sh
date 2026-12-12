@@ -123,7 +123,7 @@ echo "local-ci: verifying $WHAT (tree ${TREE:0:7}) in $WT"
 # Every step runs without your tokens or Fleet's secrets, and never against the owner's live Fleet.
 # Every FLEET_* and FAKE_CLAUDE_* variable goes too (the e2e harness copies the environment into the hub and nodes it
 # starts: FLEET_HUB_HOST=0.0.0.0 from your shell would bind a test hub with a known password on every interface).
-SCRUB=(GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
+SCRUB=(GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR GEMINI_API_KEY
 	NPM_TOKEN NODE_AUTH_TOKEN CI_LOCAL_TEST_LIMIT)
 ROWS=()
 FAILED=0

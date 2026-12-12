@@ -23,6 +23,14 @@ export class FleetClient {
     return { status: res.status, data };
   }
 
+  /** A file the hub serves (one of Lysica's pictures), as bytes. */
+  async bytes(path: string, timeoutMs = 60_000): Promise<Buffer> {
+    const res = await fetch(`${this.hubUrl.replace(/\/$/, '')}${path}`, { headers: { authorization: `Bearer ${this.token}` }, signal: AbortSignal.timeout(timeoutMs) })
+      .catch(() => { throw new Error(`GET ${path}: hub unreachable (${this.hubUrl})`); });
+    if (!res.ok) throw new Error(`${res.status}: ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   fleet() { return this.call<FleetState>('GET', '/api/fleet').then((r) => r.data); }
 
   /** Accepts a session id, an id prefix, or a session name. */

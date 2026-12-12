@@ -15,3 +15,4 @@ new ADR that names it, never edited to say something else.
 | [ADR-002](ADR-002-local-ci-before-main.md) | Every commit is verified on the owner's machine (`tools/ci-local.sh`) before it reaches main | Accepted 2026-12-11 |
 | [ADR-003](ADR-003-the-autonomous-lane.md) | The autonomous lane: a standard change an agent may push to main without asking | Accepted 2026-12-11, switch off |
 | [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) | Agent tooling: one home per rule, hooks that never prompt, `/auto-*` skills, agents that cannot spawn agents | Accepted 2026-12-11 |
+| [ADR-005](ADR-005-lysica-the-commander.md) | Lysica, the commander: the supervisor with a persona, a voice and Gemini's studio, on the owner's own accounts; drive on every worker is an owner switch | Accepted 2026-12-12 |

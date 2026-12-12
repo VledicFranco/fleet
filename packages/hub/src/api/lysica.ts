@@ -1,0 +1,178 @@
+// Lysica's routes (ADR-005, docs/spec.md «Lysica»): wake her (owner only), the owner's "drive every worker" switch,
+// her Gemini studio (paint, edit, look, search; the supervisor calls these through its MCP tools, the owner from the
+// page), her pictures, and the owner's voice: speech for her replies and transcription for what the owner says.
+// Every Gemini call spends the owner's credit, so each is audited.
+import type { Gemini, Media } from '@fleet/gemini';
+import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, lysicaCharter, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
+import { DRIVE_ALL, refs, str } from './common.ts';
+import type { Ctx, Router } from './router.ts';
+
+export interface LysicaDeps {
+  /** Null when the hub has no GEMINI_API_KEY: her studio and voice answer 503, everything else works. */
+  gemini: Gemini | null;
+  media: MediaStore | null;
+  voice: string;
+}
+
+const MAX_PROMPT = 8000;
+const MAX_SPEECH = 1500;
+const MAX_REFS = 6;
+
+function need<T>(v: T | null, what: string): T {
+  if (!v) throw new HttpError(503, `${what} is not configured: start the hub with GEMINI_API_KEY`);
+  return v;
+}
+
+/** A Gemini refusal becomes the API's answer with Gemini's status; anything else is a hub bug and propagates. */
+async function gem<T>(p: Promise<T>): Promise<T> {
+  try { return await p; } catch (e) { if (e instanceof GeminiError) throw new HttpError(e.status, e.message); throw e; }
+}
+
+function text(v: unknown, name: string, max: number): string {
+  const s = str(v, name).trim();
+  if (!s) throw new HttpError(400, `${name} is required`);
+  if (s.length > max) throw new HttpError(400, `${name} is longer than ${max} characters`);
+  return s;
+}
+
+function decode(v: unknown, name: string): Buffer {
+  const b = Buffer.from(str(v, name), 'base64');
+  if (!b.length) throw new HttpError(400, `${name} is empty`);
+  return b;
+}
+
+/** Answer with bytes instead of JSON (the server sends nothing more once headers are out). */
+function sendBytes(c: Ctx, mime: string, data: Buffer, cacheable: boolean): null {
+  c.res.writeHead(200, { 'content-type': mime, 'content-length': String(data.length), 'cache-control': cacheable ? 'private, max-age=31536000, immutable' : 'no-store', 'x-content-type-options': 'nosniff' });
+  c.res.end(data);
+  return null;
+}
+
+export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
+  const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true);
+  const media = () => need(deps.media, "Lysica's media");
+  /** Keeps a picture: bytes that are not one are the caller's fault (415) when uploaded, Gemini's (502) when painted. */
+  const keep = (m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor: string }): MediaInfo => {
+    try { return media().save(m); } catch (e) {
+      if (e instanceof NotAPicture) throw new HttpError(m.kind === 'upload' ? e.status : 502, m.kind === 'upload' ? e.message : 'Gemini answered something that is not a picture');
+      throw e;
+    }
+  };
+  const gemini = () => need(deps.gemini, 'Gemini');
+  const pictures = (ids: unknown): Media[] => {
+    if (ids === undefined) return [];
+    if (!Array.isArray(ids) || ids.length > MAX_REFS) throw new HttpError(400, `refs is a list of at most ${MAX_REFS} picture ids`);
+    return ids.map((id) => {
+      const m = media().read(String(id));
+      if (!m) throw new HttpError(404, `no picture ${String(id)}`);
+      return { mimeType: m.info.mime, data: m.data };
+    });
+  };
+  const aspect = (v: unknown): AspectRatio | undefined => {
+    if (v === undefined || v === null || v === '') return undefined;
+    if (!(ASPECT_RATIOS as readonly string[]).includes(String(v))) throw new HttpError(400, `aspectRatio is one of ${ASPECT_RATIOS.join(', ')}`);
+    return String(v) as AspectRatio;
+  };
+  const size = (v: unknown): ImageSize | undefined => (v === '1K' || v === '2K' || v === '4K' ? v : undefined);
+
+  r.route('GET', '/api/lysica', () => ({
+    name: LYSICA_NAME, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
+    gemini: !!deps.gemini, voice: deps.voice,
+  }));
+
+  r.route('POST', '/api/lysica', async (c) => {
+    const live = her();
+    if (live) return live;
+    const online = [...hub.nodes.values()].filter((n) => n.online);
+    const nodeId = c.body.nodeId ? String(c.body.nodeId) : online[0]?.id;
+    const node = nodeId ? hub.nodes.get(nodeId) : undefined;
+    if (!node) throw new HttpError(nodeId ? 404 : 409, nodeId ? 'no such node' : 'no computer is online to wake Lysica on');
+    const accountId = c.body.accountId ? String(c.body.accountId) : hub.pickAccount(node.id)?.id;
+    if (!accountId) throw new HttpError(409, 'no ready account with headroom on that computer');
+    const s = await hub.rpc(node.id, 'session.spawn', {
+      accountId, cwd: c.body.cwd ? String(c.body.cwd) : node.roots[0], name: LYSICA_NAME, model: c.body.model ? String(c.body.model) : undefined,
+      role: 'supervisor', grant: 'observe', autoRotate: true, appendSystemPrompt: lysicaCharter(),
+      mcp: { hubUrl: hub.cfg.publicUrl, apiToken: c.apiToken },
+    });
+    hub.audit(c.actor, 'lysica.start', refs(s), { model: s.model });
+    return s;
+  }, true);
+
+  r.route('POST', '/api/lysica/drive', (c) => {
+    const drive = c.body.drive === true;
+    hub.db.setSetting(DRIVE_ALL, String(drive));
+    hub.audit(c.actor, 'lysica.drive', {}, { driveAll: drive });
+    return { driveAll: drive };
+  }, true);
+
+  r.route('POST', '/api/lysica/images', async (c) => {
+    const prompt = text(c.body.prompt, 'prompt', MAX_PROMPT);
+    const refsIn = pictures(c.body.refs);
+    const out = await gem(gemini().image({ prompt, refs: refsIn, aspectRatio: aspect(c.body.aspectRatio), size: size(c.body.size) }));
+    const m = keep({ ...out, kind: 'image', prompt, actor: c.actor });
+    hub.audit(c.actor, 'lysica.image', {}, { media: m.id, prompt: prompt.slice(0, 500), refs: refsIn.length });
+    return m;
+  });
+
+  r.route('POST', '/api/lysica/images/:id/edit', async (c) => {
+    const base = media().read(c.params[0]);
+    if (!base) throw new HttpError(404, 'no such picture');
+    const change = text(c.body.change, 'change', MAX_PROMPT);
+    const out = await gem(gemini().edit({ image: { mimeType: base.info.mime, data: base.data }, change, refs: pictures(c.body.refs) }));
+    const m = keep({ ...out, kind: 'edit', prompt: change, parent: base.info.id, actor: c.actor });
+    hub.audit(c.actor, 'lysica.edit', {}, { media: m.id, parent: base.info.id, change: change.slice(0, 500) });
+    return m;
+  });
+
+  r.route('POST', '/api/lysica/look', async (c) => {
+    const question = text(c.body.question, 'question', MAX_PROMPT);
+    const images = pictures(c.body.ids);
+    if (!images.length) throw new HttpError(400, 'ids names at least one picture');
+    const answer = await gem(gemini().look({ images, question }));
+    hub.audit(c.actor, 'lysica.look', {}, { ids: c.body.ids, question: question.slice(0, 500) });
+    return { text: answer };
+  });
+
+  r.route('POST', '/api/lysica/ask', async (c) => {
+    const question = text(c.body.question, 'question', MAX_PROMPT);
+    const out = await gem(gemini().ask({ question, search: c.body.search !== false }));
+    hub.audit(c.actor, 'lysica.ask', {}, { question: question.slice(0, 500), sources: out.sources.length });
+    return out;
+  });
+
+  r.route('POST', '/api/lysica/media', (c) => {
+    const mimeType = baseType(str(c.body.mimeType, 'mimeType'));
+    if (!IMAGE_TYPES[mimeType]) throw new HttpError(415, `a picture is one of ${Object.keys(IMAGE_TYPES).join(', ')}`);
+    const m = keep({ mimeType, data: decode(c.body.data, 'data'), kind: 'upload', prompt: c.body.name ? String(c.body.name) : undefined, actor: c.actor });
+    hub.audit(c.actor, 'lysica.upload', {}, { media: m.id });
+    return m;
+  });
+
+  r.route('GET', '/api/lysica/media', (c) => {
+    const n = Math.floor(Number(c.url.searchParams.get('limit') ?? 60));
+    return { items: media().list(Number.isFinite(n) && n > 0 ? n : 60) };
+  });
+
+  r.route('GET', '/api/lysica/media/:id', (c) => {
+    const m = media().read(c.params[0]);
+    if (!m) throw new HttpError(404, 'no such picture');
+    return sendBytes(c, m.info.mime, m.data, true);
+  });
+
+  r.route('POST', '/api/lysica/speech', async (c) => {
+    const words = text(c.body.text, 'text', MAX_SPEECH);
+    const out = await gem(gemini().speak({ text: words, voice: deps.voice }));
+    return sendBytes(c, out.mimeType, out.data, false);
+  }, true);
+
+  r.route('POST', '/api/lysica/transcribe', async (c) => {
+    const mimeType = baseType(str(c.body.mimeType, 'mimeType'));
+    if (!AUDIO_TYPES[mimeType]) throw new HttpError(415, `a recording is one of ${Object.keys(AUDIO_TYPES).join(', ')}`);
+    const names = [LYSICA_NAME, 'Fleet', 'Claude', ...[...hub.sessions.values()].map((s) => s.name), ...[...hub.nodes.values()].map((n) => n.name)];
+    const said = await gem(gemini().transcribe({ audio: { mimeType, data: decode(c.body.audio, 'audio') }, names: [...new Set(names)] }));
+    return { text: said };
+  }, true);
+}

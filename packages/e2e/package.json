@@ -8,9 +8,10 @@
     "test": "playwright test"
   },
   "dependencies": {
+    "@fleet/gemini": "*",
     "@fleet/protocol": "*",
-    "@playwright/test": "^1.65.0",
-    "@modelcontextprotocol/sdk": "^1.12.0"
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@playwright/test": "^1.65.0"
   },
   "devDependencies": {
     "ws": "^8.18.0"

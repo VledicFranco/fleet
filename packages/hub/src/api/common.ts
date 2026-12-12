@@ -26,9 +26,12 @@ export function str(v: unknown, name: string): string {
   return v;
 }
 
+/** The owner's setting: the supervisor (Lysica) drives every worker session without a per-session grant (ADR-005). */
+export const DRIVE_ALL = 'supervisor.driveAll';
+
 /** Arbitration for supervisor writes (RFC §4.2/§4.5). Returns 'suggest' when the prompt should become a suggestion. */
 export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act'): 'ok' | 'suggest' {
-  const a = arbitrate(c.actor, s, hub.humanIsActive(s.id), op);
+  const a = arbitrate(c.actor, s, hub.humanIsActive(s.id), op, hub.db.setting(DRIVE_ALL) === 'true');
   if (a.verdict === 'refuse') throw new HttpError(a.status, a.reason);
   return a.verdict;
 }

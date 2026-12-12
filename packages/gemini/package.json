@@ -1,0 +1,13 @@
+{
+  "name": "@fleet/gemini",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gemini behind a port: images, looking at images, grounded answers, speech and transcription, for Lysica.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  }
+}

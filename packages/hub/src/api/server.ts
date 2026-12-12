@@ -1,5 +1,5 @@
 // The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts), /ws for browsers and /ws/node for nodes. Who is
+// routes in fleet.ts, sessions.ts, accounts.ts, supervisor.ts, lysica.ts), /ws for browsers and /ws/node for nodes. Who is
 // calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
@@ -8,23 +8,27 @@ import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { fleetRoutes } from './fleet.ts';
-import { readJson, serveStatic } from './http.ts';
+import { MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
+import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
 import { Router, type Ctx } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { supervisorRoutes } from './supervisor.ts';
 
+const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda' };
+
 /** The API's whole route table, every area registered on one router. */
-export function apiRouter(hub: Hub): Router {
+export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA): Router {
   const router = new Router();
   fleetRoutes(router, hub);
   sessionRoutes(router, hub);
   accountRoutes(router, hub);
   supervisorRoutes(router, hub);
+  lysicaRoutes(router, hub, lysica);
   return router;
 }
 
-export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server {
-  const router = apiRouter(hub);
+export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA): http.Server {
+  const router = apiRouter(hub, lysica);
 
   const loginAttempts: number[] = [];
   const server = http.createServer(async (req, res) => {
@@ -35,7 +39,11 @@ export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server 
     };
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
-      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req) : {};
+      // Lysica's routes carry pictures and recordings; everything else stays at 1 MiB. A large body is read only for a
+      // caller with a credential, so nobody else can make the hub buffer 24 MiB.
+      const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
+      if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
+      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
       if (url.pathname === '/api/login' && req.method === 'POST') {
         const t = Date.now();
         while (loginAttempts.length && t - loginAttempts[0] > 60_000) loginAttempts.shift();
@@ -53,6 +61,7 @@ export function createServer(hub: Hub, auth: Auth, webDir: string): http.Server 
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
       const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor() };
       const out = await hit.route.h(ctx);
+      if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });
     } catch (e) {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }

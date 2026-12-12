@@ -1,4 +1,6 @@
-// Bundles the Fleet web UI into dist/ (app.js + app.css + index.html). Run: npm --workspace @fleet/web run build
+// Bundles the Fleet web UI into dist/ (app.js + app.css + index.html), with each view's own stylesheet appended to
+// app.css and Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/. Run:
+// npm --workspace @fleet/web run build
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +30,10 @@ const result = await esbuild.build({
 fs.copyFileSync(path.join(here, 'src', 'index.html'), path.join(dist, 'index.html'));
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
-fs.writeFileSync(path.join(dist, 'app.css'), `${xtermCss}\n${appCss}`);
+const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
+fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, appCss, ...viewCss].join('\n'));
+const art = path.join(here, 'assets', 'lysica');
+if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
 
 const kb = (f) => (fs.statSync(path.join(dist, f)).size / 1024).toFixed(1);
 console.log(`web: dist/app.js ${kb('app.js')} KiB, dist/app.css ${kb('app.css')} KiB` + (result.warnings.length ? `, ${result.warnings.length} warning(s)` : ''));

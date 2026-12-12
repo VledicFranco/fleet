@@ -26,6 +26,13 @@ test('arbitration: the owner always; the supervisor only with drive, never on lo
   assert.equal((arbitrate('supervisor', s({ grant: 'observe' }), false, 'act') as { status: number }).status, 403);
   assert.equal((arbitrate('supervisor', s(), true, 'prompt') as { status: number }).status, 409, 'the human wins');
   assert.equal((arbitrate('supervisor', s({ role: 'login' }), false, 'prompt') as { status: number }).status, 403);
+  // The owner's "drive every worker" switch: workers only, and the human still wins.
+  assert.deepEqual(arbitrate('supervisor', s({ grant: 'observe' }), false, 'act', true), { verdict: 'ok' });
+  assert.deepEqual(arbitrate('supervisor', s({ grant: 'observe' }), false, 'prompt', true), { verdict: 'ok' });
+  assert.equal((arbitrate('supervisor', s({ grant: 'observe' }), true, 'prompt', true) as { status: number }).status, 409, 'the human still wins');
+  assert.deepEqual(arbitrate('supervisor', s({ role: 'supervisor', grant: 'observe' }), false, 'prompt', true), { verdict: 'suggest' }, 'never another supervisor');
+  assert.equal((arbitrate('supervisor', s({ role: 'probe', grant: 'drive' }), false, 'act', true) as { status: number }).status, 403);
+  assert.equal((arbitrate('supervisor', s({ role: 'login', grant: 'observe' }), false, 'act', true) as { status: number }).status, 403);
 });
 
 test('wait: settled, permission, exit or any change; ten minutes at most', () => {

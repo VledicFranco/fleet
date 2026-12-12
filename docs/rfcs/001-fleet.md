@@ -579,6 +579,7 @@ Phase 1 (repository repivot) was done on 2026-12-10 in a single commit. The old 
 - [x] **V-3** Driver lease and arbitration: humans preempt; the supervisor runs suggest-only unless granted (D-3). *Done in v0; observe grant turns prompts into suggestions; human typing returns 409; grants are owner-only.*
 - [ ] **V-4** Action feed and audit in the UI, a per-supervisor budget and spawn caps. *Partial: action audit is done; per-supervisor budget and spawn caps are not.*
 - [ ] **V-5** Evaluation: scripted scenarios such as "unstick a session waiting on permission", "fan a task out to three sessions on two nodes" and "pick the least-used account". Measure success and false actions. *Partial: scripted scenarios run in e2e (with fake-claude, plus one live). Success and false-action rates are not measured.*
+- [x] **V-6** Lysica, the commander ([ADR-005](../decisions/ADR-005-lysica-the-commander.md)): the supervisor with a persona, a page to talk to her by text or voice, a living avatar and stickers, Gemini's studio (paint, edit, look, search) as MCP tools, and the owner's "Lysica drives every worker" switch. *Done 2026-12-12 in fake mode (`packages/e2e/tests/lysica.spec.ts`, a fake Gemini); not yet run live.*
 
 ### Phase 6: Hardening and operations
 - [ ] **O-1** Threat model document (the RCE gateway, node compromise, a malicious repository prompt-injecting the supervisor through screen text) and the mitigations.

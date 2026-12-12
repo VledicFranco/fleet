@@ -1,0 +1,61 @@
+// Lysica's pure parts and her store: the charter's layers in Credi's order, which session is her, and pictures kept
+// by id only (an id is the only thing a URL can name).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { SessionInfo } from '@fleet/protocol';
+import { Db } from '../store/index.ts';
+import { LAYERS, LYSICA_NAME, MAX_PICTURE, MediaStore, NotAPicture, baseType, findLysica, isMediaId, lysicaCharter } from './index.ts';
+
+test('the charter joins every layer once, in order, each tagged', () => {
+  const c = lysicaCharter();
+  let at = -1;
+  for (const l of LAYERS) {
+    const i = c.indexOf(`<${l}>`);
+    assert.ok(i > at, `${l} comes after the layer before it`);
+    assert.ok(c.includes(`</${l}>`));
+    at = i;
+  }
+  assert.match(c, /You are Lysica/);
+  for (const tool of ['fleet_status', 'fleet_spawn', 'fleet_wait', 'fleet_last_message', 'fleet_answer_permission', 'fleet_handoff', 'gemini_design_image', 'gemini_edit_image', 'gemini_look', 'gemini_search', 'gemini_gallery']) {
+    assert.ok(c.includes(tool), `the charter names ${tool}`);
+  }
+  assert.match(c, /Never change grants/);
+});
+
+test('findLysica: the newest live supervisor named Lysica on an online computer, never a worker or an exited one', () => {
+  const s = (id: string, over: Partial<SessionInfo>) => ({ id, role: 'supervisor', name: LYSICA_NAME, state: 'idle', createdAt: '2026-12-01T00:00:00Z', ...over }) as SessionInfo;
+  assert.equal(findLysica([]), null);
+  assert.equal(findLysica([s('w', { role: 'worker' }), s('x', { state: 'exited' }), s('o', { name: 'supervisor' })]), null);
+  assert.equal(findLysica([s('a', {}), s('b', { createdAt: '2026-12-02T00:00:00Z', state: 'busy' }), s('c', { createdAt: '2026-12-03T00:00:00Z', state: 'exited' })])?.id, 'b');
+  const offline = s('d', { createdAt: '2026-12-04T00:00:00Z', nodeId: 'gone' });
+  assert.equal(findLysica([s('a', {}), offline], (n) => n !== 'gone')?.id, 'a', 'a Lysica on an offline computer cannot answer');
+});
+
+test('MediaStore keeps pictures by id, refuses other types, and never reads a path', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-lysica-media-'));
+  try {
+    const db = new Db(dir);
+    const store = new MediaStore(path.join(dir, 'media'), db, () => new Date('2026-12-12T00:00:00Z'));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('png!')]);
+    const m = store.save({ mimeType: 'image/png', data: png, kind: 'image', prompt: 'a [moon]\nover the sea', actor: 'supervisor' });
+    assert.ok(isMediaId(m.id));
+    assert.equal(m.url, `/api/lysica/media/${m.id}`);
+    assert.equal(m.markdown, `![a  moon  over the sea](/api/lysica/media/${m.id})`);
+    assert.deepEqual(store.read(m.id)?.data, png);
+    const e = store.save({ mimeType: 'image/png; q=1', data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), kind: 'edit', parent: m.id });
+    assert.equal(e.mime, 'image/jpeg', 'the bytes decide the type, not the claim');
+    assert.deepEqual(store.list().map((x) => x.id).sort(), [m.id, e.id].sort());
+    assert.throws(() => store.save({ mimeType: 'text/html', data: Buffer.from('<script>'), kind: 'upload' }), /not a picture/);
+    assert.throws(() => store.save({ mimeType: 'image/png', data: Buffer.from('plain text that only claims to be a picture'), kind: 'upload' }), NotAPicture);
+    const huge = Buffer.concat([png, Buffer.alloc(MAX_PICTURE)]);
+    assert.throws(() => store.save({ mimeType: 'image/png', data: huge, kind: 'upload' }), (e: unknown) => e instanceof NotAPicture && e.status === 413);
+    assert.ok(store.save({ mimeType: 'image/png', data: huge, kind: 'image' }).id, 'Gemini\'s own picture is kept whatever its size');
+    for (const bad of ['../fleet.db', `${m.id}.png`, m.id.toUpperCase(), '', 'zz']) assert.equal(store.read(bad), null, bad);
+    assert.equal(store.read('0123456789abcdef'), null, 'unknown id');
+    assert.equal(baseType('audio/webm;codecs=opus'), 'audio/webm');
+    db.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

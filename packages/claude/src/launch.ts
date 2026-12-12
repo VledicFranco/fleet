@@ -6,8 +6,9 @@ import path from 'node:path';
 export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', import.meta.url));
 export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
 
-/** Variables that would silently change which account a worker uses (P-3) or confuse nesting. */
-export const STRIPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT'];
+/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, and Fleet's own Gemini
+ *  key, which belongs to the hub alone (ADR-005): a session never inherits it from the shell that started the node. */
+export const STRIPPED_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY'];
 
 /** Claude Code's default config dir (used when CLAUDE_CONFIG_DIR is unset). */
 export const DEFAULT_CONFIG_DIR = path.join(os.homedir(), '.claude');

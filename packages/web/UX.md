@@ -28,6 +28,7 @@ Observed in the owner's first real session:
 | 7 | **Shortcuts are shown where the action is** (`N` on the New session button, `⌘↵` on Send) and listed under `?`. Single letters are off while typing or while the terminal has focus. | Showing shortcuts next to actions teaches them; do not override the user's own keys. | [Knock: keyboard shortcuts](https://knock.app/blog/how-to-design-great-keyboard-shortcuts), VS Code guidelines above |
 | 8 | **Plain words over internal names.** `busy` reads "working", `awaiting-permission` reads "needs approval", events read "Switched accounts and continued". Raw names stay in `data-*` attributes, tooltips and the audit log. | The owner should not need the protocol vocabulary to read the page. | rule 3 |
 | 9 | **Security decisions stay explicit, but cost one click.** Trusting a folder is a button that states the folder and what trust means; it is owner-only and audited. It is never automatic for a new session. | Convenience must not turn a decision into a default. | RFC 001 §6 |
+| 10 | **Lysica is the one conversation, and it lives on its own page.** The dashboard stays home (rule 1); her page (`#/lysica`, `Y`) is a chat with the commander, and a moon launcher on every other page shows her state and an unread dot. Her actions show as a trail of plain-word chips under her reply, never as raw tool calls; her mood and stickers are picked by code from what happened, not by the model. "She drives every worker" is a switch on her page, off by default; while it is on, the top bar of every page says so, with one-click off. | The owner asked for one agent to speak with; a dashboard is for many agents at once. Keeping the chat on its own page leaves rule 1 intact for the fleet. Code-picked mood copies the owner's Credi (ADR-005). | ADR-005; judgment, not research (see below) |
 
 ## Motion and effects
 
@@ -41,11 +42,13 @@ Observed in the owner's first real session:
 - `prefers-reduced-motion: reduce` turns all of it off: the particle field draws one still frame, bursts
   are skipped, CSS animations and transitions are cut to nothing. The loop also stops while the tab is
   hidden. ([Smashing: accessible UI animations](https://smashingmagazine.com/2023/11/creating-accessible-ui-animations))
+- Lysica's page follows the same rules: her avatar breathes, blinks and moves its mouth with her voice level; runes
+  orbit while she works, the halo turns teal while she listens. Under reduced motion she is a still portrait.
 - The particle field is one canvas and one `requestAnimationFrame` loop, at most 110 dots, device pixel
   ratio capped at 2. This budget is our own choice; the search found no authoritative guidance on it.
 
 ## Not covered by the research
 
-No source addressed a "needs attention" queue as a named pattern, form defaults specifically, or canvas
-performance budgets. Rules 2 and 5 extend the nearest evidence; they are judgment calls and should be
+No source addressed a "needs attention" queue as a named pattern, form defaults specifically, canvas
+performance budgets, or how a commander agent's chat should sit next to a fleet dashboard (rule 10). Rules 2 and 5 extend the nearest evidence; they are judgment calls and should be
 revisited against real use.

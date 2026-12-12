@@ -26,6 +26,11 @@ export interface NodeHandle { name: string; proc: ChildProcess | null; dataDir: 
 export const HUMAN_ACTIVE_MS = 1500;
 /** Waits until a supervisor may act again after the owner's last input (the hub answers 409 before that). */
 export const humanWindowPassed = () => sleep(HUMAN_ACTIVE_MS + 300);
+/** The environment without the owner's Gemini key (the e2e suite never spends it). */
+function withoutGemini(env: NodeJS.ProcessEnv): Record<string, string> {
+  const { GEMINI_API_KEY: _key, ...rest } = env;
+  return rest as Record<string, string>;
+}
 
 export class Fleet {
   readonly password = 'e2e-owner-password';
@@ -56,7 +61,8 @@ export class Fleet {
     const log = path.join(this.dir, 'hub.log');
     this.hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
       cwd: FLEET_ROOT,
-      env: { ...process.env, FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS), ...this.hubEnv },
+      // A real GEMINI_API_KEY in the shell never reaches a test hub: a spec that needs Gemini hands in a fake one.
+      env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS), ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
     for (let i = 0; i < 100; i++) {
@@ -76,7 +82,7 @@ export class Fleet {
     const dataDir = existing?.dataDir ?? path.join(this.dir, `node-${name}`);
     const root = existing?.root ?? path.join(this.dir, `root-${name}`);
     const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
+      ...withoutGemini(process.env),
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
       FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...(existing?.env ?? {}), ...extraEnv,
     };

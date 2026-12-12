@@ -1,0 +1,169 @@
+// Lysica's conversation, from her session's events: what the owner said (UserPromptSubmit), what she did (PreToolUse:
+// orders to workers, studio work) and what she answered (Stop). Fleet never parses transcripts; the hooks already say
+// all of it. Also the text helpers the thread and her voice need: safe markdown blocks, speech text, speech chunks.
+// Pure.
+import type { FleetEvent } from '@fleet/protocol';
+
+/** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
+export const PROMPT_CAP = 2000;
+export const REPLY_CAP = 4000;
+
+/** Whether her session's record of a prompt (`got`, perhaps cut at PROMPT_CAP) is the message the owner sent. */
+export function sameMessage(sent: string, got: string): boolean {
+  const a = sent.trim();
+  const b = got.trim();
+  return a === b || (got.length >= PROMPT_CAP && b.length > 0 && a.startsWith(b));
+}
+
+export type ThreadItem =
+  | { kind: 'you'; id: number; at: string; text: string }
+  | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
+  | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
+  | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
+  | { kind: 'error'; id: number; at: string; text: string };
+export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
+
+const ACTS: Record<string, [string, ActIcon]> = {
+  fleet_status: ['Looked over the fleet', 'fleet'],
+  fleet_list_sessions: ['Checked the sessions', 'fleet'],
+  fleet_spawn: ['Started a worker', 'spawn'],
+  fleet_send_prompt: ['Gave orders', 'order'],
+  fleet_wait: ['Waited on a worker', 'wait'],
+  fleet_read_screen: ['Read a screen', 'read'],
+  fleet_last_message: ['Read a report', 'read'],
+  fleet_answer_permission: ['Answered a permission', 'order'],
+  fleet_interrupt: ['Interrupted a worker', 'stop'],
+  fleet_keys: ['Pressed keys', 'order'],
+  fleet_handoff: ['Moved to another account', 'swap'],
+  fleet_probe_usage: ['Checked usage', 'fleet'],
+  fleet_kill: ['Stopped a worker', 'stop'],
+  gemini_design_image: ['Painted a picture', 'paint'],
+  gemini_edit_image: ['Retouched a picture', 'paint'],
+  gemini_look: ['Looked closely', 'look'],
+  gemini_search: ['Searched the web', 'search'],
+  gemini_gallery: ['Opened the gallery', 'look'],
+  Bash: ['Ran a command', 'tool'], Read: ['Read a file', 'read'], Write: ['Wrote a file', 'tool'], Edit: ['Edited a file', 'tool'],
+  WebSearch: ['Searched the web', 'search'], WebFetch: ['Read a web page', 'search'], Task: ['Sent a helper', 'spawn'], Agent: ['Sent a helper', 'spawn'],
+  Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
+};
+
+/** A tool's name without its MCP prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). */
+export const bareTool = (tool: string): string => tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
+
+export function actOf(tool: string): { label: string; icon: ActIcon } {
+  const [label, icon] = ACTS[bareTool(tool)] ?? [bareTool(tool).replace(/_/g, ' '), 'tool' as ActIcon];
+  return { label, icon };
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
+export function threadFrom(events: FleetEvent[]): ThreadItem[] {
+  const seen = new Set<number>();
+  const out: ThreadItem[] = [];
+  for (const e of [...events].sort((a, b) => a.id - b.id)) {
+    if (seen.has(e.id)) continue;
+    seen.add(e.id);
+    const d = e.data ?? {};
+    if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
+    else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
+    else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
+    else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
+    else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
+  }
+  return out;
+}
+
+/** The newest reply's id, or 0. */
+export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);
+
+// ---------------------------------------------------------------- safe markdown
+export type Inline = { t: 'text' | 'b' | 'i' | 'code'; v: string } | { t: 'link'; v: string; href: string };
+export type Block =
+  | { t: 'p'; inl: Inline[] }
+  | { t: 'ul'; items: Inline[][] }
+  | { t: 'code'; v: string }
+  | { t: 'img'; src: string; alt: string }
+  | { t: 'sticker'; id: string };
+
+/** Pictures only from her studio or her own art: nothing a reply says can load a URL from elsewhere. */
+export const safeImage = (src: string): boolean => /^\/api\/lysica\/media\/[a-f0-9]{16}$/.test(src) || /^\/lysica\/[\w/.-]+\.(webp|png|jpg)$/.test(src) && !src.includes('..');
+export const STICKER_LINE = /^\[sticker:\s*([a-z0-9-]+)\]$/i;
+
+export function inline(text: string): Inline[] {
+  const out: Inline[] = [];
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let at = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > at) out.push({ t: 'text', v: text.slice(at, m.index) });
+    if (m[1]) out.push({ t: 'code', v: m[1].slice(1, -1) });
+    else if (m[2]) out.push({ t: 'b', v: m[2].slice(2, -2) });
+    else if (m[3]) out.push({ t: 'i', v: m[3].slice(1, -1) });
+    else out.push({ t: 'link', v: m[4], href: m[5] });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ t: 'text', v: text.slice(at) });
+  return out;
+}
+
+export function blocks(text: string): Block[] {
+  const out: Block[] = [];
+  const parts = text.replace(/\r/g, '').split(/```[\w-]*\n?([\s\S]*?)```/g);
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) { out.push({ t: 'code', v: part.replace(/\n$/, '') }); return; }
+    let list: Inline[][] | null = null;
+    let para: string[] = [];
+    const flush = () => { if (para.length) out.push({ t: 'p', inl: inline(para.join(' ')) }); para = []; };
+    for (const raw of part.split('\n')) {
+      const line = raw.trim();
+      const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line);
+      const sticker = STICKER_LINE.exec(line);
+      const bullet = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+      if (!line) { flush(); list = null; continue; }
+      if (sticker) { flush(); list = null; out.push({ t: 'sticker', id: sticker[1].toLowerCase() }); continue; }
+      if (img) { flush(); list = null; if (safeImage(img[2])) out.push({ t: 'img', src: img[2], alt: img[1] }); else para.push(img[1] || 'picture'); continue; }
+      if (bullet) { flush(); if (!list) { list = []; out.push({ t: 'ul', items: list }); } list.push(inline(bullet[1])); continue; }
+      list = null;
+      para.push(line.replace(/^#{1,6}\s+/, ''));
+    }
+    flush();
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- her voice
+/** What she says aloud for a reply: words only (no markdown, code, pictures or URLs). */
+export function speechText(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' I put the code on screen. ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/^\s*\[sticker:[^\]]*\]\s*$/gim, ' ')
+    .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, 'a link')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*\|.*\|\s*$/gm, ' ')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|~~)(?=\S)([^*_~]*?\S)\1/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Sentences packed into pieces she can say one after another; the first is short so she starts talking quickly. */
+export function speechChunks(text: string, first = 160, rest = 320): string[] {
+  const sentences = text.split(/(?<=[.!?…。])\s+/).filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  for (const s of sentences) {
+    const cap = out.length === 0 ? first : rest;
+    if (cur && (cur + ' ' + s).length > cap) { out.push(cur); cur = s; } else cur = cur ? `${cur} ${s}` : s;
+    while (cur.length > (out.length === 0 ? first : rest) * 1.6) {
+      const cut = cur.lastIndexOf(' ', out.length === 0 ? first : rest);
+      const at = cut > 20 ? cut : (out.length === 0 ? first : rest);
+      out.push(cur.slice(0, at).trim());
+      cur = cur.slice(at).trim();
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}

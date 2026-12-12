@@ -4,9 +4,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { SessionInfo, FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
-
-const text = (v: unknown) => ({ content: [{ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
-const fail = (e: unknown) => ({ isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] });
+import { registrar } from './register.ts';
 
 function brief(s: SessionInfo, st?: FleetState) {
   const acc = st?.accounts.find((a) => a.id === s.accountId);
@@ -19,11 +17,7 @@ function brief(s: SessionInfo, st?: FleetState) {
 }
 
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
-  // The SDK's tool() is heavily overloaded; register through one concrete signature.
-  const register = server.tool.bind(server) as unknown as (name: string, description: string, shape: z.ZodRawShape, cb: (args: Record<string, unknown>) => Promise<unknown>) => void;
-  const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, fn: (a: z.objectOutputType<S, z.ZodTypeAny>) => Promise<unknown>) => {
-    register(name, description, shape, async (args) => { try { return text(await fn(args as z.objectOutputType<S, z.ZodTypeAny>)); } catch (e) { return fail(e); } });
-  };
+  const tool = registrar(server);
 
   tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
     const st = await c.fleet();

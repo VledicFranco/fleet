@@ -30,7 +30,14 @@ test('node-pty spawns, mirrors and stops a process', async () => {
   const p = nodePtySpawner({ file: '/bin/sh', args: ['-c', 'printf "pty-ok\\n"; sleep 30'], cwd: process.cwd(), env: process.env as Record<string, string>, cols: 40, rows: 5 });
   const m = new TerminalMirror(40, 5);
   p.onData((d) => m.write(d));
-  for (let i = 0; i < 50 && !m.screenText().includes('pty-ok'); i++) await new Promise((r) => setTimeout(r, 20));
+  // Wait for the output itself, not a fixed second: a loaded machine can take longer to start a pty, and the mirror
+  // parses asynchronously, so each look flushes first (screenText alone can miss bytes already received).
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    await m.flush();
+    if (m.screenText().includes('pty-ok')) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
   assert.match(m.screenText(), /pty-ok/);
   const exit = await stopPty(p, 1000);
   assert.ok(exit);

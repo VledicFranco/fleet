@@ -8,6 +8,7 @@ import { SessionView } from '../session/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { AddAccountDialog } from '../accounts/index.ts';
+import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
 
 type Auth = 'checking' | 'in' | 'out';
 
@@ -96,6 +97,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       else if (e.key === 'a') { e.preventDefault(); ui.open({ kind: 'add-account' }); }
       else if (e.key === 'f') navigate('/');
       else if (e.key === 'l') navigate('/audit');
+      else if (e.key === 'y') navigate('/lysica');
       else if (e.key === '?') ui.open({ kind: 'shortcuts' });
     };
     window.addEventListener('keydown', onKey);
@@ -108,8 +110,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <a className="brand" href="#/"><Logo /> <span>Fleet</span></a>
         <nav>
           <a href="#/" className={route.name === 'fleet' ? 'active' : ''} data-testid="nav-fleet">Fleet</a>
+          <a href="#/lysica" className={`nav-lysica${route.name === 'lysica' ? ' active' : ''}`} data-testid="nav-lysica"><i className="nav-moon" />Lysica</a>
           <a href="#/audit" className={route.name === 'audit' ? 'active' : ''} data-testid="nav-audit">Audit</a>
         </nav>
+        <DriveWarning />
         <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
         <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>
         <button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
@@ -119,7 +123,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         {route.name === 'fleet' && <Dashboard />}
         {route.name === 'session' && <SessionView key={route.id} id={route.id} />}
         {route.name === 'audit' && <AuditView />}
+        {route.name === 'lysica' && <LysicaView />}
       </main>
+      {route.name !== 'lysica' && <LysicaOrb />}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
@@ -129,7 +135,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 }
 
 function Shortcuts() {
-  const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
+  const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['Y', 'Lysica'], ['Space', 'Hold to talk to Lysica (on her page)'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
   return (
     <Modal title="Keyboard shortcuts" icon="keyboard" onClose={() => ui.close()}>
       <ul className="shortcuts">{rows.map(([k, v]) => <li key={k}><Kbd>{k}</Kbd><span>{v}</span></li>)}</ul>

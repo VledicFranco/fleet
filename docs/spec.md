@@ -23,6 +23,8 @@ is the source of truth. If this file and the protocol disagree, the protocol win
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
+  - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
+  - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
@@ -86,13 +88,50 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
+POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
+POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
+POST   /api/lysica/images {prompt, aspectRatio?, size?, refs?: id[]} -> Picture  (Gemini paints; refs are picture ids)
+POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to picture :id)
+POST   /api/lysica/look {ids: id[], question}      -> {text}
+POST   /api/lysica/ask {question, search?}         -> {text, sources: {title, url}[]}  (grounded in Google Search unless search:false)
+POST   /api/lysica/media {mimeType, data(base64), name?} -> Picture  (an uploaded picture: png, jpeg, webp, gif)
+GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first)
+GET    /api/lysica/media/:id            -> the picture's bytes
+POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
+POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
 ```
+
+`Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
+a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
+name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the credential is checked.
 
 ### Arbitration (RFC §4.2)
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
 - Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
 - Supervisors cannot touch `login` or `probe` sessions.
+- **Lysica drives every worker** (`POST /api/lysica/drive`, owner only, stored in the hub's `settings` table as
+  `supervisor.driveAll`): while on, a supervisor acts on every `worker` session as if it had the drive grant. It never
+  reaches a `supervisor`, `login` or `probe` session, and the owner typing still wins (409).
+
+## Lysica (ADR-005)
+
+Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`) the owner wakes from the web page.
+- **Waking her** (`POST /api/lysica`): on the chosen node (default: the first online one), the account with the most
+  headroom, `autoRotate` on, her charter (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the
+  fleet MCP server. She is found again by role and name (`findLysica`), so nothing about her is stored.
+- **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
+  `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
+  Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
+  overwrites one.
+- **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
+  conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`). Her replies are
+  spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
+  into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
+  localhost: from another computer over plain http the page shows the mic disabled and says why.
+- **Her art** is static, built by `scripts/lysica/build.py` into `packages/web/assets/lysica/` (with `manifest.json`)
+  and served under `/lysica/`. Her mood and her stickers are picked by code (`packages/web/src/lysica/mood.ts`).
 
 ## Browser WebSocket `/ws`
 
@@ -122,7 +161,7 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
 **Spawning `claude`**
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
 - Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart or a handoff).
-- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` are removed.
+- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
