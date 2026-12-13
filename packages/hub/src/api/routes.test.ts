@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Actor, SessionInfo } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
+import { Db } from '../store/index.ts';
 import { apiRouter } from './server.ts';
 import type { Ctx } from './router.ts';
 
@@ -60,4 +64,30 @@ test('forget is arbitrated and audited: never the supervisor on a login or probe
   (refused.hub as unknown as { rpc: () => Promise<never> }).rpc = async () => { throw new HttpError(409, 'session is still running; kill it first'); };
   await assert.rejects(async () => apiRouter(refused.hub).match('POST', '/api/sessions/s1/forget')!.route.h(ctx('human', ['s1'])), (e: unknown) => e instanceof HttpError && e.status === 409);
   assert.deepEqual(refused.audits, [], 'a forget the node refused is not audited as done');
+});
+
+test('a ?limit= that is not a positive whole number falls back to the default instead of failing or reading everything', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-routes-limit-'));
+  const db = new Db(dir);
+  try {
+    for (let i = 0; i < 250; i++) {
+      db.addEvent({ at: new Date(0).toISOString(), sessionId: 's1', kind: 'hook.Stop', data: {} });
+      db.addEvent({ at: new Date(0).toISOString(), kind: 'audit.keys', actor: 'human', data: {} });
+    }
+    const { hub } = stubHub({});
+    (hub as unknown as { db: Db }).db = db;
+    const router = apiRouter(hub);
+    const get = async (p: string, params: string[] = []) => {
+      const url = new URL(`http://x${p}`);
+      const out = await router.match('GET', url.pathname)!.route.h({ ...ctx('human', params), url } as Ctx);
+      return (out as { events: unknown[] }).events.length;
+    };
+    for (const limit of ['abc', '2.5x', '-1', '0', '']) {
+      assert.equal(await get(`/api/sessions/s1/events?limit=${limit}`, ['s1']), 100, `events, limit=${limit}`);
+      assert.equal(await get(`/api/audit?limit=${limit}`), 200, `audit, limit=${limit}`);
+    }
+    assert.equal(await get('/api/sessions/s1/events?limit=2.5', ['s1']), 2, 'a fraction is rounded down');
+    assert.equal(await get('/api/audit?limit=7'), 7);
+    assert.equal(await get('/api/sessions/s1/events', ['s1']), 100);
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

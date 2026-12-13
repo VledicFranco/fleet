@@ -83,7 +83,7 @@ POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
-GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
+GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
@@ -97,7 +97,7 @@ POST   /api/supervisor {nodeId, accountId?, model?, cwd?} (human only) -> Sessio
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
-GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
+GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
 POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -106,7 +106,7 @@ POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to pi
 POST   /api/lysica/look {ids: id[], question}      -> {text}
 POST   /api/lysica/ask {question, search?}         -> {text, sources: {title, url}[]}  (grounded in Google Search unless search:false)
 POST   /api/lysica/media {mimeType, data(base64), name?} -> Picture  (an uploaded picture: png, jpeg, webp, gif)
-GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first)
+GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; default limit 60)
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)

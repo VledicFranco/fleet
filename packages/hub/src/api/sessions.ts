@@ -5,7 +5,7 @@ import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { waitPredicate, waitTimeout } from '../rules/index.ts';
-import { guard, mustSession, refs, str } from './common.ts';
+import { guard, limitParam, mustSession, refs, str } from './common.ts';
 import type { Router } from './router.ts';
 
 export function sessionRoutes(r: Router, hub: Hub): void {
@@ -85,7 +85,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
     return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
-  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, Number(c.url.searchParams.get('limit') ?? 100)) }));
+  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
   r.route('POST', '/api/sessions/:id/wait', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const pred = waitPredicate(String(c.body.until ?? 'idle'), s.state);
