@@ -111,7 +111,7 @@ POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
-GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
+GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
@@ -124,7 +124,7 @@ DELETE /api/accounts/:id                (human only) -> {ok:true}
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
-GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
+GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web}  (web: the id of the UI build it serves, or null)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
@@ -137,7 +137,7 @@ POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to pi
 POST   /api/lysica/look {ids: id[], question}      -> {text}
 POST   /api/lysica/ask {question, search?}         -> {text, sources: {title, url}[]}  (grounded in Google Search unless search:false)
 POST   /api/lysica/media {mimeType, data(base64), name?} -> Picture  (an uploaded picture: png, jpeg, webp, gif)
-GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first)
+GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; default limit 60)
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)

@@ -1,6 +1,7 @@
 // What every route file needs: look up a session or an account (404 when there is none), a required string field
-// (400), the references an audit entry carries, arbitration of supervisor writes (rules/arbitration.ts) turned into
-// the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts, RFC 002 §2).
+// (400), a list's `?limit=`, the references an audit entry carries, arbitration of supervisor writes
+// (rules/arbitration.ts) turned into the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts,
+// RFC 002 §2).
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -25,6 +26,15 @@ export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, ac
 export function str(v: unknown, name: string): string {
   if (typeof v !== 'string' || !v) throw new HttpError(400, `${name} is required`);
   return v;
+}
+
+/**
+ * A list's `?limit=`: a positive whole number (a fraction is rounded down), else `fallback`. SQLite refuses NaN or 2.5
+ * as a LIMIT (a 500) and reads a negative one as no limit at all.
+ */
+export function limitParam(c: Ctx, fallback: number): number {
+  const n = Math.floor(Number(c.url.searchParams.get('limit') ?? fallback));
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 /** The owner's setting: the supervisor (Lysica) drives every worker session without a per-session grant (ADR-005). */
