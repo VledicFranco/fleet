@@ -48,7 +48,8 @@ one, for example `node -e "console.log(require('crypto').randomBytes(24).toStrin
 variable, so the hub and the node agree on it, while the owner password stays in the hub's `secrets.json`.
 
 `<home>\fleet-autostart\start-fleet.ps1` refuses to start if the port is taken. It records the exact process ids it
-starts, and if the hub or the node exits it ends the other and starts both again:
+starts, and if the hub or the node exits it ends the other and starts both again, waiting 10, 30, 60, then 300 s
+between attempts that keep failing. Every start, exit and failure goes to `logs\supervisor.log`:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $repo = '<home>\Repositories\fleet'
@@ -62,27 +63,44 @@ $env:FLEET_HUB_URL = "ws://127.0.0.1:$port"
 $logs = Join-Path $PSScriptRoot 'logs'
 $pidFile = Join-Path $PSScriptRoot 'fleet.pids.json'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
+function Log($msg) { Add-Content (Join-Path $logs 'supervisor.log') ('{0} {1}' -f (Get-Date -Format s), $msg) }
 function Listening { [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
 function Run($script, $stamp) {
   Start-Process npm.cmd -ArgumentList 'run', $script -WorkingDirectory $repo -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $logs "$script-$stamp.log") -RedirectStandardError (Join-Path $logs "$script-$stamp.err.log")
 }
-if (Listening) { throw "port $port is already in use: run stop-fleet.ps1 (or end whatever holds it) first" }
+# Exact pids with their start times (UTC ticks, the same text in every PowerShell): stop-fleet.ps1 ends only these.
+function Record($procs) {
+  $procs | Where-Object { $_ } | ForEach-Object { @{ id = $_.Id; started = [string]$_.StartTime.ToUniversalTime().Ticks } } |
+    ConvertTo-Json | Set-Content $pidFile
+}
+if (Listening) { Log "not started: port $port is already in use (run stop-fleet.ps1, or end whatever holds it)"; exit 1 }
+Log "supervisor started (pid $PID)"
 
+$backoff = 10, 30, 60, 300
+$failures = 0
 while ($true) {
-  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-  $hub = Run 'hub' $stamp
-  $node = $null
-  for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not (Listening); $i++) { Start-Sleep 1 }
-  if (-not $hub.HasExited -and (Listening)) {
+  $hub = $null; $node = $null; $began = Get-Date
+  try {
+    if (Listening) { throw "port $port is still in use" }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $hub = Run 'hub' $stamp
+    Record @($hub)
+    for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not (Listening); $i++) { Start-Sleep 1 }
+    if ($hub.HasExited -or -not (Listening)) { throw "the hub did not start (see hub-$stamp.err.log)" }
     $node = Run 'node' $stamp
-    # Exact pids with their start times: stop-fleet.ps1 ends only these processes, never a reused pid.
-    @($hub, $node) | ForEach-Object { @{ id = $_.Id; started = $_.StartTime.ToString('o') } } | ConvertTo-Json | Set-Content $pidFile
+    Record @($hub, $node)
+    Log "running: hub $($hub.Id), node $($node.Id)"
     while (-not $hub.HasExited -and -not $node.HasExited) { Start-Sleep 5 }
-  }
+    Log $(if ($hub.HasExited) { 'the hub exited' } else { 'the node exited' })
+  } catch { Log "cycle failed: $_" }
   foreach ($p in @($hub, $node)) { if ($p -and -not $p.HasExited) { taskkill.exe /T /F /PID $p.Id | Out-Null } }
   Remove-Item $pidFile -ErrorAction SilentlyContinue
-  Start-Sleep 10
+  if (((Get-Date) - $began).TotalMinutes -ge 10) { $failures = 0 }
+  $wait = $backoff[[Math]::Min($failures, $backoff.Count - 1)]
+  $failures++
+  Log "starting again in $wait s"
+  Start-Sleep $wait
 }
 ```
 
@@ -99,7 +117,7 @@ if (-not (Test-Path $pidFile)) { 'no fleet.pids.json: nothing recorded to stop';
 $records = Get-Content $pidFile -Raw | ConvertFrom-Json
 foreach ($p in $records) {
   $proc = Get-Process -Id $p.id -ErrorAction SilentlyContinue
-  if ($proc -and $proc.StartTime.ToString('o') -eq $p.started) { taskkill.exe /T /F /PID $p.id }
+  if ($proc -and [string]$proc.StartTime.ToUniversalTime().Ticks -eq [string]$p.started) { taskkill.exe /T /F /PID $p.id }
   else { "pid $($p.id) is gone or is another process now: left alone" }
 }
 Remove-Item $pidFile
@@ -116,8 +134,9 @@ Register-ScheduledTask -TaskName Fleet -Force `
   -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew)
 ```
 
-Day to day, no elevation needed: start with `Start-ScheduledTask Fleet`, stop with
-`powershell -File <home>\fleet-autostart\stop-fleet.ps1`. Logs are in `<home>\fleet-autostart\logs\`. A stop ends
+Day to day, with no elevation needed (Windows PowerShell 5.1 or PowerShell 7): start with `Start-ScheduledTask Fleet`,
+stop with `powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1`. Logs are in
+`<home>\fleet-autostart\logs\`. A stop ends
 the node without its Ctrl-C cleanup; its sessions resume (`claude --resume`) on the next start.
 
 **Not covered yet:** macOS and Linux. A launchd agent or a `systemd --user` unit would play the same part; neither is
@@ -133,7 +152,7 @@ reach the hub", then reconnects on its own.
 ```powershell
 cd <home>\Repositories\fleet
 git pull --ff-only; npm install; npm run build:web
-powershell -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
+powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
 A new build changes the service worker, so the phone picks up the new version the next time the app opens.
 
@@ -141,15 +160,21 @@ A new build changes the service worker, so the phone picks up the new version th
 | You see | Why | Do |
 |---|---|---|
 | 502 at the tailnet address | The hub is not running. | `Start-ScheduledTask Fleet`, then read the newest `hub-*.err.log`. |
-| The task ends right after starting, and `port 7300 is already in use` is in Task Scheduler's history | An old hub still holds the port. | Run `stop-fleet.ps1`; if the port is still taken, find the holder with `netstat -ano \| findstr :7300`. |
+| `not started: port 7300 is already in use` in `supervisor.log` | An old hub still holds the port. | Run `stop-fleet.ps1`; if the port is still taken, find the holder with `netstat -ano \| findstr :7300`. |
+| `starting again in 300 s` repeating in `supervisor.log` | The hub or node exits at once on every start. | Read the newest `hub-*.err.log` and `node-*.err.log`. |
 | `hub refused connection: HTTP 401` in the node's log | The hub and node use different node tokens. | Give both the same `FLEET_NODE_TOKEN`, as the script does. |
 | "Can't reach the hub" in the app | The computer is asleep, off, or off the tailnet. | Wake it. The app retries every 3 s. |
 | No **Install app** in Chrome | The page came over `http://`. | Use the `https://` address. |
 
-**Checked** on a throwaway hub and node (port 7399, temporary data): the supervisor starts both and records their pids. It
-restarts both about 20 s after the hub is killed, and refuses a second start while the port is taken. `stop-fleet.ps1`
-ends both process trees and frees the port, and it leaves alone a recorded pid that now belongs to another process.
-**Not checked:** a reboot and logon end to end.
+**Checked** on a throwaway hub and node (port 7399, temporary data), with these exact scripts:
+- The supervisor starts both and records their pids.
+- After the hub is killed, it starts both again (the log shows the 10 s wait).
+- It refuses a second start while the port is taken (exit code 1, logged).
+- `stop-fleet.ps1` ends both process trees and frees the port, run from both PowerShell 7 and Windows PowerShell 5.1.
+- It leaves alone a recorded pid that now belongs to another process.
+
+**Not checked:** a reboot and logon end to end, and `Stop-ScheduledTask` without elevation on a task registered from
+an elevated prompt.
 
 **Wrong if:** after a reboot and logon, `https://<computer>.<tailnet>.ts.net/` does not show Fleet's login within a
 minute; or after `stop-fleet.ps1`, anything still listens on port 7300; or the hub answers on any address other than
