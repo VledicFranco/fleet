@@ -20,6 +20,11 @@ test('a lock held by a live node is live, by a dead or recycled pid stale', () =
   assert.equal(lockHolder({}, 99, alive(), undefined), 'stale', 'garbage');
 });
 
+test('a lock with no pid is stale, whatever is alive', () => {
+  assert.equal(lockHolder({}, 99, () => true, undefined), 'stale');
+  assert.equal(lockHolder({ command: 'node fleet-node', keeper: 40 }, 99, () => true, ps(40)), 'stale');
+});
+
 test('a lock held by a node whose keeper is gone is orphaned (it is stopping): one still under its keeper is live', () => {
   const held = { pid: 50, command: 'node fleet-node', keeper: 40 };
   assert.equal(lockHolder(held, 99, alive(50, 40), ps(40)), 'live', 'its keeper still runs it: two keepers for one node');
