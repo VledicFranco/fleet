@@ -10,7 +10,7 @@ import { campKey } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_TRUSTED } from './keeper.ts';
 
-function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string } = {}) {
+function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -26,6 +26,7 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string 
     stopRequested: new Set<string>(),
     humanIsActive: (_id: string) => false,
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
+    handoffRefusal: (_s: SessionInfo): string | null => null,
     startedAt: 0,
     cfg: { publicUrl: 'http://hub' },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
@@ -38,6 +39,7 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string 
     },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
+      if (method === 'session.kill' && opts.failKill) throw new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
       if (opts.fail) throw new Error(opts.fail);
@@ -242,4 +244,39 @@ test('a move that fails backs off and is tried again; she is not started afresh 
   for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
   assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0);
   assert.match(t.keeper.status().lastError ?? '', /could not copy/);
+});
+
+test('the retired list is never pruned: a retired session the restarted hub has not heard of yet stays retired', async () => {
+  const t = stub();
+  t.settings.set(LYSICA_RETIRED, JSON.stringify(['away'])); // on a computer that has not reported since the hub restarted
+  t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  await t.keeper.startFresh();
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').sort(), ['away', 'old']);
+});
+
+test('start afresh waits until every online computer has reported (a session of hers there could not be retired)', async () => {
+  const t = stub();
+  t.hub.nodes.set('n2', { id: 'n2', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  await assert.rejects(t.keeper.startFresh(), /reported/);
+  assert.equal(t.calls.length, 0);
+});
+
+test('a retired session that will not stop does not keep her down: she starts anyway, and the failed stop is reported', async () => {
+  const t = stub({ failKill: true });
+  t.settings.set(LYSICA_RETIRED, JSON.stringify(['old']));
+  t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.spawn']);
+  assert.ok(t.events.includes('lysica.stop.failed'));
+});
+
+test('the hub asks the keeper before any handoff of her (a rotation included): refused while asleep or retired', () => {
+  const t = stub();
+  const her = { ...exitedLysica(), state: 'idle' } as SessionInfo;
+  assert.equal(t.hub.handoffRefusal(her), null);
+  t.settings.set(LYSICA_ASLEEP, 'true');
+  assert.match(t.hub.handoffRefusal(her) ?? '', /asleep/);
+  t.settings.set(LYSICA_ASLEEP, 'false');
+  t.settings.set(LYSICA_RETIRED, JSON.stringify([her.id]));
+  assert.match(t.hub.handoffRefusal(her) ?? '', /retired/);
 });

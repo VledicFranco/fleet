@@ -44,6 +44,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
       (hub.sessions as Map<string, SessionInfo>).set('lys', { id: 'lys', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'spawning', createdAt: '2026-12-14' } as SessionInfo);
       return { enabled: true, state: 'waking' as const, reason: null, lastError: null, nextTryAt: null };
     },
+    allReported: () => true,
     startFresh: async () => {
       wakes.push(2);
       (hub.sessions as Map<string, SessionInfo>).set('fresh', { id: 'fresh', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'spawning', createdAt: '2026-12-15' } as SessionInfo);
@@ -163,7 +164,7 @@ test('voice is the owner\'s: speech and transcription refuse the supervisor and 
   } finally { t.done(); }
 });
 
-test('"start her afresh" is the owner\'s alone and audited; a handoff of her while asleep is refused', async () => {
+test('"start her afresh" is the owner\'s alone and audited, and waits until every computer has reported', async () => {
   const t = setup();
   try {
     await assert.rejects(t.call('POST', '/api/lysica', 'supervisor', { fresh: true }), (e: unknown) => e instanceof HttpError && e.status === 403);
@@ -171,7 +172,14 @@ test('"start her afresh" is the owner\'s alone and audited; a handoff of her whi
     assert.ok(t.wakes.includes(2), 'the keeper was asked to start her afresh');
     assert.equal(fresh.name, 'Lysica');
     assert.ok(t.audits.some((a) => a.kind === 'lysica.wake' && (a.data as { fresh: boolean }).fresh));
-    t.db.setSetting('lysica.asleep', 'true');
-    await assert.rejects(t.call('POST', '/api/sessions/fresh/handoff', 'human', {}), (e: unknown) => e instanceof HttpError && e.status === 409);
+    t.db.setSetting('lysica.retired', JSON.stringify(['old']));
+    const st = (await t.call('GET', '/api/lysica', 'human')) as { retired: string[]; allReported: boolean };
+    assert.deepEqual(st.retired, ['old']);
+    assert.equal(st.allReported, true);
   } finally { t.done(); }
+  const early = setup({ keeper: { allReported: () => false } });
+  try {
+    await assert.rejects(early.call('POST', '/api/lysica', 'human', { fresh: true }), (e: unknown) => e instanceof HttpError && e.status === 409);
+    assert.equal(early.wakes.length, 0);
+  } finally { early.done(); }
 });

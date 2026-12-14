@@ -10,7 +10,9 @@ export interface LysicaStatus { name: string; session: SessionInfo | null; drive
   /** The owner put her to sleep and has not woken her. */
   asleep: boolean;
   /** Her sessions no longer used (never revived): not her, even while one is still being stopped. */
-  retired: string[] }
+  retired: string[];
+  /** Every online computer has reported its sessions ("start her afresh" waits for it). */
+  allReported: boolean }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
 /** Her art (built by scripts/lysica/build.py into packages/web/assets/lysica/manifest.json). */

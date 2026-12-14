@@ -3,8 +3,8 @@
 // arbitration first, and every write is audited.
 import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
-import { addToList, campKey, isLysica, readList } from '../lysica/index.ts';
+import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
+import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { waitPredicate, waitTimeout } from '../rules/index.ts';
 import { guard, mustSession, refs, str } from './common.ts';
 import type { Router } from './router.ts';
@@ -102,10 +102,6 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
     if (c.actor === 'supervisor') guard(hub, c, s, 'act');
-    // Asleep, she would start on the new account and be stopped again at once: wake her first.
-    if (isLysica(s) && hub.db.setting(LYSICA_ASLEEP) === 'true') throw new HttpError(409, 'Lysica is asleep: wake her first');
-    // A retired Lysica would be stopped again at once by the keeper: her current session is the one to move.
-    if (isLysica(s) && readList(hub.db.setting(LYSICA_RETIRED)).has(s.id)) throw new HttpError(409, 'this Lysica session is retired');
     return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {

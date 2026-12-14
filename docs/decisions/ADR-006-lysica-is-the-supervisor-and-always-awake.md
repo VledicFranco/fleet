@@ -24,7 +24,8 @@
 2. **The hub keeps her awake** (`hub/src/fleet/keeper.ts`, decisions in `hub/src/lysica/keep.ts`, pure and unit-tested):
    on every change and every 5 s it revives her exited session on its own account (new RPC `session.revive`, carrying
    her charter, MCP server and model as they are now), hands it
-   off to an account with headroom when hers has none, or starts her where she lived last; with two running Lysicas it keeps the one the owner
+   off to an account with headroom on her computer when hers has none (or waits there for headroom), and starts her
+   where she lived last only when she has no session (or her computer has been offline for 2 minutes); with two running Lysicas it keeps the one the owner
    used last (typing into, else at work, else most recently active) and retires the other: stopped and listed as
    retired, never deleted, never revived; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
    Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now". **The keeper never

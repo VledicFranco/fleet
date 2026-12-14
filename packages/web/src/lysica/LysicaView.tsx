@@ -149,7 +149,7 @@ export function LysicaView() {
       </section>
 
       <section className="lys-panel">
-        {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} /> : (
+        {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} allReported={status?.allReported ?? false} /> : (
           <>
             <nav className="lys-tabs" role="tablist">
               {(['chat', 'studio', 'stickers'] as const).map((t) => (
@@ -189,7 +189,7 @@ function StatusLine({ s, keeper, commanding, speaking, recording }: { s: Session
 
 /** While she is not running: what the keeper is doing, "Try now" when it is waiting or failed, and "Start her afresh"
  *  when she keeps failing (her conversation is the owner's to give up). */
-function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null }) {
+function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null; allReported: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stuck = keeper?.state === 'waiting';
@@ -201,7 +201,8 @@ function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper:
   };
   // She keeps failing, or waits for headroom on her computer: the owner may give up this conversation (the keeper never
   // does it on its own).
-  const failing = (stuck || !!keeper?.lastError) && !asleep;
+  // (Not while a computer is still reporting: a session of hers there could not be retired yet.)
+  const failing = (stuck || !!keeper?.lastError) && !asleep && allReported;
   const afresh = () => ui.open({
     kind: 'confirm', title: 'Start Lysica afresh?', confirmLabel: 'Start afresh',
     body: 'She starts a new conversation. The current one is not deleted: it stays on its computer, retired.',

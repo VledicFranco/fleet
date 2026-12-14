@@ -1,7 +1,8 @@
 // What keeps Lysica awake (ADR-006): given what the hub knows, the one thing to do next so that exactly one Lysica is
 // running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
 // and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
-// to one with headroom; when there is none she is started. When two are running (her computer came back after she was
+// to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
+// offline for 2 minutes) she is started. When two are running (her computer came back after she was
 // started elsewhere), the one the owner used last stays and the other is retired: stopped and listed as retired, never
 // deleted. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
@@ -104,6 +105,16 @@ export function planKeep(i: KeepInput): KeepPlan {
     if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0] };
   }
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
+}
+
+/** Why a handoff of this session would be undone at once by the keeper, or null: Lysica asleep (she would be stopped
+ *  again), or a retired session of hers (her current one is the session to move). Every handoff asks: the owner's, a
+ *  rotation, the supervisor's. */
+export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: ReadonlySet<string> }): string | null {
+  if (!isLysica(s)) return null;
+  if (o.asleep) return 'Lysica is asleep: wake her first';
+  if (o.retired.has(s.id)) return 'this Lysica session is retired';
+  return null;
 }
 
 /** Retired sessions of hers still running on an online computer (a retired duplicate, one started afresh from): the

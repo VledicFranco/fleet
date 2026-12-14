@@ -5,7 +5,7 @@
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, addToList, campKey, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -13,8 +13,8 @@ export const LYSICA_TRUSTED = 'lysica.trusted';
 /** The owner's "put her to sleep" switch ('true' while on): the keeper keeps none running until the owner wakes her. */
 export const LYSICA_ASLEEP = 'lysica.asleep';
 /** Her sessions no longer used (a JSON list of ids): retired duplicates, the owner's "start afresh", a node without
- *  session.revive. They stay on their computers and in the list; the keeper never revives them. Grows by one per such
- *  event. */
+ *  session.revive. They stay on their computers and in the list; the keeper never revives them. Grows by one id per
+ *  such event, never pruned. */
 export const LYSICA_RETIRED = 'lysica.retired';
 
 export interface KeeperOptions {
@@ -66,6 +66,8 @@ export class LysicaKeeper {
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
     hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
+    // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
+    hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)) });
   }
 
   start(): void {
@@ -103,17 +105,22 @@ export class LysicaKeeper {
    * and a new Lysica starts, with a new conversation. For when her conversation itself is what keeps failing.
    */
   async startFresh(): Promise<KeeperStatus> {
+    // A computer that has not reported may hold a session of hers the hub cannot retire yet; it would come back later.
+    if (!this.allReported()) throw new Error('wait until every online computer has reported its sessions');
     const ids = [...this.hub.sessions.values()].filter(isLysica).map((s) => s.id);
     this.retire(ids);
     return this.wakeNow();
   }
 
-  /** List these as retired; ids of sessions the hub no longer has are dropped, so the list stays as long as the list of
-   *  her sessions. */
+  /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
+   *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */
+  /** Every online computer has reported its sessions, so the hub knows all of hers that can run. */
+  allReported(): boolean {
+    return [...this.hub.nodes.values()].every((n) => !n.online || this.hub.reported.has(n.id));
+  }
+
   private retire(ids: string[]): void {
-    if (!ids.length) return;
-    const kept = [...readList(this.hub.db.setting(LYSICA_RETIRED))].filter((id) => this.hub.sessions.has(id));
-    this.hub.db.setSetting(LYSICA_RETIRED, addToList(JSON.stringify(kept), ...ids));
+    if (ids.length) this.hub.db.setSetting(LYSICA_RETIRED, addToList(this.hub.db.setting(LYSICA_RETIRED), ...ids));
   }
 
   /** Finish the step under way (a start can take a minute), then take one more now; the status after it. */
@@ -148,10 +155,14 @@ export class LysicaKeeper {
       // Retired sessions still running are stopped first; the plan never counts them, so a fresh start happens in this
       // same step (the owner's "start her afresh" answers with the new session).
       const retired = readList(hub.db.setting(LYSICA_RETIRED));
+      // A stop that fails is reported and does not block her: the plan ignores retired sessions anyway.
       for (const s of retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired)) {
-        this.acting = 'stop';
-        await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
-        hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
+        try {
+          await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+          hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
+        } catch (e) {
+          hub.event({ kind: 'lysica.stop.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error: e instanceof Error ? e.message : String(e) } });
+        }
       }
       this.acting = 'wake';
       const plan = planKeep({

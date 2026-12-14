@@ -38,6 +38,8 @@ export class Hub {
    * MCP server and model.
    */
   relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
+  /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
+  handoffRefusal: (s: SessionInfo) => string | null = () => null;
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
   readonly bus = new EventEmitter();
@@ -190,6 +192,8 @@ export class Hub {
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new HttpError(404, 'no such session');
+    const refused = this.handoffRefusal(s);
+    if (refused) throw new HttpError(409, refused);
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');

@@ -40,6 +40,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.lysica.trust': 'Let Lysica into her base camp',
   'audit.lysica.wake': 'Asked Lysica to wake',
   'audit.lysica.sleep': 'Put Lysica to sleep',
+  'lysica.stop.failed': 'Could not stop a Lysica session',
   'lysica.waiting': 'Lysica is waiting to wake',
   'lysica.wake.failed': 'Lysica could not wake',
   'session.revived': 'Session started again',

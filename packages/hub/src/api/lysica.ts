@@ -16,7 +16,7 @@ export interface LysicaDeps {
   media: MediaStore | null;
   voice: string;
   /** What keeps her awake; null only in tests that build the routes alone. */
-  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh'> | null;
+  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh' | 'allReported'> | null;
 }
 
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
@@ -88,6 +88,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
     asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
     retired: [...retired()],
+    allReported: deps.keeper?.allReported() ?? true,
   }));
 
   // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and
@@ -103,6 +104,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     if (wasAsleep || fresh || !live) hub.audit(c.actor, 'lysica.wake', live ? refs(live) : {}, { wasAsleep, fresh });
     if (live && !fresh) return live;
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    if (fresh && !deps.keeper.allReported()) throw new HttpError(409, 'wait until every online computer has reported its sessions');
     const st = fresh ? await deps.keeper.startFresh() : await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addToList, campKey, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, type KeepInput } from './index.ts';
+import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -117,4 +117,12 @@ test('trusted camps round-trip; bad settings read as none; back-off doubles to f
   assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000], NOW), false);
   assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000, NOW - 1_000], NOW), true, 'three starts inside a minute');
   assert.equal(startsTooFast([NOW - 90_000, NOW - 20_000, NOW - 1_000], NOW), false);
+});
+
+test('a handoff the keeper would undo at once is refused: Lysica asleep, or a retired session of hers; workers never', () => {
+  const her = lys('a', 'n1');
+  assert.equal(handoffRefusal(her, { asleep: false, retired: new Set() }), null);
+  assert.match(handoffRefusal(her, { asleep: true, retired: new Set() }) ?? '', /asleep/);
+  assert.match(handoffRefusal(her, { asleep: false, retired: new Set(['a']) }) ?? '', /retired/);
+  assert.equal(handoffRefusal({ ...her, role: 'worker' }, { asleep: true, retired: new Set(['a']) }), null);
 });
