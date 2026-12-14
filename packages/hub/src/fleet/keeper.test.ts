@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { campKey } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
-import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_TRUSTED } from './keeper.ts';
+import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED } from './keeper.ts';
 
 function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
   const settings = new Map<string, string>();
@@ -354,4 +354,28 @@ test('a superseded session that came back while she started is left to the dupli
     assert.equal(kills[0] === 'x', !typing, typing ? 'the one the owner types into stays' : 'else the one used last stays');
     assert.equal([...t.hub.sessions.values()].filter((s) => s.state !== 'exited').length, 1);
   }
+});
+
+test('a superseded session listed as running on a computer that has not reported is decided on its report: exited, retired', async () => {
+  const t = stub();
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date(Date.now() - 60 * 60_000).toISOString() } as NodeInfo);
+  t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle' } as SessionInfo);
+  const rpc = t.hub.rpc;
+  t.hub.rpc = async (n: string, m: string, p: Record<string, unknown>) => {
+    if (m === 'session.spawn') t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true }); // reconnects, not reported
+    return rpc(n, m, p);
+  };
+  await t.keeper.wakeNow();
+  const fresh: string = [...t.hub.sessions.keys()].find((id) => id !== 'x')!;
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), ['x'], 'undecided while the laptop has not reported');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_CURRENT) ?? 'null'), { id: fresh, nodeId: 'n1' }, 'the new session is her current one at once');
+  // The laptop reports: x had exited (it rebooted). And the new one exits too.
+  t.hub.reported.add('laptop');
+  t.hub.sessions.set('x', { ...t.hub.sessions.get('x')!, state: 'exited' });
+  t.hub.sessions.set(fresh, { ...t.hub.sessions.get(fresh)!, state: 'exited' });
+  await t.keeper.settle();
+  assert.ok(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'));
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
+  assert.ok(!t.calls.some((c) => c.method === 'session.revive' && c.params.sessionId === 'x'), 'x is never revived');
+  assert.equal(t.calls.at(-1)?.params.sessionId, fresh, 'the new conversation is the one revived');
 });

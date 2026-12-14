@@ -139,13 +139,25 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
   return null;
 }
 
-/** Which of a successful start's superseded sessions to retire: not one running again on a computer that is online
- *  (it came back while she started, reported yet or not): the duplicate rule judges that one, keeping the session the
- *  owner is typing into. */
-export function supersedable(ids: readonly string[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[]): string[] {
+/**
+ * What to do with sessions a successful start superseded, judged only on what their computers have reported (the hub's
+ * copy of a session on a computer that has not reported since it connected may be stale):
+ * - retire: exited, unknown, or on a computer that is offline;
+ * - keep: reported running again (it came back while she started): the duplicate rule judges it, keeping the session
+ *   the owner is typing into;
+ * - pending: on an online computer that has not reported yet: decided again once it has.
+ */
+export function supersedable(ids: readonly string[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>): { retire: string[]; pending: string[] } {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
-  const back = new Set(sessions.filter((s) => s.state !== 'exited' && online.has(s.nodeId)).map((s) => s.id));
-  return ids.filter((id) => !back.has(id));
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const retire: string[] = [];
+  const pending: string[] = [];
+  for (const id of ids) {
+    const s = byId.get(id);
+    if (s && online.has(s.nodeId) && !reported.has(s.nodeId)) pending.push(id);
+    else if (!(s && s.state !== 'exited' && online.has(s.nodeId))) retire.push(id);
+  }
+  return { retire, pending };
 }
 
 /** Retired sessions of hers still running on an online computer (a retired duplicate, one started afresh from): the

@@ -26,8 +26,8 @@
    her charter, MCP server and model as they are now), hands it
    off to an account with headroom on her computer when hers has none (or waits there for headroom), and starts her
    where she lived last only when she has no session (or her computer has been offline for 2 minutes); a successful new start supersedes every earlier session of hers (retired: stopped, never revived, never deleted),
-   and should two still run (a start that timed out but happened, or a superseded session that came back running
-   while she started) it keeps the one the owner used last (typing into,
+   and should two still run (a start that timed out but happened, or a superseded session its computer reported
+   running again after she started) it keeps the one the owner used last (typing into,
    else at work, else most recently active) and retires the other; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
    Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now". **The keeper never
    gives up her conversation by itself:** a session that keeps failing (a crash loop, a refused revive, a failed move)

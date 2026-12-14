@@ -171,9 +171,12 @@ test('a session on a computer that has not reported since it connected is not ju
   assert.deepEqual(planKeep(input({ nodes, sessions: [b], reported: new Set(['n1']), asleep: true })), { do: 'rest' });
 });
 
-test('a successful start retires the superseded sessions, except one running again on a computer that is online', () => {
+test('superseded sessions are judged on what their computers reported: retire, keep (reported running), or pending', () => {
   const x = lys('x', 'laptop');
   const gone = lys('g', 'attic', { state: 'exited' });
-  assert.deepEqual(supersedable(['x', 'g', 'unknown'], [x, gone], [node('laptop'), node('attic')]), ['g', 'unknown']);
-  assert.deepEqual(supersedable(['x'], [x], [node('laptop', false)]), ['x'], 'still away: retired');
+  const nodes = [node('laptop'), node('attic')];
+  assert.deepEqual(supersedable(['x', 'g', 'unknown'], [x, gone], nodes, new Set(['laptop', 'attic'])), { retire: ['g', 'unknown'], pending: [] });
+  assert.deepEqual(supersedable(['x'], [x], [node('laptop', false)], new Set()), { retire: ['x'], pending: [] }, 'still away: retired');
+  // Reconnected but not reported: its listed state (idle) may be stale, so it is neither kept nor retired yet.
+  assert.deepEqual(supersedable(['x'], [x], nodes, new Set(['attic'])), { retire: [], pending: ['x'] });
 });
