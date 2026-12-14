@@ -147,8 +147,8 @@ written down here because neither has been run.
 In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. Sign in with the owner password, which is
 `password` in the hub's `secrets.json` (`<home>\.fleet\hub\` by default) unless you set `FLEET_HUB_PASSWORD`. Then
 choose **Install app** from the ⋮ menu. On an iPhone (iOS 16.4+, Safari or Chrome) there is no install button: tap
-**Share**, then **Add to Home Screen**. The home-screen app keeps its own cookies, apart from the browser's, so it asks
-for the password once more on its first launch. When the computer is asleep or off the tailnet, the app opens and says "Can't
+**Share**, then **Add to Home Screen**. The home-screen app keeps its own cookies, apart from the browser's, so it may
+ask for the password again. When the computer is asleep or off the tailnet, the app opens and says "Can't
 reach the hub", then reconnects on its own.
 
 ## 4. Update
