@@ -4,8 +4,9 @@
 import { z } from 'zod';
 import { Actor } from './model.ts';
 
-// A node's exit codes for its keeper. Never renumber them: the keeper runs from the checkout, while the node it runs
-// is built from another commit, so a keeper reads the codes of nodes older and newer than itself (keeper.test.ts).
+// A node's exit codes for its keeper. Never renumber them: the keeper is not released (it runs from the checkout), and
+// the node it runs is usually a release built from another commit, so a keeper reads the codes of nodes older and
+// newer than itself (keeper.test.ts).
 /** A node's exit code for a configuration it refuses (no token, another node on its data dir): its keeper stops. */
 export const NODE_EXIT_REFUSED = 2;
 /** A node's exit code for a data dir held by a node a keeper killed hard left, still stopping: its keeper retries. */
