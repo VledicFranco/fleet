@@ -63,7 +63,8 @@ $env:FLEET_HUB_URL = "ws://127.0.0.1:$port"
 $logs = Join-Path $PSScriptRoot 'logs'
 $pidFile = Join-Path $PSScriptRoot 'fleet.pids.json'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
-function Log($msg) { Add-Content (Join-Path $logs 'supervisor.log') ('{0} {1}' -f (Get-Date -Format s), $msg) }
+# A log that cannot be written (file locked, disk full) must never stop the supervisor.
+function Log($msg) { try { Add-Content (Join-Path $logs 'supervisor.log') ('{0} {1}' -f (Get-Date -Format s), $msg) } catch { } }
 function Listening { [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
 function Run($script, $stamp) {
   Start-Process npm.cmd -ArgumentList 'run', $script -WorkingDirectory $repo -WindowStyle Hidden -PassThru `
