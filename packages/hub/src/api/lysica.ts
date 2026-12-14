@@ -7,7 +7,7 @@ import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@f
 import { HttpError } from '../errors.ts';
 import { LYSICA_ASLEEP, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
 import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
-import { DRIVE_ALL, str } from './common.ts';
+import { DRIVE_ALL, refs, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 export interface LysicaDeps {
@@ -16,7 +16,7 @@ export interface LysicaDeps {
   media: MediaStore | null;
   voice: string;
   /** What keeps her awake; null only in tests that build the routes alone. */
-  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle'> | null;
+  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh'> | null;
 }
 
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
@@ -90,15 +90,18 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
 
   // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and
   // skips the keeper's back-off.
+  // {fresh: true} is the owner's "start her afresh": her current sessions are retired (kept on disk) and she starts a new
+  // conversation. The keeper never does that by itself.
   r.route('POST', '/api/lysica', async (c) => {
+    const fresh = c.body.fresh === true;
     // The owner's latest word wins: clear Sleep first, even if a failed stop left her running.
     const wasAsleep = hub.db.setting(LYSICA_ASLEEP) === 'true';
     if (wasAsleep) hub.db.setSetting(LYSICA_ASLEEP, 'false');
     const live = her();
-    if (wasAsleep || !live) hub.audit(c.actor, 'lysica.wake', {}, { wasAsleep });
-    if (live) return live;
+    if (wasAsleep || fresh || !live) hub.audit(c.actor, 'lysica.wake', live ? refs(live) : {}, { wasAsleep, fresh });
+    if (live && !fresh) return live;
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
-    const st = await deps.keeper.wakeNow();
+    const st = fresh ? await deps.keeper.startFresh() : await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;
     throw new HttpError(409, st.lastError ?? st.reason ?? 'she could not be woken yet');

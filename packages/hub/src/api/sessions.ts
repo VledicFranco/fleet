@@ -3,8 +3,8 @@
 // arbitration first, and every write is audited.
 import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
-import { addCamp, campKey, isLysica } from '../lysica/index.ts';
+import { LYSICA_ASLEEP, LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
+import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { waitPredicate, waitTimeout } from '../rules/index.ts';
 import { guard, mustSession, refs, str } from './common.ts';
 import type { Router } from './router.ts';
@@ -47,7 +47,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/sessions/:id/trust', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const r = await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
-    if (isLysica(s)) hub.db.setSetting(LYSICA_TRUSTED, addCamp(hub.db.setting(LYSICA_TRUSTED), campKey(s.nodeId, s.cwd)));
+    if (isLysica(s)) hub.db.setSetting(LYSICA_TRUSTED, addToList(hub.db.setting(LYSICA_TRUSTED), campKey(s.nodeId, s.cwd)));
     hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd });
     return r;
   }, true);
@@ -102,6 +102,8 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
     if (c.actor === 'supervisor') guard(hub, c, s, 'act');
+    // Asleep, she would start on the new account and be stopped again at once: wake her first.
+    if (isLysica(s) && hub.db.setting(LYSICA_ASLEEP) === 'true') throw new HttpError(409, 'Lysica is asleep: wake her first');
     return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {

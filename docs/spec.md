@@ -99,7 +99,7 @@ POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the te
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep}
-POST   /api/lysica (human only) -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off) | 409 {error: why she cannot wake}
+POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
 POST   /api/lysica/images {prompt, aspectRatio?, size?, refs?: id[]} -> Picture  (Gemini paints; refs are picture ids)
@@ -131,21 +131,21 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 Lysica is the commander and the fleet's only supervisor: a supervisor session (role `supervisor`, name `Lysica`) that
 the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
 - **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
-  sessions change and every 5 s. With her running it does nothing (two running: the one at work stays, else the oldest;
-  the others are killed and removed from the list, `lysica.retire`).
+  sessions change and every 5 s. With her running it does nothing (two running: the one the owner is typing into stays, else
+  the one at work, else the one used last; the others are listed as retired (setting `lysica.retired`, kept on their
+  computers, never revived) and killed, `lysica.retire`).
   When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
   kept), or hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
   for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
-  attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice (or a node without
-  `session.revive`) is abandoned for a new session; three starts inside a minute that Fleet did not stop (she exits as
-  soon as she starts) count as a failure; the same session is tried again after the back-off; a session that loops three
-  times is given up once for a fresh start (a fresh one that loops too is kept: sessions never pile up), and failures
-  are forgotten only once she has stayed up a minute. An exit counts as asked for when the node's `session.exited`
-  says `requested`. A revive refused for now
-  (the session cap, a login) only backs off. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
+  attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
+  never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
+  `session.exited` says `requested: false`) count as a failure; failures are forgotten once she has stayed up a minute.
+  Only a node without `session.revive` makes it start her afresh (that session is retired). When she keeps failing,
+  her page offers the owner **Start her afresh** (`POST /api/lysica {fresh: true}`): her sessions are retired, not
+  deleted, and a new conversation starts. A handoff of her while asleep is refused (409). Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
   `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,
   audited `lysica.wake`). Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).

@@ -187,17 +187,25 @@ function StatusLine({ s, keeper, commanding, speaking, recording }: { s: Session
   return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 
-/** While she is not running: what the keeper is doing, and "Try now" when it is waiting or failed. */
+/** While she is not running: what the keeper is doing, "Try now" when it is waiting or failed, and "Start her afresh"
+ *  when she keeps failing (her conversation is the owner's to give up). */
 function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stuck = keeper?.state === 'waiting';
   const asleep = keeper?.state === 'asleep';
-  const tryNow = async () => {
+  const tryNow = async (fresh = false) => {
     setBusy(true);
     setError(null);
-    try { await lysicaApi.wake(); burst(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await (fresh ? lysicaApi.startFresh() : lysicaApi.wake()); burst(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
+  // She keeps failing to start: the owner may give up this conversation (the keeper never does it on its own).
+  const failing = !!keeper?.lastError && !asleep;
+  const afresh = () => ui.open({
+    kind: 'confirm', title: 'Start Lysica afresh?', confirmLabel: 'Start afresh',
+    body: 'She starts a new conversation. The current one is not deleted: it stays on its computer, retired.',
+    onConfirm: () => tryNow(true),
+  });
   return (
     <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
       <h2>{asleep ? 'Lysica is asleep' : stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
@@ -211,6 +219,7 @@ function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper:
           <Icon name="sparkles" /> {busy ? 'Waking her…' : asleep ? 'Wake her' : 'Try now'}
         </button>
       )}
+      {failing && <button className="btn btn-ghost" onClick={afresh} disabled={busy} data-testid="lys-fresh-btn"><Icon name="refresh" /> Start her afresh</button>}
       {error && <div className="error" data-testid="lys-wake-error">{error}</div>}
     </div>
   );

@@ -1,15 +1,18 @@
 // What keeps Lysica awake (ADR-006): given what the hub knows, the one thing to do next so that exactly one Lysica is
-// running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor and is never "off": when her process exits
-// she is revived (same session, same conversation) on her account or moved to one with headroom; when there is none
-// she is started; when two are running (her computer came back after she was started elsewhere) the older one is
-// retired. The hub's keeper (fleet/keeper.ts) carries the plan out. Pure.
+// running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
+// and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
+// to one with headroom; when there is none she is started. When two are running (her computer came back after she was
+// started elsewhere), the one the owner used last stays and the other is retired: stopped and listed as retired, never
+// deleted. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
+// (fleet/keeper.ts) carries the plan out. Pure.
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount } from '../rules/index.ts';
 import { LYSICA_NAME } from './persona.ts';
 
 export type KeepPlan =
   | { do: 'nothing'; session: SessionInfo }
-  | { do: 'retire'; keep: SessionInfo | null; retire: SessionInfo[] }
+  /** Stop these: duplicates of `keep`, or (keep null) all of her while asleep, or sessions retired that still run. */
+  | { do: 'retire'; keep: SessionInfo | null; retire: SessionInfo[]; why: 'duplicate' | 'asleep' | 'retired' }
   | { do: 'rest' }
   | { do: 'trust'; session: SessionInfo }
   | { do: 'wait'; reason: string }
@@ -28,8 +31,11 @@ export interface KeepInput {
   reported: ReadonlySet<string>;
   /** The hub only just started and a known node has not reported yet: it may be holding her. */
   booting: boolean;
-  /** Sessions the keeper gave up reviving (their revive failed): she is started afresh instead. */
-  abandoned: ReadonlySet<string>;
+  /** Her sessions no longer used (a retired duplicate, the owner's "start afresh", a node that cannot revive): kept on
+   *  their computers and in the list, never revived. */
+  retired: ReadonlySet<string>;
+  /** Sessions a human typed into just now: such a duplicate is the one kept. */
+  humanActive: ReadonlySet<string>;
   /** Folders the owner let her into before ("<nodeId>\n<cwd>"): the trust question is answered for them. */
   trusted: ReadonlySet<string>;
   now: number;
@@ -41,20 +47,25 @@ export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && 
 export const campKey = (nodeId: string, cwd: string): string => `${nodeId}\n${cwd}`;
 
 const newestFirst = (a: SessionInfo, b: SessionInfo) => b.createdAt.localeCompare(a.createdAt);
+const lastUsedFirst = (a: SessionInfo, b: SessionInfo) => b.updatedAt.localeCompare(a.updatedAt);
 const WORKING = new Set(['busy', 'awaiting-permission']);
 
 export function planKeep(i: KeepInput): KeepPlan {
   const nodes = new Map(i.nodes.map((n) => [n.id, n]));
   const online = (id: string) => nodes.get(id)?.online === true;
-  const hers = i.sessions.filter(isLysica).sort(newestFirst);
+  const all = i.sessions.filter(isLysica);
+  const lingering = all.filter((s) => i.retired.has(s.id) && s.state !== 'exited' && online(s.nodeId));
+  if (lingering.length) return { do: 'retire', keep: null, retire: lingering, why: 'retired' };
+  const hers = all.filter((s) => !i.retired.has(s.id)).sort(newestFirst);
   const running = hers.filter((s) => s.state !== 'exited');
 
   const live = running.filter((s) => online(s.nodeId));
-  if (i.asleep) return live.length ? { do: 'retire', keep: null, retire: live } : { do: 'rest' };
+  if (i.asleep) return live.length ? { do: 'retire', keep: null, retire: live, why: 'asleep' } : { do: 'rest' };
   if (live.length > 1) {
-    // Keep the one at work, else the oldest (the longest conversation); the others go.
-    const keep = live.find((s) => WORKING.has(s.state)) ?? live[live.length - 1];
-    return { do: 'retire', keep, retire: live.filter((s) => s !== keep) };
+    // Keep the one the owner is typing into, else the one at work, else the one used last; the others are retired.
+    const recent = [...live].sort(lastUsedFirst);
+    const keep = recent.find((s) => i.humanActive.has(s.id)) ?? recent.find((s) => WORKING.has(s.state)) ?? recent[0];
+    return { do: 'retire', keep, retire: live.filter((s) => s !== keep), why: 'duplicate' };
   }
   if (live.length === 1) {
     const s = live[0];
@@ -74,7 +85,7 @@ export function planKeep(i: KeepInput): KeepPlan {
   }
 
   // Her own session first: reviving it keeps her conversation.
-  const exited = hers.find((s) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId) && !i.abandoned.has(s.id));
+  const exited = hers.find((s) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId));
   if (exited) {
     const own = i.accounts.find((a) => a.id === exited.accountId);
     const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now);
@@ -85,7 +96,7 @@ export function planKeep(i: KeepInput): KeepPlan {
 
   if (!onlineNodes.length) return { do: 'wait', reason: 'no computer is online' };
   // Where she lived last, then any online computer with an account that has headroom.
-  const home = hers.find((s) => online(s.nodeId))?.nodeId;
+  const home = [...all].sort(newestFirst).find((s) => online(s.nodeId))?.nodeId;
   const order = [...onlineNodes].sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name));
   for (const n of order) {
     const acc = pickAccount(i.accounts, n.id, [], i.now);
@@ -94,12 +105,12 @@ export function planKeep(i: KeepInput): KeepPlan {
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
 }
 
-/** The trusted-camps setting (a JSON list) as a set, and with one more camp. */
-export function readCamps(raw: string | null): Set<string> {
+/** A setting holding a JSON list of strings (the trusted camps, the retired sessions) as a set, and with more. */
+export function readList(raw: string | null): Set<string> {
   try { const v: unknown = JSON.parse(raw ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []); } catch { return new Set(); }
 }
-export function addCamp(raw: string | null, key: string): string {
-  return JSON.stringify([...new Set([...readCamps(raw), key])]);
+export function addToList(raw: string | null, ...keys: string[]): string {
+  return JSON.stringify([...new Set([...readList(raw), ...keys])]);
 }
 
 /**

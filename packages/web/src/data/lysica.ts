@@ -42,6 +42,8 @@ export const lysicaApi = {
   status: () => get<LysicaStatus>('/api/lysica'),
   /** Ask the keeper to wake her now (also after the owner put her to sleep), skipping its back-off; 409 says why not. */
   wake: () => post<SessionInfo>('/api/lysica', {}),
+  /** The owner's "start her afresh": a new conversation; the current one is retired, not deleted. */
+  startFresh: () => post<SessionInfo>('/api/lysica', { fresh: true }),
   /** The owner's off switch: she stops and stays down until woken. */
   sleep: () => post<KeeperStatus>('/api/lysica/sleep', {}),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),

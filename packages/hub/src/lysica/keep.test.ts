@@ -5,35 +5,45 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addCamp, campKey, keepBackoffMs, planKeep, readCamps, startsTooFast, type KeepInput } from './index.ts';
+import { addToList, campKey, keepBackoffMs, planKeep, readList, startsTooFast, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
 const acc = (id: string, nodeId: string, extra: Partial<AccountInfo> = {}): AccountInfo => ({ id, nodeId, name: id, status: 'ready', ...extra } as AccountInfo);
 const lys = (id: string, nodeId: string, extra: Partial<SessionInfo> = {}): SessionInfo =>
-  ({ id, nodeId, accountId: `${nodeId}-a`, role: 'supervisor', name: 'Lysica', state: 'idle', gate: null, cwd: `/${nodeId}/root`, createdAt: '2026-12-14T10:00:00Z', ...extra } as SessionInfo);
+  ({ id, nodeId, accountId: `${nodeId}-a`, role: 'supervisor', name: 'Lysica', state: 'idle', gate: null, cwd: `/${nodeId}/root`, createdAt: '2026-12-14T10:00:00Z', updatedAt: '2026-12-14T10:00:00Z', ...extra } as SessionInfo);
 
 function input(p: Partial<KeepInput> & { nodes: NodeInfo[] }): KeepInput {
   return {
     sessions: [], accounts: p.nodes.map((n) => acc(`${n.id}-a`, n.id)), reported: new Set(p.nodes.filter((n) => n.online).map((n) => n.id)),
-    booting: false, asleep: false, abandoned: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
+    booting: false, asleep: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
   };
 }
 
-test('one Lysica running: nothing to do; two: the one at work stays, else the oldest (her longest conversation)', () => {
+test('one Lysica running: nothing to do; two: the one the owner types into stays, else the one at work, else the one used last', () => {
   const a = lys('a', 'n1');
   assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a] })), { do: 'nothing', session: a });
-  const b = lys('b', 'n2', { createdAt: '2026-12-14T11:00:00Z' });
-  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [a, b] }));
-  assert.equal(plan.do, 'retire');
-  assert.ok(plan.do === 'retire' && plan.keep?.id === 'a' && plan.retire.map((s) => s.id).join() === 'b');
-  const busy = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [a, { ...b, state: 'busy' }] }));
-  assert.ok(busy.do === 'retire' && busy.keep?.id === 'b' && busy.retire.map((s) => s.id).join() === 'a');
+  // b was started elsewhere while a's computer slept, and the owner talked to b since.
+  const b = lys('b', 'n2', { createdAt: '2026-12-14T11:00:00Z', updatedAt: '2026-12-14T11:50:00Z' });
+  const pair = { nodes: [node('n1'), node('n2')], sessions: [a, b] };
+  const plan = planKeep(input(pair));
+  assert.ok(plan.do === 'retire' && plan.why === 'duplicate' && plan.keep?.id === 'b' && plan.retire.map((s) => s.id).join() === 'a');
+  const busy = planKeep(input({ ...pair, sessions: [{ ...a, state: 'busy' }, b] }));
+  assert.ok(busy.do === 'retire' && busy.keep?.id === 'a');
+  const typing = planKeep(input({ ...pair, sessions: [a, { ...b, state: 'busy' }], humanActive: new Set(['a']) }));
+  assert.ok(typing.do === 'retire' && typing.keep?.id === 'a', 'the one the owner is typing into always stays');
+});
+
+test('a retired session is never revived; one still running is stopped', () => {
+  const old = lys('old', 'n1', { state: 'exited' });
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [old], retired: new Set(['old']) })).do, 'spawn');
+  const lingering = lys('old', 'n1');
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [lingering], retired: new Set(['old']) })), { do: 'retire', keep: null, retire: [lingering], why: 'retired' });
 });
 
 test('put to sleep by the owner: a running Lysica is retired, and none is started', () => {
   const a = lys('a', 'n1');
-  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a], asleep: true })), { do: 'retire', keep: null, retire: [a] });
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a], asleep: true })), { do: 'retire', keep: null, retire: [a], why: 'asleep' });
   assert.deepEqual(planKeep(input({ nodes: [node('n1')], asleep: true })), { do: 'rest' });
   assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [lys('x', 'n1', { state: 'exited' })], asleep: true })), { do: 'rest' });
 });
@@ -78,9 +88,9 @@ test('her account is out of usage: her session moves to one with headroom; with 
   assert.equal(none.do, 'wait');
 });
 
-test('a session the keeper gave up on is not revived: she starts afresh where she lived', () => {
+test('a retired session is not revived: she starts afresh where she lived', () => {
   const asleep = lys('a', 'n2', { state: 'exited' });
-  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], abandoned: new Set(['a']) }));
+  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], retired: new Set(['a']) }));
   assert.deepEqual(plan, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root' });
 });
 
@@ -92,9 +102,9 @@ test('no computer online, or no account with headroom: wait and say why', () => 
 });
 
 test('trusted camps round-trip; bad settings read as none; back-off doubles to five minutes', () => {
-  const raw = addCamp(addCamp(null, 'n1\n/a'), 'n1\n/a');
-  assert.deepEqual([...readCamps(raw)], ['n1\n/a']);
-  assert.equal(readCamps('not json').size, 0);
+  const raw = addToList(addToList(null, 'n1\n/a'), 'n1\n/a');
+  assert.deepEqual([...readList(raw)], ['n1\n/a']);
+  assert.equal(readList('not json').size, 0);
   assert.deepEqual([0, 1, 2, 3, 10].map(keepBackoffMs), [0, 5_000, 10_000, 20_000, 300_000]);
   assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000], NOW), false);
   assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000, NOW - 1_000], NOW), true, 'three starts inside a minute');

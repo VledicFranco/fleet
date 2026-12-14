@@ -2,13 +2,13 @@
 // second, answers the folder question only for a session it started after the owner let her into that camp (never for
 // one the owner is answering), backs off after a failure and says why, and waits while computers report in. The stub
 // hub holds Maps like the real one: the review found the plan read Map.values() iterators twice and saw no accounts.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { campKey } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
-import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_TRUSTED } from './keeper.ts';
+import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_TRUSTED } from './keeper.ts';
 
 function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string } = {}) {
   const settings = new Map<string, string>();
@@ -24,6 +24,7 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string 
     sessions: new Map<string, SessionInfo>(),
     reported: new Set(['n1']),
     stopRequested: new Set<string>(),
+    humanIsActive: (_id: string) => false,
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     startedAt: 0,
     cfg: { publicUrl: 'http://hub' },
@@ -141,21 +142,27 @@ test('a node without session.revive: she is started afresh instead, also when th
   assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.spawn'], 'the second ask starts her afresh, not another revive');
 });
 
-test('she exits right after every start: the back-off grows (not reset by brief comebacks); her conversation is kept', async () => {
-  const t = stub({ exitAtOnce: true });
-  t.hub.sessions.set('old', exitedLysica());
-  const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
-  // Each round: the keeper acts, sees her "spawning" (ok must not reset anything), then her process exits.
-  for (let i = 0; i < 4; i++) { await t.keeper.settle(); await t.keeper.settle(); die(); }
-  assert.equal(t.calls.filter((c) => c.method === 'session.revive').length, 3);
-  const st = t.keeper.status();
-  assert.equal(st.state, 'waiting');
-  assert.match(st.lastError ?? '', /right after every start/);
-  assert.ok(st.nextTryAt);
-  // No new sessions pile up: "Try now" tries the same session again, with her conversation.
-  await t.keeper.wakeNow();
-  assert.deepEqual(t.calls.at(-1), { method: 'session.revive', params: t.calls[0].params });
-  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0);
+test('she exits right after every start: the back-off grows as time passes, and the same session is retried forever', async () => {
+  // Real time, not forced steps: the keeper's own timer steps, with the clock moved past each back-off.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T12:00:00Z') });
+  try {
+    const t = stub({ exitAtOnce: true });
+    t.hub.sessions.set('old', exitedLysica());
+    const step = () => (t.keeper as unknown as { step(): Promise<void> }).step();
+    const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
+    const waits: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      await step(); await step(); die();
+      const next = t.keeper.status().nextTryAt;
+      if (next) waits.push(Date.parse(next) - Date.now());
+      mock.timers.tick(Math.max(5_000, ...(next ? [Date.parse(next) - Date.now() + 1] : [])));
+    }
+    assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0, 'her conversation is never given up by the keeper');
+    assert.ok(t.calls.filter((c) => c.method === 'session.revive').length > 3, 'tried again after each back-off');
+    assert.ok(t.calls.every((c) => c.params.sessionId === 'old'));
+    assert.ok(waits.length >= 3 && waits.at(-1)! > waits[0], `the back-off grows: ${waits.join(', ')}`);
+    assert.match(t.keeper.status().lastError ?? '', /right after every start/);
+  } finally { mock.timers.reset(); }
 });
 
 test('the owner restarting her a few times in a minute is not a crash loop: the same session comes back each time', async () => {
@@ -172,15 +179,13 @@ test('the owner restarting her a few times in a minute is not a crash loop: the 
   assert.equal(t.hub.sessions.get('old')?.state, 'idle');
 });
 
-test('a revive refused for now (the session cap) backs off and keeps her session; a failing start twice gives it up', async () => {
-  const t = stub({ fail: 'node session cap reached (8)' });
-  t.hub.sessions.set('old', exitedLysica());
-  for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
-  assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.revive', 'session.revive']);
-  const broken = stub({ fail: 'could not revive old: spawn ENOENT' });
-  broken.hub.sessions.set('old', exitedLysica());
-  for (let i = 0; i < 3; i++) await broken.keeper.wakeNow();
-  assert.deepEqual(broken.calls.map((c) => c.method), ['session.revive', 'session.revive', 'session.spawn']);
+test('a revive that fails (refused for now, or a start that fails) backs off and keeps her session', async () => {
+  for (const fail of ['node session cap reached (8)', 'could not revive old: spawn ENOENT']) {
+    const t = stub({ fail });
+    t.hub.sessions.set('old', exitedLysica());
+    for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
+    assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.revive', 'session.revive'], fail);
+  }
 });
 
 test('a revive carries her charter, her MCP server and model as they are now (an upgrade or a new token reaches her)', async () => {
@@ -207,34 +212,34 @@ test('put to sleep by the owner: she is stopped and not started again until woke
   assert.equal(t.keeper.status().state, 'asleep');
 });
 
-test('a retired duplicate leaves the list: when the one kept exits later, that one is revived, not the duplicate', async () => {
+test('a retired duplicate is listed as retired (not deleted): when the one kept exits, that one is revived', async () => {
   const t = stub();
-  t.hub.sessions.set('A', { ...exitedLysica(), id: 'A', state: 'idle', createdAt: '2026-12-14T00:00:00Z' });
-  t.hub.sessions.set('B', { ...exitedLysica(), id: 'B', state: 'idle', createdAt: '2026-12-14T01:00:00Z' });
+  t.hub.sessions.set('A', { ...exitedLysica(), id: 'A', state: 'idle', createdAt: '2026-12-14T00:00:00Z', updatedAt: '2026-12-14T09:00:00Z' });
+  t.hub.sessions.set('B', { ...exitedLysica(), id: 'B', state: 'idle', createdAt: '2026-12-14T01:00:00Z', updatedAt: '2026-12-14T02:00:00Z' });
   await t.keeper.settle();
-  assert.deepEqual(t.calls.map((c) => `${c.method}:${c.params.sessionId}`), ['session.kill:B', 'session.forget:B']);
+  assert.deepEqual(t.calls.map((c) => `${c.method}:${c.params.sessionId}`), ['session.kill:B'], 'the one used last (A) stays');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), ['B']);
   t.hub.sessions.set('A', { ...t.hub.sessions.get('A')!, state: 'exited' });
   await t.keeper.settle();
   assert.equal(t.calls.at(-1)?.method, 'session.revive');
   assert.equal(t.calls.at(-1)?.params.sessionId, 'A');
 });
 
-test('her session dies on every resume: it is given up once for a fresh start; a fresh one that dies too is kept', async () => {
-  const t = stub({ exitAtOnce: true });
-  t.hub.sessions.set('old', exitedLysica());
-  const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
-  const round = async () => { await t.keeper.settle(); await t.keeper.settle(); die(); };
-  for (let i = 0; i < 20; i++) await round();
-  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 1, 'one fresh start, never a pile of sessions');
-  assert.ok(t.calls.filter((c) => c.method === 'session.revive' && c.params.sessionId !== 'old').length > 0, 'the fresh one is retried');
+test('the owner starts her afresh: her session is retired (stopped, kept on disk) and a new Lysica starts', async () => {
+  const t = stub();
+  t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  await t.keeper.startFresh();
+  await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.spawn']);
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), ['old']);
 });
 
-test('a move that keeps failing gives way to a fresh start', async () => {
+test('a move that fails backs off and is tried again; she is not started afresh behind the owner\'s back', async () => {
   const t = stub({ failHandoff: 'handoff failed: could not copy the conversation' });
   t.hub.accounts.set('a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' } as AccountInfo);
   t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready' } as AccountInfo);
   t.hub.sessions.set('old', exitedLysica());
   for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
-  assert.equal(t.calls.at(-1)?.method, 'session.spawn');
-  assert.equal(t.calls.at(-1)?.params.accountId, 'a2');
+  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0);
+  assert.match(t.keeper.status().lastError ?? '', /could not copy/);
 });

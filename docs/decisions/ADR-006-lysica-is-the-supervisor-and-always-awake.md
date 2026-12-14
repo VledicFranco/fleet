@@ -24,9 +24,13 @@
 2. **The hub keeps her awake** (`hub/src/fleet/keeper.ts`, decisions in `hub/src/lysica/keep.ts`, pure and unit-tested):
    on every change and every 5 s it revives her exited session on its own account (new RPC `session.revive`, carrying
    her charter, MCP server and model as they are now), hands it
-   off to an account with headroom when hers has none, or starts her where she lived last; it retires the older of two
-   running Lysicas; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
-   Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now".
+   off to an account with headroom when hers has none, or starts her where she lived last; with two running Lysicas it keeps the one the owner
+   used last (typing into, else at work, else most recently active) and retires the other: stopped and listed as
+   retired, never deleted, never revived; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
+   Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now". **The keeper never
+   gives up her conversation by itself:** a session that keeps failing (a crash loop, a refused revive, a failed move)
+   is retried after the back-off; when the owner judges the conversation itself is the trouble, "Start her afresh"
+   retires it and starts a new one.
 3. **The owner's "Let her in" is remembered for her base camp** (node and folder): when the keeper starts her there on
    another account, the hub answers Claude Code's folder question again, audited as `lysica.trust`. Any other folder
    question, and every other gate, still waits for the owner.
@@ -39,13 +43,19 @@
 ## Alternatives rejected
 - **Keep both and rename the panel:** two doors to one role keeps the confusion and the "any other supervisor" warning.
 - **Start a new session when she exits:** loses her conversation every time; revive keeps it.
+- **Give up a failing session automatically:** each automatic rule tried (after two failed revives, after three crash
+  loops, for a failed move) threw her conversation away in a case the owner would not have chosen; the owner decides.
 - **A new `commander` role:** ADR-005 already rejected it; nothing here needs it.
 - **Auto-trust any folder for her:** the owner's trust decision is per folder; only the one they answered is repeated.
 
 ## Consequences
 - Every hub with the keeper on runs one Lysica process on one node at all times (one PTY, one MCP server process).
 - Killing her from her terminal no longer stops her: she is back within seconds. To stop her, the owner uses Sleep.
-- A Lysica that exits as soon as she starts is tried three times in a minute, then backs off (5 s doubling to 5 min).
+- A Lysica that exits as soon as she starts is tried three times in a minute, then backs off (5 s doubling to 5 min),
+  forever, on the same session, until she stays up or the owner starts her afresh. Retired sessions accumulate on disk
+  (one per duplicate or fresh start); the owner removes them from the list like any exited session.
+- Every rule here that discards something was tried the other way in review and lost a conversation: giving up after
+  N crash loops, forgetting a retired duplicate, keeping the oldest duplicate.
 - A node older than this change has no `session.revive`: the keeper then starts her afresh (her conversation is lost
   once, as before).
 

@@ -3,5 +3,5 @@
 // api/lysica.ts; Gemini itself is @fleet/gemini, handed in by main.ts.
 export { LAYERS, LYSICA_NAME, layer, lysicaCharter, type Layer } from './persona.ts';
 export { findLysica } from './session.ts';
-export { addCamp, campKey, isLysica, keepBackoffMs, planKeep, readCamps, startsTooFast, type KeepInput, type KeepPlan } from './keep.ts';
+export { addToList, campKey, isLysica, keepBackoffMs, planKeep, readList, startsTooFast, type KeepInput, type KeepPlan } from './keep.ts';
 export { AUDIO_TYPES, IMAGE_TYPES, MAX_PICTURE, MediaStore, NotAPicture, baseType, isMediaId, type MediaInfo, type MediaKind } from './media.ts';

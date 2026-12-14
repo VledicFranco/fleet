@@ -147,6 +147,17 @@ test('always awake: when her process exits she comes back as the same session, c
   await expect(page.getByTestId('lys-her').first()).toContainText('Echo: thank you Lysica');
 });
 
+test('an exit Fleet did not ask for (she quits by herself) is revived too, as the same session', async () => {
+  const before = (await lysica()).session!;
+  await fleet.ok('POST', `/api/sessions/${before.id}/prompt`, { text: '/exit' });
+  await expect.poll(async () => {
+    const ev = await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${before.id}/events?limit=200`);
+    return ev.events.filter((e) => e.kind === 'session.exited').some((e) => e.data.requested === false);
+  }, { timeout: 20_000 }).toBe(true);
+  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  expect((await lysica()).session!.id).toBe(before.id);
+});
+
 test('a revive brings what the hub says now: an upgraded hub\'s address and model reach her, not those of her first start', async () => {
   const first = (await lysica()).session!;
   const mcpFile = path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', first.id, 'mcp.json');
@@ -203,6 +214,19 @@ test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brin
   const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
   expect(audit.events.find((e) => e.kind === 'audit.lysica.sleep')?.actor).toBe('human');
   expect(audit.events.find((e) => e.kind === 'audit.lysica.wake')?.actor).toBe('human');
+});
+
+test('the owner starts her afresh: a new conversation; the old session is retired, not deleted', async () => {
+  const before = (await lysica()).session!;
+  const fresh = await fleet.ok<{ id: string }>('POST', '/api/lysica', { fresh: true });
+  expect(fresh.id).not.toBe(before.id);
+  await expect.poll(async () => (await lysica()).session?.id, { timeout: 20_000 }).toBe(fresh.id);
+  const old = (await fleet.state()).sessions.find((x) => x.id === before.id);
+  expect(old?.state).toBe('exited');
+  // The keeper never brings the retired one back.
+  await fleet.ok('DELETE', `/api/sessions/${fresh.id}`);
+  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  expect((await lysica()).session!.id).toBe(fresh.id);
 });
 
 test('the fleet page leads with her card: her status and last words, and an order sent from there opens her page', async ({ page }) => {
