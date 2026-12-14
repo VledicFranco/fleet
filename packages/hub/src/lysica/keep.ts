@@ -2,9 +2,10 @@
 // running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
 // and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
-// offline for 2 minutes) she is started. A new start supersedes every earlier session of hers (retired:
-// stopped, never revived, never deleted), so only one conversation continues; should two still run (a start that timed
-// out but happened), the one the owner used last stays and the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
+// offline for 2 minutes) she is started. A successful new start supersedes every earlier session of hers
+// (retired: stopped, never revived, never deleted), so only one conversation continues; should two still run (a start
+// that timed out but happened, or one that came back running while she started), the one the owner used last stays and
+// the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount } from '../rules/index.ts';
@@ -136,6 +137,15 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
   if (o.asleep) return 'Lysica is asleep: wake her first';
   if (o.retired.has(s.id)) return 'this Lysica session is retired';
   return null;
+}
+
+/** Which of a successful start's superseded sessions to retire: not one running again on a computer that is online
+ *  (it came back while she started, reported yet or not): the duplicate rule judges that one, keeping the session the
+ *  owner is typing into. */
+export function supersedable(ids: readonly string[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[]): string[] {
+  const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
+  const back = new Set(sessions.filter((s) => s.state !== 'exited' && online.has(s.nodeId)).map((s) => s.id));
+  return ids.filter((id) => !back.has(id));
 }
 
 /** Retired sessions of hers still running on an online computer (a retired duplicate, one started afresh from): the

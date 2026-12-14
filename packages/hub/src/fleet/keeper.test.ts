@@ -331,17 +331,27 @@ test('her remembered session is forgotten when it is removed from the list: the 
   } finally { t.keeper.stop(); }
 });
 
-test('a superseded session that came back while she started is left to the duplicate rule, not retired', async () => {
-  const t = stub();
-  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: '2026-12-14T00:00:00Z' } as NodeInfo);
-  t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle' });
-  // The laptop reconnects and reports x running while the spawn is under way.
-  const rpc = t.hub.rpc;
-  t.hub.rpc = async (n: string, m: string, p: Record<string, unknown>) => {
-    if (m === 'session.spawn') { t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true }); t.hub.reported.add('laptop'); }
-    return rpc(n, m, p);
-  };
-  await t.keeper.wakeNow();
-  assert.equal(t.calls.find((c) => c.method === 'session.spawn')?.method, 'session.spawn');
-  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), []);
+test('a superseded session that came back while she started is left to the duplicate rule, which then keeps one', async () => {
+  for (const typing of [false, true]) {
+    const t = stub();
+    if (typing) t.hub.humanIsActive = (id: string) => id === 'x';
+    t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date(Date.now() - 60 * 60_000).toISOString() } as NodeInfo);
+    t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+    // The laptop reconnects with x running while the spawn is under way (its inventory comes after).
+    const rpc = t.hub.rpc;
+    t.hub.rpc = async (n: string, m: string, p: Record<string, unknown>) => {
+      if (m === 'session.spawn') t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true });
+      return rpc(n, m, p);
+    };
+    await t.keeper.wakeNow();
+    assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'x is not retired at once');
+    // Next step, once the laptop has reported and the new one runs: the duplicate rule leaves exactly one.
+    t.hub.reported.add('laptop');
+    for (const s of t.hub.sessions.values()) if (s.id !== 'x') t.hub.sessions.set(s.id, { ...s, state: 'idle', updatedAt: new Date().toISOString() });
+    await t.keeper.settle();
+    const kills = t.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+    assert.equal(kills.length, 1);
+    assert.equal(kills[0] === 'x', !typing, typing ? 'the one the owner types into stays' : 'else the one used last stays');
+    assert.equal([...t.hub.sessions.values()].filter((s) => s.state !== 'exited').length, 1);
+  }
 });

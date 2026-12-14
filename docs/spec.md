@@ -131,8 +131,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 Lysica is the commander and the fleet's only supervisor: a supervisor session (role `supervisor`, name `Lysica`) that
 the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
 - **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
-  sessions change and every 5 s. With her running it does nothing. Should two run (a start that timed out but happened; a new
-  start otherwise retires the earlier sessions only once it succeeded), the one the owner is typing into stays, else the
+  sessions change and every 5 s. With her running it does nothing. Should two run (a start that timed out but happened, or a superseded session that came
+  back running on an online computer while she started; a new start otherwise retires the earlier sessions only once
+  it succeeded), the one the owner is typing into stays, else the
   one at work, else the one used last; the others are listed as retired (setting `lysica.retired`, kept on their
   computers, never revived) and killed, `lysica.retire`. Only sessions on a computer that has reported since it
   connected count.

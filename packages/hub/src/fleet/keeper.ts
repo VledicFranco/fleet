@@ -5,7 +5,7 @@
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -280,12 +280,8 @@ export class LysicaKeeper {
           ...this.launch(), model: this.o.model,
         }, 60_000);
         // Only once she is started does the new conversation supersede the earlier ones: a failed start retires nothing.
-        // One that came back while she started (running on a computer that has reported) is left to the duplicate rule,
-        // which keeps the one the owner is typing into.
-        this.retire(plan.supersede.filter((id) => {
-          const now = hub.sessions.get(id);
-          return !(now && now.state !== 'exited' && hub.nodes.get(now.nodeId)?.online && hub.reported.has(now.nodeId));
-        }));
+        // One that came back running while she started is left to the duplicate rule (lysica/keep.ts supersedable).
+        this.retire(supersedable(plan.supersede, [...hub.sessions.values()], [...hub.nodes.values()]));
         this.starts.push(Date.now());
         this.allowTrust(s);
         hub.audit('system', 'lysica.start', refs(s), { model: s.model });

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, type KeepInput } from './index.ts';
+import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -169,4 +169,11 @@ test('a session on a computer that has not reported since it connected is not ju
   // n2 is online but its sessions have not arrived: the hub's list for it may be stale, so nothing is retired on it.
   assert.deepEqual(planKeep(input({ nodes, sessions: [a, b], reported: new Set(['n1']) })), { do: 'nothing', session: a });
   assert.deepEqual(planKeep(input({ nodes, sessions: [b], reported: new Set(['n1']), asleep: true })), { do: 'rest' });
+});
+
+test('a successful start retires the superseded sessions, except one running again on a computer that is online', () => {
+  const x = lys('x', 'laptop');
+  const gone = lys('g', 'attic', { state: 'exited' });
+  assert.deepEqual(supersedable(['x', 'g', 'unknown'], [x, gone], [node('laptop'), node('attic')]), ['g', 'unknown']);
+  assert.deepEqual(supersedable(['x'], [x], [node('laptop', false)]), ['x'], 'still away: retired');
 });
