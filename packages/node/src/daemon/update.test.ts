@@ -189,3 +189,18 @@ test('asked for the release it runs while its keeper is deciding on the switch, 
   assert.deepEqual(n.switched, [R]);
 });
 
+test('asked again for the release it is draining for, a node says again that it is draining (the hub times it by that)', async () => {
+  const n = node();
+  n.u.request(R, 10_000);
+  await sleep(700);
+  assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining']);
+  assert.deepEqual(n.u.request(R, 10_000), { started: true }, 'a hub rolled back to, resuming its rollout');
+  assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining', 'node.update.draining']);
+  assert.deepEqual(n.events[2][1], { release: R, waitingFor: ['builder (working)'] });
+  n.session.info.state = 'idle';
+  await sleep(700);
+  assert.deepEqual(n.switched, [R]);
+  n.u.request(R, 10_000);
+  assert.equal(n.kinds().at(-1), 'node.update.restarting', 'restarting: nothing to say again');
+});
+

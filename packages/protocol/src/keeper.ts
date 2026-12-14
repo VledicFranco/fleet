@@ -14,10 +14,10 @@ export const RELEASE_ID = /^[0-9a-f]{40}$/;
 export const RELEASE_PREPARE_MS = 45 * 60_000;
 
 /**
- * How long the hub waits for its keeper to answer a release request: past the keeper's worst case (a fetch, then for
- * the supervisor an ls-remote and another fetch, each up to 60 s). A caller of POST /api/release waits longer.
+ * How long the hub waits for its keeper to answer a release request: past the keeper's slowest answer (tested there).
+ * A caller of POST /api/release waits longer, and under 300 s: Node's fetch gives up on a response's headers then.
  */
-export const RELEASE_ANSWER_MS = 300_000;
+export const RELEASE_ANSWER_MS = 270_000;
 
 /** Claude's credentials (P-3): never passed to a process Fleet starts, whether `claude` or a hub or node a keeper runs. */
 export const CLAUDE_CREDENTIAL_ENV: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];

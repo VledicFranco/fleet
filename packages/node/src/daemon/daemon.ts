@@ -78,7 +78,7 @@ export class Daemon implements RpcTarget {
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
-    this.lock = new DataDirLock(cfg.dataDir);
+    this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,

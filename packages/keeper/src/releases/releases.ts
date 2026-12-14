@@ -18,8 +18,19 @@ const NPM_CI_MS = 20 * 60_000;
 const BUILD_MS = 5 * 60_000;
 /** `git archive`, then `tar -x`: each. */
 const EXTRACT_MS = 5 * 60_000;
-/** The slowest a build can be: a git check, the extract, `npm ci`, the web build (a node waits RELEASE_PREPARE_MS). */
-export const SLOWEST_BUILD_MS = 30_000 + 2 * EXTRACT_MS + NPM_CI_MS + BUILD_MS;
+/** git's local steps (rev-parse, cat-file, remote): its default timeout. */
+const GIT_MS = 30_000;
+/**
+ * The slowest a build can be (a node waits RELEASE_PREPARE_MS): is the commit here, a fetch, is it here now, the
+ * extract, `npm ci`, the web build. Cloning dependencies in place of `npm ci` has no timeout: it copies files.
+ */
+export const SLOWEST_BUILD_MS = 2 * GIT_MS + FETCH_MS + 2 * EXTRACT_MS + NPM_CI_MS + BUILD_MS;
+/**
+ * The slowest answer to a release request (the hub waits RELEASE_ANSWER_MS): resolving a remote branch reads its tip
+ * from the remote (ls-remote), fetches that remote, then the default one; the supervisor's tip check reads it again.
+ * Each is a network call of up to FETCH_MS; git's local steps take milliseconds.
+ */
+export const SLOWEST_ANSWER_MS = 4 * FETCH_MS;
 
 export interface ReleasesConfig {
   /** The git repository releases are built from. */

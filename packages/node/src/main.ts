@@ -79,8 +79,9 @@ try {
 } catch (e) {
   console.error(`[fleet-node] cannot start: ${e instanceof Error ? e.message : e}`);
   await daemon.shutdown();
-  // Another node on this data dir is configuration, like a missing token: 2, which a keeper does not restart.
-  process.exit(e instanceof DataDirInUse ? 2 : 1);
+  // Another node on this data dir is configuration, like a missing token: 2, which a keeper does not restart. One a
+  // keeper killed hard left behind is still stopping: 3, which a keeper tries again for a minute.
+  process.exit(e instanceof DataDirInUse ? (e.orphaned ? 3 : 2) : 1);
 }
 console.log(`[fleet-node] ${name} (${daemon.nodeId}) up · data=${cfg.dataDir} · hub=${cfg.hubUrl} · claude=${daemon.claudeVersion ?? 'not found'} · roots=${daemon.roots.join(',')}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
 if (!daemon.claudeVersion) console.error(`[fleet-node] warning: \`${cfg.claudeBin} --version\` failed; sessions will not start until FLEET_CLAUDE_BIN points at Claude Code`);

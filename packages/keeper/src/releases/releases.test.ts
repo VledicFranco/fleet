@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { RELEASE_PREPARE_MS } from '@fleet/protocol';
-import { Releases, SLOWEST_BUILD_MS } from './releases.ts';
+import { RELEASE_ANSWER_MS, RELEASE_PREPARE_MS } from '@fleet/protocol';
+import { Releases, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
 import { StateFile } from './state.ts';
 
 /** A throwaway repository shaped like Fleet (a lockfile and a web build), and a source checkout with node_modules. */
@@ -257,5 +257,9 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
     assert.equal(fs.existsSync(path.join(root, 'node_modules', 'a')), false, 'nothing left of the failed copy');
     assert.ok(w.lines.some((l) => /could not copy the dependencies of ffffffffffff/.test(l)), w.lines.join('\n'));
   } finally { try { fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), 0o644); } catch { /* gone */ } w.done(); }
+});
+
+test('the slowest answer to a release request fits in the time the hub waits for it', () => {
+  assert.ok(SLOWEST_ANSWER_MS + 20_000 <= RELEASE_ANSWER_MS, `${SLOWEST_ANSWER_MS / 1000} s, with 20 to spare, within ${RELEASE_ANSWER_MS / 1000}`);
 });
 

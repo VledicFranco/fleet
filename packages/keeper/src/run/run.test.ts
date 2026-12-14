@@ -57,7 +57,7 @@ process.on('message', (m) => {
   if (m.t === 'committed' || m.t === 'rolled-back') told(m.t);
   if (m.t === 'switched') { told('switched:' + m.ok + (m.retry ? ':retry' : '')); if (m.ok && act !== 'switch-late') process.exit(1); }
 });
-if (act === 'exit1' || act === 'exit2') setTimeout(() => process.exit(act === 'exit2' ? 2 : 1), 100);
+if (act === 'exit1' || act === 'exit2' || act === 'exit3') setTimeout(() => process.exit(Number(act.slice(4))), 100);
 else setTimeout(() => process.send({ t: 'up' }), 50);
 // Asks to switch; on yes exits 1 (a stop watchdog), as a daemon may.
 if (act === 'switch-exit1' || act === 'switch-in-canary') setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), act === 'switch-exit1' ? 200 : 120);
@@ -139,12 +139,13 @@ test('node: a rolled-back daemon hears why even when it needs more than one star
 });
 
 test('node: a daemon that finds its data dir still held (a node a killed keeper left, stopping) is started again', async () => {
-  const w = world('node', { [A]: { starts: ['exit2', 'exit2', 'up'] } });
+  // Three exits: as many as a crash loop takes to send the release back, which these must never count as.
+  const w = world('node', { [A]: { starts: ['exit3', 'exit3', 'exit3', 'up'] } });
   const fatal: number[] = [];
   const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: (c) => fatal.push(c) }, w.releases, w.state);
   try {
     k.start();
-    await until('A runs at its third start', () => fs.existsSync(path.join(w.dir, 'shared', 'A-starts')) && fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim() === '3', 10_000);
+    await until('A runs at its fourth start', () => fs.existsSync(path.join(w.dir, 'shared', 'A-starts')) && fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim() === '4', 15_000);
     await sleep(500);
     assert.deepEqual(fatal, [], 'not given up on');
     assert.ok(!w.logs.some((l) => /keeps dying/.test(l)), 'not a crash loop: the release is not taken back');
@@ -152,16 +153,29 @@ test('node: a daemon that finds its data dir still held (a node a killed keeper 
   } finally { await k.stop(); w.done(); }
 });
 
-test('node: a daemon that refuses its configuration for longer than the retry window is not restarted', async () => {
-  const w = world('node', { [A]: { starts: ['exit2', 'exit2', 'exit2', 'exit2'] } });
+test('node: a daemon whose data dir stays held longer than the retry window is not restarted', async () => {
+  const w = world('node', { [A]: { starts: ['exit3', 'exit3', 'exit3', 'exit3'] } });
   const fatal: number[] = [];
   const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: (c) => fatal.push(c), refusedRetryMs: 1000 }, w.releases, w.state);
   try {
     k.start();
     await until('given up on', () => fatal.length > 0, 10_000);
-    assert.deepEqual(fatal, [2]);
+    assert.deepEqual(fatal, [3]);
     await sleep(2500);
     assert.equal(fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim(), '2', 'started again once, then left stopped');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('node: a daemon that refuses its configuration (a second keeper for its node) is never started again', async () => {
+  const w = world('node', { [A]: { starts: ['exit2', 'up'] } });
+  const fatal: number[] = [];
+  const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: (c) => fatal.push(c) }, w.releases, w.state);
+  try {
+    k.start();
+    await until('given up on', () => fatal.length > 0, 5000);
+    assert.deepEqual(fatal, [2]);
+    await sleep(2500);
+    assert.equal(fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim(), '1', 'not started again: the other keeper\'s node keeps its data dir');
   } finally { await k.stop(); w.done(); }
 });
 

@@ -22,9 +22,9 @@ export function restartDelay(failures: number): number {
 }
 
 /**
- * A node that exits with code 2 refused its configuration, or found another node on its data dir. One left behind by a
- * keeper killed hard (SIGKILL) stops within ~25 s, so the node is started again for a minute from its first refusal;
- * refused still, restarting it cannot help.
+ * A node that exits with code 3 found its data dir held by a node whose keeper is gone (killed hard, SIGKILL): that
+ * node stops within ~25 s, so this one is started again for a minute from the first such exit; held still, the keeper
+ * stops. (Exit code 2, bad configuration or a second keeper for the node, is never started again.)
  */
 export function startAgainAfterRefusal(firstRefusedAt: number, now: number, windowMs = 60_000): boolean {
   return now - firstRefusedAt < windowMs;

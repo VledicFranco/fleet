@@ -51,7 +51,7 @@ README) or `localhost`.
 ### Node data dir
 
 - `state.json`: node id, accounts, resumable sessions (written atomically). Unreadable: the node refuses to start and says so.
-- `node.lock`: `{pid, command}` of the running daemon. A second daemon on the same data dir exits with code 1 (`another fleet-node ... is already running`) and writes nothing. A lock whose pid is dead or runs another command is stale and taken over.
+- `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json`: per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
 
@@ -106,7 +106,7 @@ POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the te
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout}
-POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer)
+POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 240)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
 POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
@@ -263,14 +263,16 @@ folder without its marker).
   stays saved as it was when the trial began, or after a handoff during it, so the rollback resumes it (on its new
   account); one the trial's own stop ends is saved as it is. Otherwise the keeper stops it and starts
   the release before, which resumes the same sessions and is told why once it is up. The hub waits for word from each node it asks: 50 minutes for
-  its build (a node waits 45 for its keeper, whose slowest build takes 35.5), then, once it says it is draining, 65
-  minutes (it asks it to wait up to 60 for its turns), then, once it says it is restarting, 5 minutes for the outcome. A supervisor's MCP server is re-pointed at the release it resumes in.
+  its build (a node waits 45 for its keeper, whose slowest build takes 37), then, once it says it is draining, 65
+  minutes (it asks it to wait up to 60 for its turns; a node asked again while it drains says so again), then, once
+  it says it is restarting, 5 minutes for the outcome. A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
   one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
-  node that exits with code 2 (bad configuration, or another node already running on its data dir) is started again
-  every 2 s for a minute from its first refusal (a node left by a keeper killed hard is still stopping), not counted
-  as a crash; refused still, it is not restarted.
+  node that exits with code 2 (bad configuration, or another node, run by a live keeper or none, on its data dir) is
+  not restarted. One that exits with code 3 (its data dir held by a node a keeper killed hard left behind, still
+  stopping) is started again every 2 s for a minute from the first such exit, not counted as a crash; held still, the
+  keeper stops.
 - **Keeper channel** (Node IPC, `packages/protocol/src/keeper.ts`): the child sends `ready {port}` (hub), `up` (node,
   after the hub's welcome), `health {id, ok, detail, nodes?, restarting?}`, `release {id, ref, actor}`,
   `prepare {id, release}` and `switch {id, release}`. The keeper sends `conn` (with the socket), `active`, `standby`,

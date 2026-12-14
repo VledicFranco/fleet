@@ -44,13 +44,19 @@ export class Updater {
   private runId = 0;
   /** Asking the keeper, or told yes and stopping: the release can no longer change. */
   private switched = false;
+  /** While the run waits for turns to end: what it waits for, said again to a hub that asks again (its wait restarts). */
+  private waitingFor: string[] | null = null;
 
   constructor(private readonly host: UpdateHost) {}
 
   request(release: string, drainMs = DRAIN_MS, humanActiveMs = HUMAN_ACTIVE_MS): { started: boolean; reason?: string } {
     if (!this.host.keeper) throw new Error('this node does not run under fleet-keeper, so it cannot update itself');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
-    if (this.target === release) return { started: true };
+    if (this.target === release) {
+      // A hub asking again (one rolled back to, resuming its rollout) times this node by what it says: draining, again.
+      if (this.waitingFor) this.host.event('node.update.draining', { release, waitingFor: this.waitingFor });
+      return { started: true };
+    }
     // Asking the keeper, or told yes: the release can no longer change, not even back to the one it runs.
     if (this.switched) throw new Error(`already restarting into ${this.target?.slice(0, 12)}`);
     if (release === this.host.release) {
@@ -60,6 +66,7 @@ export class Updater {
     }
     // A target still waiting is replaced: its run sees it and steps aside (node.update.failed, stage superseded).
     this.target = release;
+    this.waitingFor = null;
     void this.run(this.host.keeper, release, drainMs, humanActiveMs, ++this.runId);
     return { started: true };
   }
@@ -76,6 +83,7 @@ export class Updater {
   private drop(why: string): void {
     if (this.target === null || this.switched) return;
     this.target = null;
+    this.waitingFor = null;
     this.dropped = why;
     this.runId++;
   }
@@ -116,13 +124,16 @@ export class Updater {
       }
       if (Date.now() - t0 > drainMs) { this.fail(release, 'drain', `sessions stayed busy for ${Math.round(drainMs / 1000)}s: ${busy.join(', ')}`); return; }
       if (!told) { this.host.event('node.update.draining', { release, waitingFor: busy }); told = true; }
+      this.waitingFor = busy;
       await sleep(POLL_MS);
     }
+    this.waitingFor = null;
     this.host.event('node.update.restarting', { release });
     keeper.exit(release);
   }
 
   private fail(release: string, stage: string, reason: string): void {
+    this.waitingFor = null;
     if (this.target === release) this.target = null;
     this.host.event('node.update.failed', { release, stage, reason });
   }

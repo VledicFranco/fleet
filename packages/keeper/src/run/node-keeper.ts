@@ -13,11 +13,11 @@ export interface NodeKeeperConfig {
   watchMs: number;
   env: NodeJS.ProcessEnv;
   log(line: string): void;
-  /** The node refused its configuration (exit code 2): restarting it cannot help. */
+  /** The node refused its configuration (exit code 2), or its data dir stayed held for a minute (3): the keeper stops. */
   fatal(code: number): void;
   /** How soon after a yes to `switch` the daemon must exit for its exit to be the switch (default SWITCH_EXIT_MS). */
   switchExitMs?: number;
-  /** For how long after its first refusal (exit code 2) a node is started again (default: startAgainAfterRefusal's). */
+  /** For how long after its first exit code 3 a node is started again (default: startAgainAfterRefusal's). */
   refusedRetryMs?: number;
 }
 
@@ -30,7 +30,7 @@ const SETTLE_MS = 10_000;
  * daemon gave up waiting for the yes (it came late) and ran on, so it crashed, and is restarted as it was.
  */
 const SWITCH_EXIT_MS = 60_000;
-/** How long after a refusal (exit code 2) a node is started again. */
+/** How long after exit code 3 (its data dir held by a node still stopping) a node is started again. */
 const REFUSED_DELAY_MS = 2_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -41,7 +41,7 @@ export class NodeKeeper {
   private readonly children = new Set<Child>();
   /** The release the running daemon said it is exiting to start. */
   private switching: { release: string; at: number } | null = null;
-  /** When the node first refused to start (exit code 2) since it was last up. */
+  /** When the node first exited 3 (its data dir held by a node still stopping) since it was last up. */
   private refusedSince: number | null = null;
   private stopping = false;
   private exits: number[] = [];
@@ -110,15 +110,16 @@ export class NodeKeeper {
     this.switching = null;
     // After `switch`, whatever the exit (its stop watchdog exits 1, a signal): the sessions are saved; start the release.
     if (target) { void this.canary(c.release, target); return; }
-    if (e.code === 2) {
+    if (e.code === 2) { this.cfg.log(`${c.name} refused its configuration (exit code 2); not restarting it`); this.cfg.fatal(2); return; }
+    if (e.code === 3) {
       this.refusedSince ??= Date.now();
       if (!startAgainAfterRefusal(this.refusedSince, Date.now(), this.cfg.refusedRetryMs)) {
-        this.cfg.log(`${c.name} refused its configuration (exit code 2) for a minute; not restarting it`);
-        this.cfg.fatal(2);
+        this.cfg.log(`${c.name} found its data dir held by a node a stopped keeper left, for a minute; not restarting it`);
+        this.cfg.fatal(3);
         return;
       }
-      // Not a crash (the crash loop would take the release back): bad configuration, or a node still stopping there.
-      this.cfg.log(`${c.name} refused to start (exit code 2: bad configuration, or another node still on its data dir); trying again`);
+      // Not a crash (the crash loop would take the release back): the node a keeper killed hard left is still stopping.
+      this.cfg.log(`${c.name} found its data dir held by a node a stopped keeper left (exit code 3, it is stopping); trying again`);
       void sleep(REFUSED_DELAY_MS).then(() => { if (!this.stopping && !this.child) this.spawn(c.release, true); });
       return;
     }

@@ -16,6 +16,12 @@ function brief(s: SessionInfo, st?: FleetState) {
   };
 }
 
+/**
+ * fleet_release's wait: longer than the hub waits for its keeper, so a release that goes ahead is never reported to
+ * Lysica as failed, and under 300 s, where Node's fetch gives up on a response's headers whatever the signal says.
+ */
+export const RELEASE_CALL_MS = RELEASE_ANSWER_MS + 20_000;
+
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
@@ -103,8 +109,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     ref: z.string().optional().describe('branch, tag or commit; default: the release branch'),
   }, async (a) => {
     const ref = a.ref ?? (await c.fleet()).hub?.branch ?? 'origin/main';
-    // Longer than the hub waits for its keeper: a release that goes ahead is never reported to Lysica as failed.
-    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref }, RELEASE_ANSWER_MS + 30_000);
+    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref }, RELEASE_CALL_MS);
     return r.data.current
       ? { release: r.data.release, note: 'the hub already runs it; the computers still on another release are being updated' }
       : { release: r.data.release, note: 'release started: building, then the new hub is canaried; the computers follow once it is committed' };

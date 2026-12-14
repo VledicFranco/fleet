@@ -13,8 +13,9 @@ still there and takes over again. Level 1 ([`architecture.md`](../../docs/standa
   by the same variables the hub or node it runs reads ([`docs/spec.md`](../../docs/spec.md) «Releases»). As `hub`, it
   listens on `FLEET_HUB_HOST:FLEET_HUB_PORT` in place of the hub.
 - The keeper channel (`ToKeeper`, `FromKeeper` in `@fleet/protocol`): Node's IPC channel to the process it runs.
-- `@fleet/keeper` (`src/index.ts`), for tests and tooling: the rules (`restartDelay`, `crashLoop`, `afterCrashLoop`,
-  `buildEnv`, `releasesToDelete`, `hubVerdict`, `startChain`, `validRef`) and `Releases`, `StateFile`.
+- `@fleet/keeper` (`src/index.ts`), for tests and tooling: the rules (`restartDelay`, `startAgainAfterRefusal`,
+  `crashLoop`, `afterCrashLoop`, `buildEnv`, `childEnv`, `releasesToDelete`, `hubVerdict`, `startChain`, `validRef`,
+  `label`) and `Releases`, `StateFile`.
 
 ## Boundary
 It never reads a credential, never opens the hub's data, and never parses a request: a connection on the public port
@@ -23,7 +24,8 @@ is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git wit
 `pinRemotes`), `npm ci` when a release's dependencies are new, and the web
 UI's build. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
 the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
-groups, which end when each tool exits and with the keeper (`releases/procs.ts`). The hub or node it runs gets the
+groups, which end when each tool exits and when the keeper stops; a keeper killed hard (SIGKILL) leaves one to run
+to its own end (`releases/procs.ts`). The hub or node it runs gets the
 keeper's environment minus the Claude credentials (`childEnv`): they need their own settings. Everything it writes is under `FLEET_KEEPER_DATA`: its state files and `releases/`.
 What it cannot stop: anything running as the same user can write to `releases/`, to the checkout the keeper runs from
 (and clones dependencies from), or to the keeper itself. The release branch check holds the API, not the disk.
@@ -47,6 +49,9 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
   resumes the same sessions and is told why once it is up, however many starts that takes.
 - **Always:** a process that dies is restarted (`restartDelay`). A committed release that dies three times in two
   minutes (`crashLoop`) goes back once (`afterCrashLoop`): to the one before if it is built here, else the checkout.
+  A node that exits 2 (bad configuration, or another node on its data dir) is not restarted; one that exits 3 (its
+  data dir held by a node a keeper killed hard left, still stopping) is started again for a minute
+  (`startAgainAfterRefusal`), never counted as a crash.
   Only the newest releases and those in use are kept (`releasesToDelete`). A second Ctrl-C tells the process twice
   (the node then kills its sessions at once) and kills its group 3 s later.
 
@@ -60,7 +65,7 @@ role runs) ← `run/`
 throwaway git repository, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
-exit, a rolled-back node that needs several starts, a forced stop, a stop while the first hub loads, a switch asked
+exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
 during a canary, a dying hub whose connections go to the one it replaced (`run/run.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that

@@ -4,6 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { RELEASE_ANSWER_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
 import { FleetClient, registerFleetTools } from './index.ts';
+import { RELEASE_CALL_MS } from './tools.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 
@@ -92,5 +93,8 @@ test('fleet_release waits for the hub longer than the hub waits for its keeper',
   await tools.get('fleet_release')!({});
   assert.equal(waits.length, 1);
   assert.ok(waits[0] > RELEASE_ANSWER_MS, `${waits[0]} ms: a release still going ahead would be reported failed to Lysica`);
+  assert.equal(waits[0], RELEASE_CALL_MS);
+  // Node's fetch (undici) gives up on a response's headers at 300 s whatever the signal says: a longer wait is not one.
+  assert.ok(RELEASE_CALL_MS < 300_000, `${RELEASE_CALL_MS} ms: past fetch's own 300 s`);
 });
 
