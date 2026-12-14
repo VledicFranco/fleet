@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { HubInfo, SessionInfo } from '@fleet/protocol';
-import { Fleet, humanWindowPassed } from '../src/harness.ts';
+import { Fleet } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
 import { login } from '../src/ui.ts';
 
@@ -170,8 +170,6 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   await expect(page.getByTestId('release-supervisor')).not.toBeChecked();
   await page.getByTestId('release-supervisor').check();
   await expect.poll(async () => (await hubInfo()).supervisor).toBe(true);
-  // The test before typed into a worker: within the typing window the supervisor would get 409 (seen in review).
-  await humanWindowPassed();
   const refused = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'side' }, 'supervisor');
   expect(refused.status).toBe(403);
   expect(refused.data.error).toMatch(/only the tip of main/);

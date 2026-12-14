@@ -211,6 +211,7 @@ export class Daemon implements RpcTarget {
 
   private async onHubMessage(m: HubToNode): Promise<void> {
     if (m.t === 'welcome') {
+      this.updater.hubRuns(m.release);
       if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
     } else if (m.t === 'rpc') {
       try {

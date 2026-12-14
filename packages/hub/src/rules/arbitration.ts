@@ -22,10 +22,10 @@ export function arbitrate(actor: Actor, s: Pick<SessionInfo, 'role' | 'grant'>, 
 
 /**
  * Whether the owner's typing holds a supervisor's release back: a new hub closes every terminal for a moment, so not
- * while the owner typed into a session within `windowMs`. Their chat with the supervisor does not count: asking her
- * to release is how the owner asks for one, and a sent prompt is not lost to a hand-over.
+ * while the owner typed into a terminal (any session's, Lysica's too) within `windowMs`. A prompt sent whole (the
+ * composer, their chat with Lysica, which is how they ask her to release) is not lost to a hand-over: it does not count.
  */
-export function typingHoldsRelease(typed: Iterable<[sessionId: string, at: number]>, roleOf: (sessionId: string) => SessionInfo['role'] | undefined, now: number, windowMs: number): boolean {
-  for (const [id, at] of typed) if (now - at < windowMs && roleOf(id) !== 'supervisor') return true;
+export function typingHoldsRelease(terminalTypedAt: Iterable<number>, now: number, windowMs: number): boolean {
+  for (const at of terminalTypedAt) if (now - at < windowMs) return true;
   return false;
 }

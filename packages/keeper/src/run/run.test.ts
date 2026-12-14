@@ -55,12 +55,14 @@ process.on('SIGTERM', () => { terms++; if (act === 'slow-stop' && terms === 1) r
 process.on('message', (m) => {
   if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: true, detail: 'fine' });
   if (m.t === 'committed' || m.t === 'rolled-back') told(m.t);
-  if (m.t === 'switched') { told('switched:' + m.ok + (m.retry ? ':retry' : '')); if (m.ok) process.exit(1); }
+  if (m.t === 'switched') { told('switched:' + m.ok + (m.retry ? ':retry' : '')); if (m.ok && act !== 'switch-late') process.exit(1); }
 });
 if (act === 'exit1') setTimeout(() => process.exit(1), 100);
 else setTimeout(() => process.send({ t: 'up' }), 50);
 // Asks to switch; on yes exits 1 (a stop watchdog), as a daemon may.
 if (act === 'switch-exit1' || act === 'switch-in-canary') setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), act === 'switch-exit1' ? 200 : 120);
+// The yes comes after the daemon stopped waiting for it: it runs on, and crashes much later.
+if (act === 'switch-late') { setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), 100); setTimeout(() => process.exit(1), 900); }
 setInterval(() => {}, 1000);
 `;
 
@@ -249,3 +251,15 @@ test('hub: a failed new hub standing in for a dead old one is never restarted if
     assert.ok(w.logs.some((l) => /hub bbbbbbbbbbbb \(pid \d+\) exited .* while it stood in/.test(l)), 'B died while it stood in');
   } finally { await k.stop(); w.done(); }
 });
+
+test('node: a daemon that crashes long after a yes it did not act on is restarted as it was, not taken for the switch', async () => {
+  const w = world('node', { [A]: { starts: ['switch-late', 'up'], to: B }, [B]: {} });
+  const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: () => assert.fail('not fatal'), switchExitMs: 400 }, w.releases, w.state);
+  try {
+    k.start();
+    await until('A crashed and was started again', () => w.logs.some((l) => /exited .*; restarting it/.test(l)) && w.logs.filter((l) => /started node aaaaaaaaaaaa/.test(l)).length >= 2);
+    assert.equal(w.started('B'), false, 'no canary of the release it was told yes for');
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
+  } finally { await k.stop(); w.done(); }
+});
+

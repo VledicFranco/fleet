@@ -123,7 +123,7 @@ export const ROTATE_GRACE_MS = 60_000;
  * account's start and its trust question, and the moment between running out and the hub's handoff. And a turn that
  * ended under SETTLE_MS ago may have a prompt queued behind it.
  */
-export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> & Partial<Pick<SessionInfo, 'autoRotate'>>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0, f: RestartFacts = {}): string | null {
+export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> & Partial<Pick<SessionInfo, 'autoRotate' | 'gate'>>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0, f: RestartFacts = {}): string | null {
   if (f.handingOff) return `${s.name} (switching accounts)`;
   if (!running && s.state !== 'spawning') return null;
   // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
@@ -133,8 +133,9 @@ export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> &
   if (s.state === 'busy') return `${s.name} (working)`;
   if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
   if (s.state === 'spawning') return `${s.name} (starting)`;
-  // Its new account's trust question, still Fleet's to answer (a folder that account trusted asks nothing).
-  if (f.autoTrust && s.state === 'gate') return `${s.name} (starting on its new account)`;
+  // Its new account's trust question, which Fleet answers in a moment. The answer may stay unused (a folder that
+  // account trusted asks nothing): only the question itself holds an update.
+  if (f.autoTrust && s.state === 'gate' && s.gate === 'trust') return `${s.name} (starting on its new account)`;
   if (s.state === 'limited' && s.autoRotate && (f.limitedAgoMs ?? Infinity) < ROTATE_GRACE_MS) return `${s.name} (about to switch accounts)`;
   if ((f.stateAgeMs ?? Infinity) < SETTLE_MS) return `${s.name} (its turn just ended)`;
   return null;

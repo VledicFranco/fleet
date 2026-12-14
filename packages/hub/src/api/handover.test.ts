@@ -19,10 +19,10 @@ import { createServer } from './server.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function world(shared?: string) {
+async function world(shared?: string, release: string | null = null) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-handover-'));
   const db = new Db(dir);
-  const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000 });
+  const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release });
   const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir);
   const routed: string[] = [];
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -34,22 +34,28 @@ async function world(shared?: string) {
     ws.on('close', (code) => { clearTimeout(t); resolve(code); });
     ws.on('error', () => undefined);
   });
-  /** A stand-in node with one session in `state`; it answers every RPC and remembers the calls. */
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean } = {}) => new Promise<{ calls: Array<{ method: string; params: Record<string, unknown> }>; session(st: SessionInfo['state']): void; close(): void }>((resolve) => {
+  /**
+   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`) and remembers the calls.
+   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
+   */
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; close(): void };
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }> } = {}) => new Promise<StandIn>((resolve) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const t = new Date().toISOString();
     const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] })));
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
+    const accounts = (o.accounts ?? []).map((a) => ({ nodeId, name: a.id, configDir: `/c/${a.id}`, ...a }));
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };
       if (m.t === 'welcome') {
-        ws.send(JSON.stringify({ t: 'inventory', accounts: [], sessions: [info(state)] }));
-        resolve({ calls, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })), close: () => ws.close() });
+        ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
+        resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })), close: () => ws.close() });
       } else if (m.t === 'rpc') {
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
-        ws.send(JSON.stringify({ t: 'rpc.result', id: m.id, ok: true, result: { accepted: true } }));
+        if (o.hold?.includes(m.method ?? '')) return;
+        ws.send(JSON.stringify({ t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } }));
       }
     });
     ws.on('error', () => undefined);
@@ -185,6 +191,110 @@ test('a rotation a hub before this one left behind is taken up once its time is 
     assert.equal(tried(), false, 'not while that rotation may still finish');
     for (let i = 0; i < 40 && !tried(); i++) await sleep(100);
     assert.equal(tried(), true, 'rotated once its time was up (here: no spare account)');
+    n1.close();
+  } finally { await w.done(); }
+});
+
+test('rolled back to, a hub resumes its rollout once the nodes it still had to move are back, and moves them', async () => {
+  const R = 'f'.repeat(40);
+  const w = await world(undefined, R);
+  w.hub.releases.keeper = { release: async () => ({ release: R, current: true }) };
+  const asNode = { hello: { release: 'a'.repeat(40), keeper: true }, results: { 'node.update': { started: true } } };
+  try {
+    const n1 = await w.node('idle', asNode);
+    assert.equal(n1.welcome.release, R, 'the welcome says what the hub runs');
+    w.hub.releases.committed(R, null);
+    await sleep(300);
+    assert.equal(w.hub.releases.info().rollout?.nodes[0]?.state, 'updating');
+    w.hub.standby(); // the owner released again: a new hub took the port, and this one hands its nodes over
+    await sleep(300);
+    n1.close();
+    await sleep(200);
+    w.hub.activate(); // the new hub failed its canary: rolled back to this one
+    await sleep(300); // the node redials a moment later
+    const again = await w.node('idle', asNode);
+    for (let i = 0; i < 30 && w.hub.releases.info().rollout?.state !== 'running'; i++) await sleep(100);
+    const r = w.hub.releases.info().rollout;
+    assert.deepEqual(r?.nodes.map((n) => `${n.name}:${n.state}`), ['n1:updating'], `not skipped as offline: ${JSON.stringify(r)}`);
+    for (let i = 0; i < 20 && !again.calls.some((c) => c.method === 'node.update'); i++) await sleep(100);
+    assert.equal(again.calls.filter((c) => c.method === 'node.update').length, 1, 'asked again');
+    w.hub.standby(); // ends the rollout's wait for the node's outcome
+    again.close();
+  } finally { await w.done(); }
+});
+
+test('rolled back to, a hub rotates a session that ran out while it was on standby', async () => {
+  const w = await world();
+  try {
+    const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
+    const n1 = await w.node('busy');
+    n1.session('limited'); // runs out as the hub goes to standby: the new hub would rotate it
+    w.hub.standby();
+    await sleep(500);
+    assert.equal(tried(), false, 'not by the hub on standby');
+    n1.close();
+    await sleep(200);
+    w.hub.activate(); // the new hub died before it could: this one has the port again, and the node redials
+    const again = await w.node('limited');
+    for (let i = 0; i < 30 && !tried(); i++) await sleep(100);
+    assert.equal(tried(), true, 'rotated once its node was back (here: no spare account)');
+    again.close();
+  } finally { await w.done(); }
+});
+
+test('a rotation whose handoff the hand-over cut short is not reported failed by the hub on standby', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy', { accounts: [{ id: 'a2', status: 'depleted' }, { id: 'a3', status: 'ready' }], hold: ['session.handoff'] });
+    n1.session('limited');
+    for (let i = 0; i < 30 && !n1.calls.some((c) => c.method === 'session.handoff'); i++) await sleep(100);
+    assert.ok(n1.calls.some((c) => c.method === 'session.handoff'), 'the handoff is under way on the node');
+    w.hub.standby(); // the link closes after the call's 5 s: the node may still finish it
+    await sleep(5600);
+    const kinds = w.db.sessionEvents('s-n1').map((e) => e.kind);
+    assert.equal(kinds.includes('rotation.failed'), false, `the node may finish it: ${kinds.join(', ')}`);
+    assert.notEqual(w.db.setting('rotation.pendingResumes') ?? '{}', '{}', 'its resume prompt is left to the hub that has the port');
+    n1.close();
+  } finally { await w.done(); }
+});
+
+test('a node link opened before the hand-over that says hello after it is sent on (1012), not welcomed', async () => {
+  const w = await world();
+  try {
+    const port = (w.server.address() as AddressInfo).port;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
+    await new Promise((r) => ws.once('open', r));
+    w.hub.standby();
+    const got: string[] = [];
+    ws.on('message', (raw) => got.push(String(raw)));
+    const code = new Promise<number>((r) => ws.once('close', r));
+    ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId: 'late', name: 'late', hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] }));
+    assert.equal(await code, 1012);
+    assert.deepEqual(got, [], 'no welcome');
+    assert.equal(w.hub.nodes.get('late')?.online ?? false, false);
+  } finally { await w.done(); }
+});
+
+test('keystrokes in a terminal hold a supervisor release back; a prompt sent whole (the chat with Lysica) does not', async () => {
+  const R = 'f'.repeat(40);
+  const w = await world(undefined, R);
+  w.hub.releases.keeper = { release: async () => ({ release: R, current: false }) };
+  try {
+    const n1 = await w.node('idle');
+    const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
+    const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
+    const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    w.hub.releases.allowSupervisor(true);
+    const sent = await fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'release main, please' }) });
+    assert.equal(sent.status, 200);
+    assert.equal((await w.hub.releases.request('main', 'supervisor')).release, R, 'asked by a prompt: she may release');
+    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data: 'x' }));
+    for (let i = 0; i < 20 && !n1.calls.some((c) => c.method === 'session.input'); i++) await sleep(50);
+    await assert.rejects(w.hub.releases.request('main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409 && /owner is typing/.test(e.message));
+    ws.close();
     n1.close();
   } finally { await w.done(); }
 });

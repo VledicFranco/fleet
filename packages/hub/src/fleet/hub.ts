@@ -42,9 +42,13 @@ export class Hub {
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
   private readonly humanActive = new Map<string, number>();
+  /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
+  private readonly terminalTyped = new Map<string, number>();
   private readonly rotating = new Set<string>();
   /** Sessions whose resume prompt a loop of this hub is sending (sendResume runs once per session). */
   private readonly resuming = new Set<string>();
+  /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
+  private readonly missedRotations = new Set<string>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
@@ -62,13 +66,13 @@ export class Hub {
       message: (nodeId, m) => this.onNodeMessage(nodeId, m),
       frame: (raw) => this.relay.frame(raw),
       closed: (nodeId) => this.nodeClosed(nodeId),
-    }, cfg.heartbeatMs, (id) => this.nodes.get(id)?.name ?? id);
+    }, cfg.heartbeatMs, (id) => this.nodes.get(id)?.name ?? id, cfg.release ?? null);
     this.relay = new TermRelay({
       session: (id) => this.sessions.get(id),
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      markHuman: (id) => this.markHuman(id),
+      markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
     }, cfg.heartbeatMs);
     this.releases = new ReleaseDesk({
       setting: (k) => this.db.setting(k),
@@ -76,7 +80,7 @@ export class Hub {
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
       update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, humanActiveMs: cfg.humanActiveMs }),
-      ownerTyping: () => typingHoldsRelease(this.humanActive, (id) => this.sessions.get(id)?.role, Date.now(), cfg.humanActiveMs),
+      ownerTyping: () => typingHoldsRelease(this.terminalTyped.values(), Date.now(), cfg.humanActiveMs),
       event: (e) => this.event(e),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
       onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
@@ -145,9 +149,27 @@ export class Hub {
   activate(): void {
     this.standingBy = false;
     this.activatedAt = Date.now();
-    this.releases.resume();
+    this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
+    this.rotateMissed();
+  }
+
+  /** Rotations that reached this hub on standby: once each session's node is back, one still limited is rotated. */
+  private rotateMissed(): void {
+    const until = Date.now() + RECONNECT_GRACE_MS;
+    const look = () => {
+      if (this.standingBy) return; // replaced again: the ones left are still missed
+      for (const id of [...this.missedRotations]) {
+        const s = this.sessions.get(id);
+        const back = s !== undefined && this.nodes.get(s.nodeId)?.online === true;
+        if (!back && Date.now() < until) continue;
+        this.missedRotations.delete(id);
+        if (back && s.state === 'limited' && s.autoRotate) void this.autoRotate(id);
+      }
+      if (this.missedRotations.size) setTimeout(look, 100);
+    };
+    look();
   }
 
   /** Sends the resume prompts of rotations a hub before this one started (a release, a crash restart). */
@@ -251,7 +273,9 @@ export class Hub {
 
   private async autoRotate(sessionId: string): Promise<void> {
     // On standby the hub that has the port rotates: a prompt queued here now would come after it looked for them.
-    if (this.standingBy || this.rotating.has(sessionId)) return;
+    // Rolled back to, this hub rotates it then (rotateMissed).
+    if (this.standingBy) { this.missedRotations.add(sessionId); return; }
+    if (this.rotating.has(sessionId)) return;
     // A hub before this one (a release) is rotating it: its handoff finishes on the node, and activate() resumes it.
     // An entry past its time is a rotation long over, whose prompt was never sent: it holds nothing up. Once its time
     // is up the session is looked at again: still limited, that handoff failed, and this hub rotates it.
@@ -279,7 +303,9 @@ export class Hub {
       const resumed = await this.sendResume(sessionId);
       this.event({ kind: 'rotation.complete', sessionId, nodeId: s.nodeId, accountId: target.id, actor: 'system', data: { from: s.accountId, to: target.id, resumed: resumed ?? 'by the hub that replaced this one' } });
     } catch (e) {
-      this.event({ kind: 'rotation.failed', sessionId, actor: 'system', data: { error: e instanceof Error ? e.message : String(e) } });
+      // Replaced meanwhile, the hand-over cut the call: the node may still finish it, and the hub that has the port
+      // sends the resume prompt or, if it failed, rotates the session once that prompt's time is up.
+      if (!this.standingBy) this.event({ kind: 'rotation.failed', sessionId, actor: 'system', data: { error: e instanceof Error ? e.message : String(e) } });
     } finally {
       this.rotating.delete(sessionId);
     }

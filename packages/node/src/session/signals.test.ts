@@ -68,7 +68,7 @@ test('a node passes its canary linked, with every resumed session running or sto
 test('a node does not restart under an account rotation, nor the instant a turn ends', () => {
   const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
   assert.equal(restartBlocker(s({ state: 'exited' }), false, Infinity, 0, { handingOff: true }), 'w (switching accounts)', 'stopped for its handoff');
-  assert.equal(restartBlocker(s({ state: 'gate' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)', 'Fleet answers its trust question once');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'trust' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)', 'Fleet answers its trust question once');
   assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 5000 }), 'w (about to switch accounts)');
   assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 120_000 }), null, 'no account to go to: it waits as it is');
   assert.equal(restartBlocker(s({ state: 'limited', autoRotate: false }), true, Infinity, 0, { limitedAgoMs: 5000 }), null, 'not set to rotate');
@@ -79,6 +79,7 @@ test('a node does not restart under an account rotation, nor the instant a turn 
 test('a session on an account that trusted its folder already holds no update: the one trust answer was never needed', () => {
   const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
   assert.equal(restartBlocker(s({ state: 'idle' }), true, Infinity, 0, { autoTrust: true, stateAgeMs: 3_600_000 }), null, 'handed back to an account it used before');
-  assert.equal(restartBlocker(s({ state: 'gate' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'trust' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'other' }), true, Infinity, 0, { autoTrust: true }), null, 'another question: not Fleet\'s to answer');
 });
 

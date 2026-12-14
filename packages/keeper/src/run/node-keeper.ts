@@ -15,12 +15,19 @@ export interface NodeKeeperConfig {
   log(line: string): void;
   /** The node refused its configuration (exit code 2): restarting it cannot help. */
   fatal(code: number): void;
+  /** How soon after a yes to `switch` the daemon must exit for its exit to be the switch (default SWITCH_EXIT_MS). */
+  switchExitMs?: number;
 }
 
 /** How long a new release may take to start and reach the hub. */
 const UP_MS = 60_000;
 /** After the watch, how long a release that is not healthy yet is asked again (a hub handing over unlinks it a moment). */
 const SETTLE_MS = 10_000;
+/**
+ * A daemon told yes stops within ~25 s (its sessions, then a watchdog). An exit later than this is not the switch: the
+ * daemon gave up waiting for the yes (it came late) and ran on, so it crashed, and is restarted as it was.
+ */
+const SWITCH_EXIT_MS = 60_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -29,7 +36,7 @@ export class NodeKeeper {
   private child: Child | null = null;
   private readonly children = new Set<Child>();
   /** The release the running daemon said it is exiting to start. */
-  private switching: string | null = null;
+  private switching: { release: string; at: number } | null = null;
   private stopping = false;
   private exits: number[] = [];
   /** Told to the daemon that runs once it says `up` (rolled-back), however long it takes to come up. */
@@ -82,7 +89,7 @@ export class NodeKeeper {
       if (this.stopping) answer({ ok: false, error: 'the keeper is stopping' });
       else if (c !== this.child) answer({ ok: false, retry: true, error: `the keeper is still watching ${label(c.release)} (its canary)` });
       else if (!this.releases.ready(m.release)) answer({ ok: false, error: `release ${label(m.release)} is not built here any more (cleaned up); release it again` });
-      else { this.switching = m.release; answer({ ok: true }); }
+      else { this.switching = { release: m.release, at: Date.now() }; answer({ ok: true }); }
     } else if (m.t === 'up' && c === this.child && this.notice) {
       c.send(this.notice);
       this.notice = null;
@@ -92,7 +99,7 @@ export class NodeKeeper {
   private onExit(c: Child, e: ChildExit): void {
     if (this.stopping || c !== this.child) return; // a canary's exit is its watch's to handle
     this.child = null;
-    const target = this.switching;
+    const target = this.switching && Date.now() - this.switching.at < (this.cfg.switchExitMs ?? SWITCH_EXIT_MS) ? this.switching.release : null;
     this.switching = null;
     // After `switch`, whatever the exit (its stop watchdog exits 1, a signal): the sessions are saved; start the release.
     if (target) { void this.canary(c.release, target); return; }

@@ -165,8 +165,6 @@ export class ManagedSession {
     this.info = { ...this.info, ...patch, updatedAt: now() };
     if (patch.state && patch.state !== prev) {
       this.stateChangedAt = Date.now();
-      // Past its start with no trust question (the account trusted the folder already): the one answer is not kept.
-      if (patch.state === 'idle' || patch.state === 'busy') this.autoTrustOnce = false;
       this.host.event(this, 'session.state', { from: prev, to: patch.state });
     }
     this.host.changed(this);

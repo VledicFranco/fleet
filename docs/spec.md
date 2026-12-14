@@ -169,7 +169,7 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 ## Node <-> hub `/ws/node`
 
 1. The node sends `hello`, then `inventory`.
-2. The hub replies `welcome`, then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
+2. The hub replies `welcome {hubVersion, release}` (`release`: what it runs, null from a checkout), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
@@ -183,7 +183,8 @@ Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
 (`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
 `npm ci`), the built web UI and a `.fleet-release.json` marker. It is built in a temp dir and renamed into place only when
-complete. Cleanup keeps every release a state file names, and the three newest.
+complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or
+not, makes it the newest).
 - **Asking:** `POST /api/release {ref}` (the owner, the page's «Release» button, or the supervisor's `fleet_release`).
   The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there. A remote
   branch (`origin/main`, what the button sends) is read from the remote itself, for the owner too; offline, release a
@@ -198,8 +199,9 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   asked. Every request and every change of the switch is audited (`audit.release`, `audit.release.supervisor`). A ref
   the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
   moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409. The
-  supervisor also gets 409 while the owner is typing (in the hub's `FLEET_HUMAN_ACTIVE_MS` window): a new hub closes
-  every terminal for a moment. The owner's chat with the supervisor does not count (that is how they ask her).
+  supervisor also gets 409 while the owner is typing in a terminal (keystrokes, in the hub's `FLEET_HUMAN_ACTIVE_MS`
+  window): a new hub closes every terminal for a moment. A prompt sent whole (the composer, the chat with Lysica,
+  which is how the owner asks her) does not count.
 - **Building:** git, tar, `npm ci` (with install scripts) and the web build run with an allowlisted environment (no
   credential variable; git ignores replace refs and grafts; only git gets the ssh agent), each in its own process
   group, ended on a timeout, once the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a
@@ -215,7 +217,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      is not waited for); if it does not, there is no switch.
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
-     connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012.
+     connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
+     hand-over).
      Nodes and pages redial at once and land on the new hub. Supervisor writes in the first `FLEET_HUMAN_ACTIVE_MS`
      after a hub takes the port (a switch, or its start under the keeper) are refused as if the owner were typing:
      the new hub cannot know whether they were.
@@ -226,14 +229,16 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
      is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
      once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no
-     rotation.
+     rotation, nor reports one the hand-over cut short as failed; rolled back to, it rotates the sessions that ran out
+     meanwhile once their nodes are back (5 s at most).
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a
-  new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again. A hub that
+  new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again once the
+  nodes it still had to move have redialled it (5 s at most). A hub that
   crashed and was restarted, or a restarted keeper, does not pick a rollout up: release again (the hub already runs
   it, `current: true`) to move the nodes left.
 - **A node's canary** (`node.update {release, humanActiveMs}`): the node has its keeper build the release, then waits
@@ -242,10 +247,12 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   its new account's folder-trust question (which Fleet answers), or out of usage in the last minute with
   `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
   queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
-  release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it asks its keeper to
+  release it waits for (the older one ends `node.update.failed`, stage `superseded`). So does a hub that runs another
+  release: its `welcome` (a new hub, or a rollback, which asks again if it wants one), or a `node.update` for the
+  release the node runs (the owner went back to it). Then it asks its keeper to
   switch (`switch` → `switched`): not yet while the keeper still watches the release this node runs (its own canary;
   the node waits on), no if the release is no longer built here (stage `switch`). On yes it stops as on SIGTERM,
-  with its sessions saved as running. The keeper starts the new release, which resumes them. The new release must
+  with its sessions saved as running (an exit more than 60 s after the yes is a crash, not the switch). The keeper starts the new release, which resumes them. The new release must
   reach the hub within 60 s, stay up for the watch, and have every resumed session running (or stopped cleanly: killed,
   or exited 0 by itself); a health check that fails is asked again for 10 s (a hub handing over unlinks it a moment).
   Until it is committed, a resumed session that dies stays saved as it was. Otherwise the keeper stops it and starts

@@ -34,7 +34,10 @@ export class NodeLinks {
   /** Bumped by each hand-over and each return to service: a hand-over still draining stops when it changes. */
   private handOvers = 0;
 
-  constructor(private readonly events: NodeLinkEvents, private readonly heartbeatMs: number, private readonly nameOf: (nodeId: string) => string) {}
+  /** Handing its nodes over to a new hub: a link that says hello now is sent on there (1012). */
+  private handingOver = false;
+
+  constructor(private readonly events: NodeLinkEvents, private readonly heartbeatMs: number, private readonly nameOf: (nodeId: string) => string, private readonly release: string | null = null) {}
 
   accept(ws: WebSocket): void {
     guardSocket(ws, 'node', this.heartbeatMs);
@@ -51,12 +54,14 @@ export class NodeLinks {
       if (!conn) {
         if (msg.t !== 'hello') { ws.close(4400, 'expected hello'); return; }
         clearTimeout(helloTimer);
+        // Opened before the hand-over, it says hello after: no link to this hub, which no longer serves.
+        if (this.handingOver) { ws.close(1012, 'hub replaced by a new release'); return; }
         const old = this.conns.get(msg.nodeId);
         if (old) old.ws.close(4409, 'replaced by a new connection');
         conn = { ws, nodeId: msg.nodeId, pending: new Map(), nextId: 1 };
         this.conns.set(msg.nodeId, conn);
         this.events.hello(msg);
-        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0' }));
+        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release }));
         for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
         this.helloWaiters.delete(msg.nodeId);
         return;
@@ -92,6 +97,7 @@ export class NodeLinks {
   /** For the next `ms`, an RPC to a node that is not linked yet waits for it (it is redialling this hub). */
   expectReconnects(ms: number): void {
     this.handOvers++;
+    this.handingOver = false;
     this.graceUntil = Date.now() + ms;
   }
 
@@ -101,6 +107,7 @@ export class NodeLinks {
    */
   handOver(code: number, reason: string, maxMs: number): void {
     const gen = ++this.handOvers;
+    this.handingOver = true;
     const deadline = Date.now() + maxMs;
     const tick = () => {
       if (gen !== this.handOvers) return;

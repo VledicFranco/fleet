@@ -179,3 +179,24 @@ test('a remote URL that reads as an option runs nothing; a URL changed since the
   } finally { w.done(); }
 });
 
+test('a release prepared again (an older one, released once more) is not cleaned up during its canary', async () => {
+  const w = world();
+  try {
+    const old = await w.releases.resolve('main');
+    await w.releases.prepare(old);
+    const dir = path.join(w.dir, 'keeper', 'releases');
+    const past = new Date(Date.now() - 86_400_000);
+    fs.utimesSync(path.join(dir, old), past, past); // built yesterday
+    for (const r of ['1', '2', '3'].map((c) => c.repeat(40))) { // three newer releases since
+      fs.mkdirSync(path.join(dir, r));
+      fs.writeFileSync(path.join(dir, r, '.fleet-release.json'), '{}');
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      fs.utimesSync(path.join(dir, r), hourAgo, hourAgo);
+    }
+    await w.releases.prepare(old); // the owner goes back to it: built already, so it is not built again
+    await w.releases.gc(new Set());
+    assert.equal(w.releases.ready(old), true, 'in its canary: kept');
+    assert.equal(['1', '2', '3'].filter((c) => w.releases.ready(c.repeat(40))).length, 2, 'the oldest of the others goes instead');
+  } finally { w.done(); }
+});
+

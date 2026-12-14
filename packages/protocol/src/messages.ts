@@ -105,7 +105,8 @@ export interface RpcResults {
 export interface TermSnapshot { sessionId: string; seq: number; cols: number; rows: number; data: string }
 
 export const HubToNode = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('welcome'), hubVersion: z.string() }),
+  // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
+  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),

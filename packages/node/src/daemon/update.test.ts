@@ -129,6 +129,7 @@ test('a turn that just ended holds the update a moment (a queued prompt goes in 
   r.session.handingOff = false;
   r.session.pty = {};
   r.session.info.state = 'gate';
+  r.session.info.gate = 'trust';
   r.session.autoTrustOnce = true;
   await sleep(600);
   assert.deepEqual(r.switched, [], 'its new account\'s trust question is still Fleet\'s to answer');
@@ -136,3 +137,44 @@ test('a turn that just ended holds the update a moment (a queued prompt goes in 
   await sleep(600);
   assert.deepEqual(r.switched, [R]);
 });
+
+test('an update still waiting is dropped when the owner goes back to what the node runs, or a hub on another release links it', async () => {
+  // The owner released R, then went back to 'old' (what this node runs): that hub never asks this node again.
+  const back = node();
+  back.u.request(R, 10_000);
+  await sleep(400);
+  assert.deepEqual(back.u.request('old', 10_000), { started: false, reason: 'already on this release' });
+  back.session.info.state = 'idle';
+  await sleep(3800);
+  assert.deepEqual(back.switched, [], 'not restarted into the release the owner left');
+  assert.deepEqual(back.events.at(-1), ['node.update.failed', { release: R, stage: 'superseded', reason: 'the hub asks for old, which this node runs' }]);
+
+  // A hub release Z took the port (or a rollback): its welcome says what it runs, and the update to R is dropped.
+  const z = node();
+  z.u.request(R, 10_000);
+  await sleep(400);
+  z.u.hubRuns(undefined);
+  z.u.hubRuns(R);
+  await sleep(400);
+  assert.equal(z.kinds().includes('node.update.failed'), false, 'a hub that says nothing, or runs R itself: kept');
+  z.u.hubRuns('z'.repeat(40));
+  z.session.info.state = 'idle';
+  await sleep(3800);
+  assert.deepEqual(z.switched, []);
+  assert.deepEqual(z.events.at(-1), ['node.update.failed', { release: R, stage: 'superseded', reason: `the hub now runs ${'z'.repeat(12)}` }]);
+  assert.deepEqual(z.u.request(R, 10_000), { started: true }, 'asked again, it goes');
+});
+
+test('dropped and asked again at once, the update runs once', async () => {
+  const n = node();
+  n.u.request(R, 10_000);
+  await sleep(400);
+  n.u.hubRuns('z'.repeat(40));
+  n.u.request(R, 10_000); // the hub rolled back to asks again before the first wait has looked
+  n.session.info.state = 'idle';
+  await sleep(3800);
+  assert.deepEqual(n.asked, [R], 'the keeper is asked once');
+  assert.deepEqual(n.switched, [R]);
+  assert.equal(n.kinds().includes('node.update.failed'), false, 'the run that stepped aside said nothing: the update to R went on');
+});
+

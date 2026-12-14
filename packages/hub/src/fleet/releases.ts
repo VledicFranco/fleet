@@ -118,11 +118,25 @@ export class ReleaseDesk {
     for (const stop of [...this.interrupts]) stop();
   }
 
-  /** This hub has the port again (a rollback): a rollout it had under way starts again from where the nodes are. */
-  resume(): void {
+  /**
+   * This hub has the port again (a rollback): a rollout it had under way starts again from where the nodes are, once
+   * the nodes it still had to move have redialled it (`graceMs` at most). Planned at once, it found them offline.
+   */
+  resume(graceMs = 0): void {
     const r = this.interrupted;
-    this.interrupted = null;
-    if (r) void this.rollOut(r);
+    if (!r) return;
+    const gen = this.generation;
+    const left = (this.rollout?.release === r ? this.rollout.nodes : []).filter((n) => n.state === 'pending' || n.state === 'updating').map((n) => n.nodeId);
+    const until = Date.now() + graceMs;
+    const go = () => {
+      // Replaced again meanwhile: the rollout stays interrupted, for the next time this hub has the port.
+      if (gen !== this.generation || this.interrupted !== r) return;
+      const online = new Set(this.host.nodes().filter((n) => n.online).map((n) => n.id));
+      if (Date.now() < until && !left.every((id) => online.has(id))) { setTimeout(go, 100); return; }
+      this.interrupted = null;
+      void this.rollOut(r);
+    };
+    go();
   }
 
   private async rollOut(release: string): Promise<void> {

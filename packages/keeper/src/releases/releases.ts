@@ -133,16 +133,25 @@ export class Releases {
   /** Ends any build still running (the keeper is stopping). */
   stop(): void { stopAll(); }
 
-  /** Builds `release` (once: concurrent callers share the build) and returns its directory. */
+  /**
+   * Builds `release` (once: concurrent callers share the build) and returns its directory. It is then the newest here,
+   * so cleanup (which keeps the newest three) leaves it alone through the canary that follows, built long ago or not.
+   */
   prepare(release: string): Promise<string> {
     if (!RELEASE_ID.test(release)) return Promise.reject(new Error(`not a release id: ${release}`));
-    if (this.ready(release)) return Promise.resolve(this.root(release));
+    if (this.ready(release)) return Promise.resolve(this.touch(release));
     let p = this.building.get(release);
     if (!p) {
-      p = this.build(release).finally(() => this.building.delete(release));
+      p = this.build(release).then(() => this.touch(release)).finally(() => this.building.delete(release));
       this.building.set(release, p);
     }
     return p;
+  }
+
+  private touch(release: string): string {
+    const dir = this.root(release);
+    try { const now = new Date(); fs.utimesSync(dir, now, now); } catch { /* gone meanwhile: the caller finds out */ }
+    return dir;
   }
 
   /** Deletes releases nobody uses past the newest three, and builds abandoned over an hour ago (off the event loop). */

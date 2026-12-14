@@ -38,6 +38,10 @@ const HUMAN_ACTIVE_MS = 10_000;
 
 export class Updater {
   private target: string | null = null;
+  /** Why the target was dropped, for the run that waited for it (node.update.failed, stage superseded). */
+  private dropped = '';
+  /** The run that may go on: a newer request or a drop ends the others at their next look. */
+  private runId = 0;
   /** Asking the keeper, or told yes and stopping: the release can no longer change. */
   private switched = false;
 
@@ -46,19 +50,40 @@ export class Updater {
   request(release: string, drainMs = DRAIN_MS, humanActiveMs = HUMAN_ACTIVE_MS): { started: boolean; reason?: string } {
     if (!this.host.keeper) throw new Error('this node does not run under fleet-keeper, so it cannot update itself');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
-    if (release === this.host.release) return { started: false, reason: 'already on this release' };
+    if (release === this.host.release) {
+      // The owner went back to what this node runs: an update still waiting to go elsewhere is dropped.
+      this.drop(`the hub asks for ${release.slice(0, 12)}, which this node runs`);
+      return { started: false, reason: 'already on this release' };
+    }
     if (this.target === release) return { started: true };
     if (this.switched) throw new Error(`already restarting into ${this.target?.slice(0, 12)}`);
     // A target still waiting is replaced: its run sees it and steps aside (node.update.failed, stage superseded).
     this.target = release;
-    void this.run(this.host.keeper, release, drainMs, humanActiveMs);
+    void this.run(this.host.keeper, release, drainMs, humanActiveMs, ++this.runId);
     return { started: true };
   }
 
-  private async run(keeper: KeeperPort, release: string, drainMs: number, humanActiveMs: number): Promise<void> {
+  /**
+   * The hub this node linked to runs `release` (its welcome): an update still waiting to go to another release is
+   * dropped. That hub replaced the one that asked (a newer release, or a rollback), and asks again if it wants one.
+   */
+  hubRuns(release: string | null | undefined): void {
+    if (typeof release === 'string' && this.target !== null && this.target !== release) this.drop(`the hub now runs ${release.slice(0, 12)}`);
+  }
+
+  /** Forgets a target still waiting (not once the keeper is asked: then the release can no longer change). */
+  private drop(why: string): void {
+    if (this.target === null || this.switched) return;
+    this.target = null;
+    this.dropped = why;
+    this.runId++;
+  }
+
+  private async run(keeper: KeeperPort, release: string, drainMs: number, humanActiveMs: number, id: number): Promise<void> {
     const superseded = () => {
-      if (this.target === release) return false;
-      this.host.event('node.update.failed', { release, stage: 'superseded', reason: `replaced by ${this.target?.slice(0, 12) ?? 'nothing'}` });
+      if (this.runId === id) return false;
+      // Asked again for the same release after a drop: the newer run carries on with it, and this one steps aside.
+      if (this.target !== release) this.host.event('node.update.failed', { release, stage: 'superseded', reason: this.target ? `replaced by ${this.target.slice(0, 12)}` : this.dropped });
       return true;
     };
     this.host.event('node.update.preparing', { release, from: this.host.release });
