@@ -23,7 +23,12 @@ file behind it gets the page if it has no extension (a route) and a 404 if it ha
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
 page's or a shell file's response to start (never cutting a download that has started). Only a 401 shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
-README) or `localhost`.
+README) or `localhost`. The page loads `/app.js?v=<content hash>` and `/app.css?v=<content hash>`, so a new page is
+never paired with the release before's bundle from the browser's cache (the worker's cached shell matches them
+without the query). A page whose build is not the release the hub runs (`hub.release`; a page left open through a
+release, as an installed app on a phone is) shows «Fleet was updated» with Reload in the top bar. While hidden and
+still running (another tab; a phone usually freezes an app in the background instead) it reloads on its own, once
+per release per tab; on screen, only when the owner presses Reload.
 
 ### Configuration (environment variables)
 
@@ -182,7 +187,10 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
 (`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
-`npm ci`), the built web UI and a `.fleet-release.json` marker. It is built in a temp dir and renamed into place only when
+`npm ci`), the built web UI (built with `FLEET_WEB_RELEASE` set to the commit, so the page knows which release it is)
+and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be relative and stay inside the
+release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not cloned, and `npm ci` making
+such links fails the build, so fleet-keeper does not run on Windows. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or
 not, makes it the newest); it moves a release aside before deleting it, and a build replaces half a release (a
 folder without its marker).
@@ -235,6 +243,8 @@ folder without its marker).
      meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
      once), so a session the other hub rotated is not rotated again.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
+     A hub stopping lets responses being sent finish (5 s at most, answering anything still arriving with
+     `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The

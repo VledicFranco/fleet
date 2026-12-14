@@ -275,3 +275,25 @@ test('a session started by a node release inherits none of the keeper\'s variabl
   expect(seen).toEqual(['TSX_TSCONFIG_PATH', 'FLEET_KEEPER', 'FLEET_RELEASE', 'FLEET_KEEPER_CANARY'].map((n) => `env ${n}=(unset)`));
 });
 
+test('a page left open through a release says Fleet was updated, and reloads into the new release\'s page', async ({ page }) => {
+  // The checkout's build when this test runs alone, else the release an earlier test made.
+  const before = (await hubInfo()).release ?? 'source';
+  await login(page, fleet);
+  // The page knows which build it is, and names its bundle by content.
+  await expect(page.locator('html')).toHaveAttribute('data-build', before);
+  await expect(page.locator('script[src^="/app.js?v="]')).toHaveCount(1);
+  await expect(page.getByTestId('new-release')).toHaveCount(0);
+  const next = repo.commit('ui-release', 'README.md', (t) => `${t}\nReleased while a page was open.\n`, 'a release while a page is open');
+  expect((await fleet.api('POST', '/api/release', { ref: next })).status).toBe(202);
+  await expect.poll(async () => (await hubInfo()).release, { timeout: 90_000 }).toBe(next);
+  // The page redialled the new hub, which runs other code than the page: it says so, and reloads only when asked.
+  await expect(page.getByTestId('new-release')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('html'), 'nothing reloads under the owner\'s eyes').toHaveAttribute('data-build', before);
+  await page.screenshot({ path: test.info().outputPath('new-release.png') });
+  await page.getByTestId('new-release-reload').click();
+  await expect(page.locator('html')).toHaveAttribute('data-build', next, { timeout: 20_000 });
+  await expect(page.getByTestId('new-release')).toHaveCount(0);
+  await expect(page.getByTestId('ws-status')).toHaveText(/live/);
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+});
+

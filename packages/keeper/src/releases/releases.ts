@@ -211,9 +211,15 @@ export class Releases {
       await extract(this.cfg.repo, release, tmp, `${tmp}.tar`);
       const lock = lockHash(tmp);
       const from = await this.cloneDeps(lock, path.join(tmp, 'node_modules'));
-      if (!from) await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], tmp, NPM_CI_MS);
+      if (!from) {
+        await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], tmp, NPM_CI_MS);
+        // npm links the workspace packages relatively where it can; where it cannot (Windows makes junctions, always
+        // absolute), the release would run another tree's packages, or break once renamed into place.
+        const outside = linksLeavingRelease(tmp);
+        if (outside.length) throw new Error(`npm ci linked workspace packages outside the release (${outside.join(', ')}); fleet-keeper needs relative links, which npm does not make on Windows`);
+      }
       const webBuild = path.join(tmp, 'packages', 'web', 'build.mjs');
-      if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS);
+      if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS, { FLEET_WEB_RELEASE: release });
       const marker: Marker = { release, lock, builtAt: new Date().toISOString() };
       fs.writeFileSync(path.join(tmp, MARKER), JSON.stringify(marker, null, 1));
       const done = this.root(release);
@@ -255,6 +261,8 @@ export class Releases {
       if (!fs.existsSync(path.join(tree, 'node_modules'))) continue;
       try {
         await cloneTree(path.join(tree, 'node_modules'), to);
+        const outside = linksLeavingRelease(path.dirname(to));
+        if (outside.length) throw new Error(`its workspace links leave the release: ${outside.join(', ')}`);
         return tree;
       } catch (e) {
         this.cfg.log(`could not copy the dependencies of ${tree === this.cfg.source ? 'the checkout' : label(path.basename(tree))} (${e instanceof Error ? e.message : e}); trying the next`);
@@ -263,6 +271,25 @@ export class Releases {
     }
     return null;
   }
+}
+
+/**
+ * The workspace links in `root`/node_modules/@fleet that are absolute or resolve outside `root`: a release must run
+ * its own packages, from wherever it is renamed to. Pure but for reading the links.
+ */
+export function linksLeavingRelease(root: string): string[] {
+  const dir = path.join(root, 'node_modules', '@fleet');
+  let names: string[];
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  const out: string[] = [];
+  for (const name of names) {
+    const link = path.join(dir, name);
+    let target: string;
+    try { target = fs.readlinkSync(link); } catch { continue; } // not a link: a copied package, inside the release
+    const resolved = path.resolve(dir, target);
+    if (path.isAbsolute(target) || path.relative(root, resolved).startsWith('..')) out.push(`@fleet/${name} -> ${target}`);
+  }
+  return out;
 }
 
 function lockHash(dir: string): string {

@@ -9,7 +9,7 @@ import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub } from './fleet/index.ts';
-import { createServer } from './api/index.ts';
+import { closeServer, createServer } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
 import { MediaStore } from './lysica/index.ts';
 
@@ -39,6 +39,8 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE };
 const server = createServer(hub, new Auth(secrets), webDistDir, lysica);
 
+/** A response still being sent when the hub stops gets this long to finish (a second signal stops it at once). */
+const DRAIN_MS = 5000;
 let stopping = false;
 const stop = (why: string, code: number) => {
   if (stopping) process.exit(code || 1);
@@ -46,10 +48,10 @@ const stop = (why: string, code: number) => {
   if (why) console.log(`[fleet-hub] ${why}: shutting down`);
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
   try { hub.closeAll(); } catch { /* best effort */ }
-  server.close();
-  server.closeAllConnections();
-  try { db.close(); } catch { /* already closed */ }
-  process.exit(code);
+  void closeServer(server, DRAIN_MS).finally(() => {
+    try { db.close(); } catch { /* already closed */ }
+    process.exit(code);
+  });
 };
 
 server.on('error', (e: NodeJS.ErrnoException) => {

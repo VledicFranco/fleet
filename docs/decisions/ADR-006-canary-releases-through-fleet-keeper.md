@@ -26,7 +26,9 @@
 ## Decision
 1. **A release is a commit.** It is built immutably in `<FLEET_KEEPER_DATA>/releases/<sha>/`, holding the commit's
    files (`git archive`), its dependencies (cloned when the lockfile is unchanged, else `npm ci`) and the built web UI.
-   It is built in a temp dir and renamed into place only when complete. The checkout is never what a release runs, so
+   It is built in a temp dir and renamed into place only when complete. Its workspace links (`node_modules/@fleet/*`)
+   must be relative and inside it, or a release would run another tree's packages; npm makes absolute junctions on
+   Windows, so the keeper does not run there (the hub and node themselves do, `docs/hosting.md`). The checkout is never what a release runs, so
    a session editing it cannot change running code.
 2. **A new package, `@fleet/keeper` (level 1, a process).** It runs the hub or a node as a child and imports neither:
    it runs them by path and talks to them over Node's IPC channel (messages in `@fleet/protocol`'s `keeper.ts`).
@@ -89,6 +91,9 @@
   A rollback does cut turns: a turn started in a new release during its watch is stopped with that release, and the
   release before resumes the conversation without its end.
 - The keeper itself is not released: changing `packages/keeper` takes a manual restart of the keeper, as before.
+- A page left open through a release (an installed app on a phone is never reloaded by anyone) runs the release
+  before's code against the new hub. Each release's web build carries its commit; such a page says «Fleet was
+  updated» with Reload, and reloads on its own only while hidden, so a half-typed prompt is not lost.
 - Not covered: a new release that is healthy by these checks but wrong in what it does. The canary catches a hub or
   node that does not start, dies, or loses its peers or sessions, not a logic bug.
 - Not covered: anything running as the owner's user (a worker session included) can write to `releases/`, to the

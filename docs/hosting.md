@@ -157,6 +157,11 @@ cd <home>\Repositories\fleet
 git pull --ff-only; npm install; npm run build:web
 powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
+This is the update by hand. The dashboard's **Release** button needs `fleet-keeper` (`npm run hub:keeper`,
+`docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the
+workspace packages there with absolute junctions, so a release would run the checkout's code. On Windows the button
+does not appear (the hub runs without a keeper), and the scripts above run the hub and node from the checkout.
+
 A new build changes the service worker, so the phone picks up the new version the next time the app opens. The
 home-screen **icon** is the exception on an iPhone, which keeps the one it got when the app was added: remove the app
 and add it again to see a new one. Chrome on Android picks up a new icon by itself, which can take a day and asks first.

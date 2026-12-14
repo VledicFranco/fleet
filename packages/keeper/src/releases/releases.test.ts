@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RELEASE_ANSWER_MS, RELEASE_PREPARE_MS } from '@fleet/protocol';
-import { Releases, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
+import { linksLeavingRelease, Releases, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
 import { StateFile } from './state.ts';
 
 /** A throwaway repository shaped like Fleet (a lockfile and a web build), and a source checkout with node_modules. */
@@ -261,5 +261,38 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
 
 test('the slowest answer to a release request fits in the time the hub waits for it', () => {
   assert.ok(SLOWEST_ANSWER_MS + 20_000 <= RELEASE_ANSWER_MS, `${SLOWEST_ANSWER_MS / 1000} s, with 20 to spare, within ${RELEASE_ANSWER_MS / 1000}`);
+});
+
+test('a workspace link that is absolute or leaves the release is found (Windows junctions are absolute)', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-keeper-links-')));
+  try {
+    const at = path.join(root, 'node_modules', '@fleet');
+    fs.mkdirSync(at, { recursive: true });
+    fs.mkdirSync(path.join(root, 'packages', 'web'), { recursive: true });
+    fs.symlinkSync('../../packages/web', path.join(at, 'web'));
+    assert.deepEqual(linksLeavingRelease(root), [], 'relative, inside: what npm makes on macOS and Linux');
+    fs.symlinkSync(path.join(root, 'packages', 'web'), path.join(at, 'abs'));
+    fs.symlinkSync('../../../elsewhere/protocol', path.join(at, 'out'));
+    fs.mkdirSync(path.join(at, 'copied'));
+    assert.deepEqual(linksLeavingRelease(root).sort(), [`@fleet/abs -> ${path.join(root, 'packages', 'web')}`, '@fleet/out -> ../../../elsewhere/protocol'],
+      'absolute (even into the release: it breaks once renamed), or relative but outside; a copied folder is fine');
+    assert.deepEqual(linksLeavingRelease(path.join(root, 'none')), [], 'no node_modules');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('dependencies whose workspace links leave their tree are not cloned: the next tree is', async () => {
+  const w = world();
+  const bad = path.join(w.dir, 'keeper', 'releases', 'e'.repeat(40));
+  try {
+    // A built release with the same lockfile, first in line, whose @fleet link is absolute (a Windows junction).
+    fs.mkdirSync(path.join(bad, 'node_modules', '@fleet'), { recursive: true });
+    fs.symlinkSync(path.join(w.dir, 'source', 'node_modules', 'dep'), path.join(bad, 'node_modules', '@fleet', 'web'));
+    const lock = (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(path.join(w.repo, 'package-lock.json'))).digest('hex');
+    fs.writeFileSync(path.join(bad, '.fleet-release.json'), JSON.stringify({ release: 'e'.repeat(40), lock, builtAt: new Date().toISOString() }));
+    const root = await w.releases.prepare(await w.releases.resolve('main'));
+    assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n', 'cloned from the checkout');
+    assert.equal(fs.existsSync(path.join(root, 'node_modules', '@fleet')), false, 'nothing left of the refused copy');
+    assert.ok(w.lines.some((l) => /could not copy the dependencies of eeeeeeeeeeee .*workspace links leave the release/.test(l)), w.lines.join('\n'));
+  } finally { w.done(); }
 });
 

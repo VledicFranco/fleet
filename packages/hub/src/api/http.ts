@@ -40,3 +40,21 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
   // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
+
+/**
+ * Stops `server` without cutting a response already being sent (app.js to a phone on a slow link, when the keeper
+ * stops the hub a release replaced): no new connections; a request still arriving on an open one is answered with
+ * `connection: close`; idle connections are closed now, and busy ones as soon as their response ends (Node itself
+ * closes idle ones only once, at close()); whatever is left after `graceMs` is cut.
+ */
+export function closeServer(server: http.Server, graceMs: number): Promise<void> {
+  server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => { res.setHeader('connection', 'close'); });
+  return new Promise((resolve) => {
+    const sweeper = setInterval(() => server.closeIdleConnections(), 50);
+    const done = () => { clearInterval(sweeper); clearTimeout(t); resolve(); };
+    const t = setTimeout(() => { server.closeAllConnections(); done(); }, graceMs);
+    server.close(done);
+    server.closeIdleConnections();
+  });
+}
+

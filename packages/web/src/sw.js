@@ -25,7 +25,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
-  const cached = () => caches.match(req.mode === 'navigate' ? '/' : req, { cacheName: CACHE });
+  // ignoreSearch: the page asks for /app.js?v=<its content>, kept here as /app.js.
+  const cached = () => caches.match(req.mode === 'navigate' ? '/' : req, { cacheName: CACHE, ignoreSearch: true });
   // The page and the files it needs to render wait a bounded time for the response to start, then use the cache. Only
   // the start is timed: a slow but flowing download (app.js on a phone) is never cut. Other files have no fallback.
   const shell = req.mode === 'navigate' || SHELL.includes(url.pathname);

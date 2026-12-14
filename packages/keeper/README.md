@@ -22,7 +22,9 @@ It never reads a credential, never opens the hub's data, and never parses a requ
 is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git with prompts off (`fetch`, `rev-parse`,
 `archive` on its repository; `ls-remote` from outside it, at the URL each remote had when the keeper started:
 `pinRemotes`), `npm ci` when a release's dependencies are new, and the web
-UI's build. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
+UI's build (told the release it is, `FLEET_WEB_RELEASE`). A release's workspace links must be relative and inside it
+(`linksLeavingRelease`): dependencies whose links are absolute are not cloned, and an `npm ci` that makes them fails
+the build, so the keeper does not run on Windows, where npm links workspaces with absolute junctions. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
 the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
 groups, which end when each tool exits and when the keeper stops; a keeper killed hard (SIGKILL) leaves one to run
 to its own end (`releases/procs.ts`). The hub or node it runs gets the

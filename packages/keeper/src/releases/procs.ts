@@ -25,11 +25,12 @@ const DRAIN_MS = 2000;
 
 /** Runs `cmd` to the end and collects its output (the last MiB). A timeout kills its group and says so in `err`. */
 /** `outside`: git looks for no repository above `cwd`, so no repository's config applies to it. */
-export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number; git?: boolean; outside?: boolean }): Promise<Ran> {
+export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number; git?: boolean; outside?: boolean; extraEnv?: Record<string, string> }): Promise<Ran> {
   return new Promise((resolve) => {
     if (stopped) { resolve({ code: -1, out: '', err: 'the keeper is stopping' }); return; }
     const env = buildEnv(process.env, o.git);
     if (o.outside && o.cwd) env.GIT_CEILING_DIRECTORIES = path.dirname(path.resolve(o.cwd));
+    Object.assign(env, o.extraEnv);
     const p = spawn(cmd, args, {
       cwd: o.cwd, env, stdio: ['ignore', 'pipe', 'pipe'],
       shell: cmd.endsWith('.cmd'), detached: process.platform !== 'win32',
@@ -63,8 +64,9 @@ export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutM
 }
 
 /** Like capture, but a failure is an error carrying the last lines it printed. */
-export async function run(cmd: string, args: string[], cwd: string, timeoutMs: number): Promise<void> {
-  const r = await capture(cmd, args, { cwd, timeoutMs });
+/** `extraEnv`: variables the keeper itself sets for the tool (never from its own environment), such as the release. */
+export async function run(cmd: string, args: string[], cwd: string, timeoutMs: number, extraEnv?: Record<string, string>): Promise<void> {
+  const r = await capture(cmd, args, { cwd, timeoutMs, extraEnv });
   if (r.code !== 0) throw new Error(`${path.basename(cmd)} ${args[0] ?? ''} failed (${r.code}): ${(r.err || r.out).trim().split('\n').slice(-5).join(' | ')}`);
 }
 
