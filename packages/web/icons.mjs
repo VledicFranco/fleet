@@ -1,11 +1,13 @@
-// Renders the web app's icons (packages/web/assets/icons/*.png) from icon.svg with Playwright's Chromium, so the PNGs
-// the manifest and iOS use never drift from their source. Run after changing icon.svg: node scripts/render-icons.mjs
+// Renders the web app's icons (assets/icons/*.png) from assets/icons/icon.svg with Playwright's Chromium, and records the
+// SVG's hash in assets/icons/rendered-from.sha256 so pwa.test.ts fails when the PNGs are older than their source. Run
+// after changing icon.svg: npm --workspace @fleet/web run icons (once per machine: npx playwright install chromium)
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'web', 'assets', 'icons');
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'icons');
 const svg = fs.readFileSync(path.join(dir, 'icon.svg'), 'utf8');
 const sizes = { 'icon-192.png': 192, 'icon-512.png': 512, 'apple-touch-icon.png': 180 };
 
@@ -22,3 +24,4 @@ try {
 } finally {
   await browser.close();
 }
+fs.writeFileSync(path.join(dir, 'rendered-from.sha256'), crypto.createHash('sha256').update(svg).digest('hex') + '\n');

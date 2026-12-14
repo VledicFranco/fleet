@@ -147,7 +147,8 @@ written down here because neither has been run.
 In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. Sign in with the owner password, which is
 `password` in the hub's `secrets.json` (`<home>\.fleet\hub\` by default) unless you set `FLEET_HUB_PASSWORD`. Then
 choose **Install app** from the ⋮ menu. On an iPhone (iOS 16.4+, Safari or Chrome) there is no install button: tap
-**Share**, then **Add to Home Screen**. When the computer is asleep or off the tailnet, the app opens and says "Can't
+**Share**, then **Add to Home Screen**. The home-screen app keeps its own cookies, apart from the browser's, so it asks
+for the password once more on its first launch. When the computer is asleep or off the tailnet, the app opens and says "Can't
 reach the hub", then reconnects on its own.
 
 ## 4. Update
@@ -157,8 +158,8 @@ git pull --ff-only; npm install; npm run build:web
 powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
 A new build changes the service worker, so the phone picks up the new version the next time the app opens. The
-home-screen **icon** is the exception: phones keep the one they got at install, so remove the app and add it again to
-see a new one.
+home-screen **icon** is the exception on an iPhone, which keeps the one it got when the app was added: remove the app
+and add it again to see a new one. Chrome on Android picks up a new icon by itself, which can take a day and asks first.
 
 ## When something is off
 | You see | Why | Do |

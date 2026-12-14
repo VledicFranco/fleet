@@ -52,8 +52,8 @@ tailscale serve --bg --https=443 http://127.0.0.1:7300   # then open https://<co
 ```
 
 In Chrome on Android, open that URL and choose **Install app** (or **Add to Home screen**) from the ⋮ menu: Fleet
-opens full screen with Fleet's planet-and-moons logo as its icon. On an iPhone (iOS 16.4+), use the **Share** button
-and **Add to Home Screen** instead: iOS browsers have no install button. To keep it running on an always-on computer, started at logon, see
+opens full screen with Fleet's planet-and-moons logo as its icon. On an iPhone (iOS 16.4+), use the **Share**
+button and **Add to Home Screen** instead: iOS browsers have no install button. To keep it running on an always-on computer, started at logon, see
 [`docs/hosting.md`](docs/hosting.md).
 
 1. **Accounts.** On first run the page offers one button: **Use the Claude login on <computer>** (your

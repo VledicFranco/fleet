@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <!-- Fleet's logo (kit/icons.tsx Logo, app.css .logo) as a still app icon: the planet, its two orbits and their moons.
        Everything sits inside the maskable safe zone (a 205 px radius), so one file serves "any" and "maskable".
-       Render the PNGs with: node scripts/render-icons.mjs -->
+       Render the PNGs with: npm --workspace @fleet/web run icons -->
   <defs>
     <radialGradient id="planet" cx="35%" cy="30%" r="75%">
       <stop offset="0" stop-color="#ffe0d0"/>

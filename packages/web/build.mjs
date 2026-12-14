@@ -31,7 +31,8 @@ const result = await esbuild.build({
 
 fs.copyFileSync(path.join(here, 'src', 'index.html'), path.join(dist, 'index.html'));
 fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
-fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true });
+// Only the rendered PNGs ship; icon.svg and its hash are their source (icons.mjs).
+fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true, filter: (f) => fs.statSync(f).isDirectory() || f.endsWith('.png') });
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
 const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));

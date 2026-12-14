@@ -13,7 +13,7 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
   `src/main.tsx`. It talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
 - The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
   `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
-  `node scripts/render-icons.mjs`) and `dist/sw.js`
+  `npm --workspace @fleet/web run icons`, which records the SVG's hash in `rendered-from.sha256`) and `dist/sw.js`
   (from `src/sw.js`, stamped with a hash of `app.js` so each build installs a fresh worker), registered by `main.tsx`.
 
 ## Boundary

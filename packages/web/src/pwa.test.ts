@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ApiError, authAfterFailedCheck, get } from './data/index.ts';
@@ -30,6 +31,11 @@ test('every icon the manifest names exists, is a PNG, and has the size it claims
     assert.equal(pngSize(at(`../assets${icon.src}`)), icon.sizes, icon.src);
   }
   assert.equal(pngSize(at('../assets/icons/apple-touch-icon.png')), '180x180');
+});
+
+test('the icon PNGs were rendered from the current icon.svg (npm --workspace @fleet/web run icons)', () => {
+  const svg = crypto.createHash('sha256').update(fs.readFileSync(at('../assets/icons/icon.svg'), 'utf8')).digest('hex');
+  assert.equal(fs.readFileSync(at('../assets/icons/rendered-from.sha256'), 'utf8').trim(), svg);
 });
 
 test('only a 401 asks for the password; no answer, or a proxy answering for a hub that is down, is unreachable', () => {
