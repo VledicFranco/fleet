@@ -5,6 +5,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, wsManager, ui } from '../data/index.ts';
 import { baseName, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
+import { isLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
 
 const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
@@ -157,7 +158,10 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
                 onClick={() => void go(() => post(`${base}/handoff`, handoffTo ? { accountId: handoffTo } : {}))} data-testid="handoff-submit">Hand off</button>
             </span>
           )}
-          {s.state !== 'exited' && <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>}
+          {s.state !== 'exited' && (isLysica(s)
+            // Fleet keeps her awake (ADR-006): stopping her starts her again at once, her conversation kept.
+            ? <button className="btn btn-small" disabled={busy} onClick={() => void go(() => del(base))} title="Fleet keeps Lysica awake: she starts again at once, with her conversation" data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
+            : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
             <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); navigate('/'); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
           )}

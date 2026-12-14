@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addCamp, campKey, keepBackoffMs, planKeep, readCamps, type KeepInput } from './index.ts';
+import { addCamp, campKey, keepBackoffMs, planKeep, readCamps, startsTooFast, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -16,17 +16,26 @@ const lys = (id: string, nodeId: string, extra: Partial<SessionInfo> = {}): Sess
 function input(p: Partial<KeepInput> & { nodes: NodeInfo[] }): KeepInput {
   return {
     sessions: [], accounts: p.nodes.map((n) => acc(`${n.id}-a`, n.id)), reported: new Set(p.nodes.filter((n) => n.online).map((n) => n.id)),
-    booting: false, abandoned: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
+    booting: false, asleep: false, abandoned: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
   };
 }
 
-test('one Lysica running: nothing to do; two: the older is retired', () => {
+test('one Lysica running: nothing to do; two: the one at work stays, else the oldest (her longest conversation)', () => {
   const a = lys('a', 'n1');
   assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a] })), { do: 'nothing', session: a });
   const b = lys('b', 'n2', { createdAt: '2026-12-14T11:00:00Z' });
   const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [a, b] }));
   assert.equal(plan.do, 'retire');
-  assert.ok(plan.do === 'retire' && plan.keep.id === 'b' && plan.retire.map((s) => s.id).join() === 'a');
+  assert.ok(plan.do === 'retire' && plan.keep?.id === 'a' && plan.retire.map((s) => s.id).join() === 'b');
+  const busy = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [a, { ...b, state: 'busy' }] }));
+  assert.ok(busy.do === 'retire' && busy.keep?.id === 'b' && busy.retire.map((s) => s.id).join() === 'a');
+});
+
+test('put to sleep by the owner: a running Lysica is retired, and none is started', () => {
+  const a = lys('a', 'n1');
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a], asleep: true })), { do: 'retire', keep: null, retire: [a] });
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], asleep: true })), { do: 'rest' });
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [lys('x', 'n1', { state: 'exited' })], asleep: true })), { do: 'rest' });
 });
 
 test('a worker or another supervisor name is not her', () => {
@@ -87,4 +96,7 @@ test('trusted camps round-trip; bad settings read as none; back-off doubles to f
   assert.deepEqual([...readCamps(raw)], ['n1\n/a']);
   assert.equal(readCamps('not json').size, 0);
   assert.deepEqual([0, 1, 2, 3, 10].map(keepBackoffMs), [0, 5_000, 10_000, 20_000, 300_000]);
+  assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000], NOW), false);
+  assert.equal(startsTooFast([NOW - 50_000, NOW - 20_000, NOW - 1_000], NOW), true, 'three starts inside a minute');
+  assert.equal(startsTooFast([NOW - 90_000, NOW - 20_000, NOW - 1_000], NOW), false);
 });

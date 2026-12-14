@@ -5,7 +5,7 @@
 import type { Gemini, Media } from '@fleet/gemini';
 import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
 import { HttpError } from '../errors.ts';
-import type { Hub, KeeperStatus, LysicaKeeper } from '../fleet/index.ts';
+import { LYSICA_ASLEEP, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
 import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
 import { DRIVE_ALL, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
@@ -16,7 +16,7 @@ export interface LysicaDeps {
   media: MediaStore | null;
   voice: string;
   /** What keeps her awake; null only in tests that build the routes alone. */
-  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow'> | null;
+  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle'> | null;
 }
 
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
@@ -87,15 +87,27 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
   }));
 
-  // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it skips the keeper's back-off.
-  r.route('POST', '/api/lysica', async () => {
+  // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and
+  // skips the keeper's back-off.
+  r.route('POST', '/api/lysica', async (c) => {
     const live = her();
     if (live) return live;
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    const wasAsleep = hub.db.setting(LYSICA_ASLEEP) === 'true';
+    hub.db.setSetting(LYSICA_ASLEEP, 'false');
+    hub.audit(c.actor, 'lysica.wake', {}, { wasAsleep });
     const st = await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;
     throw new HttpError(409, st.lastError ?? st.reason ?? 'she could not be woken yet');
+  }, true);
+
+  // The owner's off switch (ADR-006): she is stopped and stays down until they wake her (POST /api/lysica).
+  r.route('POST', '/api/lysica/sleep', async (c) => {
+    if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    hub.db.setSetting(LYSICA_ASLEEP, 'true');
+    hub.audit(c.actor, 'lysica.sleep', {}, {});
+    return deps.keeper.settle();
   }, true);
 
   r.route('POST', '/api/lysica/drive', (c) => {

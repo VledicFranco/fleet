@@ -115,6 +115,11 @@ export function LysicaView() {
             </button>
             {speaking && <button className="pill" onClick={() => speaker.stop()} data-testid="lys-hush">Hush</button>}
             <button className="pill" onClick={() => navigate(`/session/${s.id}`)} title="Her own terminal"><Icon name="terminal" /> Terminal</button>
+            <button className="pill" onClick={() => ui.open({
+              kind: 'confirm', title: 'Put Lysica to sleep?', confirmLabel: 'Put her to sleep',
+              body: 'Fleet keeps her awake. Put to sleep, she stops now and stays down until you wake her; her workers keep running.',
+              onConfirm: () => lysicaApi.sleep(),
+            })} title="Stop her until you wake her" data-testid="lys-sleep"><Icon name="stop" /> Sleep</button>
           </div>
         )}
         {status && (
@@ -187,6 +192,7 @@ function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stuck = keeper?.state === 'waiting';
+  const asleep = keeper?.state === 'asleep';
   const tryNow = async () => {
     setBusy(true);
     setError(null);
@@ -194,15 +200,15 @@ function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper:
   };
   return (
     <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
-      <h2>{stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
-      {stuck
+      <h2>{asleep ? 'Lysica is asleep' : stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
+      {asleep ? <p data-testid="lys-keeper-reason">You put her to sleep. Fleet will not start her again until you wake her.</p> : stuck
         ? <p className="callout" data-testid="lys-keeper-reason">{keeper?.reason}{keeper?.lastError ? <><br /><span className="muted small">{keeper.lastError}</span></> : null}</p>
         : <p className="lys-waking-line"><i className="lys-spinner" aria-hidden="true" /> Fleet keeps her awake: she starts on the account with the most headroom and follows your accounts as they run out.</p>}
       <p className="muted small">She commands your Claude Code agents for you: starts workers on any of your computers, keeps an eye on them, answers what
         they ask and moves them when an account runs out. She can paint and look at pictures, search the web, and talk with you out loud.</p>
-      {(stuck || error) && (
+      {(stuck || asleep || error) && (
         <button className="btn btn-primary btn-glow btn-big" onClick={() => void tryNow()} disabled={busy} data-testid="lys-wake-btn">
-          <Icon name="sparkles" /> {busy ? 'Waking her…' : 'Try now'}
+          <Icon name="sparkles" /> {busy ? 'Waking her…' : asleep ? 'Wake her' : 'Try now'}
         </button>
       )}
       {error && <div className="error" data-testid="lys-wake-error">{error}</div>}

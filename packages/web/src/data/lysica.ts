@@ -5,7 +5,7 @@ import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { ApiError, get, post } from './api.ts';
 
 /** What the hub's keeper is doing about her (ADR-006): awake, waking her now, or waiting for something (reason). */
-export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting'; reason: string | null; lastError: string | null; nextTryAt: string | null }
+export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting' | 'asleep'; reason: string | null; lastError: string | null; nextTryAt: string | null }
 export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
@@ -38,8 +38,10 @@ let manifestOnce: Promise<LysicaManifest | null> | null = null;
 
 export const lysicaApi = {
   status: () => get<LysicaStatus>('/api/lysica'),
-  /** Ask the keeper to wake her now, skipping its back-off; 409 says why she cannot wake. */
+  /** Ask the keeper to wake her now (also after the owner put her to sleep), skipping its back-off; 409 says why not. */
   wake: () => post<SessionInfo>('/api/lysica', {}),
+  /** The owner's off switch: she stops and stays down until woken. */
+  sleep: () => post<KeeperStatus>('/api/lysica/sleep', {}),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
   say: (sessionId: string, text: string) => post<{ accepted?: boolean }>(`/api/sessions/${enc(sessionId)}/prompt`, { text }),
   trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),

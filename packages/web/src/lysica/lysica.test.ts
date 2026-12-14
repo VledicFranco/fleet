@@ -44,6 +44,7 @@ test('her status line: what she does, or what the keeper does while she is not r
   const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
   assert.deepEqual(herStatus(null, { hour: 12, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });
   assert.equal(herStatus(null, { hour: 12, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
+  assert.deepEqual(herStatus(null, { hour: 12, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
 });
 
 test('the thread: prompts, her acts and replies, in event order, once each', () => {

@@ -44,6 +44,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
       (hub.sessions as Map<string, SessionInfo>).set('lys', { id: 'lys', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'spawning', createdAt: '2026-12-14' } as SessionInfo);
       return { enabled: true, state: 'waking' as const, reason: null, lastError: null, nextTryAt: null };
     },
+    settle: async () => ({ enabled: true, state: 'asleep' as const, reason: 'you put her to sleep', lastError: null, nextTryAt: null }),
     ...opts.keeper,
   };
   const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper });
@@ -65,7 +66,17 @@ test('waking Lysica asks the keeper now, returns a live Lysica without doubling 
     assert.equal(t.wakes.length, 1);
     await assert.rejects(t.call('POST', '/api/lysica', 'supervisor'), (e: unknown) => e instanceof HttpError && e.status === 403);
     assert.deepEqual(((await t.call('GET', '/api/lysica', 'human')) as { keeper: { state: string } }).keeper.state, 'awake');
+    assert.ok(t.audits.some((a) => a.kind === 'lysica.wake'), 'the owner\'s "Try now" is audited as theirs');
   } finally { t.done(); }
+  const sleepy = setup();
+  try {
+    await assert.rejects(sleepy.call('POST', '/api/lysica/sleep', 'supervisor'), (e: unknown) => e instanceof HttpError && e.status === 403);
+    assert.equal(((await sleepy.call('POST', '/api/lysica/sleep', 'human')) as { state: string }).state, 'asleep');
+    assert.equal(sleepy.db.setting('lysica.asleep'), 'true');
+    assert.ok(sleepy.audits.some((a) => a.kind === 'lysica.sleep'));
+    await sleepy.call('POST', '/api/lysica', 'human');
+    assert.equal(sleepy.db.setting('lysica.asleep'), 'false', 'waking her clears the switch');
+  } finally { sleepy.done(); }
   const awake = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
   try {
     assert.equal(((await awake.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'l1');

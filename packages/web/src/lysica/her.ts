@@ -36,6 +36,7 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
 export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number }): { text: string; tone: Tone } {
   if (!s) {
     const k = o.keeper;
+    if (k && k.state === 'asleep') return { text: 'Asleep: you put her to sleep', tone: 'rest' };
     if (k && k.state === 'waiting' && k.reason) return { text: `Can't wake yet: ${k.reason}`, tone: 'warn' };
     if (k && !k.enabled) return { text: 'Not kept awake on this hub', tone: 'rest' };
     return { text: 'Waking up', tone: 'busy' };

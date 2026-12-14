@@ -98,8 +98,9 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting', reason, lastError, nextTryAt}}
-POST   /api/lysica (human only) -> SessionInfo (the live one, or the keeper tries now, skipping its back-off) | 409 {error: why she cannot wake}
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}}
+POST   /api/lysica (human only) -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off) | 409 {error: why she cannot wake}
+POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
 POST   /api/lysica/images {prompt, aspectRatio?, size?, refs?: id[]} -> Picture  (Gemini paints; refs are picture ids)
 POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to picture :id)
@@ -130,18 +131,23 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 Lysica is the commander and the fleet's only supervisor: a supervisor session (role `supervisor`, name `Lysica`) that
 the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
 - **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
-  sessions change and every 5 s. With her running it does nothing (two running: the older is killed, `lysica.retire`).
+  sessions change and every 5 s. With her running it does nothing (two running: the one at work stays, else the oldest;
+  the others are killed, `lysica.retire`).
   When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
   kept), or hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
   for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
-  attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice is abandoned for a new
-  session. Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
+  attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice (or a node without
+  `session.revive`) is abandoned for a new session; three starts inside a minute (she exits as soon as she starts) count
+  as a failure. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
+  `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,
+  audited `lysica.wake`). Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
-  her there on another account. She is found by role and name (`findLysica`).
+  her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of
+  the hub's `settings` table to forget it). She is found by role and name (`findLysica`).
 - **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
   `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never

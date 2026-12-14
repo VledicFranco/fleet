@@ -29,7 +29,10 @@
 3. **The owner's "Let her in" is remembered for her base camp** (node and folder): when the keeper starts her there on
    another account, the hub answers Claude Code's folder question again, audited as `lysica.trust`. Any other folder
    question, and every other gate, still waits for the owner.
-4. `FLEET_LYSICA_KEEP=off` turns the keeper off (the e2e harness does, except for Lysica's own spec);
+4. **The owner keeps an off switch:** "Sleep" on her page (`POST /api/lysica/sleep`, owner only, audited) stops her and
+   keeps her down until they wake her; killing her from her terminal restarts her instead (the button says so). The
+   human still wins: "always awake" is the default, not a lock.
+5. `FLEET_LYSICA_KEEP=off` turns the keeper off (the e2e harness does, except for Lysica's own spec);
    `FLEET_LYSICA_MODEL` picks her model, replacing the panel's model picker.
 
 ## Alternatives rejected
@@ -40,8 +43,8 @@
 
 ## Consequences
 - Every hub with the keeper on runs one Lysica process on one node at all times (one PTY, one MCP server process).
-- Killing her from her terminal no longer puts her to sleep: she is back within seconds. To stop her, stop the hub
-  or set `FLEET_LYSICA_KEEP=off`.
+- Killing her from her terminal no longer stops her: she is back within seconds. To stop her, the owner uses Sleep.
+- A Lysica that exits as soon as she starts is tried three times in a minute, then backs off (5 s doubling to 5 min).
 - A node older than this change has no `session.revive`: the keeper then starts her afresh (her conversation is lost
   once, as before).
 

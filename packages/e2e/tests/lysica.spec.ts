@@ -147,6 +147,28 @@ test('always awake: when her process exits she comes back as the same session, c
   await expect(page.getByTestId('lys-her').first()).toContainText('Echo: thank you Lysica');
 });
 
+test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brings the same session back', async ({ page }) => {
+  const before = (await lysica()).session!;
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  await page.getByTestId('lys-sleep').click();
+  await page.getByTestId('confirm-yes').click();
+  await expect(page.getByTestId('lys-status')).toContainText('Asleep', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-wake-btn')).toHaveText(/Wake her/);
+  // She stays down: the keeper does not start her again.
+  await page.waitForTimeout(6000);
+  expect((await lysica()).session).toBeNull();
+  expect((await lysica()).keeper.state).toBe('asleep');
+  expect((await fleet.api('POST', '/api/lysica/sleep', {}, 'supervisor')).status).toBe(403);
+  await shot(page, 'lysica-asleep.png');
+  await page.getByTestId('lys-wake-btn').click();
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
+  expect((await lysica()).session!.id).toBe(before.id);
+  const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
+  expect(audit.events.find((e) => e.kind === 'audit.lysica.sleep')?.actor).toBe('human');
+  expect(audit.events.find((e) => e.kind === 'audit.lysica.wake')?.actor).toBe('human');
+});
+
 test('the fleet page leads with her card: her status and last words, and an order sent from there opens her page', async ({ page }) => {
   await login(page, fleet);
   const card = page.getByTestId('lys-card');

@@ -1,5 +1,5 @@
 // What keeps Lysica awake (ADR-006): given what the hub knows, the one thing to do next so that exactly one Lysica is
-// running on a computer that is online. She is the fleet's only supervisor and is never "off": when her process exits
+// running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor and is never "off": when her process exits
 // she is revived (same session, same conversation) on her account or moved to one with headroom; when there is none
 // she is started; when two are running (her computer came back after she was started elsewhere) the older one is
 // retired. The hub's keeper (fleet/keeper.ts) carries the plan out. Pure.
@@ -9,7 +9,8 @@ import { LYSICA_NAME } from './persona.ts';
 
 export type KeepPlan =
   | { do: 'nothing'; session: SessionInfo }
-  | { do: 'retire'; keep: SessionInfo; retire: SessionInfo[] }
+  | { do: 'retire'; keep: SessionInfo | null; retire: SessionInfo[] }
+  | { do: 'rest' }
   | { do: 'trust'; session: SessionInfo }
   | { do: 'wait'; reason: string }
   | { do: 'revive'; session: SessionInfo }
@@ -17,9 +18,12 @@ export type KeepPlan =
   | { do: 'spawn'; nodeId: string; accountId: string; cwd: string };
 
 export interface KeepInput {
-  sessions: Iterable<SessionInfo>;
-  nodes: Iterable<NodeInfo>;
-  accounts: Iterable<AccountInfo>;
+  // Arrays, not iterators: the plan reads each list more than once (a Map's values() would read as empty the second time).
+  sessions: readonly SessionInfo[];
+  nodes: readonly NodeInfo[];
+  accounts: readonly AccountInfo[];
+  /** The owner put her to sleep (an owner-only switch): none runs until they wake her. */
+  asleep: boolean;
   /** Online nodes whose inventory the hub has received: only for those does it know every session. */
   reported: ReadonlySet<string>;
   /** The hub only just started and a known node has not reported yet: it may be holding her. */
@@ -37,15 +41,21 @@ export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && 
 export const campKey = (nodeId: string, cwd: string): string => `${nodeId}\n${cwd}`;
 
 const newestFirst = (a: SessionInfo, b: SessionInfo) => b.createdAt.localeCompare(a.createdAt);
+const WORKING = new Set(['busy', 'awaiting-permission']);
 
 export function planKeep(i: KeepInput): KeepPlan {
-  const nodes = new Map([...i.nodes].map((n) => [n.id, n]));
+  const nodes = new Map(i.nodes.map((n) => [n.id, n]));
   const online = (id: string) => nodes.get(id)?.online === true;
-  const hers = [...i.sessions].filter(isLysica).sort(newestFirst);
+  const hers = i.sessions.filter(isLysica).sort(newestFirst);
   const running = hers.filter((s) => s.state !== 'exited');
 
   const live = running.filter((s) => online(s.nodeId));
-  if (live.length > 1) return { do: 'retire', keep: live[0], retire: live.slice(1) };
+  if (i.asleep) return live.length ? { do: 'retire', keep: null, retire: live } : { do: 'rest' };
+  if (live.length > 1) {
+    // Keep the one at work, else the oldest (the longest conversation); the others go.
+    const keep = live.find((s) => WORKING.has(s.state)) ?? live[live.length - 1];
+    return { do: 'retire', keep, retire: live.filter((s) => s !== keep) };
+  }
   if (live.length === 1) {
     const s = live[0];
     if (s.state === 'gate' && s.gate === 'trust' && i.trusted.has(campKey(s.nodeId, s.cwd))) return { do: 'trust', session: s };
@@ -64,13 +74,13 @@ export function planKeep(i: KeepInput): KeepPlan {
   }
 
   // Her own session first: reviving it keeps her conversation.
-  const asleep = hers.find((s) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId) && !i.abandoned.has(s.id));
-  if (asleep) {
-    const own = [...i.accounts].find((a) => a.id === asleep.accountId);
+  const exited = hers.find((s) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId) && !i.abandoned.has(s.id));
+  if (exited) {
+    const own = i.accounts.find((a) => a.id === exited.accountId);
     const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now);
-    if (ownOk) return { do: 'revive', session: asleep };
-    const other = pickAccount(i.accounts, asleep.nodeId, [asleep.accountId], i.now);
-    if (other) return { do: 'move', session: asleep, accountId: other.id };
+    if (ownOk) return { do: 'revive', session: exited };
+    const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now);
+    if (other) return { do: 'move', session: exited, accountId: other.id };
   }
 
   if (!onlineNodes.length) return { do: 'wait', reason: 'no computer is online' };
@@ -90,6 +100,14 @@ export function readCamps(raw: string | null): Set<string> {
 }
 export function addCamp(raw: string | null, key: string): string {
   return JSON.stringify([...new Set([...readCamps(raw), key])]);
+}
+
+/**
+ * She exits right after every start (a broken transcript, binary or MCP config): `starts` are the times the keeper
+ * started or revived her; three inside a minute count as a failure, so the back-off applies instead of a tight loop.
+ */
+export function startsTooFast(starts: readonly number[], now: number, max = 3, windowMs = 60_000): boolean {
+  return starts.filter((t) => now - t < windowMs).length >= max;
 }
 
 /** How long to wait before trying again after `failures` failed attempts in a row: 5 s doubling, at most 5 minutes. */

@@ -62,10 +62,10 @@ export function LysicaCard() {
             <button className="btn btn-primary btn-small" disabled={busy} onClick={() => run(() => lysicaApi.trust(s.id))} data-testid="lys-card-trust"><Icon name="shield" size={14} /> Let her in</button>
           </div>
         )}
-        {!s && status?.keeper.state === 'waiting' && (
+        {!s && (status?.keeper.state === 'waiting' || status?.keeper.state === 'asleep') && (
           <div className="row gap wrap">
             {status.keeper.lastError && <span className="muted small">{status.keeper.lastError}</span>}
-            <button className="btn btn-small" disabled={busy} onClick={() => run(() => lysicaApi.wake())} data-testid="lys-card-wake"><Icon name="sparkles" size={14} /> Try now</button>
+            <button className="btn btn-small" disabled={busy} onClick={() => run(() => lysicaApi.wake())} data-testid="lys-card-wake"><Icon name="sparkles" size={14} /> {status.keeper.state === 'asleep' ? 'Wake her' : 'Try now'}</button>
           </div>
         )}
         <form className="lys-card-ask" onSubmit={(e) => void send(e)}>
