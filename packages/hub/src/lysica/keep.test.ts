@@ -81,7 +81,7 @@ test('her computer went offline: wait a grace period, then start her elsewhere',
   assert.equal(plan.do, 'wait');
   assert.match(plan.do === 'wait' ? plan.reason : '', /n1.*offline/);
   const later = planKeep(input({ nodes: [node('n1', false, '2026-12-14T11:50:00Z'), node('n2')], sessions: [away] }));
-  assert.deepEqual(later, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root', supersede: ['a'] }, 'the new conversation supersedes the stranded one');
+  assert.deepEqual(later, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root', supersede: [{ id: 'a', nodeId: 'n1' }] }, 'the new conversation supersedes the stranded one');
 });
 
 test('her session exited: revived on her account, so her conversation goes on', () => {
@@ -153,10 +153,10 @@ test('only her current conversation continues: an older one left behind is never
   const x = lys('x', 'laptop', { state: 'exited', createdAt: '2026-12-14T08:00:00Z' });
   const y = lys('y', 'desk', { createdAt: '2026-12-14T10:00:00Z' });
   const plan = planKeep(input({ nodes, sessions: [x, y], current: { id: 'y', nodeId: 'desk' } }));
-  assert.ok(plan.do === 'spawn' && plan.supersede.includes('x') && plan.supersede.includes('y'), JSON.stringify(plan));
+  assert.ok(plan.do === 'spawn' && plan.supersede.some((s) => s.id === 'x') && plan.supersede.some((s) => s.id === 'y'), JSON.stringify(plan));
   // With x retired (as the keeper does once that spawn succeeds), it is never revived: a new start supersedes nothing more.
   assert.deepEqual(planKeep(input({ nodes, sessions: [x], retired: new Set(['x']), current: { id: 'y', nodeId: 'desk' }, startedAt: 0 })),
-    { do: 'spawn', nodeId: 'laptop', accountId: 'laptop-a', cwd: '/laptop/root', supersede: ['y'] });
+    { do: 'spawn', nodeId: 'laptop', accountId: 'laptop-a', cwd: '/laptop/root', supersede: [{ id: 'y', nodeId: 'desk' }] });
   // A bad saved last-seen does not skip the wait.
   const bad = planKeep(input({ nodes: [node('desk'), { ...node('laptop', false), lastSeen: 'garbage' }], current: { id: 'z', nodeId: 'laptop' }, startedAt: NOW - 60_000 }));
   assert.equal(bad.do, 'wait');
@@ -175,8 +175,11 @@ test('superseded sessions are judged on what their computers reported: retire, k
   const x = lys('x', 'laptop');
   const gone = lys('g', 'attic', { state: 'exited' });
   const nodes = [node('laptop'), node('attic')];
-  assert.deepEqual(supersedable(['x', 'g', 'unknown'], [x, gone], nodes, new Set(['laptop', 'attic'])), { retire: ['g', 'unknown'], pending: [] });
-  assert.deepEqual(supersedable(['x'], [x], [node('laptop', false)], new Set()), { retire: ['x'], pending: [] }, 'still away: retired');
+  const X = { id: 'x', nodeId: 'laptop' }, G = { id: 'g', nodeId: 'attic' }, U = { id: 'u', nodeId: 'attic' };
+  assert.deepEqual(supersedable([X, G, U], [x, gone], nodes, new Set(['laptop', 'attic'])), { retire: [G, U], pending: [] }, 'kept: x reported running');
+  assert.deepEqual(supersedable([X], [x], [node('laptop', false)], new Set()), { retire: [X], pending: [] }, 'still away: retired');
   // Reconnected but not reported: its listed state (idle) may be stale, so it is neither kept nor retired yet.
-  assert.deepEqual(supersedable(['x'], [x], nodes, new Set(['attic'])), { retire: [], pending: ['x'] });
+  assert.deepEqual(supersedable([X], [x], nodes, new Set(['attic'])), { retire: [], pending: [X] });
+  // After a hub restart the hub does not list x at all: its computer online but not reported keeps it pending.
+  assert.deepEqual(supersedable([X], [], nodes, new Set(['attic'])), { retire: [], pending: [X] });
 });

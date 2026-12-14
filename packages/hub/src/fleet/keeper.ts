@@ -5,7 +5,7 @@
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -19,7 +19,7 @@ export const LYSICA_RETIRED = 'lysica.retired';
 /** Her session as the keeper last saw it running ({id, nodeId} JSON): survives a hub restart, when sessions on a
  *  computer that is away are not known yet. */
 export const LYSICA_CURRENT = 'lysica.current';
-/** Sessions a start superseded on a computer that had not reported yet (a JSON list): decided once it has. */
+/** Sessions a start superseded on a computer that had not reported yet ({id, nodeId} JSON list): decided once it has. */
 export const LYSICA_SUPERSEDING = 'lysica.superseding';
 
 export interface KeeperOptions {
@@ -143,19 +143,27 @@ export class LysicaKeeper {
     return [...this.hub.nodes.values()].every((n) => !n.online || this.hub.reported.has(n.id));
   }
 
-  /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
-   *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */
   /** Retire superseded sessions that are done, leave the ones reported running to the duplicate rule, and keep the
-   *  undecided ones (computer not reported yet) in lysica.superseding. */
-  private supersede(ids: string[]): void {
+   *  undecided ones (computer not reported yet) in lysica.superseding ({id, nodeId} JSON list). */
+  private supersede(items: Superseded[]): void {
     const hub = this.hub;
-    const { retire, pending } = supersedable(ids, [...hub.sessions.values()], [...hub.nodes.values()], hub.reported);
-    this.retire(retire);
-    const before = readList(hub.db.setting(LYSICA_SUPERSEDING));
-    const after = new Set([...before].filter((id) => !ids.includes(id)).concat(pending));
-    if (after.size !== before.size || [...after].some((id) => !before.has(id))) hub.db.setSetting(LYSICA_SUPERSEDING, JSON.stringify([...after]));
+    const { retire, pending } = supersedable(items, [...hub.sessions.values()], [...hub.nodes.values()], hub.reported);
+    this.retire(retire.map((x) => x.id));
+    const decided = new Set(items.map((x) => x.id));
+    const before = this.superseding();
+    const after = [...before.filter((x) => !decided.has(x.id)), ...pending];
+    if (JSON.stringify(after) !== JSON.stringify(before)) hub.db.setSetting(LYSICA_SUPERSEDING, JSON.stringify(after));
   }
 
+  private superseding(): Superseded[] {
+    try {
+      const v: unknown = JSON.parse(this.hub.db.setting(LYSICA_SUPERSEDING) ?? '[]');
+      return Array.isArray(v) ? v.filter((x): x is Superseded => !!x && typeof x.id === 'string' && typeof x.nodeId === 'string') : [];
+    } catch { return []; }
+  }
+
+  /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
+   *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */
   private retire(ids: string[]): void {
     if (ids.length) this.hub.db.setSetting(LYSICA_RETIRED, addToList(this.hub.db.setting(LYSICA_RETIRED), ...ids));
   }
@@ -190,7 +198,7 @@ export class LysicaKeeper {
       const hub = this.hub;
       const now = Date.now();
       // Sessions a start superseded on a computer that had not reported are decided now that it may have.
-      const undecided = [...readList(hub.db.setting(LYSICA_SUPERSEDING))];
+      const undecided = this.superseding();
       if (undecided.length) this.supersede(undecided);
       // Retired sessions still running are stopped first; the plan never counts them, so a fresh start happens in this
       // same step (the owner's "start her afresh" answers with the new session).

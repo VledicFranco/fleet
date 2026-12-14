@@ -110,6 +110,9 @@ export class Hub {
     const t = new Date().toISOString();
     const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t };
     this.nodes.set(info.id, info);
+    // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
+    // saw the old link close).
+    this.reported.delete(info.id);
     this.db.saveNode(info);
     this.broadcast({ t: 'node', node: info });
     this.changed();

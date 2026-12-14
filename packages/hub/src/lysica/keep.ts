@@ -4,12 +4,16 @@
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
 // offline for 2 minutes) she is started. A successful new start supersedes every earlier session of hers
 // (retired: stopped, never revived, never deleted), so only one conversation continues; should two still run (a start
-// that timed out but happened, or one that came back running while she started), the one the owner used last stays and
+// that timed out but happened, or a superseded session its computer reported running again after she started), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount } from '../rules/index.ts';
 import { LYSICA_NAME } from './persona.ts';
+
+/** A session a new start supersedes, with the computer it was on (so it can be judged after a hub restart, before that
+ *  computer has reported it). */
+export interface Superseded { id: string; nodeId: string }
 
 export type KeepPlan =
   | { do: 'nothing'; session: SessionInfo }
@@ -22,7 +26,7 @@ export type KeepPlan =
   | { do: 'move'; session: SessionInfo; accountId: string }
   /** A new conversation; `supersede` are her earlier sessions it replaces (retired once the start succeeded, so none
    *  comes back later; a failed start retires nothing). */
-  | { do: 'spawn'; nodeId: string; accountId: string; cwd: string; supersede: string[] };
+  | { do: 'spawn'; nodeId: string; accountId: string; cwd: string; supersede: Superseded[] };
 
 export interface KeepInput {
   // Arrays, not iterators: the plan reads each list more than once (a Map's values() would read as empty the second time).
@@ -123,7 +127,8 @@ export function planKeep(i: KeepInput): KeepPlan {
     const acc = pickAccount(i.accounts, n.id, [], i.now);
     // Only one conversation of hers continues: a new one supersedes every earlier session of hers (on a computer that
     // went offline, or left exited), and those are retired, never revived in its place later.
-    const supersede = [...new Set([...hers.map((s) => s.id), ...(known ? [known.id] : [])])];
+    const supersede: Superseded[] = hers.map((s) => ({ id: s.id, nodeId: s.nodeId }));
+    if (known && !supersede.some((x) => x.id === known.id)) supersede.push({ id: known.id, nodeId: known.nodeId });
     if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0], supersede };
   }
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
@@ -141,21 +146,24 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
 
 /**
  * What to do with sessions a successful start superseded, judged only on what their computers have reported (the hub's
- * copy of a session on a computer that has not reported since it connected may be stale):
- * - retire: exited, unknown, or on a computer that is offline;
- * - keep: reported running again (it came back while she started): the duplicate rule judges it, keeping the session
- *   the owner is typing into;
- * - pending: on an online computer that has not reported yet: decided again once it has.
+ * copy of a session on a computer that has not reported since it connected may be stale, and after a hub restart the
+ * hub knows only what has been reported since):
+ * - pending: its computer is online and has not reported yet: decided again once it has;
+ * - keep: its computer reported it running (it came back while she started): the duplicate rule judges it, keeping the
+ *   session the owner is typing into;
+ * - retire: anything else: reported exited, no longer reported by its computer, or on a computer that is offline
+ *   (nobody can be typing into it through Fleet).
  */
-export function supersedable(ids: readonly string[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>): { retire: string[]; pending: string[] } {
+export function supersedable(items: readonly Superseded[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>): { retire: Superseded[]; pending: Superseded[] } {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
   const byId = new Map(sessions.map((s) => [s.id, s]));
-  const retire: string[] = [];
-  const pending: string[] = [];
-  for (const id of ids) {
-    const s = byId.get(id);
-    if (s && online.has(s.nodeId) && !reported.has(s.nodeId)) pending.push(id);
-    else if (!(s && s.state !== 'exited' && online.has(s.nodeId))) retire.push(id);
+  const retire: Superseded[] = [];
+  const pending: Superseded[] = [];
+  for (const x of items) {
+    const nodeId = byId.get(x.id)?.nodeId ?? x.nodeId;
+    if (online.has(nodeId) && !reported.has(nodeId)) { pending.push({ id: x.id, nodeId }); continue; }
+    const s = byId.get(x.id);
+    if (!(s && s.state !== 'exited' && online.has(nodeId))) retire.push(x);
   }
   return { retire, pending };
 }

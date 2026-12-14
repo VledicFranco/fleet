@@ -367,7 +367,7 @@ test('a superseded session listed as running on a computer that has not reported
   };
   await t.keeper.wakeNow();
   const fresh: string = [...t.hub.sessions.keys()].find((id) => id !== 'x')!;
-  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), ['x'], 'undecided while the laptop has not reported');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), [{ id: 'x', nodeId: 'laptop' }], 'undecided while the laptop has not reported');
   assert.deepEqual(JSON.parse(t.settings.get(LYSICA_CURRENT) ?? 'null'), { id: fresh, nodeId: 'n1' }, 'the new session is her current one at once');
   // The laptop reports: x had exited (it rebooted). And the new one exits too.
   t.hub.reported.add('laptop');
@@ -378,4 +378,22 @@ test('a superseded session listed as running on a computer that has not reported
   assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
   assert.ok(!t.calls.some((c) => c.method === 'session.revive' && c.params.sessionId === 'x'), 'x is never revived');
   assert.equal(t.calls.at(-1)?.params.sessionId, fresh, 'the new conversation is the one revived');
+});
+
+test('after a hub restart a pending superseded session waits for its computer\'s report: reported running and typed into, it stays', async () => {
+  const t = stub();
+  t.settings.set(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'x', nodeId: 'laptop' }]));
+  t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'n', nodeId: 'n1' }));
+  t.hub.sessions.set('n', { ...exitedLysica(), id: 'n', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+  // The restarted hub: the laptop is known, online, not reported; x is not listed.
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  await t.keeper.settle();
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'not retired on what has not been reported');
+  // The laptop reports x running, and the owner is typing into it.
+  t.hub.reported.add('laptop');
+  t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+  t.hub.humanIsActive = (id: string) => id === 'x';
+  await t.keeper.settle();
+  assert.ok(!t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'x'), 'x, typed into, is not killed');
+  assert.ok(t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'n'), 'the duplicate rule keeps x');
 });
