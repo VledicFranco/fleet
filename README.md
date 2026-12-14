@@ -52,7 +52,8 @@ tailscale serve --bg --https=7443 http://127.0.0.1:7300   # then open https://<c
 ```
 
 In Chrome on Android, open that URL and choose **Install app** (or **Add to Home screen**) from the ⋮ menu: Fleet
-opens full screen with Lysica as its icon.
+opens full screen with Lysica as its icon. To keep it on an always-on computer, published on ports 443 and 80 of your
+tailnet and started at logon, see [`docs/hosting.md`](docs/hosting.md).
 
 1. **Accounts.** On first run the page offers one button: **Use the Claude login on <computer>** (your
    existing `~/.claude` login, ready in seconds). **Add account** also offers **Log in another

@@ -32,6 +32,19 @@ Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `ori
 result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
 tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
 
+## On Windows
+Local CI cannot pass natively on Windows. It needs Node 24, and the unit tests for the PTY and the `claude` lookup
+assume a POSIX system. Instead, run it in Microsoft's Playwright Linux image (Docker Desktop), the way GitHub's CI runs
+on Ubuntu. Use the image tag that matches the Playwright version `npm ci` installs in `packages/e2e`; with a mismatch,
+the e2e step fails on a missing browser, not on Fleet. The repository is mounted, so the verdict lands in this clone's
+`<git dir>/fleet-ci/` and `--status` reads it from Windows:
+```bash
+docker run --rm --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
+  apt-get update -qq && apt-get install -y -qq build-essential python3 >/dev/null   # node-pty may compile
+  # Node 24 from nodejs.org (check SHASUMS256.txt), first on PATH; then:
+  git config --global --add safe.directory "*" && cd /repo && bash tools/ci-local.sh <ref>'
+```
+
 ## Trust
 The commit's code runs as you. For your own commits that is the point; for a pull request by anyone else, read its
 diff first (`gh pr diff <N>`). Nothing here touches `~/.fleet` or `~/.claude`: the e2e harness makes its own data dirs,
