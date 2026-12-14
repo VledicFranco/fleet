@@ -3,7 +3,7 @@
 // exits. The keeper then starts the new release and watches it: it must reach the hub, stay up for the watch, and
 // have every session it resumed running. Otherwise the keeper stops it and starts the previous release again, which
 // resumes the same sessions and is told why (rolled-back).
-import type { FromKeeper, ToKeeper } from '@fleet/protocol';
+import { NODE_EXIT_HELD, NODE_EXIT_REFUSED, type FromKeeper, type ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
 import { afterCrashLoop, crashLoop, label, restartDelay, startAgainAfterRefusal, startChain } from '../rules.ts';
 import { Child, describeExit, type ChildExit } from './child.ts';
@@ -110,16 +110,16 @@ export class NodeKeeper {
     this.switching = null;
     // After `switch`, whatever the exit (its stop watchdog exits 1, a signal): the sessions are saved; start the release.
     if (target) { void this.canary(c.release, target); return; }
-    if (e.code === 2) { this.cfg.log(`${c.name} refused its configuration (exit code 2); not restarting it`); this.cfg.fatal(2); return; }
-    if (e.code === 3) {
+    if (e.code === NODE_EXIT_REFUSED) { this.cfg.log(`${c.name} refused its configuration (exit code ${e.code}); not restarting it`); this.cfg.fatal(e.code); return; }
+    if (e.code === NODE_EXIT_HELD) {
       this.refusedSince ??= Date.now();
       if (!startAgainAfterRefusal(this.refusedSince, Date.now(), this.cfg.refusedRetryMs)) {
         this.cfg.log(`${c.name} found its data dir held by a node a stopped keeper left, for a minute; not restarting it`);
-        this.cfg.fatal(3);
+        this.cfg.fatal(NODE_EXIT_HELD);
         return;
       }
       // Not a crash (the crash loop would take the release back): the node a keeper killed hard left is still stopping.
-      this.cfg.log(`${c.name} found its data dir held by a node a stopped keeper left (exit code 3, it is stopping); trying again`);
+      this.cfg.log(`${c.name} found its data dir held by a node a stopped keeper left (exit code ${e.code}, it is stopping); trying again`);
       void sleep(REFUSED_DELAY_MS).then(() => { if (!this.stopping && !this.child) this.spawn(c.release, true); });
       return;
     }

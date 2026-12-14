@@ -8,8 +8,8 @@ import { isAlive, processTable, type ProcInfo } from '@fleet/terminal';
 
 /**
  * Another live daemon holds the data dir. `orphaned`: the keeper that ran it is gone (killed hard), so it is stopping
- * on its own (the node exits 3, which its keeper tries again); otherwise starting again cannot help (exit 2, its keeper
- * stops: two keepers for one node).
+ * on its own (the node exits NODE_EXIT_HELD, which its keeper tries again); otherwise starting again cannot help
+ * (NODE_EXIT_REFUSED, its keeper stops: two keepers for one node).
  */
 export class DataDirInUse extends Error {
   constructor(message: string, readonly orphaned = false) { super(message); }
@@ -19,14 +19,15 @@ export class DataDirInUse extends Error {
 export interface LockRecord { pid?: number; command?: string; keeper?: number }
 
 /**
- * Who holds a lock, from the record and what `ps` shows of its pid (`proc`; undefined without ps): `stale` (dead, or
- * its pid runs another command now), `live`, or `orphaned` (live, but no longer the child of the keeper that ran it).
+ * Who holds a lock, from the record, which pids are alive and what `ps` shows of its pid (`proc`; undefined without
+ * ps): `stale` (dead, or its pid runs another command now), `live`, or `orphaned` (live, but the keeper that ran it is
+ * gone: no longer its parent, or without ps, dead).
  */
-export function lockHolder(held: LockRecord, self: number, alive: boolean, proc: ProcInfo | undefined): 'stale' | 'live' | 'orphaned' {
-  if (typeof held.pid !== 'number' || held.pid === self || !alive) return 'stale';
+export function lockHolder(held: LockRecord, self: number, alive: (pid: number) => boolean, proc: ProcInfo | undefined): 'stale' | 'live' | 'orphaned' {
+  if (typeof held.pid !== 'number' || held.pid === self || !alive(held.pid)) return 'stale';
   // Without ps (Windows, or ps failed) a live pid is taken at its word; a recycled pid runs something else.
   if (proc && held.command && proc.command !== held.command) return 'stale';
-  if (proc && typeof held.keeper === 'number' && proc.ppid !== held.keeper) return 'orphaned';
+  if (typeof held.keeper === 'number' && (proc ? proc.ppid !== held.keeper : !alive(held.keeper))) return 'orphaned';
   return 'live';
 }
 
@@ -53,8 +54,8 @@ export class DataDirLock {
       }
       let held: LockRecord = {};
       try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* half-written or garbage: stale */ }
-      const alive = typeof held.pid === 'number' && isAlive(held.pid);
-      const who = lockHolder(held, process.pid, alive, alive ? (await processTable()).get(held.pid!) : undefined);
+      const live = typeof held.pid === 'number' && isAlive(held.pid);
+      const who = lockHolder(held, process.pid, isAlive, live ? (await processTable()).get(held.pid!) : undefined);
       if (who === 'orphaned') throw new DataDirInUse(`the fleet-node (pid ${held.pid}) a stopped keeper left on data dir ${this.dataDir} is still stopping`, true);
       if (who === 'live') throw new DataDirInUse(`another fleet-node (pid ${held.pid}) is already running with data dir ${this.dataDir}`);
       fs.rmSync(file, { force: true });

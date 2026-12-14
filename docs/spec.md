@@ -51,7 +51,7 @@ README) or `localhost`.
 ### Node data dir
 
 - `state.json`: node id, accounts, resumable sessions (written atomically). Unreadable: the node refuses to start and says so.
-- `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
+- `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json`: per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
 
@@ -106,7 +106,7 @@ POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the te
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout}
-POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 240)
+POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
 POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)

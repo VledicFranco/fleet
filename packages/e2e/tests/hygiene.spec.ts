@@ -159,7 +159,7 @@ test('graceful node stop ends every session tree; the sessions come back on rest
 test('a second daemon on the same data dir refuses to start and leaves the first alone', async () => {
   const pid = (await fleet.session('w-two')).pid;
   const r = await fleet.duplicateNode('alpha');
-  expect(r.code, 'exit 2: a keeper running it would not restart it forever').toBe(2);
+  expect(r.code, 'exit 2: a keeper running it does not restart it').toBe(2);
   expect(r.output).toContain('already running');
   // The loser wrote nothing: the running daemon's state and lock are intact.
   const dataDir = fleet.nodes.get('alpha')!.dataDir;

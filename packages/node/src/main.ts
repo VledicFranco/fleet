@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
+import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';
 
 const env = process.env;
@@ -34,7 +35,7 @@ const cfg = {
   keeper,
   onTrial,
 };
-if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(2); }
+if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(NODE_EXIT_REFUSED); }
 
 /** A graceful stop that takes longer than this (a stuck session) is finished with SIGKILL. */
 const SHUTDOWN_DEADLINE_MS = 20_000;
@@ -79,9 +80,9 @@ try {
 } catch (e) {
   console.error(`[fleet-node] cannot start: ${e instanceof Error ? e.message : e}`);
   await daemon.shutdown();
-  // Another node on this data dir is configuration, like a missing token: 2, which a keeper does not restart. One a
-  // keeper killed hard left behind is still stopping: 3, which a keeper tries again for a minute.
-  process.exit(e instanceof DataDirInUse ? (e.orphaned ? 3 : 2) : 1);
+  // Another node on this data dir is configuration, like a missing token, which a keeper does not restart. One a
+  // keeper killed hard left behind is still stopping, which a keeper tries again for a minute.
+  process.exit(e instanceof DataDirInUse ? (e.orphaned ? NODE_EXIT_HELD : NODE_EXIT_REFUSED) : 1);
 }
 console.log(`[fleet-node] ${name} (${daemon.nodeId}) up · data=${cfg.dataDir} · hub=${cfg.hubUrl} · claude=${daemon.claudeVersion ?? 'not found'} · roots=${daemon.roots.join(',')}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
 if (!daemon.claudeVersion) console.error(`[fleet-node] warning: \`${cfg.claudeBin} --version\` failed; sessions will not start until FLEET_CLAUDE_BIN points at Claude Code`);

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import type { Releases } from '../releases/index.ts';
 import { StateFile } from '../releases/index.ts';
 import { HubKeeper } from './hub-keeper.ts';
@@ -160,7 +161,7 @@ test('node: a daemon whose data dir stays held longer than the retry window is n
   try {
     k.start();
     await until('given up on', () => fatal.length > 0, 10_000);
-    assert.deepEqual(fatal, [3]);
+    assert.deepEqual(fatal, [NODE_EXIT_HELD]);
     await sleep(2500);
     assert.equal(fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim(), '2', 'started again once, then left stopped');
   } finally { await k.stop(); w.done(); }
@@ -173,7 +174,7 @@ test('node: a daemon that refuses its configuration (a second keeper for its nod
   try {
     k.start();
     await until('given up on', () => fatal.length > 0, 5000);
-    assert.deepEqual(fatal, [2]);
+    assert.deepEqual(fatal, [NODE_EXIT_REFUSED]);
     await sleep(2500);
     assert.equal(fs.readFileSync(path.join(w.dir, 'shared', 'A-starts'), 'utf8').trim(), '1', 'not started again: the other keeper\'s node keeps its data dir');
   } finally { await k.stop(); w.done(); }

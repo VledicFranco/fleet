@@ -4,6 +4,11 @@
 import { z } from 'zod';
 import { Actor } from './model.ts';
 
+/** A node's exit code for a configuration it refuses (no token, another node on its data dir): its keeper stops. */
+export const NODE_EXIT_REFUSED = 2;
+/** A node's exit code for a data dir held by a node a keeper killed hard left, still stopping: its keeper retries. */
+export const NODE_EXIT_HELD = 3;
+
 /** A release id: the full sha of the commit it was built from. */
 export const RELEASE_ID = /^[0-9a-f]{40}$/;
 

@@ -27,10 +27,11 @@ const GIT_MS = 30_000;
 export const SLOWEST_BUILD_MS = 2 * GIT_MS + FETCH_MS + 2 * EXTRACT_MS + NPM_CI_MS + BUILD_MS;
 /**
  * The slowest answer to a release request (the hub waits RELEASE_ANSWER_MS): resolving a remote branch reads its tip
- * from the remote (ls-remote), fetches that remote, then the default one; the supervisor's tip check reads it again.
- * Each is a network call of up to FETCH_MS; git's local steps take milliseconds.
+ * from the remote (ls-remote) and fetches that remote if the commit is not here; the supervisor's tip check does both
+ * again (the fetch only if the branch moved meanwhile). Each is a network call of up to FETCH_MS, and a tool that
+ * times out gets 2 s more to end (procs.ts); git's local steps take milliseconds.
  */
-export const SLOWEST_ANSWER_MS = 4 * FETCH_MS;
+export const SLOWEST_ANSWER_MS = 4 * (FETCH_MS + 2_000);
 
 export interface ReleasesConfig {
   /** The git repository releases are built from. */
