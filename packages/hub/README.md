@@ -42,7 +42,7 @@ plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts
 
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
-(`rules/rules.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake (`lysica/keep.test.ts`) and routes
+(`rules/rules.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake (`lysica/keep.test.ts`, `fleet/keeper.test.ts`) and routes
 (`api/lysica.test.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`) and clean

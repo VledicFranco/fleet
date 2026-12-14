@@ -4,7 +4,7 @@
 // folder the owner already let her into. Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
 // every act is audited as the system.
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, keepBackoffMs, lysicaCharter, planKeep, readCamps, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, campKey, keepBackoffMs, lysicaCharter, planKeep, readCamps, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -32,7 +32,6 @@ export interface KeeperStatus {
 }
 
 const REVIVE_TRIES = 2;
-const TRUST_EVERY_MS = 10_000;
 
 export class LysicaKeeper {
   private timer: NodeJS.Timeout | null = null;
@@ -46,7 +45,11 @@ export class LysicaKeeper {
   private state: KeeperStatus['state'] = 'waiting';
   private readonly reviveFailures = new Map<string, number>();
   private readonly abandoned = new Set<string>();
-  private readonly trustedAt = new Map<string, number>();
+  /**
+   * Sessions the keeper started or revived in a base camp the owner had already let her into: only for these does it
+   * answer the folder question, once. A session the owner is answering right now is never answered twice.
+   */
+  private readonly mayTrust = new Set<string>();
   private readonly onChange = () => this.poke();
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {}
@@ -123,8 +126,7 @@ export class LysicaKeeper {
         return;
       case 'trust': {
         const s = plan.session;
-        if (Date.now() - (this.trustedAt.get(s.id) ?? 0) < TRUST_EVERY_MS) return;
-        this.trustedAt.set(s.id, Date.now());
+        if (!this.mayTrust.delete(s.id)) { this.ok(); return; }
         await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
         hub.audit('system', 'lysica.trust', refs(s), { cwd: s.cwd, reason: 'a folder the owner let her into before' });
         return;
@@ -139,6 +141,7 @@ export class LysicaKeeper {
         const s = plan.session;
         this.waking();
         try {
+          this.allowTrust(s);
           const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id }, 60_000);
           hub.audit('system', 'lysica.revive', refs(r), {});
           this.reviveFailures.delete(s.id);
@@ -162,10 +165,15 @@ export class LysicaKeeper {
           accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, model: this.o.model, role: 'supervisor', grant: 'observe', autoRotate: true,
           appendSystemPrompt: lysicaCharter(), mcp: { hubUrl: hub.cfg.publicUrl, apiToken: this.o.apiToken },
         }, 60_000);
+        this.allowTrust(s);
         hub.audit('system', 'lysica.start', refs(s), { model: s.model });
         return;
       }
     }
+  }
+
+  private allowTrust(s: SessionInfo): void {
+    if (readCamps(this.hub.db.setting(LYSICA_TRUSTED)).has(campKey(s.nodeId, s.cwd))) this.mayTrust.add(s.id);
   }
 
   private ok(): void {
