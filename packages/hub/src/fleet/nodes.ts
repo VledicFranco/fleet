@@ -1,6 +1,6 @@
 // The hub's side of the node links (/ws/node): the hello handshake (4400 without one, 4401 if it never comes), one
-// link per node id (a newer one replaces the older with 4409, and a replaced link reports nothing more), RPCs with ids
-// unique across hub restarts and deadlines, and what a node sends up, handed to the hub as it arrives. A node's waiting RPCs
+// link per node id (a newer one replaces the older with 4409, and a replaced link reports nothing more), RPCs (ids unique
+// across hub restarts, each with a deadline), and what a node sends up, handed to the hub as it arrives. A node's waiting RPCs
 // belong to the node, not to one link: the node answers on whichever link is current, so an answer settles its call
 // across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline.
 import type { WebSocket } from 'ws';
