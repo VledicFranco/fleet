@@ -12,7 +12,8 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
   stylesheet appended, and `dist/lysica/`: her art from `assets/lysica/`, built by `scripts/lysica/`), entered at
   `src/main.tsx`. It talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
 - The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
-  `assets/icons/`: Lysica's portrait, `assets/lysica/profile.webp`, resized to 192, 512 and 180 px) and `dist/sw.js`
+  `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
+  `node scripts/render-icons.mjs`) and `dist/sw.js`
   (from `src/sw.js`, stamped with a hash of `app.js` so each build installs a fresh worker), registered by `main.tsx`.
 
 ## Boundary

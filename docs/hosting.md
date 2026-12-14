@@ -146,7 +146,8 @@ written down here because neither has been run.
 ## 3. Install it on the phone
 In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. Sign in with the owner password, which is
 `password` in the hub's `secrets.json` (`<home>\.fleet\hub\` by default) unless you set `FLEET_HUB_PASSWORD`. Then
-choose **Install app** from the ⋮ menu. When the computer is asleep or off the tailnet, the app opens and says "Can't
+choose **Install app** from the ⋮ menu. On an iPhone (iOS 16.4+, Safari or Chrome) there is no install button: tap
+**Share**, then **Add to Home Screen**. When the computer is asleep or off the tailnet, the app opens and says "Can't
 reach the hub", then reconnects on its own.
 
 ## 4. Update
@@ -155,7 +156,9 @@ cd <home>\Repositories\fleet
 git pull --ff-only; npm install; npm run build:web
 powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
-A new build changes the service worker, so the phone picks up the new version the next time the app opens.
+A new build changes the service worker, so the phone picks up the new version the next time the app opens. The
+home-screen **icon** is the exception: phones keep the one they got at install, so remove the app and add it again to
+see a new one.
 
 ## When something is off
 | You see | Why | Do |

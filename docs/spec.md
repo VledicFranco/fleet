@@ -15,7 +15,7 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 | fleet MCP | `packages/mcp/src/main.ts` | stdio MCP server that the supervisor's Claude Code session loads; calls the hub REST API with a bearer token |
 
 **The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
-(`application/manifest+json`: standalone, Lysica's portrait as 192 and 512 px icons, maskable too) and `/sw.js`, the
+(`application/manifest+json`: standalone, Fleet's planet-and-moons logo as 192 and 512 px icons, maskable too) and `/sw.js`, the
 service worker (scope `/`; network first, the app shell from its cache only when the hub cannot be reached: no answer,
 or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. A path with no
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
