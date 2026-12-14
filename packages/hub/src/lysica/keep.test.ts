@@ -154,8 +154,9 @@ test('only her current conversation continues: an older one left behind is never
   const y = lys('y', 'desk', { createdAt: '2026-12-14T10:00:00Z' });
   const plan = planKeep(input({ nodes, sessions: [x, y], current: { id: 'y', nodeId: 'desk' } }));
   assert.ok(plan.do === 'spawn' && plan.supersede.includes('x') && plan.supersede.includes('y'), JSON.stringify(plan));
-  // With x retired (as the keeper does on that spawn), it is never revived.
-  assert.ok(planKeep(input({ nodes, sessions: [x], retired: new Set(['x']), current: { id: 'y', nodeId: 'desk' }, startedAt: 0 })).do !== 'revive');
+  // With x retired (as the keeper does once that spawn succeeds), it is never revived: a new start supersedes nothing more.
+  assert.deepEqual(planKeep(input({ nodes, sessions: [x], retired: new Set(['x']), current: { id: 'y', nodeId: 'desk' }, startedAt: 0 })),
+    { do: 'spawn', nodeId: 'laptop', accountId: 'laptop-a', cwd: '/laptop/root', supersede: ['y'] });
   // A bad saved last-seen does not skip the wait.
   const bad = planKeep(input({ nodes: [node('desk'), { ...node('laptop', false), lastSeen: 'garbage' }], current: { id: 'z', nodeId: 'laptop' }, startedAt: NOW - 60_000 }));
   assert.equal(bad.do, 'wait');

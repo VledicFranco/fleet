@@ -2,9 +2,9 @@
 // running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
 // and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
-// offline for 2 minutes) she is started. When two are running (her computer came back after she was
-// started elsewhere), the one the owner used last stays and the other is retired: stopped and listed as retired, never
-// deleted. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
+// offline for 2 minutes) she is started. A new start supersedes every earlier session of hers (retired:
+// stopped, never revived, never deleted), so only one conversation continues; should two still run (a start that timed
+// out but happened), the one the owner used last stays and the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount } from '../rules/index.ts';
@@ -65,7 +65,9 @@ export function planKeep(i: KeepInput): KeepPlan {
   const hers = all.filter((s) => !i.retired.has(s.id)).sort(newestFirst);
   const running = hers.filter((s) => s.state !== 'exited');
 
-  const live = running.filter((s) => online(s.nodeId));
+  // Live: running on a computer that is online and has reported since it connected (before that, the hub's list for it
+  // may be stale, and no duplicate is retired on a stale list).
+  const live = running.filter((s) => online(s.nodeId) && i.reported.has(s.nodeId));
   if (i.asleep) return live.length ? { do: 'retire', keep: null, retire: live, why: 'asleep' } : { do: 'rest' };
   if (live.length > 1) {
     // Keep the one the owner is typing into, else the one at work, else the one used last; the others are retired.

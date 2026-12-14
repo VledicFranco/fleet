@@ -275,11 +275,12 @@ export class LysicaKeeper {
       case 'spawn': {
         this.waking();
         this.notTooFast();
-        this.retire(plan.supersede);
         const s = await hub.rpc(plan.nodeId, 'session.spawn', {
           accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, role: 'supervisor', grant: 'observe', autoRotate: true,
           ...this.launch(), model: this.o.model,
         }, 60_000);
+        // Only once she is started does the new conversation supersede the earlier ones: a failed start retires nothing.
+        this.retire(plan.supersede);
         this.starts.push(Date.now());
         this.allowTrust(s);
         hub.audit('system', 'lysica.start', refs(s), { model: s.model });

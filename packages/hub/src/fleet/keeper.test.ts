@@ -301,3 +301,32 @@ test('her running session is remembered, and "start afresh" retires it even when
   await r.keeper.startFresh();
   assert.ok(JSON.parse(r.settings.get(LYSICA_RETIRED) ?? '[]').includes('away'));
 });
+
+test('a new start supersedes her earlier sessions only once it succeeded: a failed start retires nothing', async () => {
+  // Her session x was on a computer that has been away longer than the grace.
+  const away = (t: ReturnType<typeof stub>) => {
+    t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: '2026-12-14T00:00:00Z' } as NodeInfo);
+    t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle' });
+  };
+  const failing = stub({ fail: 'node session cap reached (8)' });
+  away(failing);
+  await failing.keeper.wakeNow();
+  assert.equal(failing.calls.at(-1)?.method, 'session.spawn');
+  assert.deepEqual(JSON.parse(failing.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'her conversation is not given up for a start that failed');
+  const ok = stub();
+  away(ok);
+  await ok.keeper.wakeNow();
+  assert.deepEqual(JSON.parse(ok.settings.get(LYSICA_RETIRED) ?? '[]'), ['x'], 'the new conversation supersedes x');
+});
+
+test('her remembered session is forgotten when it is removed from the list: the keeper does not wait for it', async () => {
+  const t = stub();
+  t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'gone', nodeId: 'n1' }));
+  t.keeper.start();
+  try {
+    t.hub.bus.emit('session.removed', 'other');
+    assert.notEqual(t.settings.get(LYSICA_CURRENT), 'null');
+    t.hub.bus.emit('session.removed', 'gone');
+    assert.equal(t.settings.get(LYSICA_CURRENT), 'null');
+  } finally { t.keeper.stop(); }
+});
