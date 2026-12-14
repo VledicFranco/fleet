@@ -234,7 +234,6 @@ test('the fleet page leads with her card: her status and last words, and an orde
   const card = page.getByTestId('lys-card');
   await expect(card).toBeVisible();
   await expect(page.getByTestId('lys-card-status')).toContainText(/Ready for orders|Keeping watch/);
-  await expect(page.getByTestId('lys-card-last')).toContainText('Echo:');
   await expect(page.getByTestId('supervisor-panel')).toHaveCount(0);
   // She is not one of the session cards: she has her own.
   await expect(page.locator('[data-testid^="session-card"]').filter({ hasText: 'Lysica' })).toHaveCount(0);
@@ -243,6 +242,11 @@ test('the fleet page leads with her card: her status and last words, and an orde
   await page.getByTestId('lys-card-send').click();
   await page.waitForURL(/#\/lysica$/);
   await expect(page.getByTestId('lys-her').last()).toContainText('Echo: status report please', { timeout: 20_000 });
+
+  // Back on the fleet page, her card shows her last words. (The start-afresh test before this one leaves a new Lysica
+  // with none yet: the card's line is checked after an order, not assumed from earlier tests.)
+  await page.goto(`${fleet.url}/#/`);
+  await expect(page.getByTestId('lys-card-last')).toContainText('Echo: status report please');
 });
 
 test('her studio through the fleet MCP: paint, save a new file, look, search; audited as the supervisor; non-images refused', async ({ page }) => {
