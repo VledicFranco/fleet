@@ -231,6 +231,8 @@ export class LysicaKeeper {
         }
       }
       // A report that arrived during the stops is judged before the plan sees it.
+      // Who is typing is read again (the stops took time): someone who started typing meanwhile is not overruled.
+      for (const id of this.typing()) typing.add(id);
       const late = this.superseding();
       if (late.length) this.supersede(late, typing);
       this.acting = 'wake';

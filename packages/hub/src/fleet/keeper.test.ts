@@ -435,3 +435,29 @@ test('"start her afresh" also retires the sessions still waiting for their compu
   assert.ok(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'));
   assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
 });
+
+test('someone who starts typing into a superseded session during the step\'s stops is not overruled', async () => {
+  const t = stub();
+  t.settings.set(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'x', nodeId: 'laptop' }]));
+  t.settings.set(LYSICA_RETIRED, JSON.stringify(['r']));
+  t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'n', nodeId: 'n1' }));
+  t.hub.sessions.set('n', { ...exitedLysica(), id: 'n', state: 'idle' } as SessionInfo);
+  t.hub.sessions.set('r', { ...exitedLysica(), id: 'r', state: 'idle' } as SessionInfo); // retired, still running: stopped first
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  let typing = false;
+  t.hub.humanIsActive = (id: string) => typing && id === 'x';
+  const rpc = t.hub.rpc;
+  t.hub.rpc = async (n: string, m: string, p: Record<string, unknown>) => {
+    if (m === 'session.kill' && p.sessionId === 'r') {
+      // During the stop: the laptop comes back and reports x, and the owner starts typing into it.
+      t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true });
+      t.hub.reported.add('laptop');
+      t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle' } as SessionInfo);
+      typing = true;
+    }
+    return rpc(n, m, p);
+  };
+  await t.keeper.settle();
+  assert.ok(!JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'), 'x, typed into, is not retired');
+  assert.ok(!t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'x'));
+});

@@ -57,8 +57,13 @@ test('a call made before a reconnect is settled by its answer on the new link, n
     b.say(hello);
     a.emit('message', Buffer.from([1, 2]), true);
     assert.deepEqual(frames, [], 'no screen from the replaced link');
+    // An answer still on the replaced link settles its own call too.
+    const early = links.rpc('n1', 'session.kill', { sessionId: 'e' }, 60_000);
+    const earlyId = b.sent.filter((m) => typeof m.id === 'number').at(-1)!.id;
+    a.say({ t: 'rpc.result', id: earlyId, ok: true, result: { early: true } });
+    assert.deepEqual(await early, { early: true });
     const kill = links.rpc('n1', 'session.kill', { sessionId: 'k' }, 60_000);
-    const killId = b.sent.find((m) => typeof m.id === 'number')!.id;
+    const killId = b.sent.filter((m) => typeof m.id === 'number').at(-1)!.id;
     assert.notEqual(killId, spawnId, 'ids are unique across links');
     // The node answers the first call on its current link.
     b.say({ t: 'rpc.result', id: spawnId, ok: true, result: { first: true } });
@@ -74,5 +79,33 @@ test('a call made before a reconnect is settled by its answer on the new link, n
     await assert.rejects(kill, (e: Error & { status?: number }) => e.status === 503, 'its last link closed: fails at once');
   } finally {
     for (const w of [a, b]) w.emit('close');
+  }
+});
+
+test('ids stay unique across a hub restart: an answer to the old hub\'s call settles nothing on the new hub', async () => {
+  const ev = { hello: () => {}, message: () => {}, frame: () => {}, closed: () => {} };
+  const oldHub = new NodeLinks(ev, 60_000, (n) => n);
+  const a = new FakeWs();
+  oldHub.accept(a as unknown as WebSocket);
+  a.say(hello);
+  void oldHub.rpc('n1', 'session.kill', { sessionId: 'old' }, 60_000).catch(() => {});
+  const oldId = a.sent.find((m) => typeof m.id === 'number')!.id;
+  a.emit('close');
+  await new Promise((r) => setTimeout(r, 2)); // the restarted hub starts later
+  const newHub = new NodeLinks(ev, 60_000, (n) => n);
+  const b = new FakeWs();
+  newHub.accept(b as unknown as WebSocket);
+  try {
+    b.say(hello);
+    let settled = false;
+    const call = newHub.rpc('n1', 'session.kill', { sessionId: 'new' }, 60_000);
+    void call.then(() => { settled = true; }, () => { settled = true; });
+    const newId = b.sent.find((m) => typeof m.id === 'number')!.id;
+    assert.notEqual(newId, oldId);
+    b.say({ t: 'rpc.result', id: oldId, ok: true, result: { stale: true } });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(settled, false, 'the old hub\'s answer settles no call of the new hub');
+  } finally {
+    b.emit('close');
   }
 });

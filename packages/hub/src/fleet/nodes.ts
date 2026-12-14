@@ -1,6 +1,6 @@
 // The hub's side of the node links (/ws/node): the hello handshake (4400 without one, 4401 if it never comes), one
 // link per node id (a newer one replaces the older with 4409, and a replaced link reports nothing more), RPCs with
-// hub-wide unique ids and deadlines, and what a node sends up, handed to the hub as it arrives. A node's waiting RPCs
+// ids unique across hub restarts, and deadlines, and what a node sends up, handed to the hub as it arrives. A node's waiting RPCs
 // belong to the node, not to one link: the node answers on whichever link is current, so an answer settles its call
 // across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline.
 import type { WebSocket } from 'ws';
@@ -28,9 +28,12 @@ export interface NodeLinkEvents {
 
 export class NodeLinks {
   private readonly conns = new Map<string, NodeConn>();
-  /** Waiting RPCs per node, kept across a reconnect (ids are unique hub-wide, so an answer never settles another call). */
+  /** Waiting RPCs per node, kept across a reconnect (ids are unique, so an answer never settles another call). */
   private readonly pending = new Map<string, Pending>();
-  private nextId = 1;
+  /** Seeded from the clock, so ids stay unique across hub restarts too: a node still running a call from the hub before
+   *  a restart answers it on the new hub's link, and that answer must match no call of the new hub (below 2^53 for
+   *  centuries; the protocol's id is a number). */
+  private nextId = Date.now() * 1000;
 
   constructor(private readonly events: NodeLinkEvents, private readonly heartbeatMs: number, private readonly nameOf: (nodeId: string) => string) {}
 
