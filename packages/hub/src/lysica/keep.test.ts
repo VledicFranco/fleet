@@ -16,7 +16,7 @@ const lys = (id: string, nodeId: string, extra: Partial<SessionInfo> = {}): Sess
 function input(p: Partial<KeepInput> & { nodes: NodeInfo[] }): KeepInput {
   return {
     sessions: [], accounts: p.nodes.map((n) => acc(`${n.id}-a`, n.id)), reported: new Set(p.nodes.filter((n) => n.online).map((n) => n.id)),
-    booting: false, asleep: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), current: null, now: NOW, strandedGraceMs: 120_000, ...p,
+    booting: false, asleep: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), current: null, startedAt: 0, now: NOW, strandedGraceMs: 120_000, ...p,
   };
 }
 
@@ -135,6 +135,12 @@ test('after a hub restart her session on a computer that is away is known from l
   // Offline for longer than the grace: she starts on a computer that is on (a new conversation, the one exception).
   const later = planKeep(input({ nodes: [node('desk'), node('laptop', false, '2026-12-14T11:00:00Z')], current: { id: 'x', nodeId: 'laptop' } }));
   assert.equal(later.do, 'spawn');
+  // A restarted hub: the laptop's saved lastSeen is from yesterday, but this hub started a minute ago; she still waits.
+  const restarted = planKeep(input({ nodes: [node('desk'), node('laptop', false, '2026-12-13T09:00:00Z')], current: { id: 'x', nodeId: 'laptop' }, startedAt: NOW - 60_000 }));
+  assert.ok(restarted.do === 'wait' && /laptop/.test(restarted.reason));
+  // Her listed session exited on a computer that then went offline: waited for too.
+  const exitedAway = planKeep(input({ nodes: [node('desk'), node('laptop', false, '2026-12-14T11:59:00Z')], sessions: [lys('x', 'laptop', { state: 'exited' })], current: { id: 'x', nodeId: 'laptop' } }));
+  assert.ok(exitedAway.do === 'wait' && /laptop/.test(exitedAway.reason));
   // A retired current session is not waited for.
   assert.equal(planKeep(input({ nodes, current: { id: 'x', nodeId: 'laptop' }, retired: new Set(['x']) })).do, 'spawn');
 });

@@ -139,7 +139,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
-  for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
+  for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
+  and when the hub started: a computer's saved last-seen time can predate a hub restart by days). A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
   never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
   `session.exited` says `requested: false`) count as a failure; failures are forgotten once she has stayed up a minute.

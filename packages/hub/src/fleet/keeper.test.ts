@@ -272,6 +272,10 @@ test('a retired session that will not stop does not keep her down: she starts an
   await t.keeper.settle();
   assert.equal(t.calls.filter((c) => c.method === 'session.kill').length, 1);
   assert.equal(t.events.filter((e) => e === 'lysica.stop.failed').length, 1);
+  // Its computer reconnects: the stop is tried again at once.
+  t.hub.nodes.set('n1', { ...t.hub.nodes.get('n1')!, connectedAt: new Date().toISOString() });
+  await t.keeper.settle();
+  assert.equal(t.calls.filter((c) => c.method === 'session.kill').length, 2);
 });
 
 test('the hub asks the keeper before any handoff of her (a rotation included): refused while asleep or retired', () => {

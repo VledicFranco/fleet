@@ -45,6 +45,9 @@ export interface KeepInput {
   /** Her session as the keeper last saw it running (setting lysica.current): after a hub restart the hub knows only the
    *  sessions reported so far, so a session on a computer that is away is known only by this. */
   current: { id: string; nodeId: string } | null;
+  /** When this hub started: a node's saved lastSeen can predate it by days (a hub stopping or crashing does not write
+   *  it), so the stranded wait counts from whichever is later. */
+  startedAt: number;
 }
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
@@ -81,11 +84,12 @@ export function planKeep(i: KeepInput): KeepPlan {
 
   // Her session on a computer that went offline: the one the hub still lists, or (after a hub restart, when it lists
   // none) the one the keeper last saw running.
-  const known = i.current && !i.retired.has(i.current.id) && !all.some((s) => s.id === i.current!.id) && nodes.has(i.current.nodeId) && !online(i.current.nodeId) ? i.current : null;
+  // (Listed or not, running or exited: her current session on an offline computer is waited for.)
+  const known = i.current && !i.retired.has(i.current.id) && nodes.has(i.current.nodeId) && !online(i.current.nodeId) ? i.current : null;
   const stranded = running.find((s) => !online(s.nodeId)) ?? known;
   if (stranded) {
     const n = nodes.get(stranded.nodeId);
-    const since = n ? Date.parse(n.lastSeen) : 0;
+    const since = Math.max(n ? Date.parse(n.lastSeen) : 0, i.startedAt);
     if (i.now - since < i.strandedGraceMs) return { do: 'wait', reason: `she is on ${n?.name ?? 'a computer'}, which went offline; waiting for it to come back` };
   }
 

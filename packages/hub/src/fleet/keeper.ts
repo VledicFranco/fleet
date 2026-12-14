@@ -58,7 +58,7 @@ export class LysicaKeeper {
   /** When the keeper started or revived her (any session): a crash loop backs off instead of spinning. */
   private starts: number[] = [];
   /** Retired sessions whose stop failed: each is retried after its own back-off, reported once per try. */
-  private readonly stopFailures = new Map<string, { n: number; nextAt: number }>();
+  private readonly stopFailures = new Map<string, { n: number; nextAt: number; link: string | null }>();
   /** What the step under way is doing, for the failure's wording. */
   private acting: 'wake' | 'stop' = 'wake';
   /**
@@ -176,16 +176,20 @@ export class LysicaKeeper {
       // same step (the owner's "start her afresh" answers with the new session).
       const retired = readList(hub.db.setting(LYSICA_RETIRED));
       // A stop that fails is reported and does not block her: the plan ignores retired sessions anyway.
-      for (const s of retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired)) {
+      const lingering = retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired);
+      for (const id of this.stopFailures.keys()) if (!lingering.some((s) => s.id === id)) this.stopFailures.delete(id);
+      for (const s of lingering) {
         const held = this.stopFailures.get(s.id);
-        if (held && now < held.nextAt) continue; // its own back-off: a node that stopped answering does not stall every step
+        // Its own back-off (a node that stopped answering does not stall every step), forgotten when the node reconnects.
+        const link = hub.nodes.get(s.nodeId)?.connectedAt ?? null;
+        if (held && held.link === link && now < held.nextAt) continue;
         try {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
           this.stopFailures.delete(s.id);
           hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
         } catch (e) {
           const n = (held?.n ?? 0) + 1;
-          this.stopFailures.set(s.id, { n, nextAt: Date.now() + keepBackoffMs(n) });
+          this.stopFailures.set(s.id, { n, nextAt: Date.now() + keepBackoffMs(n), link });
           hub.event({ kind: 'lysica.stop.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error: e instanceof Error ? e.message : String(e) } });
         }
       }
@@ -193,7 +197,7 @@ export class LysicaKeeper {
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, retired, current: this.current(), trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, retired, current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id))),
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
