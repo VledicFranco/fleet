@@ -132,11 +132,13 @@ Lysica is the commander and the fleet's only supervisor: a supervisor session (r
 the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
 - **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
   sessions change and every 5 s. With her running it does nothing. A new start, once it succeeded, judges each earlier
-  session of hers on what its computer reported: one reported running stays for the duplicate rule; one reported exited
-  or no longer listed is retired; one whose computer has not reported since it last connected (offline counts: a
-  restarted hub loads every computer offline) waits (setting `lysica.superseding`, which survives a hub restart). The new session is her current one at once. Should two run (a start that timed out but happened, or
-  a superseded one reported running), the one the owner is typing into stays, else the
-  one at work, else the one used last; the others are listed as retired (setting `lysica.retired`, kept on their
+  session of hers on what its computer reported: one the owner is typing into stays for the duplicate rule; any other
+  it reports (running untouched, exited, no longer listed) is retired, so an old conversation never comes back in the
+  new one's place; one whose computer has not reported since it last connected (offline counts: a restarted hub loads
+  every computer offline) waits (setting `lysica.superseding`, which survives a hub restart; "Start her afresh"
+  retires those too). The new session is her current one at once. Should two run (a start that timed out but happened,
+  or a superseded one the owner is typing into), the one the owner is typing into stays, else her current one, else
+  the one at work, else the one used last; the others are listed as retired (setting `lysica.retired`, kept on their
   computers, never revived) and killed, `lysica.retire`. Only sessions on a computer that has reported since it
   connected count.
   When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
@@ -200,7 +202,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
-8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling), 1001 hub or node shutting down. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but the answers to calls made on it, and fails those still waiting with 503 when it closes), 1001 hub or node shutting down. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 
 ## Session lifecycle (node)
 

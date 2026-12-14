@@ -410,3 +410,28 @@ test('after a hub restart a pending superseded session waits for its computer\'s
   assert.ok(!t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'x'), 'x, typed into, is not killed');
   assert.ok(t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'n'), 'the duplicate rule keeps x');
 });
+
+test('an old conversation that comes back running untouched never pushes out her current one', async () => {
+  const t = stub();
+  // x waited on a permission answer on the laptop, which then dropped off for hours; n started on n1 since.
+  t.settings.set(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'x', nodeId: 'laptop' }]));
+  t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'n', nodeId: 'n1' }));
+  t.hub.sessions.set('n', { ...exitedLysica(), id: 'n', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  t.hub.reported.add('laptop');
+  t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'awaiting-permission', updatedAt: new Date().toISOString() } as SessionInfo);
+  await t.keeper.settle();
+  const kills = t.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+  assert.deepEqual(kills, ['x'], 'the old one is stopped, her current one is untouched');
+  assert.ok(!JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('n'));
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
+});
+
+test('"start her afresh" also retires the sessions still waiting for their computer\'s report', async () => {
+  const t = stub();
+  t.settings.set(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'x', nodeId: 'laptop' }]));
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  await t.keeper.startFresh();
+  assert.ok(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'));
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
+});

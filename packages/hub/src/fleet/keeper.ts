@@ -121,7 +121,10 @@ export class LysicaKeeper {
     const ids = [...this.hub.sessions.values()].filter(isLysica).map((s) => s.id);
     // Her session on a computer that is away (known only from before a hub restart) is retired too.
     const cur = this.current();
-    this.retire(cur ? [...ids, cur.id] : ids);
+    // And those still waiting for their computer's report (after a hub restart the hub does not list them).
+    const waiting = this.superseding().map((x) => x.id);
+    this.retire([...ids, ...(cur ? [cur.id] : []), ...waiting]);
+    if (waiting.length) this.hub.db.setSetting(LYSICA_SUPERSEDING, '[]');
     return this.wakeNow();
   }
 
@@ -147,7 +150,8 @@ export class LysicaKeeper {
    *  undecided ones (computer not reported yet) in lysica.superseding ({id, nodeId} JSON list). */
   private supersede(items: Superseded[]): void {
     const hub = this.hub;
-    const { retire, pending } = supersedable(items, [...hub.sessions.values()], [...hub.nodes.values()], hub.reported);
+    const typing = new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id)));
+    const { retire, pending } = supersedable(items, [...hub.sessions.values()], [...hub.nodes.values()], hub.reported, typing);
     this.retire(retire.map((x) => x.id));
     const decided = new Set(items.map((x) => x.id));
     const before = this.superseding();
@@ -221,11 +225,14 @@ export class LysicaKeeper {
           hub.event({ kind: 'lysica.stop.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error: e instanceof Error ? e.message : String(e) } });
         }
       }
+      // A report that arrived during the stops is judged before the plan sees it.
+      const late = this.superseding();
+      if (late.length) this.supersede(late);
       this.acting = 'wake';
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, retired, current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id))),
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,

@@ -26,15 +26,16 @@
    her charter, MCP server and model as they are now), hands it
    off to an account with headroom on her computer when hers has none (or waits there for headroom), and starts her
    where she lived last only when she has no session (or her computer has been offline for 2 minutes); a successful new start supersedes every earlier session of hers (retired: stopped, never revived, never deleted),
-   and should two still run (a start that timed out but happened, or a superseded session its computer reported
-   running again after she started) it keeps the one the owner used last (typing into,
-   else at work, else most recently active) and retires the other; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
+   and should two still run (a start that timed out but happened, or a superseded session the owner is typing into
+   when its computer comes back) it keeps the one the owner is typing into, else her current one, else the one at work,
+   else the most recently active, and retires the other; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
    Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now". **The keeper never
    gives up her conversation by itself:** a session that keeps failing (a crash loop, a refused revive, a failed move)
    is retried after the back-off; when the owner judges the conversation itself is the trouble, "Start her afresh"
    retires it and starts a new one. The one exception is a computer that went offline with her: after 2 minutes she
    starts on another (a new conversation), because "always awake" needs a computer that is on. That new conversation supersedes the one left behind (it is
-   retired, so it never comes back in the new one's place): only one conversation of hers continues.
+   retired once its computer reports it, unless the owner is typing into it then, so it never comes back in the new
+   one's place on its own): only one conversation of hers continues.
 3. **The owner's "Let her in" is remembered for her base camp** (node and folder): when the keeper starts her there on
    another account, the hub answers Claude Code's folder question again, audited as `lysica.trust`. Any other folder
    question, and every other gate, still waits for the owner.

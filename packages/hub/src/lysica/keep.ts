@@ -4,7 +4,7 @@
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
 // offline for 2 minutes) she is started. A successful new start supersedes every earlier session of hers
 // (retired: stopped, never revived, never deleted), so only one conversation continues; should two still run (a start
-// that timed out but happened, or a superseded session its computer reported running again after she started), the one the owner used last stays and
+// that timed out but happened, or a superseded one the owner is typing into when its computer comes back), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
@@ -76,9 +76,11 @@ export function planKeep(i: KeepInput): KeepPlan {
   const live = running.filter((s) => online(s.nodeId) && i.reported.has(s.nodeId));
   if (i.asleep) return live.length ? { do: 'retire', keep: null, retire: live, why: 'asleep' } : { do: 'rest' };
   if (live.length > 1) {
-    // Keep the one the owner is typing into, else the one at work, else the one used last; the others are retired.
+    // Keep the one the owner is typing into, else her current one, else the one at work, else the one used last; the
+    // others are retired.
     const recent = [...live].sort(lastUsedFirst);
-    const keep = recent.find((s) => i.humanActive.has(s.id)) ?? recent.find((s) => WORKING.has(s.state)) ?? recent[0];
+    const keep = recent.find((s) => i.humanActive.has(s.id)) ?? recent.find((s) => s.id === i.current?.id)
+      ?? recent.find((s) => WORKING.has(s.state)) ?? recent[0];
     return { do: 'retire', keep, retire: live.filter((s) => s !== keep), why: 'duplicate' };
   }
   if (live.length === 1) {
@@ -149,11 +151,11 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
  * last connected (offline is no evidence: a restarted hub loads every computer offline, and one away may come back with
  * the session running):
  * - pending: its computer has not reported (offline, or online and not yet): decided again once it has;
- * - keep: its computer reported it running (it came back while she started): the duplicate rule judges it, keeping the
- *   session the owner is typing into;
- * - retire: its computer reported it exited, or no longer lists it.
+ * - keep: its computer reported it running and the owner is typing into it right now: the duplicate rule then keeps it;
+ * - retire: anything else its computer reported (running untouched, exited, or no longer listed): an old conversation
+ *   never comes back in the new one's place on its own.
  */
-export function supersedable(items: readonly Superseded[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>): { retire: Superseded[]; pending: Superseded[] } {
+export function supersedable(items: readonly Superseded[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>, humanActive: ReadonlySet<string>): { retire: Superseded[]; pending: Superseded[] } {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const retire: Superseded[] = [];
@@ -162,7 +164,7 @@ export function supersedable(items: readonly Superseded[], sessions: readonly Se
     const nodeId = byId.get(x.id)?.nodeId ?? x.nodeId;
     if (!(online.has(nodeId) && reported.has(nodeId))) { pending.push({ id: x.id, nodeId }); continue; }
     const s = byId.get(x.id);
-    if (!(s && s.state !== 'exited')) retire.push(x);
+    if (!(s && s.state !== 'exited' && humanActive.has(s.id))) retire.push(x);
   }
   return { retire, pending };
 }

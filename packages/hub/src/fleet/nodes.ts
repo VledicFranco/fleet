@@ -1,6 +1,7 @@
 // The hub's side of the node links (/ws/node): the hello handshake (4400 without one, 4401 if it never comes), one
-// link per node id (a newer one replaces the older with 4409), RPCs with ids and deadlines, and what a node sends up,
-// handed to the hub as it arrives. A link that closes fails its pending RPCs with 503.
+// link per node id (a newer one replaces the older with 4409; a replaced link reports nothing more, but answers on it
+// still settle its calls until it closes), RPCs with ids and deadlines, and what a node sends up, handed to the hub as it
+// arrives. A link that closes fails its pending RPCs with 503.
 import type { WebSocket } from 'ws';
 import type { HubToNode, NodeToHub as NodeToHubMsg, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { NodeToHub } from '@fleet/protocol';
@@ -34,7 +35,10 @@ export class NodeLinks {
     let conn: NodeConn | null = null;
     const helloTimer = setTimeout(() => { if (!conn) ws.close(4401, 'hello timeout'); }, 5000);
     ws.on('message', (data, isBinary) => {
-      if (isBinary) { if (conn) this.events.frame(data as Buffer); return; }
+      // A link replaced by a newer one reports nothing more (a late inventory on it would be out of date); only the
+      // answers to calls made on it still settle them.
+      const current = !!conn && this.conns.get(conn.nodeId) === conn;
+      if (isBinary) { if (current) this.events.frame(data as Buffer); return; }
       let msg: NodeToHubMsg;
       try {
         const parsed = NodeToHub.safeParse(JSON.parse(data.toString()));
@@ -45,6 +49,7 @@ export class NodeLinks {
         if (msg.t !== 'hello') { ws.close(4400, 'expected hello'); return; }
         clearTimeout(helloTimer);
         const old = this.conns.get(msg.nodeId);
+        // Answers already on their way on the old link still settle its calls until it closes.
         if (old) old.ws.close(4409, 'replaced by a new connection');
         conn = { ws, nodeId: msg.nodeId, pending: new Map(), nextId: 1 };
         this.conns.set(msg.nodeId, conn);
@@ -52,8 +57,6 @@ export class NodeLinks {
         ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0' }));
         return;
       }
-      // A link replaced by a newer one says nothing more: a late inventory on it would be an out-of-date report.
-      if (this.conns.get(conn.nodeId) !== conn) return;
       if (msg.t === 'rpc.result') {
         const p = conn.pending.get(msg.id);
         if (!p) return;
@@ -62,14 +65,16 @@ export class NodeLinks {
         if (msg.ok) p.resolve(msg.result); else p.reject(nodeError(msg.error ?? 'rpc failed'));
         return;
       }
-      this.events.message(conn.nodeId, msg);
+      if (current) this.events.message(conn.nodeId, msg);
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
-      if (!conn || this.conns.get(conn.nodeId) !== conn) return;
-      this.conns.delete(conn.nodeId);
+      if (!conn) return;
+      // Its calls still waiting fail at once, also on a link a newer one replaced (whose close says nothing else).
       for (const p of conn.pending.values()) { clearTimeout(p.timer); p.reject(new HttpError(503, 'node disconnected')); }
       conn.pending.clear();
+      if (this.conns.get(conn.nodeId) !== conn) return;
+      this.conns.delete(conn.nodeId);
       this.events.closed(conn.nodeId);
     });
   }

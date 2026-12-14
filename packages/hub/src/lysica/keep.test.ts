@@ -176,12 +176,25 @@ test('superseded sessions are judged on what their computers reported: retire, k
   const gone = lys('g', 'attic', { state: 'exited' });
   const nodes = [node('laptop'), node('attic')];
   const X = { id: 'x', nodeId: 'laptop' }, G = { id: 'g', nodeId: 'attic' }, U = { id: 'u', nodeId: 'attic' };
-  assert.deepEqual(supersedable([X, G, U], [x, gone], nodes, new Set(['laptop', 'attic'])), { retire: [G, U], pending: [] }, 'kept: x reported running');
-  assert.deepEqual(supersedable([X], [x], [node('laptop', false)], new Set()), { retire: [], pending: [X] }, 'away: waits for its report');
+  const both = new Set(['laptop', 'attic']);
+  assert.deepEqual(supersedable([X, G, U], [x, gone], nodes, both, new Set()), { retire: [X, G, U], pending: [] }, 'running untouched: an old conversation never comes back on its own');
+  assert.deepEqual(supersedable([X, G, U], [x, gone], nodes, both, new Set(['x'])), { retire: [G, U], pending: [] }, 'typed into: left to the duplicate rule');
+  assert.deepEqual(supersedable([X], [x], [node('laptop', false)], new Set(), new Set()), { retire: [], pending: [X] }, 'away: waits for its report');
   // A restarted hub loads the laptop offline and lists nothing on it: still waiting, never retired on that.
-  assert.deepEqual(supersedable([X], [], [node('laptop', false)], new Set()), { retire: [], pending: [X] });
+  assert.deepEqual(supersedable([X], [], [node('laptop', false)], new Set(), new Set()), { retire: [], pending: [X] });
   // Reconnected but not reported: its listed state (idle) may be stale, so it is neither kept nor retired yet.
-  assert.deepEqual(supersedable([X], [x], nodes, new Set(['attic'])), { retire: [], pending: [X] });
+  assert.deepEqual(supersedable([X], [x], nodes, new Set(['attic']), new Set()), { retire: [], pending: [X] });
   // After a hub restart the hub does not list x at all: its computer online but not reported keeps it pending.
-  assert.deepEqual(supersedable([X], [], nodes, new Set(['attic'])), { retire: [], pending: [X] });
+  assert.deepEqual(supersedable([X], [], nodes, new Set(['attic']), new Set()), { retire: [], pending: [X] });
+});
+
+test('two of hers running: the one typed into stays, else her current one, before the one at work or used last', () => {
+  const nodes = [node('n1'), node('n2')];
+  const old = lys('old', 'n1', { state: 'awaiting-permission', updatedAt: '2026-12-14T11:59:00Z' });
+  const cur = lys('cur', 'n2', { updatedAt: '2026-12-14T10:00:00Z' });
+  const both = new Set(['n1', 'n2']);
+  assert.deepEqual(planKeep(input({ nodes, sessions: [old, cur], reported: both, current: { id: 'cur', nodeId: 'n2' } })),
+    { do: 'retire', keep: cur, retire: [old], why: 'duplicate' });
+  assert.deepEqual(planKeep(input({ nodes, sessions: [old, cur], reported: both, current: { id: 'cur', nodeId: 'n2' }, humanActive: new Set(['old']) })),
+    { do: 'retire', keep: old, retire: [cur], why: 'duplicate' });
 });
