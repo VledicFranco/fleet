@@ -1,7 +1,8 @@
 // The tools a release's build runs (git, tar, npm, node). Each one runs in its own process group with an environment
 // that carries no credential (buildEnv, P-3), and is tracked: a timeout ends its whole group (npm's install scripts
 // included), and so does the keeper stopping (stopAll). Once a tool exits, whatever it left in its group is ended too,
-// and a group that keeps its output open cannot hold the build up. A build never outlives its keeper.
+// and a group that keeps its output open cannot hold the build up. A build never outlives a keeper that stops (a
+// signal, an exit); one whose keeper is killed hard (SIGKILL) runs on to its own end, with no timeout left to end it.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { buildEnv } from '../rules.ts';

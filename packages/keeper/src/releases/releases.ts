@@ -2,7 +2,7 @@
 // the commit's files (git archive), its dependencies and its built web UI. The dependencies are cloned from a release
 // or the source checkout with the same package-lock.json (a copy-on-write clone where the filesystem has one), else
 // installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
-// so a half-built one is never run. Its tools run without credentials and end with the keeper (procs.ts). A ref is
+// so a half-built one is never run. Its tools run without credentials and end when the keeper stops (procs.ts). A ref is
 // checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself, at the URL
 // it had when the keeper first looked (pinRemotes), from outside the repository: its config is anyone's to change.
 import crypto from 'node:crypto';
@@ -16,6 +16,10 @@ const MARKER = '.fleet-release.json';
 const FETCH_MS = 60_000;
 const NPM_CI_MS = 20 * 60_000;
 const BUILD_MS = 5 * 60_000;
+/** `git archive`, then `tar -x`: each. */
+const EXTRACT_MS = 5 * 60_000;
+/** The slowest a build can be: a git check, the extract, `npm ci`, the web build (a node waits RELEASE_PREPARE_MS). */
+export const SLOWEST_BUILD_MS = 30_000 + 2 * EXTRACT_MS + NPM_CI_MS + BUILD_MS;
 
 export interface ReleasesConfig {
   /** The git repository releases are built from. */
@@ -194,9 +198,8 @@ export class Releases {
     try {
       await extract(this.cfg.repo, release, tmp, `${tmp}.tar`);
       const lock = lockHash(tmp);
-      const from = this.depsFrom(lock);
-      if (from) await cloneTree(path.join(from, 'node_modules'), path.join(tmp, 'node_modules'));
-      else await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], tmp, NPM_CI_MS);
+      const from = await this.cloneDeps(lock, path.join(tmp, 'node_modules'));
+      if (!from) await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], tmp, NPM_CI_MS);
       const webBuild = path.join(tmp, 'packages', 'web', 'build.mjs');
       if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS);
       const marker: Marker = { release, lock, builtAt: new Date().toISOString() };
@@ -221,16 +224,31 @@ export class Releases {
     }
   }
 
-  /** A tree whose node_modules matches `lock`: a built release first, else the source checkout. */
-  private depsFrom(lock: string): string | null {
+  /**
+   * Clones into `to` the node_modules of a tree whose lockfile is `lock`: the built releases, then the source checkout.
+   * One that cannot be copied (a cleanup deleting it meanwhile, by this keeper or another) is passed over. Returns the
+   * tree cloned from, or null: none, and `npm ci` installs them.
+   */
+  private async cloneDeps(lock: string, to: string): Promise<string | null> {
+    const trees: string[] = [];
     for (const name of fs.readdirSync(this.cfg.dir)) {
       if (!this.ready(name)) continue;
       try {
         const m = JSON.parse(fs.readFileSync(path.join(this.cfg.dir, name, MARKER), 'utf8')) as Marker;
-        if (m.lock === lock && fs.existsSync(path.join(this.cfg.dir, name, 'node_modules'))) return path.join(this.cfg.dir, name);
+        if (m.lock === lock) trees.push(path.join(this.cfg.dir, name));
       } catch { /* unreadable marker: not a source */ }
     }
-    if (fs.existsSync(path.join(this.cfg.source, 'node_modules')) && lockHash(this.cfg.source) === lock) return this.cfg.source;
+    if (lockHash(this.cfg.source) === lock) trees.push(this.cfg.source);
+    for (const tree of trees) {
+      if (!fs.existsSync(path.join(tree, 'node_modules'))) continue;
+      try {
+        await cloneTree(path.join(tree, 'node_modules'), to);
+        return tree;
+      } catch (e) {
+        this.cfg.log(`could not copy the dependencies of ${tree === this.cfg.source ? 'the checkout' : label(path.basename(tree))} (${e instanceof Error ? e.message : e}); trying the next`);
+        await fs.promises.rm(to, { recursive: true, force: true });
+      }
+    }
     return null;
   }
 }
@@ -246,9 +264,9 @@ function cloneTree(from: string, to: string): Promise<void> {
 
 /** The commit's files into `dest`: `git archive` to a file, then `tar -x`. */
 async function extract(repo: string, sha: string, dest: string, tarball: string): Promise<void> {
-  const a = await git(repo, ['archive', '--format=tar', '-o', tarball, sha], 5 * 60_000);
+  const a = await git(repo, ['archive', '--format=tar', '-o', tarball, sha], EXTRACT_MS);
   if (a.code !== 0) throw new Error(`git archive failed (${a.code}): ${a.err.trim()}`);
-  const t = await capture('tar', ['-x', '-f', tarball, '-C', dest], { timeoutMs: 5 * 60_000 });
+  const t = await capture('tar', ['-x', '-f', tarball, '-C', dest], { timeoutMs: EXTRACT_MS });
   if (t.code !== 0) throw new Error(`tar failed (${t.code}): ${t.err.trim()}`);
 }
 

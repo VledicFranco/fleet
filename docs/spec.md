@@ -231,8 +231,9 @@ folder without its marker).
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
      is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
      once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no
-     rotation, nor reports one the hand-over cut short as failed; rolled back to, it rotates the sessions that ran out
-     meanwhile once their nodes are back (5 s at most).
+     rotation, nor reports one the hand-over cut short as failed; rolled back to, it rotates a session that ran out
+     meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
+     once), so a session the other hub rotated is not rotated again.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
@@ -261,12 +262,15 @@ folder without its marker).
   again for 10 s (a hub handing over unlinks it a moment). Until it is committed, a resumed session whose process dies
   stays saved as it was when the trial began, or after a handoff during it, so the rollback resumes it (on its new
   account); one the trial's own stop ends is saved as it is. Otherwise the keeper stops it and starts
-  the release before, which resumes the same sessions and is told why once it is up. After it says it is restarting, the hub waits 5 minutes for the outcome (before that,
-  up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at the release it resumes in.
+  the release before, which resumes the same sessions and is told why once it is up. The hub waits for word from each node it asks: 50 minutes for
+  its build (a node waits 45 for its keeper, whose slowest build takes 35.5), then, once it says it is draining, 65
+  minutes (it asks it to wait up to 60 for its turns), then, once it says it is restarting, 5 minutes for the outcome. A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
   one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
-  node that exits with code 2 (bad configuration, or another node already running on its data dir) is not restarted.
+  node that exits with code 2 (bad configuration, or another node already running on its data dir) is started again
+  every 2 s for a minute from its first refusal (a node left by a keeper killed hard is still stopping), not counted
+  as a crash; refused still, it is not restarted.
 - **Keeper channel** (Node IPC, `packages/protocol/src/keeper.ts`): the child sends `ready {port}` (hub), `up` (node,
   after the hub's welcome), `health {id, ok, detail, nodes?, restarting?}`, `release {id, ref, actor}`,
   `prepare {id, release}` and `switch {id, release}`. The keeper sends `conn` (with the socket), `active`, `standby`,

@@ -7,7 +7,7 @@
 // it up again if the new hub is rolled back (nodes already moved are skipped).
 import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { rolloutPlan } from '../rules/index.ts';
+import { NODE_DRAIN_MS, nodeUpdateWaitMs, rolloutPlan } from '../rules/index.ts';
 
 /** The hub's keeper, as the release desk uses it. */
 export interface KeeperPort {
@@ -27,8 +27,6 @@ export interface ReleaseHost {
   onEvent(fn: (e: FleetEvent) => void): () => void;
 }
 
-/** A node gets this long to finish its turns, restart and pass its canary before the rollout gives up on it. */
-const NODE_UPDATE_MS = 75 * 60_000;
 /** Once it is restarting, this long: start (60 s), the watch, a rollback and its start again, with room to spare. */
 const NODE_RESTART_MS = 5 * 60_000;
 /** The owner's switch: the supervisor may release (the release branch's tip only). Off unless the owner turned it on. */
@@ -180,13 +178,20 @@ export class ReleaseDesk {
   private updateNode(n: NodeInfo, release: string): Promise<{ ok: boolean; detail: string }> {
     return new Promise((resolve) => {
       let off = () => {};
-      let timer = setTimeout(() => finish(false, `no outcome within ${NODE_UPDATE_MS / 60_000} min`), NODE_UPDATE_MS);
+      const silent = (said: 'asked' | 'draining') => {
+        const ms = nodeUpdateWaitMs(said, NODE_DRAIN_MS);
+        return setTimeout(() => finish(false, `no word within ${ms / 60_000} min (${said === 'asked' ? 'building the release' : 'waiting for its turns'})`), ms);
+      };
+      let timer = silent('asked');
       const finish = (ok: boolean, detail: string) => { clearTimeout(timer); off(); this.interrupts.delete(interrupt); resolve({ ok, detail }); };
       const interrupt = () => finish(false, 'this hub was replaced');
       this.interrupts.add(interrupt);
       off = this.host.onEvent((e) => {
         if (e.nodeId !== n.id || e.data.release !== release) return;
-        if (e.kind === 'node.update.restarting') {
+        if (e.kind === 'node.update.draining') {
+          clearTimeout(timer);
+          timer = silent('draining');
+        } else if (e.kind === 'node.update.restarting') {
           clearTimeout(timer);
           timer = setTimeout(() => finish(false, `restarted, but said nothing more within ${NODE_RESTART_MS / 60_000} min`), NODE_RESTART_MS);
         } else if (e.kind === 'node.update.done') finish(true, `now on ${short(release)}`);

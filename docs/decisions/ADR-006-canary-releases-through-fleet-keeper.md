@@ -56,7 +56,8 @@
    here, else the checkout, never to the broken one again. At start the keeper tries the committed release, then the
    one before it, then the checkout it runs from.
 7. **Code from a commit never sees a credential it does not need.** The build (`npm ci` with its install scripts, the
-   web build) runs with an allowlisted environment, in its own process group, and ends with the keeper; git ignores
+   web build) runs with an allowlisted environment, in its own process group, and ends when the keeper stops (a
+   keeper killed hard leaves it to run to its own end); git ignores
    replace refs and grafts, so a release is what its commit says. The hub and node it runs need their own settings
    (node token, Gemini key), so they get the keeper's environment minus the Claude credentials (P-3).
 

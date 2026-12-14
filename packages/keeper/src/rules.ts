@@ -21,6 +21,15 @@ export function restartDelay(failures: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
 
+/**
+ * A node that exits with code 2 refused its configuration, or found another node on its data dir. One left behind by a
+ * keeper killed hard (SIGKILL) stops within ~25 s, so the node is started again for a minute from its first refusal;
+ * refused still, restarting it cannot help.
+ */
+export function startAgainAfterRefusal(firstRefusedAt: number, now: number, windowMs = 60_000): boolean {
+  return now - firstRefusedAt < windowMs;
+}
+
 /** Three exits within two minutes: this release cannot stay up. */
 export function crashLoop(exits: number[], now: number, windowMs = 120_000, limit = 3): boolean {
   return exits.filter((t) => now - t <= windowMs).length >= limit;

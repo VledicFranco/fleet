@@ -1,7 +1,7 @@
 // The node's end of the keeper channel (ADR-006), when fleet-keeper runs it. It is the KeeperPort the daemon updates
 // through (build a release, ask to switch to it and then stop, say the hub accepted the link), and it hands the
 // keeper's questions and verdicts to the daemon: health, committed, rolled back.
-import { FromKeeper, type ToKeeper } from '@fleet/protocol';
+import { FromKeeper, RELEASE_PREPARE_MS, type ToKeeper } from '@fleet/protocol';
 import type { Daemon, KeeperPort, SwitchAnswer } from '../daemon/index.ts';
 
 /** The process side of the channel: Node's own `process` when a keeper started this node with an IPC channel. */
@@ -10,8 +10,8 @@ export interface KeeperProcess {
   on(event: 'message', fn: (m: unknown) => void): unknown;
 }
 
-/** Building a release may mean `npm ci`. */
-const PREPARE_MS = 30 * 60_000;
+/** Building a release may mean `npm ci`: the keeper's slowest build fits in this. */
+const PREPARE_MS = RELEASE_PREPARE_MS;
 /** The keeper answers a switch at once. */
 const SWITCH_MS = 10_000;
 

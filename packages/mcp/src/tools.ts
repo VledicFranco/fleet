@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { SessionInfo, FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -103,7 +103,8 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     ref: z.string().optional().describe('branch, tag or commit; default: the release branch'),
   }, async (a) => {
     const ref = a.ref ?? (await c.fleet()).hub?.branch ?? 'origin/main';
-    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref });
+    // Longer than the hub waits for its keeper: a release that goes ahead is never reported to Lysica as failed.
+    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref }, RELEASE_ANSWER_MS + 30_000);
     return r.data.current
       ? { release: r.data.release, note: 'the hub already runs it; the computers still on another release are being updated' }
       : { release: r.data.release, note: 'release started: building, then the new hub is canaried; the computers follow once it is committed' };

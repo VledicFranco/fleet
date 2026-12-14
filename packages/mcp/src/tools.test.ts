@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { FleetState, SessionInfo } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
 import { FleetClient, registerFleetTools } from './index.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
@@ -82,3 +82,15 @@ test('fleet_release releases the release branch by default, on the release route
   await tools.get('fleet_release')!({ ref: 'v2' });
   assert.deepEqual(calls[1], ['POST', '/api/release', { ref: 'v2' }]);
 });
+
+test('fleet_release waits for the hub longer than the hub waits for its keeper', async () => {
+  const waits: number[] = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient([], () => ({ status: 202, data: { release: 'a'.repeat(40), current: false } }));
+  (c as unknown as { call: (...a: unknown[]) => Promise<unknown> }).call = async (_m, _p, _b, timeoutMs) => { waits.push(Number(timeoutMs ?? 120_000)); return { status: 202, data: { release: 'a'.repeat(40), current: false } }; };
+  registerFleetTools(server as never, c);
+  await tools.get('fleet_release')!({});
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > RELEASE_ANSWER_MS, `${waits[0]} ms: a release still going ahead would be reported failed to Lysica`);
+});
+

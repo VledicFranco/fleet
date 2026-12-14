@@ -7,6 +7,18 @@ import { Actor } from './model.ts';
 /** A release id: the full sha of the commit it was built from. */
 export const RELEASE_ID = /^[0-9a-f]{40}$/;
 
+/**
+ * How long a node waits for its keeper to build a release (`prepare`). The keeper's slowest build fits in it, and the
+ * hub's wait for the node outlasts it, so each side hears how the one inside it ended (ADR-006).
+ */
+export const RELEASE_PREPARE_MS = 45 * 60_000;
+
+/**
+ * How long the hub waits for its keeper to answer a release request: past the keeper's worst case (a fetch, then for
+ * the supervisor an ls-remote and another fetch, each up to 60 s). A caller of POST /api/release waits longer.
+ */
+export const RELEASE_ANSWER_MS = 300_000;
+
 /** Claude's credentials (P-3): never passed to a process Fleet starts, whether `claude` or a hub or node a keeper runs. */
 export const CLAUDE_CREDENTIAL_ENV: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
 

@@ -245,6 +245,27 @@ test('rolled back to, a hub rotates a session that ran out while it was on stand
   } finally { await w.done(); }
 });
 
+test('rolled back to before the hand-over closed a node\'s link, a hub rotates a session that ran out on that link', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy', { accounts: [{ id: 'a2', status: 'depleted' }, { id: 'a3', status: 'ready' }], hold: ['workdirs.list'] });
+    void w.hub.rpc('n1', 'workdirs.list', { query: '' }, 60_000).catch(() => undefined); // in flight: the link stays open
+    await sleep(100);
+    w.hub.standby();
+    n1.session('limited'); // runs out during the hand-over: missed here
+    await sleep(500);
+    assert.equal(n1.calls.some((c) => c.method === 'session.handoff'), false, 'not by the hub on standby');
+    w.hub.activate(); // the new hub died within the 5 s: rolled back here, and the link never closed
+    for (let i = 0; i < 30 && !n1.calls.some((c) => c.method === 'session.handoff'); i++) await sleep(100);
+    assert.ok(n1.calls.some((c) => c.method === 'session.handoff'), 'rotated: no inventory will come on a link that stayed open');
+    n1.session('idle'); // on its new account: the hub sends the resume prompt and the rotation is complete
+    const complete = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.complete');
+    for (let i = 0; i < 30 && !complete(); i++) await sleep(100);
+    assert.ok(complete(), 'and carried on');
+    n1.close();
+  } finally { await w.done(); }
+});
+
 test('a rotation whose handoff the hand-over cut short is not reported failed by the hub on standby', async () => {
   const w = await world();
   try {

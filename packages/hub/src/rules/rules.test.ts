@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { arbitrate, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { arbitrate, nodeUpdateWaitMs, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -77,3 +77,12 @@ test('the owner typing in a terminal holds a supervisor release back; a prompt s
   assert.equal(typingHoldsRelease([7_000, 9_900], 10_000, 1500), true);
   assert.equal(typingHoldsRelease([], 10_000, 1500), false, 'only prompts sent (the chat with Lysica): nothing typed in a terminal');
 });
+
+test('the hub waits for a node it asked to update longer than the node waits for its build, then for its turns', () => {
+  assert.ok(nodeUpdateWaitMs('asked', NODE_DRAIN_MS) > RELEASE_PREPARE_MS, 'the node gives up on its build first, and says so');
+  assert.ok(nodeUpdateWaitMs('draining', NODE_DRAIN_MS) > NODE_DRAIN_MS, 'the node gives up on its turns first, and says so');
+  assert.equal(nodeUpdateWaitMs('draining', 10 * 60_000), 15 * 60_000, 'set from the drain the hub asked for');
+  // Before: one 75 min wait from the ask, less than a 30 min build and a 60 min drain (round 9's L4).
+  assert.ok(nodeUpdateWaitMs('asked', NODE_DRAIN_MS) + nodeUpdateWaitMs('draining', NODE_DRAIN_MS) > RELEASE_PREPARE_MS + NODE_DRAIN_MS);
+});
+

@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Releases } from './releases.ts';
+import { RELEASE_PREPARE_MS } from '@fleet/protocol';
+import { Releases, SLOWEST_BUILD_MS } from './releases.ts';
 import { StateFile } from './state.ts';
 
 /** A throwaway repository shaped like Fleet (a lockfile and a web build), and a source checkout with node_modules. */
@@ -233,5 +234,28 @@ test('half a release (a cleanup cut short) does not stop that commit from being 
     assert.equal(w.releases.ready(sha), true, 'built in its place');
     assert.equal(fs.existsSync(path.join(half, 'node_modules', 'left')), false);
   } finally { w.done(); }
+});
+
+test('the slowest build fits in the time a node waits for it, so a node never gives up on a build still going', () => {
+  assert.ok(SLOWEST_BUILD_MS + 5 * 60_000 <= RELEASE_PREPARE_MS, `${SLOWEST_BUILD_MS / 60_000} min, with 5 to spare, within ${RELEASE_PREPARE_MS / 60_000}`);
+});
+
+test('dependencies that cannot be copied (a cleanup deleting that release meanwhile) are taken from the next tree', async () => {
+  const w = world();
+  const blocked = path.join(w.dir, 'keeper', 'releases', 'f'.repeat(40));
+  try {
+    // A built release with the same lockfile, first in line, whose node_modules fails to copy halfway.
+    fs.mkdirSync(path.join(blocked, 'node_modules', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'ok.js'), '1\n');
+    fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), '2\n');
+    fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), 0o000);
+    const lock = (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(path.join(w.repo, 'package-lock.json'))).digest('hex');
+    fs.writeFileSync(path.join(blocked, '.fleet-release.json'), JSON.stringify({ release: 'f'.repeat(40), lock, builtAt: new Date().toISOString() }));
+    const sha = await w.releases.resolve('main');
+    const root = await w.releases.prepare(sha);
+    assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n', 'cloned from the checkout');
+    assert.equal(fs.existsSync(path.join(root, 'node_modules', 'a')), false, 'nothing left of the failed copy');
+    assert.ok(w.lines.some((l) => /could not copy the dependencies of ffffffffffff/.test(l)), w.lines.join('\n'));
+  } finally { try { fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), 0o644); } catch { /* gone */ } w.done(); }
 });
 

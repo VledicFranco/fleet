@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterCrashLoop, buildEnv, childEnv, crashLoop, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
+import { afterCrashLoop, buildEnv, childEnv, crashLoop, startAgainAfterRefusal, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
 
 test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
   for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
@@ -73,5 +73,11 @@ test('the hub or node a keeper runs keeps its settings, never Claude\'s credenti
 test('the hub or node a keeper runs compiles with its own release\'s tsconfig, not the checkout\'s', () => {
   assert.equal(childEnv({ TSX_TSCONFIG_PATH: '/checkout/tsconfig.json' }, 'a'.repeat(40), '/data/releases/aaa').TSX_TSCONFIG_PATH, '/data/releases/aaa/tsconfig.json');
   assert.equal(childEnv({}, null, '/checkout').TSX_TSCONFIG_PATH, '/checkout/tsconfig.json', 'the checkout, run from itself');
+});
+
+test('a node refusing to start is started again for a minute from its first refusal, then left stopped', () => {
+  assert.equal(startAgainAfterRefusal(0, 0), true);
+  assert.equal(startAgainAfterRefusal(0, 59_999), true, 'a node a killed keeper left stops within ~25 s');
+  assert.equal(startAgainAfterRefusal(0, 60_000), false, 'bad configuration: restarting it cannot help');
 });
 

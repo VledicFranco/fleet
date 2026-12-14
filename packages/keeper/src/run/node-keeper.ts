@@ -5,7 +5,7 @@
 // resumes the same sessions and is told why (rolled-back).
 import type { FromKeeper, ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
-import { afterCrashLoop, crashLoop, label, restartDelay, startChain } from '../rules.ts';
+import { afterCrashLoop, crashLoop, label, restartDelay, startAgainAfterRefusal, startChain } from '../rules.ts';
 import { Child, describeExit, type ChildExit } from './child.ts';
 
 export interface NodeKeeperConfig {
@@ -17,6 +17,8 @@ export interface NodeKeeperConfig {
   fatal(code: number): void;
   /** How soon after a yes to `switch` the daemon must exit for its exit to be the switch (default SWITCH_EXIT_MS). */
   switchExitMs?: number;
+  /** For how long after its first refusal (exit code 2) a node is started again (default: startAgainAfterRefusal's). */
+  refusedRetryMs?: number;
 }
 
 /** How long a new release may take to start and reach the hub. */
@@ -28,6 +30,8 @@ const SETTLE_MS = 10_000;
  * daemon gave up waiting for the yes (it came late) and ran on, so it crashed, and is restarted as it was.
  */
 const SWITCH_EXIT_MS = 60_000;
+/** How long after a refusal (exit code 2) a node is started again. */
+const REFUSED_DELAY_MS = 2_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -37,6 +41,8 @@ export class NodeKeeper {
   private readonly children = new Set<Child>();
   /** The release the running daemon said it is exiting to start. */
   private switching: { release: string; at: number } | null = null;
+  /** When the node first refused to start (exit code 2) since it was last up. */
+  private refusedSince: number | null = null;
   private stopping = false;
   private exits: number[] = [];
   /** Told to the daemon that runs once it says `up` (rolled-back), however long it takes to come up. */
@@ -90,8 +96,9 @@ export class NodeKeeper {
       else if (c !== this.child) answer({ ok: false, retry: true, error: `the keeper is still watching ${label(c.release)} (its canary)` });
       else if (!this.releases.ready(m.release)) answer({ ok: false, error: `release ${label(m.release)} is not built here any more (cleaned up); release it again` });
       else { this.switching = { release: m.release, at: Date.now() }; answer({ ok: true }); }
-    } else if (m.t === 'up' && c === this.child && this.notice) {
-      c.send(this.notice);
+    } else if (m.t === 'up' && c === this.child) {
+      this.refusedSince = null;
+      if (this.notice) c.send(this.notice);
       this.notice = null;
     }
   }
@@ -103,7 +110,18 @@ export class NodeKeeper {
     this.switching = null;
     // After `switch`, whatever the exit (its stop watchdog exits 1, a signal): the sessions are saved; start the release.
     if (target) { void this.canary(c.release, target); return; }
-    if (e.code === 2) { this.cfg.log(`${c.name} refused its configuration (exit code 2); not restarting it`); this.cfg.fatal(2); return; }
+    if (e.code === 2) {
+      this.refusedSince ??= Date.now();
+      if (!startAgainAfterRefusal(this.refusedSince, Date.now(), this.cfg.refusedRetryMs)) {
+        this.cfg.log(`${c.name} refused its configuration (exit code 2) for a minute; not restarting it`);
+        this.cfg.fatal(2);
+        return;
+      }
+      // Not a crash (the crash loop would take the release back): bad configuration, or a node still stopping there.
+      this.cfg.log(`${c.name} refused to start (exit code 2: bad configuration, or another node still on its data dir); trying again`);
+      void sleep(REFUSED_DELAY_MS).then(() => { if (!this.stopping && !this.child) this.spawn(c.release, true); });
+      return;
+    }
     this.cfg.log(`${c.name} exited (${describeExit(e)}); restarting it`);
     this.exits.push(Date.now());
     void this.restart(c.release);

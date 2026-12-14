@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -79,7 +79,8 @@ export class Hub {
       setSetting: (k, v) => this.db.setSetting(k, v),
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
-      update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, humanActiveMs: cfg.humanActiveMs }),
+      // The drain the hub's wait is set from (nodeUpdateWaitMs), not whatever default the node has.
+      update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, drainMs: NODE_DRAIN_MS, humanActiveMs: cfg.humanActiveMs }),
       ownerTyping: () => typingHoldsRelease(this.terminalTyped.values(), Date.now(), cfg.humanActiveMs),
       event: (e) => this.event(e),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
@@ -152,11 +153,14 @@ export class Hub {
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
+    // A link the hand-over had not closed yet (an RPC in flight on it) sends no new inventory: its sessions are current.
+    for (const nodeId of this.links.linked()) this.rotateMissed(nodeId);
   }
 
   /**
    * Rotations that reached this hub on standby, looked at once their node's inventory (not its hello) says how each
-   * session is now: one still limited is rotated; one the other hub rotated meanwhile is not rotated again.
+   * session is now, or at once for a node whose link stayed open: one still limited is rotated; one the other hub
+   * rotated meanwhile is not rotated again.
    */
   private rotateMissed(nodeId: string): void {
     if (this.standingBy) return; // replaced again: they stay missed

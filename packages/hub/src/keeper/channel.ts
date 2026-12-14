@@ -6,7 +6,7 @@
 // reports come back as events. If the keeper goes away, this hub stops (main.ts).
 import type http from 'node:http';
 import type net from 'node:net';
-import { FromKeeper, type ToKeeper } from '@fleet/protocol';
+import { FromKeeper, RELEASE_ANSWER_MS, type ToKeeper } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub, KeeperPort } from '../fleet/index.ts';
 
@@ -16,9 +16,8 @@ export interface KeeperProcess {
   on(event: 'message', fn: (m: unknown, handle?: unknown) => void): unknown;
 }
 
-/** How long a release request may take to be answered: past the keeper's worst case (fetch, then for the supervisor
- * ls-remote and another fetch, each up to 60 s), so a request is never audited as refused while it goes ahead. */
-const ANSWER_MS = 300_000;
+/** How long a release request may take to be answered, so a request is never audited as refused while it goes ahead. */
+const ANSWER_MS = RELEASE_ANSWER_MS;
 /** A node counts as linked for the canary if it answers a ping this fast (the keeper waits 5 s for the whole answer). */
 const PING_MS = 2000;
 
