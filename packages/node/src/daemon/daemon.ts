@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { PROTOCOL_VERSION, encodeTermFrame } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { HubLink, Outbox } from '../link/index.ts';
 import { ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
+import { launchExtras, reviveRefusal, type McpCommand } from './launch.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now, sleep } from '../util.ts';
@@ -267,16 +268,7 @@ export class Daemon implements RpcTarget {
       createdAt: t, updatedAt: t, cols: p.cols ?? 120, rows: p.rows ?? 36, autoRotate: p.autoRotate ?? false,
       grant: p.grant ?? 'observe', previousAccounts: [], lastMessage: null, lastPrompt: null, limitHit: null, preview: '',
     };
-    let extras: LaunchExtras | undefined;
-    if (p.mcp) {
-      const mcpMain = fileFromUrl(import.meta.resolve('@fleet/mcp/main'));
-      const tsx = import.meta.resolve('tsx');
-      extras = {
-        mcpConfig: { mcpServers: { fleet: { command: process.execPath, args: ['--import', tsx, mcpMain], env: { FLEET_HUB_URL: p.mcp.hubUrl, FLEET_API_TOKEN: p.mcp.apiToken } } } },
-        appendSystemPrompt: p.appendSystemPrompt,
-        allowedTools: ['mcp__fleet'],
-      };
-    } else if (p.appendSystemPrompt) extras = { appendSystemPrompt: p.appendSystemPrompt };
+    const extras = launchExtras(p, mcpCommand());
     const s = this.createSession(info, extras);
     try {
       s.start(false);
@@ -321,14 +313,19 @@ export class Daemon implements RpcTarget {
    * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
    * transcript is there. The hub keeps Lysica awake this way (ADR-006). A running session comes back as it is.
    */
-  revive(id: string): SessionInfo {
-    const s = this.session(id);
+  revive(p: RpcParams<'session.revive'>): SessionInfo {
+    const s = this.session(p.sessionId);
     if (s.pty) return s.info;
-    if (this.shuttingDown) throw new Error('node is shutting down');
-    if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be revived');
     const acc = this.accounts.must(s.info.accountId);
-    if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
-    if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
+    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions });
+    if (refused) throw new Error(refused);
+    // What the hub sends now wins over what the session was first started with (a new charter, token, URL or model).
+    if (p.mcp || p.appendSystemPrompt) {
+      const extras = launchExtras(p, mcpCommand()) ?? {};
+      s.relaunchWith(extras);
+      this.extras.set(s.id, extras);
+    }
+    if (p.model !== undefined) s.set({ model: p.model });
     s.clearLimit();
     try { this.startSession(s); } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
@@ -435,4 +432,9 @@ export class Daemon implements RpcTarget {
 
 function fileFromUrl(u: string): string {
   return u.startsWith('file:') ? new URL(u).pathname : u;
+}
+
+/** The `fleet` MCP server's command line on this node (launch.ts builds the config from it). */
+function mcpCommand(): McpCommand {
+  return { node: process.execPath, tsx: import.meta.resolve('tsx'), main: fileFromUrl(import.meta.resolve('@fleet/mcp/main')) };
 }

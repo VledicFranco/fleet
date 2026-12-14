@@ -1,6 +1,6 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
 // handed to the part of the daemon that does it. An unknown method, or a refusal, comes back to the hub as an error.
-import type { AccountInfo, RpcMethod, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 
@@ -9,7 +9,7 @@ export interface RpcTarget {
   spawn(p: SpawnParams): Promise<SessionInfo>;
   forget(id: string): { ok: true };
   handoff(sessionId: string, toAccountId: string): Promise<SessionInfo>;
-  revive(sessionId: string): SessionInfo;
+  revive(p: RpcParams<'session.revive'>): SessionInfo;
   createAccount(name: string, adoptConfigDir?: string): AccountInfo;
   loginAccount(id: string): Promise<SessionInfo>;
   refreshAccount(id: string): Promise<AccountInfo>;
@@ -35,7 +35,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }
     case 'session.screen': return { text: await d.session(p.sessionId).screen(Boolean(p.scrollback)) };
     case 'session.handoff': return d.handoff(p.sessionId, String(p.toAccountId));
-    case 'session.revive': return d.revive(p.sessionId);
+    case 'session.revive': return d.revive(p as unknown as RpcParams<'session.revive'>);
     case 'session.update': {
       const s = d.session(p.sessionId);
       const patch: Partial<SessionInfo> = {};

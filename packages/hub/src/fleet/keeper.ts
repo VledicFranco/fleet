@@ -35,6 +35,8 @@ export interface KeeperStatus {
 }
 
 const REVIVE_TRIES = 2;
+/** How long she must stay up before the keeper forgets earlier failures and starts. */
+const STABLE_MS = 60_000;
 
 export class LysicaKeeper {
   private timer: NodeJS.Timeout | null = null;
@@ -50,6 +52,8 @@ export class LysicaKeeper {
   private readonly abandoned = new Set<string>();
   /** When the keeper started or revived her (any session): a crash loop backs off instead of spinning. */
   private starts: number[] = [];
+  /** What the step under way is doing, for the failure's wording. */
+  private acting: 'wake' | 'stop' = 'wake';
   /**
    * Sessions the keeper started or revived in a base camp the owner had already let her into: only for these does it
    * answer the folder question, once. A session the owner is answering right now is never answered twice.
@@ -81,12 +85,11 @@ export class LysicaKeeper {
     };
   }
 
-  /** The owner asked for her now: forget the back-off (and earlier failed revives and starts) and try at once. */
+  /** The owner asked for her now: forget the back-off and earlier starts, and try at once. */
   async wakeNow(): Promise<KeeperStatus> {
+    // Sessions given up on stay given up on: the owner's "now" should start her afresh, not repeat a failing revive.
     this.failures = 0;
     this.nextTryAt = 0;
-    this.abandoned.clear();
-    this.reviveFailures.clear();
     this.starts = [];
     return this.settle();
   }
@@ -120,6 +123,7 @@ export class LysicaKeeper {
     try {
       const hub = this.hub;
       const now = Date.now();
+      this.acting = 'wake';
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
@@ -129,7 +133,7 @@ export class LysicaKeeper {
       });
       await this.carry(plan);
     } catch (e) {
-      this.fail(e);
+      this.fail(e, this.acting);
     }
   }
 
@@ -155,18 +159,20 @@ export class LysicaKeeper {
         return;
       }
       case 'retire':
+        this.acting = 'stop';
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
           hub.audit('system', 'lysica.retire', refs(s), plan.keep ? { reason: 'another Lysica is running', keep: plan.keep.id } : { reason: 'the owner put her to sleep' });
         }
+        if (!plan.keep) { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
         return;
       case 'revive': {
         const s = plan.session;
         this.waking();
-        this.notTooFast();
+        this.notTooFast(s.id);
         try {
           this.allowTrust(s);
-          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id }, 60_000);
+          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
           this.starts.push(Date.now());
           hub.audit('system', 'lysica.revive', refs(r), {});
           this.reviveFailures.delete(s.id);
@@ -190,8 +196,8 @@ export class LysicaKeeper {
         this.waking();
         this.notTooFast();
         const s = await hub.rpc(plan.nodeId, 'session.spawn', {
-          accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, model: this.o.model, role: 'supervisor', grant: 'observe', autoRotate: true,
-          appendSystemPrompt: lysicaCharter(), mcp: { hubUrl: hub.cfg.publicUrl, apiToken: this.o.apiToken },
+          accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, role: 'supervisor', grant: 'observe', autoRotate: true,
+          ...this.launch(), model: this.o.model,
         }, 60_000);
         this.starts.push(Date.now());
         this.allowTrust(s);
@@ -202,22 +208,36 @@ export class LysicaKeeper {
   }
 
   /** Three starts inside a minute: she exits as soon as she starts, so this attempt fails and the back-off applies. */
-  private notTooFast(): void {
+  private notTooFast(sessionId?: string): void {
     const now = Date.now();
     this.starts = this.starts.filter((t) => now - t < 60_000);
-    if (startsTooFast(this.starts, now)) throw new Error('she stops right after every start; look at her terminal and the node log');
+    if (!startsTooFast(this.starts, now)) return;
+    // Her session keeps dying as it starts: the next attempt is a fresh session, after the back-off.
+    if (sessionId) this.abandoned.add(sessionId);
+    throw new Error('she stops right after every start; look at her terminal and the node log');
+  }
+
+  /** What she is started with, now: her charter, her MCP server (this hub's URL and API token) and her model. */
+  private launch(): { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null } {
+    return { appendSystemPrompt: lysicaCharter(), mcp: { hubUrl: this.hub.cfg.publicUrl, apiToken: this.o.apiToken }, model: this.o.model ?? null };
   }
 
   private allowTrust(s: SessionInfo): void {
     if (readCamps(this.hub.db.setting(LYSICA_TRUSTED)).has(campKey(s.nodeId, s.cwd))) this.mayTrust.add(s.id);
   }
 
+  /**
+   * She is running. The back-off and the start count are forgotten only once she has stayed up a minute: a Lysica that
+   * exits right after each start must not reset them every time she briefly comes up (review of ADR-006, M1).
+   */
   private ok(): void {
+    this.reason = null;
+    this.state = 'awake';
+    if (Date.now() - (this.starts.at(-1) ?? 0) < STABLE_MS) return;
     this.failures = 0;
     this.nextTryAt = 0;
     this.lastError = null;
-    this.reason = null;
-    this.state = 'awake';
+    this.starts = [];
   }
 
   private waking(): void { this.state = 'waking'; this.reason = null; }
@@ -229,14 +249,14 @@ export class LysicaKeeper {
     this.hub.event({ kind: 'lysica.waiting', actor: 'system', data: { reason } });
   }
 
-  private fail(e: unknown): void {
+  private fail(e: unknown, act: 'wake' | 'stop'): void {
     const error = e instanceof Error ? e.message : String(e);
     this.failures += 1;
     this.nextTryAt = Date.now() + keepBackoffMs(this.failures);
     this.lastError = error;
     this.state = 'waiting';
-    this.reason = 'could not wake her; trying again soon';
-    this.hub.event({ kind: 'lysica.wake.failed', actor: 'system', data: { error, retryInMs: keepBackoffMs(this.failures) } });
+    this.reason = act === 'stop' ? 'could not stop a Lysica; trying again soon' : 'could not wake her; trying again soon';
+    this.hub.event({ kind: act === 'stop' ? 'lysica.stop.failed' : 'lysica.wake.failed', actor: 'system', data: { error, retryInMs: keepBackoffMs(this.failures) } });
   }
 }
 

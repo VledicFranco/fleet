@@ -33,7 +33,8 @@ everything it started with it, a crash strands nothing, one daemon per data dir 
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
-reading; `reaper.ts` leftover processes; `rpc.ts` the hub's calls) ← `main.ts`.
+reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP server and charter and the revive guards; `rpc.ts` the
+hub's calls) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/node test`: the state machine (`session/signals.test.ts`), account rules and folders

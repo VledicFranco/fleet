@@ -22,7 +22,8 @@
    UI calls the supervisor actor "Lysica" everywhere (audit, grants, suggestions). The role stays `supervisor`, so the
    protocol, arbitration and the MCP tools are unchanged.
 2. **The hub keeps her awake** (`hub/src/fleet/keeper.ts`, decisions in `hub/src/lysica/keep.ts`, pure and unit-tested):
-   on every change and every 5 s it revives her exited session on its own account (new RPC `session.revive`), hands it
+   on every change and every 5 s it revives her exited session on its own account (new RPC `session.revive`, carrying
+   her charter, MCP server and model as they are now), hands it
    off to an account with headroom when hers has none, or starts her where she lived last; it retires the older of two
    running Lysicas; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
    Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now".

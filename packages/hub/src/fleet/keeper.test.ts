@@ -37,7 +37,7 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean } = {}) {
         hub.sessions.set(s.id, s);
         return s;
       }
-      if (method === 'session.revive') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: opts.exitAtOnce ? 'exited' as const : 'idle' as const }; hub.sessions.set(s.id, s); return s; }
+      if (method === 'session.revive') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: opts.exitAtOnce ? 'spawning' as const : 'idle' as const }; hub.sessions.set(s.id, s); return s; }
       if (method === 'session.kill') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: 'exited' as const }; hub.sessions.set(s.id, s); }
       return { ok: true };
     },
@@ -122,30 +122,47 @@ test('the first computer has no ready account: she starts on the second', async 
   assert.equal(t.calls[0].params.cwd, '/camp');
 });
 
-test('a node without session.revive: she is started afresh instead', async () => {
+test('a node without session.revive: she is started afresh instead, also when the owner asks again', async () => {
   const t = stub({ fail: 'unknown method session.revive' });
   t.hub.sessions.set('old', exitedLysica());
   await t.keeper.wakeNow();
-  await t.keeper.settle();
-  assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.spawn']);
+  await t.keeper.wakeNow();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.spawn'], 'the second ask starts her afresh, not another revive');
 });
 
-test('she exits right after every start: after three starts in a minute the keeper backs off instead of spinning', async () => {
+test('she exits right after every start: the back-off is not reset by her brief comebacks, and her session is given up', async () => {
   const t = stub({ exitAtOnce: true });
   t.hub.sessions.set('old', exitedLysica());
-  for (let i = 0; i < 6; i++) await t.keeper.settle();
+  const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
+  // Each round: the keeper acts, sees her "spawning" (ok must not reset anything), then her process exits.
+  for (let i = 0; i < 4; i++) { await t.keeper.settle(); await t.keeper.settle(); die(); }
   assert.equal(t.calls.filter((c) => c.method === 'session.revive').length, 3);
   const st = t.keeper.status();
   assert.equal(st.state, 'waiting');
   assert.match(st.lastError ?? '', /right after every start/);
   assert.ok(st.nextTryAt);
+  // The owner's "Try now" starts her afresh instead of reviving the session that keeps dying.
+  await t.keeper.wakeNow();
+  assert.equal(t.calls.at(-1)?.method, 'session.spawn');
+});
+
+test('a revive carries her charter, her MCP server and model as they are now (an upgrade or a new token reaches her)', async () => {
+  const t = stub();
+  t.hub.sessions.set('old', exitedLysica());
+  await t.keeper.wakeNow();
+  const p = t.calls[0].params;
+  assert.equal(t.calls[0].method, 'session.revive');
+  assert.match(String(p.appendSystemPrompt), /<identity>/);
+  assert.deepEqual(p.mcp, { hubUrl: 'http://hub', apiToken: 'tok' });
+  assert.equal(p.model, null);
 });
 
 test('put to sleep by the owner: she is stopped and not started again until woken', async () => {
   const t = stub();
   t.hub.sessions.set('l', { ...exitedLysica(), id: 'l', state: 'idle' });
   t.settings.set(LYSICA_ASLEEP, 'true');
-  await t.keeper.settle();
+  const st = await t.keeper.settle();
+  assert.equal(st.state, 'asleep', 'the sleep route answers asleep at once');
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill']);
   assert.deepEqual(t.audits, ['lysica.retire']);
   await t.keeper.settle();

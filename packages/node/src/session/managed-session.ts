@@ -57,11 +57,17 @@ export class ManagedSession {
   autoTrustOnce = false;
   private autoTrustReason = 'folder already trusted by the owner on the previous account';
 
-  constructor(private readonly host: SessionHost, public info: SessionInfo, private readonly extras: LaunchExtras = {}) {
+  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
   }
 
   get id(): string { return this.info.id; }
+
+  /** The next start uses these (a revive with what the hub sends now: ADR-006). Not while running. */
+  relaunchWith(extras: LaunchExtras): void {
+    if (this.pty) throw new Error('session is running');
+    this.extras = extras;
+  }
   get dir(): string { return path.join(this.host.dataDir, 'sessions', this.id); }
 
   /**

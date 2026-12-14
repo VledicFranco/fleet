@@ -59,8 +59,11 @@ export const RpcMethods = {
   'session.snapshot': z.object({ sessionId: z.string() }),
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
   'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }),
-  /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). */
-  'session.revive': z.object({ sessionId: z.string() }),
+  /**
+   * Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). The
+   * charter, MCP server and model, when given, replace what it was first started with (null model: Claude's default).
+   */
+  'session.revive': z.object({ sessionId: z.string(), appendSystemPrompt: z.string().optional(), mcp: z.object({ hubUrl: z.string(), apiToken: z.string() }).optional(), model: z.string().nullable().optional() }),
   'session.update': z.object({ sessionId: z.string(), autoRotate: z.boolean().optional(), grant: z.enum(['observe', 'drive']).optional() }),
   'account.create': z.object({ name: z.string().min(1).max(64), adoptConfigDir: z.string().optional() }),
   'account.login': z.object({ accountId: z.string() }),
