@@ -145,14 +145,13 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
 }
 
 /**
- * What to do with sessions a successful start superseded, judged only on what their computers have reported (the hub's
- * copy of a session on a computer that has not reported since it connected may be stale, and after a hub restart the
- * hub knows only what has been reported since):
- * - pending: its computer is online and has not reported yet: decided again once it has;
+ * What to do with sessions a successful start superseded, judged only on what their own computer has reported since it
+ * last connected (offline is no evidence: a restarted hub loads every computer offline, and one away may come back with
+ * the session running):
+ * - pending: its computer has not reported (offline, or online and not yet): decided again once it has;
  * - keep: its computer reported it running (it came back while she started): the duplicate rule judges it, keeping the
  *   session the owner is typing into;
- * - retire: anything else: reported exited, no longer reported by its computer, or on a computer that is offline
- *   (nobody can be typing into it through Fleet).
+ * - retire: its computer reported it exited, or no longer lists it.
  */
 export function supersedable(items: readonly Superseded[], sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], reported: ReadonlySet<string>): { retire: Superseded[]; pending: Superseded[] } {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
@@ -161,9 +160,9 @@ export function supersedable(items: readonly Superseded[], sessions: readonly Se
   const pending: Superseded[] = [];
   for (const x of items) {
     const nodeId = byId.get(x.id)?.nodeId ?? x.nodeId;
-    if (online.has(nodeId) && !reported.has(nodeId)) { pending.push({ id: x.id, nodeId }); continue; }
+    if (!(online.has(nodeId) && reported.has(nodeId))) { pending.push({ id: x.id, nodeId }); continue; }
     const s = byId.get(x.id);
-    if (!(s && s.state !== 'exited' && online.has(nodeId))) retire.push(x);
+    if (!(s && s.state !== 'exited')) retire.push(x);
   }
   return { retire, pending };
 }

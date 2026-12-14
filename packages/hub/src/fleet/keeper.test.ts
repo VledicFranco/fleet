@@ -313,10 +313,19 @@ test('a new start supersedes her earlier sessions only once it succeeded: a fail
   await failing.keeper.wakeNow();
   assert.equal(failing.calls.at(-1)?.method, 'session.spawn');
   assert.deepEqual(JSON.parse(failing.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'her conversation is not given up for a start that failed');
+  assert.deepEqual(JSON.parse(failing.settings.get(LYSICA_SUPERSEDING) ?? '[]'), []);
   const ok = stub();
   away(ok);
   await ok.keeper.wakeNow();
-  assert.deepEqual(JSON.parse(ok.settings.get(LYSICA_RETIRED) ?? '[]'), ['x'], 'the new conversation supersedes x');
+  // x's computer is away: it waits for that computer's report (retired if it reports x exited), and the new session is
+  // her current one, so x is never revived meanwhile.
+  assert.deepEqual(JSON.parse(ok.settings.get(LYSICA_SUPERSEDING) ?? '[]'), [{ id: 'x', nodeId: 'laptop' }], 'the new conversation supersedes x');
+  assert.notEqual(JSON.parse(ok.settings.get(LYSICA_CURRENT) ?? 'null')?.id, 'x');
+  ok.hub.nodes.set('laptop', { ...ok.hub.nodes.get('laptop')!, online: true });
+  ok.hub.reported.add('laptop');
+  ok.hub.sessions.set('x', { ...ok.hub.sessions.get('x')!, state: 'exited' });
+  await ok.keeper.settle();
+  assert.deepEqual(JSON.parse(ok.settings.get(LYSICA_RETIRED) ?? '[]'), ['x'], 'reported exited: retired');
 });
 
 test('her remembered session is forgotten when it is removed from the list: the keeper does not wait for it', async () => {
@@ -385,10 +394,14 @@ test('after a hub restart a pending superseded session waits for its computer\'s
   t.settings.set(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'x', nodeId: 'laptop' }]));
   t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'n', nodeId: 'n1' }));
   t.hub.sessions.set('n', { ...exitedLysica(), id: 'n', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);
-  // The restarted hub: the laptop is known, online, not reported; x is not listed.
-  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
+  // The restarted hub loads the laptop offline (still re-dialling) and lists nothing on it.
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
   await t.keeper.settle();
-  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'not retired on what has not been reported');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'not retired while its computer is away');
+  // It connects (not reported yet): still waiting.
+  t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true });
+  await t.keeper.settle();
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), []);
   // The laptop reports x running, and the owner is typing into it.
   t.hub.reported.add('laptop');
   t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo);

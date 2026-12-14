@@ -177,7 +177,9 @@ test('superseded sessions are judged on what their computers reported: retire, k
   const nodes = [node('laptop'), node('attic')];
   const X = { id: 'x', nodeId: 'laptop' }, G = { id: 'g', nodeId: 'attic' }, U = { id: 'u', nodeId: 'attic' };
   assert.deepEqual(supersedable([X, G, U], [x, gone], nodes, new Set(['laptop', 'attic'])), { retire: [G, U], pending: [] }, 'kept: x reported running');
-  assert.deepEqual(supersedable([X], [x], [node('laptop', false)], new Set()), { retire: [X], pending: [] }, 'still away: retired');
+  assert.deepEqual(supersedable([X], [x], [node('laptop', false)], new Set()), { retire: [], pending: [X] }, 'away: waits for its report');
+  // A restarted hub loads the laptop offline and lists nothing on it: still waiting, never retired on that.
+  assert.deepEqual(supersedable([X], [], [node('laptop', false)], new Set()), { retire: [], pending: [X] });
   // Reconnected but not reported: its listed state (idle) may be stale, so it is neither kept nor retired yet.
   assert.deepEqual(supersedable([X], [x], nodes, new Set(['attic'])), { retire: [], pending: [X] });
   // After a hub restart the hub does not list x at all: its computer online but not reported keeps it pending.

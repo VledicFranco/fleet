@@ -52,6 +52,8 @@ export class NodeLinks {
         ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0' }));
         return;
       }
+      // A link replaced by a newer one says nothing more: a late inventory on it would be an out-of-date report.
+      if (this.conns.get(conn.nodeId) !== conn) return;
       if (msg.t === 'rpc.result') {
         const p = conn.pending.get(msg.id);
         if (!p) return;
