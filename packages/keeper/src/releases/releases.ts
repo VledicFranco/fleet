@@ -3,7 +3,8 @@
 // or the source checkout with the same package-lock.json (a copy-on-write clone where the filesystem has one), else
 // installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
 // so a half-built one is never run. Its tools run without credentials and end with the keeper (procs.ts). A ref is
-// checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself.
+// checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself, at the URL
+// it had when the keeper first looked (pinRemotes), from outside the repository: its config is anyone's to change.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +31,7 @@ interface Marker { release: string; lock: string; builtAt: string }
 
 export class Releases {
   private readonly building = new Map<string, Promise<string>>();
+  private pins: Promise<Map<string, string>> | null = null;
 
   constructor(private readonly cfg: ReleasesConfig) {
     fs.mkdirSync(cfg.dir, { recursive: true });
@@ -40,6 +42,23 @@ export class Releases {
 
   /** Built and complete on this computer. */
   ready(release: string): boolean { return RELEASE_ID.test(release) && fs.existsSync(path.join(this.cfg.dir, release, MARKER)); }
+
+  /**
+   * Records each remote's URL (the keeper calls it at start; otherwise the first `tip` does). A remote branch's tip is
+   * read from that URL from then on, so a later change to the repository's config (a remote's URL, insteadOf, an ssh
+   * command, a hook) cannot answer for the remote.
+   */
+  pinRemotes(): Promise<Map<string, string>> {
+    this.pins ??= (async () => {
+      const pins = new Map<string, string>();
+      for (const remote of await this.remotes()) {
+        const u = (await git(this.cfg.repo, ['remote', 'get-url', remote])).out.trim();
+        if (u) pins.set(remote, u.startsWith('.') ? path.resolve(this.cfg.repo, u) : u);
+      }
+      return pins;
+    })();
+    return this.pins;
+  }
 
   /** The commit `ref` names. Unless it is a full sha already here, the repository's remote is fetched first (best effort). */
   async resolve(ref: string): Promise<string> {
@@ -60,7 +79,8 @@ export class Releases {
   /**
    * The commit at the tip of `branch`, present here; null if it cannot be known. A remote branch (`origin/main`) is
    * read from the remote itself, never from the local ref, which anything in the repository can move; unreachable, the
-   * answer is null. A local branch (a repository with no remote) is only as trustworthy as the ref.
+   * answer is null, and so it is if the remote's URL is no longer the pinned one. A local branch (a repository with no
+   * remote) is only as trustworthy as the ref.
    */
   async tip(branch: string): Promise<string | null> {
     if (!validRef(branch)) return null;
@@ -73,9 +93,16 @@ export class Releases {
       const r = await git(this.cfg.repo, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`]);
       return r.code === 0 ? r.out.trim() : null;
     }
+    const url = (await this.pinRemotes()).get(remote);
+    const now = (await git(this.cfg.repo, ['remote', 'get-url', remote])).out.trim();
+    if (!url || (now.startsWith('.') ? path.resolve(this.cfg.repo, now) : now) !== url) {
+      this.cfg.log(`${remote}'s URL is not the one it had when the keeper started (${url ?? 'none'}): its branches are not read`);
+      return null;
+    }
     // ls-remote matches the end of a ref name (refs/heads/x/refs/heads/main matches refs/heads/main): keep the exact one.
+    // It runs outside the repository (no repository config), against the pinned URL.
     const want = `refs/heads/${branch.slice(slash + 1)}`;
-    const r = await git(this.cfg.repo, ['ls-remote', '--exit-code', remote, want], FETCH_MS);
+    const r = await capture('git', ['ls-remote', '--exit-code', url, want], { cwd: this.cfg.dir, timeoutMs: FETCH_MS, git: true, outside: true });
     const line = r.code === 0 ? r.out.split('\n').map((l) => l.split('\t')).find(([, name]) => name?.trim() === want) : undefined;
     const sha = line?.[0]?.trim() ?? '';
     if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }

@@ -23,11 +23,14 @@ function killGroup(p: ChildProcess): void {
 const DRAIN_MS = 2000;
 
 /** Runs `cmd` to the end and collects its output (the last MiB). A timeout kills its group and says so in `err`. */
-export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number; git?: boolean }): Promise<Ran> {
+/** `outside`: git looks for no repository above `cwd`, so no repository's config applies to it. */
+export function capture(cmd: string, args: string[], o: { cwd?: string; timeoutMs: number; git?: boolean; outside?: boolean }): Promise<Ran> {
   return new Promise((resolve) => {
     if (stopped) { resolve({ code: -1, out: '', err: 'the keeper is stopping' }); return; }
+    const env = buildEnv(process.env, o.git);
+    if (o.outside && o.cwd) env.GIT_CEILING_DIRECTORIES = path.dirname(path.resolve(o.cwd));
     const p = spawn(cmd, args, {
-      cwd: o.cwd, env: buildEnv(process.env, o.git), stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: o.cwd, env, stdio: ['ignore', 'pipe', 'pipe'],
       shell: cmd.endsWith('.cmd'), detached: process.platform !== 'win32',
     });
     live.add(p);

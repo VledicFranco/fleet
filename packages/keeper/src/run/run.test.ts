@@ -31,6 +31,7 @@ setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', 
 process.on('message', (m, h) => {
   if (m.t === 'conn' && h) server.emit('connection', h);
   if (m.t === 'health?' && b.dieOnHealth) process.exit(5);
+  if (m.t === 'standby' && b.dieOnStandby) setTimeout(() => process.exit(4), 100);
   // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
   const late = b.nodesLater && Date.now() - t0 < b.nodesLater.ms;
   if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: late ? [] : (b.nodes ?? b.nodesLater?.ids ?? []), restarting: late ? b.nodesLater.ids : [] });
@@ -208,6 +209,23 @@ test('hub: a running hub that dies during the check before a switch is restarted
     await until('A is restarted', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2);
     assert.equal(await get(k.port), 'HTTP 401');
     assert.ok(!w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)), 'no switch');
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a rollback whose old hub died meanwhile keeps the new one serving until the old release is back', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    const answers: string[] = [];
+    const back = () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2;
+    for (let i = 0; i < 80 && !back(); i++) { answers.push(await get(k.port)); await sleep(50); }
+    assert.ok(back(), 'A was started again and has the port');
+    assert.ok(answers.length > 10, 'asked all along the rollback');
+    assert.deepEqual([...new Set(answers)], ['HTTP 401'], 'no connection refused while A restarted');
+    assert.equal(await get(k.port), 'HTTP 401');
     assert.deepEqual(w.state.load(), { current: A, previous: null });
   } finally { await k.stop(); w.done(); }
 });

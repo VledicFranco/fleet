@@ -188,3 +188,25 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   expect(older.data.error).toMatch(/only the tip of main/);
   expect((await fleet.api('POST', '/api/release', { ref: '--upload-pack=x' }, 'supervisor')).status, 'not a ref: refused by the hub').toBe(400);
 });
+
+test('a session that runs out of usage just as its node may update ends on another account and carries on', async () => {
+  const dry = await fleet.loggedInAccount('alpha', 'dry');
+  await fleet.loggedInAccount('alpha', 'spare');
+  const a = await fleet.readyWorker('alpha', 'long-turn', { accountId: (await fleet.account('acct')).id });
+  const b = await fleet.readyWorker('alpha', 'rotates', { accountId: dry.id, autoRotate: true });
+  fleet.setFakeUsage(dry, { weekPct: 100, sessionPct: 100 });
+  const tip = repo.sha('main');
+  const turn = 25_000;
+  await fleet.ok('POST', `/api/sessions/${a.id}/prompt`, { text: `sleep ${turn}` });
+  const tA = Date.now();
+  expect((await fleet.api('POST', '/api/release', { ref: 'main' })).status).toBe(202);
+  await expect.poll(async () => (await event('node.update.draining', tip)) !== undefined, { timeout: 20_000 }).toBe(true);
+  // b runs dry as a's turn ends: its handoff, its new account's trust question and "continue" overlap the moment the
+  // node could restart. Restarting in that moment left it stuck at the question, or on the empty account.
+  await sleep(Math.max(0, tA + turn - 400 - Date.now()));
+  await fleet.ok('POST', `/api/sessions/${b.id}/prompt`, { text: 'next step' });
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === tip ? r.state : 'not yet'; }, { timeout: 120_000 }).toBe('done');
+  await expect.poll(async () => { const x = await fleet.session('rotates'); return `${x.accountId === dry.id ? 'dry' : 'another'}|${x.state}|${x.lastMessage}`; }, { timeout: 60_000 })
+    .toBe('another|idle|Echo: continue');
+  expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')?.release).toBe(tip);
+});

@@ -50,6 +50,10 @@ export class ManagedSession {
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
   lastHumanInputAt = 0;
+  /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
+  stateChangedAt = Date.now();
+  /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */
+  handingOff = false;
   /**
    * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
    * target account asks again for a folder the owner already trusted on the source account.
@@ -159,7 +163,10 @@ export class ManagedSession {
   set(patch: Partial<SessionInfo>): void {
     const prev = this.info.state;
     this.info = { ...this.info, ...patch, updatedAt: now() };
-    if (patch.state && patch.state !== prev) this.host.event(this, 'session.state', { from: prev, to: patch.state });
+    if (patch.state && patch.state !== prev) {
+      this.stateChangedAt = Date.now();
+      this.host.event(this, 'session.state', { from: prev, to: patch.state });
+    }
     this.host.changed(this);
     this.waiters.notify();
   }

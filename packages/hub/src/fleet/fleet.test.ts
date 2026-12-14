@@ -73,6 +73,7 @@ test('back in service before the hand-over finished (a rollback): the links stay
 });
 
 function desk() {
+  let typing = false;
   const settings = new Map<string, string>();
   const events: FleetEvent[] = [];
   const listeners = new Set<(e: FleetEvent) => void>();
@@ -82,13 +83,14 @@ function desk() {
     nodes: () => [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo],
     sessions: () => [],
     update: async () => ({ started: true }),
+    ownerTyping: () => typing,
     event: (e) => { const full = { ...e, id: events.length + 1, at: '' } as FleetEvent; events.push(full); for (const fn of listeners) fn(full); return full; },
     changed: () => undefined,
     onEvent: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
   const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
   d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
-  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e) };
+  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; } };
 }
 
 test('the supervisor releases only once the owner switched it on; the owner always', async () => {
@@ -140,5 +142,16 @@ test('the owner may release while computers are moving; the supervisor waits', a
   await sleep(10);
   await assert.rejects(d.request('origin/main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409);
   assert.equal((await d.request('origin/main', 'human')).release, 'f'.repeat(40));
+  d.standby();
+});
+
+test('the supervisor does not release while the owner is typing (a new hub closes their terminal for a moment)', async () => {
+  const { d, type } = desk();
+  d.allowSupervisor(true);
+  type(true);
+  await assert.rejects(d.request('origin/main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409 && /owner is typing/.test(e.message));
+  assert.equal((await d.request('origin/main', 'human')).release, 'f'.repeat(40), 'the owner, typing or not');
+  type(false);
+  assert.equal((await d.request('origin/main', 'supervisor')).release, 'f'.repeat(40));
   d.standby();
 });

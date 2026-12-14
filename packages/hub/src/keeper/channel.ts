@@ -1,7 +1,8 @@
 // The hub's end of the keeper channel (ADR-006), when fleet-keeper runs it. Connections the keeper accepted on the
 // public port are served here. `standby` hands every peer over to the hub that replaced this one: sockets close with
 // 1012, every response closes its connection, idle keep-alive connections are closed and long polls end. `active`
-// takes them back. `health?` answers with the nodes linked here, and those restarting into a release of their own. Release requests go up to the keeper, and the steps it
+// takes them back. `health?` answers with the nodes linked here that answer a ping, and those restarting into a
+// release of their own. Release requests go up to the keeper, and the steps it
 // reports come back as events. If the keeper goes away, this hub stops (main.ts).
 import type http from 'node:http';
 import type net from 'node:net';
@@ -18,6 +19,8 @@ export interface KeeperProcess {
 /** How long a release request may take to be answered: past the keeper's worst case (fetch, then for the supervisor
  * ls-remote and another fetch, each up to 60 s), so a request is never audited as refused while it goes ahead. */
 const ANSWER_MS = 300_000;
+/** A node counts as linked for the canary if it answers a ping this fast (the keeper waits 5 s for the whole answer). */
+const PING_MS = 2000;
 
 export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
   let standby = false;
@@ -64,7 +67,7 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         if (!sweeper) sweeper = setInterval(() => server.closeIdleConnections(), 500);
         break;
       case 'health?':
-        send({ t: 'health', id: m.id, ok: true, detail: '', nodes: hub.linkedNodes(), restarting: hub.releases.restarting() });
+        void hub.respondingNodes(PING_MS).then((nodes) => send({ t: 'health', id: m.id, ok: true, detail: '', nodes, restarting: hub.releases.restarting() }));
         break;
       case 'release.answer': {
         const w = pending.get(m.id);

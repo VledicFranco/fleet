@@ -160,6 +160,8 @@ export class Daemon implements RpcTarget {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
       this.safely('persist', () => this.flushPersist());
+      // What the hub has not heard yet (a session that just ran out of usage, say) goes before the link closes.
+      this.safely('send session updates', () => this.flushSessionUpdates());
       this.link?.close();
       await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
       for (const t of this.sendTimers.values()) clearTimeout(t);
@@ -371,6 +373,13 @@ export class Daemon implements RpcTarget {
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(sessionId: string, toAccountId: string): Promise<SessionInfo> {
     const s = this.session(sessionId);
+    // A second hub (a release) may ask again while the first handoff runs: one at a time.
+    if (s.handingOff) throw new Error('a handoff of this session is already under way');
+    s.handingOff = true;
+    try { return await this.handoffNow(s, toAccountId); } finally { s.handingOff = false; }
+  }
+
+  private async handoffNow(s: ManagedSession, toAccountId: string): Promise<SessionInfo> {
     const from = this.accounts.must(s.info.accountId);
     const to = this.accounts.must(toAccountId);
     if (from.id === to.id) throw new Error('session already runs on that account');

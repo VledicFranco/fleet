@@ -92,7 +92,7 @@ POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up)
-POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted)
+POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
 POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo (adoptConfigDir: use an existing, already logged-in CLAUDE_CONFIG_DIR such as ~/.claude; never deleted)
@@ -106,7 +106,7 @@ POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the te
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout}
-POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer)
+POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
 POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
@@ -191,11 +191,14 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   /api/release/supervisor`, «Lysica may release» on the page; off by default), and only the current tip of
   `FLEET_RELEASE_BRANCH` (403 otherwise; never an older commit, which could undo a fix). A remote branch's tip
   (`origin/main`) is read from the remote itself, by its exact name, so moving the local ref does not help; an
-  unreachable remote means no. A local branch is accepted only in a repository with no remote (any commit made there
+  unreachable remote means no. It is read at the URL the remote had when the keeper started, from outside the
+  repository: a remote whose URL has changed since (`insteadOf` included) means no, until it is back. A local branch is accepted only in a repository with no remote (any commit made there
   moves it). A ref that is not a branch, tag or commit name is refused with 400 before the keeper is
   asked. Every request and every change of the switch is audited (`audit.release`, `audit.release.supervisor`). A ref
   the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
-  moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409.
+  moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409. The
+  supervisor also gets 409 while the owner is typing (in the hub's `FLEET_HUMAN_ACTIVE_MS` window): a new hub closes
+  every terminal for a moment.
 - **Building:** git, tar, `npm ci` (with install scripts) and the web build run with an allowlisted environment (no
   credential variable; git ignores replace refs and grafts; only git gets the ssh agent), each in its own process
   group, ended on a timeout, once the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a
@@ -207,7 +210,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   hub over the IPC channel. The hub also listens on a private `127.0.0.1` port, which the keeper probes.
   1. Build the release; start the new hub beside the running one; it must say `ready` within 30 s. Its private port
      must answer `GET /api/me` 401 and `GET /` 200 HTML. The running hub must answer its health check (it says which
-     nodes it has, for the watch); if it does not, there is no switch.
+     nodes it has that answer a ping within 2 s, for the watch: a computer that just went to sleep is still linked but
+     is not waited for); if it does not, there is no switch.
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
      connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012.
@@ -219,8 +223,9 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
      on standby (each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
-     is idle on its new account (within 3 minutes of the handoff).
+     is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
+     If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
@@ -230,7 +235,10 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   it, `current: true`) to move the nodes left.
 - **A node's canary** (`node.update {release, humanActiveMs}`): the node has its keeper build the release, then waits
   up to an hour until no session is mid-turn, waiting for permission, starting, logging in, checking usage or typed
-  in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`); a newer `node.update` meanwhile replaces the
+  in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`). Nor switching accounts: in a handoff, on
+  its new account until Fleet has answered its folder-trust question, or out of usage in the last minute with
+  `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
+  queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
   release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it asks its keeper to
   switch (`switch` → `switched`): not yet while the keeper still watches the release this node runs (its own canary;
   the node waits on), no if the release is no longer built here (stage `switch`). On yes it stops as on SIGTERM,
@@ -300,11 +308,13 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the
   session ends `exited` and the handoff fails with 409 `the session was stopped during the handoff`.
+- One handoff of a session at a time: a second one meanwhile (asked by another hub during a release, say) fails with
+  409 `a handoff of this session is already under way`.
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).
 
 **Node process** (`packages/node/src/main.ts`)
-- SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the
-  next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
+- SIGINT, SIGTERM, SIGHUP (terminal closed): send the hub the session updates it has not had yet, stop every
+  session as above, keep them "running" in `state.json` so the next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
   every session's process group at once and exits.
 - An uncaught exception takes the same graceful path and exits 1. An unhandled promise rejection is logged and the
   node keeps running.

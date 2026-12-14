@@ -35,12 +35,13 @@ async function world(shared?: string) {
     ws.on('error', () => undefined);
   });
   /** A stand-in node with one session in `state`; it answers every RPC and remembers the calls. */
-  const node = (state: SessionInfo['state']) => new Promise<{ calls: Array<{ method: string; params: Record<string, unknown> }>; session(st: SessionInfo['state']): void; close(): void }>((resolve) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean } = {}) => new Promise<{ calls: Array<{ method: string; params: Record<string, unknown> }>; session(st: SessionInfo['state']): void; close(): void }>((resolve) => {
+    const nodeId = o.nodeId ?? 'n1';
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const t = new Date().toISOString();
-    const info = (st: SessionInfo['state']): SessionInfo => ({ id: 's1', nodeId: 'n1', accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId: 'n1', name: 'alpha', hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] })));
+    const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] })));
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };
       if (m.t === 'welcome') {
@@ -88,8 +89,8 @@ test('a rotation\'s resume prompt outlives the hub that rotated: the hub that re
   const next = await world(old.dir);
   try {
     const n1 = await old.node('busy');
-    old.hub.queueResume('s1', 'continue');
-    const sending = old.hub.sendResume('s1');
+    old.hub.queueResume('s-n1', 'continue');
+    const sending = old.hub.sendResume('s-n1');
     await sleep(600);
     old.hub.standby();
     assert.equal(await sending, null, 'replaced before the session was idle: left to the next hub');
@@ -100,10 +101,28 @@ test('a rotation\'s resume prompt outlives the hub that rotated: the hub that re
     assert.deepEqual(n2.calls, [], 'not while it is busy');
     n2.session('idle');
     for (let i = 0; i < 40 && n2.calls.length === 0; i++) await sleep(100);
-    assert.deepEqual(n2.calls, [{ method: 'session.submit', params: { sessionId: 's1', text: 'continue' } }]);
+    assert.deepEqual(n2.calls, [{ method: 'session.submit', params: { sessionId: 's-n1', text: 'continue' } }]);
     assert.equal(next.db.setting('rotation.pendingResumes'), '{}', 'sent once, then forgotten');
     n2.close();
   } finally { await old.done(true); await next.done(); }
+});
+
+test('a session a hub before this one is rotating is not rotated again; a rotation long over holds nothing up', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy');
+    const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
+    w.hub.queueResume('s-n1', 'continue'); // the old hub's handoff, still under way on the node
+    n1.session('limited');
+    await sleep(400);
+    assert.equal(tried(), false, 'not rotated twice');
+    n1.session('idle');
+    w.db.setSetting('rotation.pendingResumes', JSON.stringify({ 's-n1': { text: 'continue', until: Date.now() - 1 } }));
+    n1.session('limited');
+    for (let i = 0; i < 20 && !tried(); i++) await sleep(100);
+    assert.equal(tried(), true, 'an entry past its time does not stop the next rotation (here: no spare account)');
+    n1.close();
+  } finally { await w.done(); }
 });
 
 test('a hub on standby serves a connection its keeper routes to it (a rollback under way), then closes it', async () => {
@@ -125,4 +144,16 @@ test('a hub on standby serves a connection its keeper routes to it (a rollback u
     proc.emit('message', { t: 'active' });
     assert.match(await get(), /^401 /);
   } finally { await new Promise((r) => front.close(r)); await w.done(); }
+});
+
+test('a node that went to sleep is linked but silent: the canary does not count it among the nodes to get back', async () => {
+  const w = await world();
+  try {
+    const awake = await w.node('idle', { nodeId: 'awake' });
+    const asleep = await w.node('idle', { nodeId: 'asleep', autoPong: false });
+    assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake']);
+    assert.deepEqual(await w.hub.respondingNodes(500), ['awake']);
+    awake.close();
+    asleep.close();
+  } finally { await w.done(); }
 });

@@ -18,8 +18,9 @@ still there and takes over again. Level 1 ([`architecture.md`](../../docs/standa
 
 ## Boundary
 It never reads a credential, never opens the hub's data, and never parses a request: a connection on the public port
-is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git (`fetch`, `ls-remote`, `rev-parse`,
-`archive`) on its repository with prompts off, `npm ci` when a release's dependencies are new, and the web
+is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git with prompts off (`fetch`, `rev-parse`,
+`archive` on its repository; `ls-remote` from outside it, at the URL each remote had when the keeper started:
+`pinRemotes`), `npm ci` when a release's dependencies are new, and the web
 UI's build. Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
 the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
 groups, which end when each tool exits and with the keeper (`releases/procs.ts`). The hub or node it runs gets the

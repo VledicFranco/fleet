@@ -62,6 +62,8 @@ process.on('uncaughtException', (e) => {
 process.on('unhandledRejection', (e) => { console.error('[fleet-keeper] unhandled rejection:', e); });
 
 try {
+  // From here on a remote branch's tip is read at the URL its remote has now (Releases.pinRemotes).
+  await releases.pinRemotes();
   await keeper.start();
   log(`up · data=${dataDir} · repo=${env.FLEET_KEEPER_REPO ? path.resolve(env.FLEET_KEEPER_REPO) : source}`);
 } catch (e) {

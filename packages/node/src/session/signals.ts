@@ -98,13 +98,33 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
   return { patch, limited };
 }
 
+/** What a node update knows about a session beyond its info (restartBlocker). */
+export interface RestartFacts {
+  /** Since its state last changed. */
+  stateAgeMs?: number;
+  /** Since it ran out of usage (its limitHit). */
+  limitedAgoMs?: number;
+  /** A handoff to another account is under way. */
+  handingOff?: boolean;
+  /** It started on a new account, whose folder-trust question Fleet answers once (lost if the node restarts first). */
+  autoTrust?: boolean;
+}
+
+/** After a state change, how long a session must stay as it is to count as between turns (a queued prompt goes in). */
+export const SETTLE_MS = 3000;
+/** A rotating session that ran out of usage this recently is about to be handed to another account by the hub. */
+export const ROTATE_GRACE_MS = 60_000;
+
 /**
  * Why the node may not restart under this session now (ADR-006), or null if it may. A restart resumes a conversation,
  * so a session between turns (idle, limited, at a gate, exited) is fine. A turn, a permission question or a start under
  * way would be cut, a login or a usage probe cannot be resumed, and a prompt being typed (input within `humanActiveMs`,
- * the hub's "the owner is typing" window) would be lost.
+ * the hub's "the owner is typing" window) would be lost. An account rotation would be cut too: the handoff, the new
+ * account's start and its trust question, and the moment between running out and the hub's handoff. And a turn that
+ * ended under SETTLE_MS ago may have a prompt queued behind it.
  */
-export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0): string | null {
+export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> & Partial<Pick<SessionInfo, 'autoRotate'>>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0, f: RestartFacts = {}): string | null {
+  if (f.handingOff) return `${s.name} (switching accounts)`;
   if (!running && s.state !== 'spawning') return null;
   // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
   if (typedAgoMs < humanActiveMs) return `${s.name} (being typed in)`;
@@ -113,6 +133,9 @@ export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'>, 
   if (s.state === 'busy') return `${s.name} (working)`;
   if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
   if (s.state === 'spawning') return `${s.name} (starting)`;
+  if (f.autoTrust) return `${s.name} (starting on its new account)`;
+  if (s.state === 'limited' && s.autoRotate && (f.limitedAgoMs ?? Infinity) < ROTATE_GRACE_MS) return `${s.name} (about to switch accounts)`;
+  if ((f.stateAgeMs ?? Infinity) < SETTLE_MS) return `${s.name} (its turn just ended)`;
   return null;
 }
 

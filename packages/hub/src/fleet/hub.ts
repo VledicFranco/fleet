@@ -76,6 +76,7 @@ export class Hub {
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
       update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, humanActiveMs: cfg.humanActiveMs }),
+      ownerTyping: () => [...this.humanActive.values()].some((t) => Date.now() - t < cfg.humanActiveMs),
       event: (e) => this.event(e),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
       onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
@@ -158,6 +159,9 @@ export class Hub {
 
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
+
+  /** Those of them that answer a ping within `ms` (the keeper's canary: a node asleep is not waited for). */
+  respondingNodes(ms: number): Promise<string[]> { return this.links.responding(ms); }
 
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
@@ -247,6 +251,10 @@ export class Hub {
 
   private async autoRotate(sessionId: string): Promise<void> {
     if (this.rotating.has(sessionId)) return;
+    // A hub before this one (a release) is rotating it: its handoff finishes on the node, and activate() resumes it.
+    // An entry past its time is a rotation long over, whose prompt was never sent: it holds nothing up.
+    const pending = this.pendingResumes()[sessionId];
+    if (pending && Date.now() <= pending.until) return;
     this.rotating.add(sessionId);
     try {
       const s = this.sessions.get(sessionId)!;

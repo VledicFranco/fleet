@@ -11,7 +11,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[] } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
-  const session = { info: { name: 'builder', role: 'worker', state: 'busy' }, pty: {}, lastHumanInputAt: 0 };
+  const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, autoTrustOnce: false };
   const asked: string[] = [];
   const keeper: KeeperPort = {
     prepare: over.prepare ?? (async () => undefined),
@@ -107,4 +107,32 @@ test('the node stops only when its keeper says yes: it waits out the keeper\'s c
   assert.deepEqual(no.switched, []);
   assert.deepEqual(no.events.at(-1), ['node.update.failed', { release: R, stage: 'switch', reason: 'release eeeeeeeeeeee is not built here any more' }]);
   assert.deepEqual(no.u.request(R, 5000), { started: true }, 'it may be asked again');
+});
+
+test('a turn that just ended holds the update a moment (a queued prompt goes in first); a rotation holds it to the end', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.session.stateChangedAt = Date.now();
+  n.u.request(R, 10_000);
+  await sleep(1500);
+  assert.deepEqual(n.switched, [], 'idle for 1.5 s: not yet');
+  await sleep(2000);
+  assert.deepEqual(n.switched, [R], 'settled');
+
+  const r = node();
+  r.session.info.state = 'exited';
+  r.session.pty = null as unknown as object;
+  r.session.handingOff = true;
+  r.u.request(R, 10_000);
+  await sleep(600);
+  assert.deepEqual(r.events.find(([k]) => k === 'node.update.draining')?.[1].waitingFor, ['builder (switching accounts)']);
+  r.session.handingOff = false;
+  r.session.pty = {};
+  r.session.info.state = 'gate';
+  r.session.autoTrustOnce = true;
+  await sleep(600);
+  assert.deepEqual(r.switched, [], 'its new account\'s trust question is still Fleet\'s to answer');
+  r.session.autoTrustOnce = false;
+  await sleep(600);
+  assert.deepEqual(r.switched, [R]);
 });

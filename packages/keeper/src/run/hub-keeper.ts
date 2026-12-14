@@ -232,9 +232,16 @@ export class HubKeeper {
         this.cfg.log(`release ${label(release)} failed its canary: ${verdict.reason}; going back to ${label(old.release)}`);
         // From here the old hub is the active one again: if it dies, that is a crash to restart, not the canary's.
         this.replacing = null;
-        if (next.alive) next.send({ t: 'standby' });
-        if (old.alive) this.activate(old);
-        else { this.active = null; void this.restart(old.release); }
+        if (old.alive) {
+          if (next.alive) next.send({ t: 'standby' });
+          this.activate(old);
+        } else {
+          // The old hub is gone too: the new one, if still up, keeps the port until the old release is back.
+          this.cfg.log(`${old.name} is gone as well; starting ${label(old.release)} again${next.alive ? ` while ${next.name} serves` : ''}`);
+          if (!next.alive) this.active = null;
+          await this.restart(old.release);
+          if (next.alive) next.send({ t: 'standby' });
+        }
         tell('rolled-back', { reason: verdict.reason, to: old.release });
         await next.stop(10_000);
         return;

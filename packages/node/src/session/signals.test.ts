@@ -64,3 +64,14 @@ test('a node passes its canary linked, with every resumed session running or sto
   assert.deepEqual(canaryHealth(true, [s({}), s({ name: 'b', running: false, exitCode: 1 })]), { ok: false, detail: '1 of 2 resumed session(s) not running: b' });
   assert.equal(canaryHealth(true, [s({ name: 'c', running: false, exitCode: null })]).ok, false, 'never started (a resume that failed)');
 });
+
+test('a node does not restart under an account rotation, nor the instant a turn ends', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s({ state: 'exited' }), false, Infinity, 0, { handingOff: true }), 'w (switching accounts)', 'stopped for its handoff');
+  assert.equal(restartBlocker(s({ state: 'gate' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)', 'Fleet answers its trust question once');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 5000 }), 'w (about to switch accounts)');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 120_000 }), null, 'no account to go to: it waits as it is');
+  assert.equal(restartBlocker(s({ state: 'limited', autoRotate: false }), true, Infinity, 0, { limitedAgoMs: 5000 }), null, 'not set to rotate');
+  assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 800 }), 'w (its turn just ended)', 'a queued prompt may follow');
+  assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 4000 }), null);
+});

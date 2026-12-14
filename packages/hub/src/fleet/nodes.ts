@@ -117,6 +117,17 @@ export class NodeLinks {
   /** The ids of the nodes linked right now. */
   linked(): string[] { return [...this.conns.values()].filter((c) => c.ws.readyState === 1).map((c) => c.nodeId); }
 
+  /** The linked nodes that answer a ping within `ms`: a computer that just went to sleep is still linked, but silent. */
+  responding(ms: number): Promise<string[]> {
+    const live = [...this.conns.values()].filter((c) => c.ws.readyState === 1);
+    return Promise.all(live.map((c) => new Promise<string | null>((resolve) => {
+      const on = () => { clearTimeout(t); resolve(c.nodeId); };
+      const t = setTimeout(() => { c.ws.off('pong', on); resolve(null); }, ms);
+      c.ws.once('pong', on);
+      try { c.ws.ping(); } catch { clearTimeout(t); c.ws.off('pong', on); resolve(null); }
+    }))).then((ids) => ids.filter((id): id is string => id !== null));
+  }
+
   async rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
     const wait = this.graceUntil - Date.now();
     if (wait > 0 && this.conns.get(nodeId)?.ws.readyState !== 1) await this.helloOf(nodeId, wait);

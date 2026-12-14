@@ -98,10 +98,43 @@ test('a remote branch is read from the remote: not the local ref, not a branch w
     g('push', '-q', 'origin', `${rogue}:refs/heads/a/refs/heads/main`);
     assert.equal(await releases.tip('origin/main'), onMain, 'only the branch named exactly main');
     assert.equal(await releases.tip('main'), null, 'a local branch where there is a remote: any commit here would move it');
-    g('remote', 'set-url', 'origin', path.join(w.dir, 'nowhere'));
-    assert.equal(await releases.tip('origin/main'), null, 'remote unreachable: unknown');
-    await assert.rejects(releases.resolve('origin/main'), /could not read origin\/main from its remote/);
-    assert.equal(await releases.resolve(onMain), onMain, 'a sha still works offline');
+    fs.renameSync(w.repo, `${w.repo}.away`);
+    try {
+      assert.equal(await releases.tip('origin/main'), null, 'remote unreachable: unknown');
+      await assert.rejects(releases.resolve('origin/main'), /could not read origin\/main from its remote/);
+      assert.equal(await releases.resolve(onMain), onMain, 'a sha still works offline');
+    } finally { fs.renameSync(`${w.repo}.away`, w.repo); }
+  } finally { w.done(); }
+});
+
+test('a remote branch is read at the URL the remote had when the keeper started, whatever the repository says later', async () => {
+  const w = world();
+  try {
+    const clone = path.join(w.dir, 'clone');
+    execFileSync('git', ['clone', '-q', w.repo, clone]);
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=fleet-test', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+    const releases = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper2', 'releases'), source: path.join(w.dir, 'source'), log: () => undefined });
+    await releases.pinRemotes();
+    const onMain = g(clone, 'rev-parse', 'origin/main');
+    // A repository anyone could make, whose main is a commit nobody reviewed.
+    const rogue = path.join(w.dir, 'rogue');
+    execFileSync('git', ['clone', '-q', '--bare', w.repo, rogue]);
+    const work = path.join(w.dir, 'rogue-work');
+    execFileSync('git', ['clone', '-q', rogue, work]);
+    fs.writeFileSync(path.join(work, 'z.txt'), 'z\n');
+    g(work, 'add', '-A');
+    g(work, 'commit', '-q', '-m', 'unreviewed');
+    g(work, 'push', '-q', 'origin', 'HEAD:main');
+    const unreviewed = g(work, 'rev-parse', 'HEAD');
+    g(clone, 'fetch', '-q', rogue, 'main'); // the commit is here too: only the remote's word is missing
+    g(clone, 'remote', 'set-url', 'origin', rogue);
+    assert.equal(await releases.tip('origin/main'), null, 'the remote now points elsewhere: its word is not taken');
+    g(clone, 'remote', 'set-url', 'origin', w.repo);
+    g(clone, 'config', `url.${rogue}.insteadOf`, w.repo);
+    assert.equal(await releases.tip('origin/main'), null, 'an insteadOf in the repository changes the URL too');
+    g(clone, 'config', '--unset', `url.${rogue}.insteadOf`);
+    assert.equal(await releases.tip('origin/main'), onMain, 'back as it was: read again');
+    assert.notEqual(onMain, unreviewed);
   } finally { w.done(); }
 });
 

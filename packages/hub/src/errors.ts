@@ -8,6 +8,6 @@ export class HttpError extends Error {
 export function nodeError(message: string): HttpError {
   if (/^no (session|account) /.test(message)) return new HttpError(404, message);
   if (/shutting down/.test(message)) return new HttpError(503, message);
-  if (/still running|already running|already exists|already runs|has running sessions|cap reached|stopped during the handoff/.test(message)) return new HttpError(409, message);
+  if (/still running|already running|already exists|already runs|has running sessions|cap reached|stopped during the handoff|already under way/.test(message)) return new HttpError(409, message);
   return new HttpError(400, message);
 }

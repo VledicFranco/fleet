@@ -36,7 +36,7 @@
    nodes redial after 50 ms, the page after 100 ms). A node link first finishes the RPCs in flight on it, so a call
    made just before the switch is answered, not failed. The old hub stays as the fallback until the new hub has passed
    its watch, which means staying alive and having every node the old hub had.
-4. **Nodes follow the hub, one at a time,** each when its sessions are between turns. A node stops as on SIGTERM, so
+4. **Nodes follow the hub, one at a time,** each when its sessions are between turns and none is switching accounts. A node stops as on SIGTERM, so
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
    running; otherwise the release before it starts again and resumes the same sessions (a new release on trial keeps
    a resumed session that dies saved as it was, so the rollback resumes it). A node stops only once its keeper says
@@ -45,7 +45,8 @@
 5. **The supervisor may release only while the owner's switch is on (off by default), and then only the current tip
    of `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
    worker". The keeper reads the tip from the remote itself (`ls-remote`, keeping only the ref with that exact name),
-   not the local ref. Not any commit on the branch: an older one could take back a fix, or go to a version from before
+   not the local ref, at the URL the remote had when the keeper started and from outside the repository, whose
+   config anything running as the owner can change. Not any commit on the branch: an older one could take back a fix, or go to a version from before
    the switch existed. Every request and every flip of the switch is audited. What reaches `main`
    already passed the owner's gates (Law 7, the owner's push grant or ADR-003's lane), so the supervisor can deploy
    what the owner let in, not what a session just wrote. The owner may release any ref, also while the nodes are still

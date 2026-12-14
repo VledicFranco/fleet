@@ -20,6 +20,8 @@ export interface ReleaseHost {
   nodes(): NodeInfo[];
   sessions(): SessionInfo[];
   update(nodeId: string, release: string): Promise<RpcResults['node.update']>;
+  /** The owner typed into a session within the hub's typing window. */
+  ownerTyping(): boolean;
   event(e: Omit<NewFleetEvent, 'at'>): FleetEvent;
   changed(info: HubInfo): void;
   onEvent(fn: (e: FleetEvent) => void): () => void;
@@ -87,6 +89,8 @@ export class ReleaseDesk {
     if (actor !== 'human' && !this.supervisorMay) throw new HttpError(403, 'the owner has not let the supervisor release (the switch is on the fleet page)');
     // The owner may go past a rollout under way (a fix, or back); the supervisor waits for it.
     if (this.rollout?.state === 'running' && actor !== 'human') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
+    // A new hub closes every terminal for a moment (1012, then a redial): not under the owner's fingers.
+    if (actor !== 'human' && this.host.ownerTyping()) throw new HttpError(409, 'the owner is typing; release in a few seconds');
     return this.keeper.release(ref, actor);
   }
 
