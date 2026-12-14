@@ -157,3 +157,35 @@ test('a node that went to sleep is linked but silent: the canary does not count 
     asleep.close();
   } finally { await w.done(); }
 });
+
+test('a hub on standby starts no rotation: a session running out during the hand-over is the new hub\'s to rotate', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy');
+    const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
+    n1.session('limited'); // on its way as the hub goes to standby: the link closes only after it is read
+    w.hub.standby();
+    await sleep(500);
+    assert.equal(w.hub.sessions.get('s-n1')?.state, 'limited', 'the update reached the hub on standby');
+    assert.equal(tried(), false, 'not rotated by the hub being replaced');
+    assert.equal(w.db.setting('rotation.pendingResumes') ?? '{}', '{}', 'no prompt queued for a hub that already looked');
+    n1.close();
+  } finally { await w.done(); }
+});
+
+test('a rotation a hub before this one left behind is taken up once its time is up, if the session is still limited', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy');
+    const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
+    // The old hub's handoff failed after it went to standby: its entry stays, and the session is still limited here.
+    w.db.setSetting('rotation.pendingResumes', JSON.stringify({ 's-n1': { text: 'continue', until: Date.now() + 300 } }));
+    n1.session('limited');
+    await sleep(200);
+    assert.equal(tried(), false, 'not while that rotation may still finish');
+    for (let i = 0; i < 40 && !tried(); i++) await sleep(100);
+    assert.equal(tried(), true, 'rotated once its time was up (here: no spare account)');
+    n1.close();
+  } finally { await w.done(); }
+});
+

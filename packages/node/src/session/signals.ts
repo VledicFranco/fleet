@@ -133,7 +133,8 @@ export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> &
   if (s.state === 'busy') return `${s.name} (working)`;
   if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
   if (s.state === 'spawning') return `${s.name} (starting)`;
-  if (f.autoTrust) return `${s.name} (starting on its new account)`;
+  // Its new account's trust question, still Fleet's to answer (a folder that account trusted asks nothing).
+  if (f.autoTrust && s.state === 'gate') return `${s.name} (starting on its new account)`;
   if (s.state === 'limited' && s.autoRotate && (f.limitedAgoMs ?? Infinity) < ROTATE_GRACE_MS) return `${s.name} (about to switch accounts)`;
   if ((f.stateAgeMs ?? Infinity) < SETTLE_MS) return `${s.name} (its turn just ended)`;
   return null;

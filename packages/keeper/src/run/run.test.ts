@@ -39,6 +39,7 @@ process.on('message', (m, h) => {
     const n = count(b.name + '-actives');
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
     if (b.dieOnActive === n) setTimeout(() => process.exit(7), 200);
+    if (b.dieAfterActiveMs && n === 1) setTimeout(() => process.exit(9), b.dieAfterActiveMs);
     // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
     if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);
   }
@@ -227,5 +228,24 @@ test('hub: a rollback whose old hub died meanwhile keeps the new one serving unt
     assert.deepEqual([...new Set(answers)], ['HTTP 401'], 'no connection refused while A restarted');
     assert.equal(await get(k.port), 'HTTP 401');
     assert.deepEqual(w.state.load(), { current: A, previous: null });
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a failed new hub standing in for a dead old one is never restarted if it dies too; the old release ends active', async () => {
+  // B fails its canary 400 ms after the switch; A died on standby; A's restart waits 1 s, and B dies 900 ms in.
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, dieAfterActiveMs: 900 } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const starts = (name: string) => Number(fs.readFileSync(path.join(w.dir, 'shared', `${name}-starts`), 'utf8'));
+  try {
+    await k.start();
+    await until('A was started again and has the port', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2);
+    await sleep(2500); // a second restart loop, had there been one, would have started B by now
+    assert.equal(starts('B'), 1, 'the release that failed its canary is not started again');
+    assert.equal(starts('A'), 2);
+    assert.ok(!w.logs.some((l) => /hub bbbbbbbbbbbb .*; restarting it/.test(l)), 'not a crash to restart');
+    assert.match(w.logs.filter((l) => /public port → /.test(l)).at(-1) ?? '', /public port → hub aaaaaaaaaaaa/, 'the port ends on A');
+    assert.equal(await get(k.port), 'HTTP 401');
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
+    assert.ok(w.logs.some((l) => /hub bbbbbbbbbbbb \(pid \d+\) exited .* while it stood in/.test(l)), 'B died while it stood in');
   } finally { await k.stop(); w.done(); }
 });

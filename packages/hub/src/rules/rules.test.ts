@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { arbitrate, pickAccount, rolloutPlan, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { arbitrate, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -69,4 +69,13 @@ test('a rollout moves online nodes with a keeper, the one with the least to lose
 
 test('a second handoff of a session while one runs is a conflict (409), not a bad request', () => {
   assert.equal(nodeError('a handoff of this session is already under way').status, 409);
+});
+
+test('the owner typing holds a supervisor release back, but not their chat with the supervisor', () => {
+  const role = (id: string) => ({ w: 'worker', lys: 'supervisor' } as Record<string, SessionInfo['role']>)[id];
+  assert.equal(typingHoldsRelease([['w', 9_000]], role, 10_000, 1500), true, 'typed into a worker 1 s ago');
+  assert.equal(typingHoldsRelease([['w', 7_000]], role, 10_000, 1500), false, 'past the window');
+  assert.equal(typingHoldsRelease([['lys', 9_900]], role, 10_000, 1500), false, 'asked Lysica to release');
+  assert.equal(typingHoldsRelease([['lys', 9_900], ['w', 9_500]], role, 10_000, 1500), true);
+  assert.equal(typingHoldsRelease([['gone', 9_900]], role, 10_000, 1500), true, 'a session the hub no longer knows still counts');
 });

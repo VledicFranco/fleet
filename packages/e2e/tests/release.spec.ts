@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { HubInfo, SessionInfo } from '@fleet/protocol';
-import { Fleet } from '../src/harness.ts';
+import { Fleet, humanWindowPassed } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
 import { login } from '../src/ui.ts';
 
@@ -170,6 +170,8 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   await expect(page.getByTestId('release-supervisor')).not.toBeChecked();
   await page.getByTestId('release-supervisor').check();
   await expect.poll(async () => (await hubInfo()).supervisor).toBe(true);
+  // The test before typed into a worker: within the typing window the supervisor would get 409 (seen in review).
+  await humanWindowPassed();
   const refused = await fleet.api<{ error: string }>('POST', '/api/release', { ref: 'side' }, 'supervisor');
   expect(refused.status).toBe(403);
   expect(refused.data.error).toMatch(/only the tip of main/);
@@ -196,17 +198,38 @@ test('a session that runs out of usage just as its node may update ends on anoth
   const b = await fleet.readyWorker('alpha', 'rotates', { accountId: dry.id, autoRotate: true });
   fleet.setFakeUsage(dry, { weekPct: 100, sessionPct: 100 });
   const tip = repo.sha('main');
-  const turn = 25_000;
-  await fleet.ok('POST', `/api/sessions/${a.id}/prompt`, { text: `sleep ${turn}` });
-  const tA = Date.now();
+  // a's turn holds the node's update until the test ends it. Seen in review: a 25 s turn timed from the request was
+  // over before a 17 s build and the hub's switch let the node drain, so nothing overlapped and the test failed.
+  await fleet.ok('POST', `/api/sessions/${a.id}/prompt`, { text: 'sleep 600000' });
   expect((await fleet.api('POST', '/api/release', { ref: 'main' })).status).toBe(202);
-  await expect.poll(async () => (await event('node.update.draining', tip)) !== undefined, { timeout: 20_000 }).toBe(true);
+  await expect.poll(async () => (await event('node.update.draining', tip)) !== undefined, { timeout: 90_000 }).toBe(true);
   // b runs dry as a's turn ends: its handoff, its new account's trust question and "continue" overlap the moment the
   // node could restart. Restarting in that moment left it stuck at the question, or on the empty account.
-  await sleep(Math.max(0, tA + turn - 400 - Date.now()));
-  await fleet.ok('POST', `/api/sessions/${b.id}/prompt`, { text: 'next step' });
+  await Promise.all([
+    fleet.ok('POST', `/api/sessions/${a.id}/interrupt`),
+    fleet.ok('POST', `/api/sessions/${b.id}/prompt`, { text: 'next step' }),
+  ]);
   await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === tip ? r.state : 'not yet'; }, { timeout: 120_000 }).toBe('done');
   await expect.poll(async () => { const x = await fleet.session('rotates'); return `${x.accountId === dry.id ? 'dry' : 'another'}|${x.state}|${x.lastMessage}`; }, { timeout: 60_000 })
     .toBe('another|idle|Echo: continue');
   expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')?.release).toBe(tip);
 });
+
+test('a session handed back to an account that trusted its folder already holds no node update', async () => {
+  const s = await fleet.session('rotates');
+  const back = s.accountId;
+  const other = [(await fleet.account('acct')).id, (await fleet.account('spare')).id].find((id) => id !== back)!;
+  // Out and back: the other account asks to trust the folder (Fleet answers it); this one trusted it on the rotation.
+  await fleet.ok('POST', `/api/sessions/${s.id}/handoff`, { accountId: other });
+  await expect.poll(async () => { const x = await fleet.session('rotates'); return `${x.accountId === other}|${x.state}`; }, { timeout: 20_000 }).toBe('true|idle');
+  await fleet.ok('POST', `/api/sessions/${s.id}/handoff`, { accountId: back });
+  await expect.poll(async () => { const x = await fleet.session('rotates'); return `${x.accountId === back}|${x.state}`; }, { timeout: 20_000 }).toBe('true|idle');
+  // Before the fix the node waited an hour here for a trust question that never came ("starting on its new account").
+  const next = repo.commit('main', 'README.md', (t) => `${t}\nOne more release.\n`, 'one more release');
+  expect((await fleet.api('POST', '/api/release', { ref: 'main' })).status).toBe(202);
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === next ? r.state : 'not yet'; }, { timeout: 120_000 }).toBe('done');
+  await expect.poll(async () => (await fleet.session('rotates')).state, { timeout: 20_000 }).toBe('idle');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the update' });
+  await expect.poll(async () => (await fleet.session('rotates')).lastMessage, { timeout: 20_000 }).toBe('Echo: after the update');
+});
+

@@ -46,7 +46,8 @@
    of `FLEET_RELEASE_BRANCH`** (default `origin/main`). The switch is an owner-only route, like "Lysica drives every
    worker". The keeper reads the tip from the remote itself (`ls-remote`, keeping only the ref with that exact name),
    not the local ref, at the URL the remote had when the keeper started and from outside the repository, whose
-   config anything running as the owner can change. Not any commit on the branch: an older one could take back a fix, or go to a version from before
+   config anything running as the owner can change. The owner's global git config still applies: like the keeper's
+   own code, it is the owner's disk, which the consequences below leave uncovered. Not any commit on the branch: an older one could take back a fix, or go to a version from before
    the switch existed. Every request and every flip of the switch is audited. What reaches `main`
    already passed the owner's gates (Law 7, the owner's push grant or ADR-003's lane), so the supervisor can deploy
    what the owner let in, not what a session just wrote. The owner may release any ref, also while the nodes are still

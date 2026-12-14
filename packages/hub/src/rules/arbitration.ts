@@ -3,7 +3,7 @@
 // observe, its prompt becomes a suggestion for the owner and any other act is refused (403). The owner may grant drive
 // on every worker at once (`driveAll`, the "Lysica drives every worker" switch, ADR-005); it never reaches a
 // supervisor, login or probe session, and the human still wins. The actor comes from the credential, never from
-// request data. Pure.
+// request data. And whether the owner's typing holds a supervisor's release back (typingHoldsRelease). Pure.
 import type { Actor, SessionInfo } from '@fleet/protocol';
 
 export type Arbitration =
@@ -18,4 +18,14 @@ export function arbitrate(actor: Actor, s: Pick<SessionInfo, 'role' | 'grant'>, 
   const granted = s.grant === 'drive' || (driveAll && s.role === 'worker');
   if (!granted) return op === 'prompt' ? { verdict: 'suggest' } : { verdict: 'refuse', status: 403, reason: 'session grant is observe-only' };
   return { verdict: 'ok' };
+}
+
+/**
+ * Whether the owner's typing holds a supervisor's release back: a new hub closes every terminal for a moment, so not
+ * while the owner typed into a session within `windowMs`. Their chat with the supervisor does not count: asking her
+ * to release is how the owner asks for one, and a sent prompt is not lost to a hand-over.
+ */
+export function typingHoldsRelease(typed: Iterable<[sessionId: string, at: number]>, roleOf: (sessionId: string) => SessionInfo['role'] | undefined, now: number, windowMs: number): boolean {
+  for (const [id, at] of typed) if (now - at < windowMs && roleOf(id) !== 'supervisor') return true;
+  return false;
 }

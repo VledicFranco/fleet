@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { pickAccount } from '../rules/index.ts';
+import { pickAccount, typingHoldsRelease } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -76,7 +76,7 @@ export class Hub {
       nodes: () => [...this.nodes.values()],
       sessions: () => [...this.sessions.values()],
       update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, humanActiveMs: cfg.humanActiveMs }),
-      ownerTyping: () => [...this.humanActive.values()].some((t) => Date.now() - t < cfg.humanActiveMs),
+      ownerTyping: () => typingHoldsRelease(this.humanActive, (id) => this.sessions.get(id)?.role, Date.now(), cfg.humanActiveMs),
       event: (e) => this.event(e),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
       onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
@@ -250,11 +250,19 @@ export class Hub {
   }
 
   private async autoRotate(sessionId: string): Promise<void> {
-    if (this.rotating.has(sessionId)) return;
+    // On standby the hub that has the port rotates: a prompt queued here now would come after it looked for them.
+    if (this.standingBy || this.rotating.has(sessionId)) return;
     // A hub before this one (a release) is rotating it: its handoff finishes on the node, and activate() resumes it.
-    // An entry past its time is a rotation long over, whose prompt was never sent: it holds nothing up.
+    // An entry past its time is a rotation long over, whose prompt was never sent: it holds nothing up. Once its time
+    // is up the session is looked at again: still limited, that handoff failed, and this hub rotates it.
     const pending = this.pendingResumes()[sessionId];
-    if (pending && Date.now() <= pending.until) return;
+    if (pending && Date.now() <= pending.until) {
+      setTimeout(() => {
+        const s = this.sessions.get(sessionId);
+        if (s?.state === 'limited' && s.autoRotate) void this.autoRotate(sessionId);
+      }, pending.until - Date.now() + 1000).unref();
+      return;
+    }
     this.rotating.add(sessionId);
     try {
       const s = this.sessions.get(sessionId)!;

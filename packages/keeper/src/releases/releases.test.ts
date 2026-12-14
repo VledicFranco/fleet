@@ -151,3 +151,31 @@ test('a release is what its commit says: a replace ref in the repository cannot 
     assert.equal(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'), '{"lock":1}\n');
   } finally { w.done(); }
 });
+
+test('a remote URL that reads as an option runs nothing; a URL changed since the start says to restart the keeper', async () => {
+  const w = world();
+  try {
+    const clone = path.join(w.dir, 'clone');
+    execFileSync('git', ['clone', '-q', w.repo, clone]);
+    const ran = path.join(w.dir, 'INJECTED');
+    execFileSync('git', ['-C', clone, 'config', 'remote.origin.url', `--upload-pack=touch ${ran}`]);
+    const logs: string[] = [];
+    const releases = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper3', 'releases'), source: path.join(w.dir, 'source'), log: (l) => logs.push(l) });
+    await releases.pinRemotes();
+    assert.equal(await releases.tip('origin/main'), null);
+    assert.equal(fs.existsSync(ran), false, 'git took the URL as a URL, not as --upload-pack');
+
+    execFileSync('git', ['-C', clone, 'config', 'remote.origin.url', w.repo]);
+    await assert.rejects(releases.resolve('origin/main'), /origin's URL changed since the keeper started: restart the keeper/);
+    const fresh = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper4', 'releases'), source: path.join(w.dir, 'source'), log: () => undefined });
+    assert.match(await fresh.resolve('origin/main'), /^[0-9a-f]{40}$/, 'a keeper started now reads it');
+    execFileSync('git', ['-C', clone, 'config', 'remote.origin.url', 'https://user:secret-token@localhost:1/x.git']);
+    const tokened = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper5', 'releases'), source: path.join(w.dir, 'source'), log: (l) => logs.push(l) });
+    await tokened.pinRemotes();
+    execFileSync('git', ['-C', clone, 'config', 'remote.origin.url', w.repo]);
+    assert.equal(await tokened.tip('origin/main'), null);
+    assert.ok(logs.some((l) => l.includes('https://***@localhost:1/x.git')), 'the log names the URL without its token');
+    assert.ok(!logs.some((l) => l.includes('secret-token')));
+  } finally { w.done(); }
+});
+

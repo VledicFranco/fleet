@@ -160,8 +160,6 @@ export class Daemon implements RpcTarget {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
       this.safely('persist', () => this.flushPersist());
-      // What the hub has not heard yet (a session that just ran out of usage, say) goes before the link closes.
-      this.safely('send session updates', () => this.flushSessionUpdates());
       this.link?.close();
       await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
       for (const t of this.sendTimers.values()) clearTimeout(t);

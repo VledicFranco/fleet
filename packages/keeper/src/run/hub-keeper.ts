@@ -39,6 +39,8 @@ export class HubKeeper {
   /** A new hub in its watch, and the hub it replaces: their exits are the canary's to handle, not crashes to restart. */
   private watching: Child | null = null;
   private replacing: Child | null = null;
+  /** A new hub that failed its canary, serving only until the old release is back: never restarted if it dies. */
+  private fallback: Child | null = null;
   private readonly children = new Set<Child>();
   private releasing = false;
   private stopping = false;
@@ -134,6 +136,11 @@ export class HubKeeper {
   }
 
   private onExit(child: Child, why: string): void {
+    if (child === this.fallback) {
+      this.cfg.log(`${child.name} exited (${why}) while it stood in for the release being started again`);
+      if (this.active === child) this.active = null;
+      return;
+    }
     if (this.stopping || child !== this.active || child === this.watching || child === this.replacing) return;
     this.cfg.log(`${child.name} exited (${why}); restarting it`);
     this.active = null;
@@ -238,8 +245,9 @@ export class HubKeeper {
         } else {
           // The old hub is gone too: the new one, if still up, keeps the port until the old release is back.
           this.cfg.log(`${old.name} is gone as well; starting ${label(old.release)} again${next.alive ? ` while ${next.name} serves` : ''}`);
-          if (!next.alive) this.active = null;
-          await this.restart(old.release);
+          if (next.alive) this.fallback = next;
+          else this.active = null;
+          try { await this.restart(old.release); } finally { this.fallback = null; }
           if (next.alive) next.send({ t: 'standby' });
         }
         tell('rolled-back', { reason: verdict.reason, to: old.release });

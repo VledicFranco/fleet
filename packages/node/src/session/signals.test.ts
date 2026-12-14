@@ -75,3 +75,10 @@ test('a node does not restart under an account rotation, nor the instant a turn 
   assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 800 }), 'w (its turn just ended)', 'a queued prompt may follow');
   assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 4000 }), null);
 });
+
+test('a session on an account that trusted its folder already holds no update: the one trust answer was never needed', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s({ state: 'idle' }), true, Infinity, 0, { autoTrust: true, stateAgeMs: 3_600_000 }), null, 'handed back to an account it used before');
+  assert.equal(restartBlocker(s({ state: 'gate' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)');
+});
+

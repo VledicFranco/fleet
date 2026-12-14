@@ -60,13 +60,22 @@ export class Releases {
     return this.pins;
   }
 
+  /** The remote's URL is no longer the one pinned when the keeper started (a remote it did not have counts as moved). */
+  private async urlMoved(remote: string): Promise<boolean> {
+    const pinned = (await this.pinRemotes()).get(remote);
+    const now = (await git(this.cfg.repo, ['remote', 'get-url', remote])).out.trim();
+    return !pinned || (now.startsWith('.') ? path.resolve(this.cfg.repo, now) : now) !== pinned;
+  }
+
   /** The commit `ref` names. Unless it is a full sha already here, the repository's remote is fetched first (best effort). */
   async resolve(ref: string): Promise<string> {
     if (!validRef(ref)) throw new Error(`not a branch, tag or commit: ${JSON.stringify(ref)}`);
     // A remote branch (the release button's origin/main) is what the remote says now, for the owner too: the local
     // ref is anyone's to move.
-    if ((await this.remoteOf(ref)) !== null) {
+    const remote = await this.remoteOf(ref);
+    if (remote !== null) {
       const tip = await this.tip(ref);
+      if (!tip && (await this.urlMoved(remote))) throw new Error(`${remote}'s URL changed since the keeper started: restart the keeper to read ${ref} there, or release a commit by its sha`);
       if (!tip) throw new Error(`could not read ${ref} from its remote (offline?); release a commit by its sha instead`);
       return tip;
     }
@@ -94,15 +103,14 @@ export class Releases {
       return r.code === 0 ? r.out.trim() : null;
     }
     const url = (await this.pinRemotes()).get(remote);
-    const now = (await git(this.cfg.repo, ['remote', 'get-url', remote])).out.trim();
-    if (!url || (now.startsWith('.') ? path.resolve(this.cfg.repo, now) : now) !== url) {
-      this.cfg.log(`${remote}'s URL is not the one it had when the keeper started (${url ?? 'none'}): its branches are not read`);
+    if (!url || (await this.urlMoved(remote))) {
+      this.cfg.log(`${remote}'s URL is not the one it had when the keeper started (${url ? redact(url) : 'none'}): its branches are not read`);
       return null;
     }
     // ls-remote matches the end of a ref name (refs/heads/x/refs/heads/main matches refs/heads/main): keep the exact one.
-    // It runs outside the repository (no repository config), against the pinned URL.
+    // It runs outside the repository (no repository config), against the pinned URL, after `--`: a URL is never an option.
     const want = `refs/heads/${branch.slice(slash + 1)}`;
-    const r = await capture('git', ['ls-remote', '--exit-code', url, want], { cwd: this.cfg.dir, timeoutMs: FETCH_MS, git: true, outside: true });
+    const r = await capture('git', ['ls-remote', '--exit-code', '--', url, want], { cwd: this.cfg.dir, timeoutMs: FETCH_MS, git: true, outside: true });
     const line = r.code === 0 ? r.out.split('\n').map((l) => l.split('\t')).find(([, name]) => name?.trim() === want) : undefined;
     const sha = line?.[0]?.trim() ?? '';
     if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }
@@ -228,3 +236,7 @@ async function extract(repo: string, sha: string, dest: string, tarball: string)
   const t = await capture('tar', ['-x', '-f', tarball, '-C', dest], { timeoutMs: 5 * 60_000 });
   if (t.code !== 0) throw new Error(`tar failed (${t.code}): ${t.err.trim()}`);
 }
+
+/** A URL fit for the log: a password or token in it is not written there. */
+function redact(url: string): string { return url.replace(/\/\/[^/@]*@/, '//***@'); }
+

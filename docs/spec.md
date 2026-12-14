@@ -192,13 +192,14 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   `FLEET_RELEASE_BRANCH` (403 otherwise; never an older commit, which could undo a fix). A remote branch's tip
   (`origin/main`) is read from the remote itself, by its exact name, so moving the local ref does not help; an
   unreachable remote means no. It is read at the URL the remote had when the keeper started, from outside the
-  repository: a remote whose URL has changed since (`insteadOf` included) means no, until it is back. A local branch is accepted only in a repository with no remote (any commit made there
+  repository (the owner's global git config still applies): a remote whose URL has changed since (`insteadOf`
+  included) means no, for the owner's «Release» too, until the URL is back or the keeper restarts. A local branch is accepted only in a repository with no remote (any commit made there
   moves it). A ref that is not a branch, tag or commit name is refused with 400 before the keeper is
   asked. Every request and every change of the switch is audited (`audit.release`, `audit.release.supervisor`). A ref
   the hub already runs answers `current: true`, and the hub goes straight to the rollout. While the nodes are still
   moving, the owner may release again (nodes not yet moved go to the newer release); the supervisor gets 409. The
   supervisor also gets 409 while the owner is typing (in the hub's `FLEET_HUMAN_ACTIVE_MS` window): a new hub closes
-  every terminal for a moment.
+  every terminal for a moment. The owner's chat with the supervisor does not count (that is how they ask her).
 - **Building:** git, tar, `npm ci` (with install scripts) and the web build run with an allowlisted environment (no
   credential variable; git ignores replace refs and grafts; only git gets the ssh agent), each in its own process
   group, ended on a timeout, once the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a
@@ -223,7 +224,9 @@ complete. Cleanup keeps every release a state file names, and the three newest.
      own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
      on standby (each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
-     is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it.
+     is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
+     once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no
+     rotation.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
@@ -235,8 +238,8 @@ complete. Cleanup keeps every release a state file names, and the three newest.
   it, `current: true`) to move the nodes left.
 - **A node's canary** (`node.update {release, humanActiveMs}`): the node has its keeper build the release, then waits
   up to an hour until no session is mid-turn, waiting for permission, starting, logging in, checking usage or typed
-  in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`). Nor switching accounts: in a handoff, on
-  its new account until Fleet has answered its folder-trust question, or out of usage in the last minute with
+  in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`). Nor switching accounts: in a handoff, at
+  its new account's folder-trust question (which Fleet answers), or out of usage in the last minute with
   `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
   queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
   release it waits for (the older one ends `node.update.failed`, stage `superseded`). Then it asks its keeper to
@@ -313,8 +316,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).
 
 **Node process** (`packages/node/src/main.ts`)
-- SIGINT, SIGTERM, SIGHUP (terminal closed): send the hub the session updates it has not had yet, stop every
-  session as above, keep them "running" in `state.json` so the next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
+- SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the
+  next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
   every session's process group at once and exits.
 - An uncaught exception takes the same graceful path and exits 1. An unhandled promise rejection is logged and the
   node keeps running.
