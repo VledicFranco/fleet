@@ -9,8 +9,8 @@ import { herSession } from './her.ts';
 
 export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; refresh: () => void; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
   const fleet = useFleet();
-  const s = herSession(fleet.sessions, fleet.nodes);
   const [status, setStatus] = useState<LysicaStatus | null>(null);
+  const s = herSession(fleet.sessions, fleet.nodes, status?.retired);
   const lastLysicaEvent = fleet.events.filter((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.')).at(-1)?.id ?? 0;
   const refresh = useCallback(() => { void lysicaApi.status().then(setStatus, () => undefined); }, []);
   useEffect(refresh, [refresh, s?.id, s?.state === 'exited', lastLysicaEvent]);

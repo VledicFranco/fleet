@@ -228,8 +228,8 @@ test('a retired duplicate is listed as retired (not deleted): when the one kept 
 test('the owner starts her afresh: her session is retired (stopped, kept on disk) and a new Lysica starts', async () => {
   const t = stub();
   t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  // While she runs: one call stops her and starts the new one, so the owner's request answers with the new session.
   await t.keeper.startFresh();
-  await t.keeper.settle();
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.spawn']);
   assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), ['old']);
 });

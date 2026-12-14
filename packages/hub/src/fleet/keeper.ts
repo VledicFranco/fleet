@@ -5,7 +5,7 @@
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, addToList, campKey, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, startsTooFast, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, addToList, campKey, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -108,8 +108,12 @@ export class LysicaKeeper {
     return this.wakeNow();
   }
 
+  /** List these as retired; ids of sessions the hub no longer has are dropped, so the list stays as long as the list of
+   *  her sessions. */
   private retire(ids: string[]): void {
-    if (ids.length) this.hub.db.setSetting(LYSICA_RETIRED, addToList(this.hub.db.setting(LYSICA_RETIRED), ...ids));
+    if (!ids.length) return;
+    const kept = [...readList(this.hub.db.setting(LYSICA_RETIRED))].filter((id) => this.hub.sessions.has(id));
+    this.hub.db.setSetting(LYSICA_RETIRED, addToList(JSON.stringify(kept), ...ids));
   }
 
   /** Finish the step under way (a start can take a minute), then take one more now; the status after it. */
@@ -141,11 +145,19 @@ export class LysicaKeeper {
     try {
       const hub = this.hub;
       const now = Date.now();
+      // Retired sessions still running are stopped first; the plan never counts them, so a fresh start happens in this
+      // same step (the owner's "start her afresh" answers with the new session).
+      const retired = readList(hub.db.setting(LYSICA_RETIRED));
+      for (const s of retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired)) {
+        this.acting = 'stop';
+        await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+        hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
+      }
       this.acting = 'wake';
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, retired: readList(hub.db.setting(LYSICA_RETIRED)), trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, retired, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id))),
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
@@ -183,8 +195,7 @@ export class LysicaKeeper {
         if (plan.why === 'duplicate') this.retire(plan.retire.map((s) => s.id));
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
-          hub.audit('system', 'lysica.retire', refs(s), plan.why === 'duplicate' ? { reason: 'another Lysica is running', keep: plan.keep?.id ?? null }
-            : plan.why === 'asleep' ? { reason: 'the owner put her to sleep' } : { reason: 'retired' });
+          hub.audit('system', 'lysica.retire', refs(s), plan.why === 'duplicate' ? { reason: 'another Lysica is running', keep: plan.keep?.id ?? null } : { reason: 'the owner put her to sleep' });
         }
         if (plan.why === 'asleep') { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
         return;

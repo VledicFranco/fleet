@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addToList, campKey, keepBackoffMs, planKeep, readList, startsTooFast, type KeepInput } from './index.ts';
+import { addToList, campKey, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -34,11 +34,19 @@ test('one Lysica running: nothing to do; two: the one the owner types into stays
   assert.ok(typing.do === 'retire' && typing.keep?.id === 'a', 'the one the owner is typing into always stays');
 });
 
-test('a retired session is never revived; one still running is stopped', () => {
+test('a retired session is never revived nor counted; one still running is listed for stopping first', () => {
   const old = lys('old', 'n1', { state: 'exited' });
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [old], retired: new Set(['old']) })).do, 'spawn');
   const lingering = lys('old', 'n1');
-  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [lingering], retired: new Set(['old']) })), { do: 'retire', keep: null, retire: [lingering], why: 'retired' });
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [lingering], retired: new Set(['old']) })).do, 'spawn', 'the fresh start does not wait on it');
+  assert.deepEqual(retiredRunning([lingering, lys('cur', 'n1')], [node('n1')], new Set(['old'])), [lingering]);
+  assert.deepEqual(retiredRunning([lys('old', 'n2')], [node('n2', false)], new Set(['old'])), [], 'not on an offline computer');
+});
+
+test('her account is out and her computer has no other with headroom: she waits there, not a new conversation elsewhere', () => {
+  const mine = lys('a', 'n1', { state: 'exited' });
+  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [mine], accounts: [acc('n1-a', 'n1', { status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' }), acc('n2-a', 'n2')] }));
+  assert.ok(plan.do === 'wait' && /n1/.test(plan.reason) && /start her afresh/.test(plan.reason));
 });
 
 test('put to sleep by the owner: a running Lysica is retired, and none is started', () => {

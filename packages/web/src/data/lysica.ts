@@ -8,7 +8,9 @@ import { ApiError, get, post } from './api.ts';
 export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting' | 'asleep'; reason: string | null; lastError: string | null; nextTryAt: string | null }
 export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus;
   /** The owner put her to sleep and has not woken her. */
-  asleep: boolean }
+  asleep: boolean;
+  /** Her sessions no longer used (never revived): not her, even while one is still being stopped. */
+  retired: string[] }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
 /** Her art (built by scripts/lysica/build.py into packages/web/assets/lysica/manifest.json). */

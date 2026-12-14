@@ -32,6 +32,7 @@ test('findLysica: the newest live supervisor named Lysica on an online computer,
   assert.equal(findLysica([s('a', {}), s('b', { createdAt: '2026-12-02T00:00:00Z', state: 'busy' }), s('c', { createdAt: '2026-12-03T00:00:00Z', state: 'exited' })])?.id, 'b');
   const offline = s('d', { createdAt: '2026-12-04T00:00:00Z', nodeId: 'gone' });
   assert.equal(findLysica([s('a', {}), offline], (n) => n !== 'gone')?.id, 'a', 'a Lysica on an offline computer cannot answer');
+  assert.equal(findLysica([s('a', {}), s('b', { createdAt: '2026-12-02T00:00:00Z' })], () => true, new Set(['b']))?.id, 'a', 'a retired one is not her');
 });
 
 test('MediaStore keeps pictures by id, refuses other types, and never reads a path', () => {

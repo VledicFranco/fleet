@@ -199,8 +199,9 @@ function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper:
     setError(null);
     try { await (fresh ? lysicaApi.startFresh() : lysicaApi.wake()); burst(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-  // She keeps failing to start: the owner may give up this conversation (the keeper never does it on its own).
-  const failing = !!keeper?.lastError && !asleep;
+  // She keeps failing, or waits for headroom on her computer: the owner may give up this conversation (the keeper never
+  // does it on its own).
+  const failing = (stuck || !!keeper?.lastError) && !asleep;
   const afresh = () => ui.open({
     kind: 'confirm', title: 'Start Lysica afresh?', confirmLabel: 'Start afresh',
     body: 'She starts a new conversation. The current one is not deleted: it stays on its computer, retired.',

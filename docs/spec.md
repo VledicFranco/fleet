@@ -98,7 +98,7 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep}
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id]}
 POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -143,7 +143,11 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
   never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
   `session.exited` says `requested: false`) count as a failure; failures are forgotten once she has stayed up a minute.
-  Only a node without `session.revive` makes it start her afresh (that session is retired). When she keeps failing,
+  Only a node without `session.revive` makes it start her afresh (that session is retired). When her session exited and
+  no account on her computer has headroom, she waits there (`lysica.waiting`); she starts on another computer only when
+  hers has been offline for 2 minutes (a new conversation; when that computer returns, the duplicate rule keeps the one
+  used last). Retired sessions are never her (`GET /api/lysica` lists them as `retired`), and are stopped first if they
+  run; the list drops ids the hub no longer has. A handoff of a retired one is refused (409). When she keeps failing,
   her page offers the owner **Start her afresh** (`POST /api/lysica {fresh: true}`): her sessions are retired, not
   deleted, and a new conversation starts. A handoff of her while asleep is refused (409). Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
   `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,

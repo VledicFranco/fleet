@@ -1,5 +1,5 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
-// named Lysica that has not exited, on a computer that is online), what she is doing in words (her status line, on her
+// named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (her status line, on her
 // page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
 // and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-006). Pure.
 import type { NodeInfo, SessionInfo } from '@fleet/protocol';
@@ -8,9 +8,9 @@ import { isNight } from './mood.ts';
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === 'Lysica';
 
-export function herSession(sessions: SessionInfo[], nodes: NodeInfo[]): SessionInfo | null {
+export function herSession(sessions: SessionInfo[], nodes: NodeInfo[], retired: readonly string[] = []): SessionInfo | null {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
-  return sessions.filter((s) => isLysica(s) && s.state !== 'exited' && online.has(s.nodeId))
+  return sessions.filter((s) => isLysica(s) && s.state !== 'exited' && online.has(s.nodeId) && !retired.includes(s.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 

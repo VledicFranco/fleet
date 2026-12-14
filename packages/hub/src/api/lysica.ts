@@ -5,8 +5,8 @@
 import type { Gemini, Media } from '@fleet/gemini';
 import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
 import { HttpError } from '../errors.ts';
-import { LYSICA_ASLEEP, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
-import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
+import { LYSICA_ASLEEP, LYSICA_RETIRED, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
+import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
 import { DRIVE_ALL, refs, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
@@ -56,7 +56,8 @@ function sendBytes(c: Ctx, mime: string, data: Buffer, cacheable: boolean): null
 }
 
 export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
-  const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true);
+  const retired = () => readList(hub.db.setting(LYSICA_RETIRED));
+  const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true, retired());
   const media = () => need(deps.media, "Lysica's media");
   /** Keeps a picture: bytes that are not one are the caller's fault (415) when uploaded, Gemini's (502) when painted. */
   const keep = (m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor: string }): MediaInfo => {
@@ -86,6 +87,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     name: LYSICA_NAME, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
     gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
     asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
+    retired: [...retired()],
   }));
 
   // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and

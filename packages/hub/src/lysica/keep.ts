@@ -11,8 +11,8 @@ import { LYSICA_NAME } from './persona.ts';
 
 export type KeepPlan =
   | { do: 'nothing'; session: SessionInfo }
-  /** Stop these: duplicates of `keep`, or (keep null) all of her while asleep, or sessions retired that still run. */
-  | { do: 'retire'; keep: SessionInfo | null; retire: SessionInfo[]; why: 'duplicate' | 'asleep' | 'retired' }
+  /** Stop these: duplicates of `keep`, or (keep null) all of her while asleep. */
+  | { do: 'retire'; keep: SessionInfo | null; retire: SessionInfo[]; why: 'duplicate' | 'asleep' }
   | { do: 'rest' }
   | { do: 'trust'; session: SessionInfo }
   | { do: 'wait'; reason: string }
@@ -54,8 +54,6 @@ export function planKeep(i: KeepInput): KeepPlan {
   const nodes = new Map(i.nodes.map((n) => [n.id, n]));
   const online = (id: string) => nodes.get(id)?.online === true;
   const all = i.sessions.filter(isLysica);
-  const lingering = all.filter((s) => i.retired.has(s.id) && s.state !== 'exited' && online(s.nodeId));
-  if (lingering.length) return { do: 'retire', keep: null, retire: lingering, why: 'retired' };
   const hers = all.filter((s) => !i.retired.has(s.id)).sort(newestFirst);
   const running = hers.filter((s) => s.state !== 'exited');
 
@@ -92,6 +90,9 @@ export function planKeep(i: KeepInput): KeepPlan {
     if (ownOk) return { do: 'revive', session: exited };
     const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now);
     if (other) return { do: 'move', session: exited, accountId: other.id };
+    // Her conversation lives on this computer: she waits for headroom here rather than start a new one elsewhere. Only
+    // the owner gives it up ("start her afresh"); only a computer that went offline makes her start elsewhere.
+    return { do: 'wait', reason: `no account on ${nodes.get(exited.nodeId)?.name ?? 'her computer'} has headroom for her; she resumes when one does, or start her afresh` };
   }
 
   if (!onlineNodes.length) return { do: 'wait', reason: 'no computer is online' };
@@ -103,6 +104,13 @@ export function planKeep(i: KeepInput): KeepPlan {
     if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0] };
   }
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
+}
+
+/** Retired sessions of hers still running on an online computer (a retired duplicate, one started afresh from): the
+ *  keeper stops them before it plans, so the plan never waits on them. */
+export function retiredRunning(sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], retired: ReadonlySet<string>): SessionInfo[] {
+  const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
+  return sessions.filter((s) => isLysica(s) && retired.has(s.id) && s.state !== 'exited' && online.has(s.nodeId));
 }
 
 /** A setting holding a JSON list of strings (the trusted camps, the retired sessions) as a set, and with more. */

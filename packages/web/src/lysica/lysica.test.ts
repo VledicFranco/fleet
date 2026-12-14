@@ -31,6 +31,7 @@ test('which session is Lysica: the newest live one on an online computer', () =>
   const away = sess('b', 'down', '2026-12-02');
   assert.equal(herSession([old, away], nodes)?.id, 'a', 'the newer one is on an offline computer');
   assert.equal(herSession([away], nodes), null);
+  assert.equal(herSession([old], nodes, [old.id]), null, 'a retired one is not her');
   assert.equal(herSession([sess('w', 'up', '2026-12-03', { role: 'worker' }), sess('x', 'up', '2026-12-04', { state: 'exited' })], nodes), null);
 });
 
