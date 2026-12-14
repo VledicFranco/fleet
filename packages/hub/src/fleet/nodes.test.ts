@@ -91,7 +91,9 @@ test('ids stay unique across a hub restart: an answer to the old hub\'s call set
   void oldHub.rpc('n1', 'session.kill', { sessionId: 'old' }, 60_000).catch(() => {});
   const oldId = a.sent.find((m) => typeof m.id === 'number')!.id;
   a.emit('close');
-  await new Promise((r) => setTimeout(r, 2)); // the restarted hub starts later
+  // The restarted hub starts at a later millisecond (wait until the clock has really moved on).
+  const started = Date.now();
+  while (Date.now() <= started) await new Promise((r) => setTimeout(r, 1));
   const newHub = new NodeLinks(ev, 60_000, (n) => n);
   const b = new FakeWs();
   newHub.accept(b as unknown as WebSocket);
