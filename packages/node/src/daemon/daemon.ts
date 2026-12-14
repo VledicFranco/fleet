@@ -69,7 +69,10 @@ export class Daemon implements RpcTarget {
   private readonly updater: Updater;
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
-  /** On trial (cfg.onTrial): the saved record of each resumed session, written back for one that dies before the commit. */
+  /**
+   * On trial (cfg.onTrial): the saved record of each resumed session (renewed by a handoff), written back for one whose
+   * process dies before the commit.
+   */
   private readonly held = new Map<string, PersistedSession>();
   private saidUp = false;
 
@@ -412,6 +415,8 @@ export class Daemon implements RpcTarget {
       throw new Error(`handoff failed: ${error}`);
     }
     this.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
+    // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
+    if (this.held.has(s.id)) this.held.set(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) });
     return s.info;
   }
 
@@ -466,7 +471,8 @@ export class Daemon implements RpcTarget {
       .filter((s) => RESUMABLE_ROLES.has(s.info.role))
       .map((s) => {
         const held = this.held.get(s.id);
-        if (held && !s.pty && !s.killRequested && s.info.exitCode !== 0) return held; // died on trial: the rollback resumes it
+        // Its own process died on trial (not stopped by this shutdown, which leaves it as it is): the rollback resumes it.
+        if (held && s.info.state === 'exited' && !s.killRequested && s.info.exitCode !== 0) return held;
         return { info: s.info, extras: this.extras.get(s.id) };
       });
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });

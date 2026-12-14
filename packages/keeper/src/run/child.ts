@@ -29,7 +29,7 @@ export class Child {
     const bin = path.join(root, 'packages', role, 'bin', `fleet-${role}.mjs`);
     this.proc = spawn(process.execPath, [bin], {
       cwd: process.cwd(),
-      env: childEnv(env, release),
+      env: childEnv(env, release, root),
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       detached: process.platform !== 'win32',
     });

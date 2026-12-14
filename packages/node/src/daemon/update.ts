@@ -50,13 +50,14 @@ export class Updater {
   request(release: string, drainMs = DRAIN_MS, humanActiveMs = HUMAN_ACTIVE_MS): { started: boolean; reason?: string } {
     if (!this.host.keeper) throw new Error('this node does not run under fleet-keeper, so it cannot update itself');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    if (this.target === release) return { started: true };
+    // Asking the keeper, or told yes: the release can no longer change, not even back to the one it runs.
+    if (this.switched) throw new Error(`already restarting into ${this.target?.slice(0, 12)}`);
     if (release === this.host.release) {
       // The owner went back to what this node runs: an update still waiting to go elsewhere is dropped.
       this.drop(`the hub asks for ${release.slice(0, 12)}, which this node runs`);
       return { started: false, reason: 'already on this release' };
     }
-    if (this.target === release) return { started: true };
-    if (this.switched) throw new Error(`already restarting into ${this.target?.slice(0, 12)}`);
     // A target still waiting is replaced: its run sees it and steps aside (node.update.failed, stage superseded).
     this.target = release;
     void this.run(this.host.keeper, release, drainMs, humanActiveMs, ++this.runId);

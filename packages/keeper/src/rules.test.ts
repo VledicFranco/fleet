@@ -69,3 +69,9 @@ test('the hub or node a keeper runs keeps its settings, never Claude\'s credenti
   assert.deepEqual(env, { FLEET_NODE_TOKEN: 't', GEMINI_API_KEY: 'g', PATH: '/bin', FLEET_KEEPER: '1', FLEET_RELEASE: 'a'.repeat(40) });
   assert.equal(childEnv({}, null).FLEET_RELEASE, '', 'the checkout');
 });
+
+test('the hub or node a keeper runs compiles with its own release\'s tsconfig, not the checkout\'s', () => {
+  assert.equal(childEnv({ TSX_TSCONFIG_PATH: '/checkout/tsconfig.json' }, 'a'.repeat(40), '/data/releases/aaa').TSX_TSCONFIG_PATH, '/data/releases/aaa/tsconfig.json');
+  assert.equal(childEnv({}, null, '/checkout').TSX_TSCONFIG_PATH, '/checkout/tsconfig.json', 'the checkout, run from itself');
+});
+

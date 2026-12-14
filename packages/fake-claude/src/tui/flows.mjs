@@ -84,10 +84,12 @@ async function runTurn(text) {
   appendTranscript('user', text);
   const create = /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
+  const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   const r = await busyWait(slp ? Number(slp[1]) : DELAY);
   let answer;
   if (r === 'interrupted') answer = '[interrupted]';
   else if (create) answer = await doCreate(create[1]);
+  else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else answer = `Echo: ${text}`;
   S.busy = false;
   S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));

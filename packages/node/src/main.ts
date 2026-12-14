@@ -15,6 +15,8 @@ const onTrial = underKeeper && env.FLEET_KEEPER_CANARY === '1';
 delete env.FLEET_KEEPER;
 delete env.FLEET_RELEASE;
 delete env.FLEET_KEEPER_CANARY;
+// Fleet's own tsconfig, which tsx read at the start (childEnv): a session's tsx must find its project's.
+if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
 const cfg = {

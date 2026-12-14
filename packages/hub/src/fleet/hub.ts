@@ -152,24 +152,20 @@ export class Hub {
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
-    this.rotateMissed();
   }
 
-  /** Rotations that reached this hub on standby: once each session's node is back, one still limited is rotated. */
-  private rotateMissed(): void {
-    const until = Date.now() + RECONNECT_GRACE_MS;
-    const look = () => {
-      if (this.standingBy) return; // replaced again: the ones left are still missed
-      for (const id of [...this.missedRotations]) {
-        const s = this.sessions.get(id);
-        const back = s !== undefined && this.nodes.get(s.nodeId)?.online === true;
-        if (!back && Date.now() < until) continue;
-        this.missedRotations.delete(id);
-        if (back && s.state === 'limited' && s.autoRotate) void this.autoRotate(id);
-      }
-      if (this.missedRotations.size) setTimeout(look, 100);
-    };
-    look();
+  /**
+   * Rotations that reached this hub on standby, looked at once their node's inventory (not its hello) says how each
+   * session is now: one still limited is rotated; one the other hub rotated meanwhile is not rotated again.
+   */
+  private rotateMissed(nodeId: string): void {
+    if (this.standingBy) return; // replaced again: they stay missed
+    for (const id of [...this.missedRotations]) {
+      const s = this.sessions.get(id);
+      if (s && s.nodeId !== nodeId) continue;
+      this.missedRotations.delete(id);
+      if (s?.state === 'limited' && s.autoRotate) void this.autoRotate(id);
+    }
   }
 
   /** Sends the resume prompts of rotations a hub before this one started (a release, a crash restart). */
@@ -215,6 +211,7 @@ export class Hub {
         for (const a of m.accounts) this.setAccount(a);
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
+        this.rotateMissed(nodeId);
         break;
       }
       case 'account': this.setAccount(m.account); break;

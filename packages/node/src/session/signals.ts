@@ -98,6 +98,14 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
   return { patch, limited };
 }
 
+/**
+ * A session's exit code as Fleet records it. A process killed by a signal (a crash, the OOM killer) is 128 + the
+ * signal, as a shell says it: node-pty reports it as exit code 0, which would read as stopped cleanly.
+ */
+export function exitCodeOf(e: { exitCode: number; signal?: number }): number {
+  return e.signal ? 128 + e.signal : e.exitCode;
+}
+
 /** What a node update knows about a session beyond its info (restartBlocker). */
 export interface RestartFacts {
   /** Since its state last changed. */

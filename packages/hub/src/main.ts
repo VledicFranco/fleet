@@ -19,6 +19,7 @@ const release = underKeeper && env.FLEET_RELEASE ? env.FLEET_RELEASE : null;
 // Not inherited by anything this hub starts: those are not run by the keeper.
 delete env.FLEET_KEEPER;
 delete env.FLEET_RELEASE;
+if (underKeeper) delete env.TSX_TSCONFIG_PATH; // Fleet's own tsconfig, read by tsx at the start (childEnv)
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
 const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
 const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));

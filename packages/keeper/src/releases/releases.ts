@@ -114,7 +114,8 @@ export class Releases {
     const line = r.code === 0 ? r.out.split('\n').map((l) => l.split('\t')).find(([, name]) => name?.trim() === want) : undefined;
     const sha = line?.[0]?.trim() ?? '';
     if (!RELEASE_ID.test(sha)) { this.cfg.log(`could not read ${branch} from ${remote}: ${r.err.trim().split('\n')[0] ?? `exit ${r.code}`}`); return null; }
-    if (!(await this.has(sha))) await this.fetch();
+    // The branch's own remote, which need not be the default one (upstream/main): the commit is checked by its sha.
+    if (!(await this.has(sha))) await this.fetch(remote);
     return (await this.has(sha)) ? sha : null;
   }
 
@@ -167,7 +168,10 @@ export class Releases {
     }
     for (const name of releasesToDelete(dirs, inUse)) {
       this.cfg.log(`deleting release ${label(name)} (unused)`);
-      await fs.promises.rm(path.join(this.cfg.dir, name), { recursive: true, force: true });
+      // Moved aside first: a delete cut short leaves a .tmp- folder (cleaned up later), never half a release.
+      const gone = path.join(this.cfg.dir, `.tmp-gone-${name.slice(0, 12)}-${process.pid}-${Date.now()}`);
+      try { fs.renameSync(path.join(this.cfg.dir, name), gone); } catch { continue; }
+      await fs.promises.rm(gone, { recursive: true, force: true });
     }
   }
 
@@ -175,9 +179,9 @@ export class Releases {
     return (await git(this.cfg.repo, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
   }
 
-  /** Fetches the repository's default remote. Offline, or no remote: the refs already here are used. */
-  private async fetch(): Promise<void> {
-    const r = await git(this.cfg.repo, ['fetch', '--quiet'], FETCH_MS);
+  /** Fetches `remote`, or the repository's default one. Offline, or no remote: the refs already here are used. */
+  private async fetch(remote?: string): Promise<void> {
+    const r = await git(this.cfg.repo, ['fetch', '--quiet', ...(remote ? ['--', remote] : [])], FETCH_MS);
     if (r.code !== 0) this.cfg.log(`git fetch failed (using what ${this.cfg.repo} has): ${r.err.trim().split('\n')[0] ?? ''}`);
   }
 
@@ -198,6 +202,8 @@ export class Releases {
       const marker: Marker = { release, lock, builtAt: new Date().toISOString() };
       fs.writeFileSync(path.join(tmp, MARKER), JSON.stringify(marker, null, 1));
       const done = this.root(release);
+      // A folder there without its marker is half of one (a cleanup cut short): it goes, and this build takes its place.
+      if (fs.existsSync(done) && !this.ready(release)) await fs.promises.rm(done, { recursive: true, force: true });
       try {
         fs.renameSync(tmp, done);
       } catch (e) {

@@ -231,3 +231,47 @@ test('a session handed back to an account that trusted its folder already holds 
   await expect.poll(async () => (await fleet.session('rotates')).lastMessage, { timeout: 20_000 }).toBe('Echo: after the update');
 });
 
+test('sessions handed to another account while a node release is on trial stay there when it is rolled back', async () => {
+  const acct = (await fleet.account('acct')).id;
+  const spare = (await fleet.account('spare')).id;
+  const ids = { rotates: (await fleet.session('rotates')).id, longTurn: (await fleet.session('long-turn')).id };
+  const other = async (name: string) => ((await fleet.session(name)).accountId === acct ? spare : acct);
+  const was = repo.sha('main');
+  // A node release whose health check never passes: on trial for the watch and 10 s more, then rolled back.
+  const sick = repo.commit('sick-node', 'packages/node/src/session/signals.ts',
+    (t) => t.replace("  if (!linked) return { ok: false, detail: 'not linked to the hub' };", "  return { ok: false, detail: 'sick on purpose' };\n  if (!linked) return { ok: false, detail: 'not linked to the hub' };"),
+    'a node release that never passes its canary');
+  const to = { rotates: await other('rotates'), longTurn: await other('long-turn') };
+  expect((await fleet.api('POST', '/api/release', { ref: sick })).status).toBe(202);
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === sick), 90_000, 'alpha on trial');
+  await expect.poll(async () => `${(await fleet.session('rotates')).state}|${(await fleet.session('long-turn')).state}`, { timeout: 20_000 }).toBe('idle|idle');
+  await Promise.all([
+    fleet.ok('POST', `/api/sessions/${ids.rotates}/handoff`, { accountId: to.rotates }),
+    fleet.ok('POST', `/api/sessions/${ids.longTurn}/handoff`, { accountId: to.longTurn }),
+  ]);
+  // One dies on its new account before the rollback (the trial keeps what it would resume); the other lives on. It
+  // dies once settled there: killed at the new account's trust question (seen), it would come back asking it again.
+  await expect.poll(async () => { const l = await fleet.session('long-turn'); return `${l.accountId === to.longTurn}|${l.state}`; }, { timeout: 10_000 }).toBe('true|idle');
+  process.kill((await fleet.session('long-turn')).pid!, 'SIGKILL');
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === sick ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('failed');
+  expect((await event('node.update.failed', sick))?.data).toMatchObject({ stage: 'canary', rolledBackTo: was });
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === was), 20_000, 'alpha back on its release');
+  // Before the fix both came back on the account they left (the record saved when the trial began).
+  await expect.poll(async () => { const r = await fleet.session('rotates'); const l = await fleet.session('long-turn'); return `${r.accountId === to.rotates}|${r.state}|${l.accountId === to.longTurn}|${l.state}`; }, { timeout: 30_000 })
+    .toBe('true|idle|true|idle');
+  await fleet.ok('POST', `/api/sessions/${ids.longTurn}/prompt`, { text: 'back after the rollback' });
+  await expect.poll(async () => (await fleet.session('long-turn')).lastMessage, { timeout: 20_000 }).toBe('Echo: back after the rollback');
+});
+
+test('a session started by a node release inherits none of the keeper\'s variables (tsx\'s tsconfig included)', async () => {
+  const s = await fleet.session('long-turn');
+  expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')?.release, 'a node run from a release').toBeTruthy();
+  const seen: string[] = [];
+  for (const name of ['TSX_TSCONFIG_PATH', 'FLEET_KEEPER', 'FLEET_RELEASE', 'FLEET_KEEPER_CANARY']) {
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `env ${name}` });
+    await expect.poll(async () => (await fleet.session('long-turn')).lastMessage, { timeout: 20_000 }).toMatch(new RegExp(`^env ${name}=`));
+    seen.push((await fleet.session('long-turn')).lastMessage ?? '');
+  }
+  expect(seen).toEqual(['TSX_TSCONFIG_PATH', 'FLEET_KEEPER', 'FLEET_RELEASE', 'FLEET_KEEPER_CANARY'].map((n) => `env ${n}=(unset)`));
+});
+

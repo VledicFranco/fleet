@@ -8,7 +8,7 @@ import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
-import { hookOutcome, screenOutcome } from './signals.ts';
+import { exitCodeOf, hookOutcome, screenOutcome } from './signals.ts';
 
 /** The trust dialog's cursor (❯) is on the accept option. */
 const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this folder/;
@@ -126,8 +126,9 @@ export class ManagedSession {
       if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
       this.knownTree = [];
       if (this.replacing) return;
-      this.set({ state: 'exited', exitCode: e.exitCode, pid: null, pendingPermission: null });
-      this.host.event(this, 'session.exited', { exitCode: e.exitCode, requested: this.stopping });
+      const exitCode = exitCodeOf(e);
+      this.set({ state: 'exited', exitCode, pid: null, pendingPermission: null });
+      this.host.event(this, 'session.exited', { exitCode, requested: this.stopping });
       this.host.exited(this);
     });
     this.host.event(this, 'session.started', { resume, pid: p.pid, accountId: this.info.accountId });

@@ -8,14 +8,14 @@ import { Updater, type KeeperPort, type SwitchAnswer, type UpdateHost } from './
 const R = 'e'.repeat(40);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[] } = {}) {
+function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
   const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, autoTrustOnce: false };
   const asked: string[] = [];
   const keeper: KeeperPort = {
     prepare: over.prepare ?? (async () => undefined),
-    switchTo: async (r) => { asked.push(r); return over.answers?.shift() ?? { ok: true }; },
+    switchTo: async (r) => { asked.push(r); if (over.answerAfterMs) await sleep(over.answerAfterMs); return over.answers?.shift() ?? { ok: true }; },
     exit: (r) => { switched.push(r); },
     up: () => undefined,
   };
@@ -176,5 +176,16 @@ test('dropped and asked again at once, the update runs once', async () => {
   assert.deepEqual(n.asked, [R], 'the keeper is asked once');
   assert.deepEqual(n.switched, [R]);
   assert.equal(n.kinds().includes('node.update.failed'), false, 'the run that stepped aside said nothing: the update to R went on');
+});
+
+test('asked for the release it runs while its keeper is deciding on the switch, the node says it is restarting', async () => {
+  const n = node({ answerAfterMs: 1500 });
+  n.session.info.state = 'idle';
+  n.u.request(R, 10_000);
+  await sleep(600);
+  assert.deepEqual(n.asked, [R], 'the keeper is being asked');
+  assert.throws(() => n.u.request('old', 10_000), /already restarting into eeeeeeeeeeee/, 'not "already on this release": the hub would count it done');
+  await sleep(1500);
+  assert.deepEqual(n.switched, [R]);
 });
 

@@ -2,6 +2,7 @@
 // it waits before restarting a process that died, when a release that keeps dying goes back and to what, whether a new
 // hub passed its canary, which release directories it may delete, and what environment a build and a release get.
 import os from 'node:os';
+import path from 'node:path';
 import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 
 /** Which refs reach git: the channel's own rule, so the hub refuses the same ones before asking (protocol keeper.ts). */
@@ -63,13 +64,15 @@ export function buildEnv(env: NodeJS.ProcessEnv, forGit = false): Record<string,
 
 /**
  * The environment of the hub or node a keeper runs: its own (they need their FLEET_* settings, and the hub its Gemini
- * key) without Claude's credentials, and the keeper channel's two variables.
+ * key) without Claude's credentials, and the keeper channel's two variables. Given the `root` it runs from, tsx reads
+ * that root's tsconfig.json: it would otherwise find the one above the working folder, the checkout's.
  */
-export function childEnv(env: NodeJS.ProcessEnv, release: string | null): Record<string, string> {
+export function childEnv(env: NodeJS.ProcessEnv, release: string | null, root?: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined && !CLAUDE_CREDENTIAL_ENV.includes(k)) out[k] = v;
   out.FLEET_KEEPER = '1';
   out.FLEET_RELEASE = release ?? '';
+  if (root) out.TSX_TSCONFIG_PATH = path.join(root, 'tsconfig.json');
   return out;
 }
 

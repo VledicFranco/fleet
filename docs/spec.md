@@ -46,7 +46,7 @@ README) or `localhost`.
   - `FLEET_KEEPER_REPO` (default the checkout the keeper runs from): the git repository releases are built from.
   - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
-  - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session that dies stays saved as it was, so a rollback resumes it).
+  - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout), `TSX_TSCONFIG_PATH` (the release's own `tsconfig.json`, which tsx would otherwise find above the keeper's working folder, the checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session whose process dies stays saved as it was, so a rollback resumes it).
 
 ### Node data dir
 
@@ -184,9 +184,11 @@ are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sh
 (`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
 `npm ci`), the built web UI and a `.fleet-release.json` marker. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or
-not, makes it the newest).
+not, makes it the newest); it moves a release aside before deleting it, and a build replaces half a release (a
+folder without its marker).
 - **Asking:** `POST /api/release {ref}` (the owner, the page's «Release» button, or the supervisor's `fleet_release`).
-  The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there. A remote
+  The repository is fetched first (best effort, never prompting) unless the ref is a full sha already there; a remote
+  branch's commit is fetched from that branch's own remote (`upstream/main` too). A remote
   branch (`origin/main`, what the button sends) is read from the remote itself, for the owner too; offline, release a
   commit by its sha. The owner may release any commit. The supervisor may release only while the owner's switch is on (`POST
   /api/release/supervisor`, «Lysica may release» on the page; off by default), and only the current tip of
@@ -207,7 +209,7 @@ not, makes it the newest).
   group, ended on a timeout, once the tool exits (its leftovers), or when the keeper stops. The hub and the nodes a
   keeper runs get the keeper's environment minus `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
   `CLAUDE_CODE_OAUTH_TOKEN` (they need their own settings, such as `FLEET_NODE_TOKEN` and `GEMINI_API_KEY`), plus
-  `FLEET_KEEPER=1` and `FLEET_RELEASE`. What the check cannot stop: anything running as the owner's user can write to
+  `FLEET_KEEPER=1`, `FLEET_RELEASE` and `TSX_TSCONFIG_PATH` (their release's own tsconfig). What the check cannot stop: anything running as the owner's user can write to
   `releases/`, to the checkout (whose dependencies a first release clones) and to the keeper's own code.
 - **The hub's canary:** the keeper owns the public port and passes each accepted connection, unread, to the active
   hub over the IPC channel. The hub also listens on a private `127.0.0.1` port, which the keeper probes.
@@ -247,15 +249,18 @@ not, makes it the newest).
   its new account's folder-trust question (which Fleet answers), or out of usage in the last minute with
   `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
   queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
-  release it waits for (the older one ends `node.update.failed`, stage `superseded`). So does a hub that runs another
+  release it waits for (the older one ends `node.update.failed`, stage `superseded`). Once it asks its keeper to
+  switch, the release can no longer change: a `node.update` then is refused (`already restarting into …`). So does a hub that runs another
   release: its `welcome` (a new hub, or a rollback, which asks again if it wants one), or a `node.update` for the
   release the node runs (the owner went back to it). Then it asks its keeper to
   switch (`switch` → `switched`): not yet while the keeper still watches the release this node runs (its own canary;
   the node waits on), no if the release is no longer built here (stage `switch`). On yes it stops as on SIGTERM,
   with its sessions saved as running (an exit more than 60 s after the yes is a crash, not the switch). The keeper starts the new release, which resumes them. The new release must
   reach the hub within 60 s, stay up for the watch, and have every resumed session running (or stopped cleanly: killed,
-  or exited 0 by itself); a health check that fails is asked again for 10 s (a hub handing over unlinks it a moment).
-  Until it is committed, a resumed session that dies stays saved as it was. Otherwise the keeper stops it and starts
+  or exited 0 by itself; one killed by a signal records 128 + the signal, a crash); a health check that fails is asked
+  again for 10 s (a hub handing over unlinks it a moment). Until it is committed, a resumed session whose process dies
+  stays saved as it was when the trial began, or after a handoff during it, so the rollback resumes it (on its new
+  account); one the trial's own stop ends is saved as it is. Otherwise the keeper stops it and starts
   the release before, which resumes the same sessions and is told why once it is up. After it says it is restarting, the hub waits 5 minutes for the outcome (before that,
   up to 75 minutes for the turns to end). A supervisor's MCP server is re-pointed at the release it resumes in.
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
@@ -263,9 +268,11 @@ not, makes it the newest).
   one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
   node that exits with code 2 (bad configuration, or another node already running on its data dir) is not restarted.
 - **Keeper channel** (Node IPC, `packages/protocol/src/keeper.ts`): the child sends `ready {port}` (hub), `up` (node,
-  after the hub's welcome), `health {id, ok, detail, nodes?}`, `release {id, ref, actor}`, `prepare {id, release}` and
-  `switch {release}`. The keeper sends `conn` (with the socket), `active`, `standby`, `health? {id}`,
-  `release.answer`, `release.event`, `prepared`, `committed {release, previous}` and `rolled-back {release, reason}`.
+  after the hub's welcome), `health {id, ok, detail, nodes?, restarting?}`, `release {id, ref, actor}`,
+  `prepare {id, release}` and `switch {id, release}`. The keeper sends `conn` (with the socket), `active`, `standby`,
+  `health? {id}`, `release.answer {id, ok, release?, current?, status?, error?}`, `release.event {kind, data}`,
+  `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous}` and
+  `rolled-back {release, reason}`.
   A child whose keeper goes away stops. A second signal to the keeper sends a second SIGTERM (a node then kills its
   sessions at once), then SIGKILLs the child's group 3 s later.
 - **Events:**
@@ -339,6 +346,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 
 ## fake-claude test switches
 
+- A prompt `env NAME` answers `env NAME=<value>` (or `(unset)`): what reached the session's environment.
 - `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).

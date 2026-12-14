@@ -200,3 +200,38 @@ test('a release prepared again (an older one, released once more) is not cleaned
   } finally { w.done(); }
 });
 
+test('a release branch on a remote that is not the default one is fetched from that remote', async () => {
+  const w = world();
+  try {
+    const clone = path.join(w.dir, 'clone');
+    execFileSync('git', ['clone', '-q', w.repo, clone]);
+    const up = path.join(w.dir, 'upstream');
+    execFileSync('git', ['clone', '-q', '--bare', w.repo, up]);
+    const work = path.join(w.dir, 'up-work');
+    execFileSync('git', ['clone', '-q', up, work]);
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=fleet-test', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+    g(clone, 'remote', 'add', 'upstream', up);
+    const releases = new Releases({ repo: clone, dir: path.join(w.dir, 'keeper6', 'releases'), source: path.join(w.dir, 'source'), log: () => undefined });
+    await releases.pinRemotes();
+    fs.writeFileSync(path.join(work, 'u.txt'), 'u\n');
+    g(work, 'add', '-A');
+    g(work, 'commit', '-q', '-m', 'only on upstream');
+    g(work, 'push', '-q', 'origin', 'HEAD:main');
+    const tip = g(work, 'rev-parse', 'HEAD');
+    assert.equal(await releases.resolve('upstream/main'), tip, 'fetched from upstream, not only origin');
+  } finally { w.done(); }
+});
+
+test('half a release (a cleanup cut short) does not stop that commit from being built again', async () => {
+  const w = world();
+  try {
+    const sha = await w.releases.resolve('main');
+    const half = path.join(w.dir, 'keeper', 'releases', sha);
+    fs.mkdirSync(path.join(half, 'node_modules', 'left'), { recursive: true }); // no marker: what a cut delete leaves
+    assert.equal(w.releases.ready(sha), false);
+    assert.equal(await w.releases.prepare(sha), half);
+    assert.equal(w.releases.ready(sha), true, 'built in its place');
+    assert.equal(fs.existsSync(path.join(half, 'node_modules', 'left')), false);
+  } finally { w.done(); }
+});
+

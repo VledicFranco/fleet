@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
-import { canaryHealth, hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
+import { canaryHealth, exitCodeOf, hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
 const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
@@ -81,5 +81,12 @@ test('a session on an account that trusted its folder already holds no update: t
   assert.equal(restartBlocker(s({ state: 'idle' }), true, Infinity, 0, { autoTrust: true, stateAgeMs: 3_600_000 }), null, 'handed back to an account it used before');
   assert.equal(restartBlocker(s({ state: 'gate', gate: 'trust' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)');
   assert.equal(restartBlocker(s({ state: 'gate', gate: 'other' }), true, Infinity, 0, { autoTrust: true }), null, 'another question: not Fleet\'s to answer');
+});
+
+test('a process killed by a signal did not exit cleanly: its code is 128 + the signal', () => {
+  assert.equal(exitCodeOf({ exitCode: 0, signal: 9 }), 137, 'SIGKILL, which node-pty reports as exit code 0');
+  assert.equal(exitCodeOf({ exitCode: 0, signal: 11 }), 139);
+  assert.equal(exitCodeOf({ exitCode: 0 }), 0, '/exit');
+  assert.equal(exitCodeOf({ exitCode: 1, signal: 0 }), 1);
 });
 

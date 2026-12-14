@@ -39,7 +39,7 @@ async function world(shared?: string, release: string | null = null) {
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; close(): void };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }> } = {}) => new Promise<StandIn>((resolve) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -50,8 +50,11 @@ async function world(shared?: string, release: string | null = null) {
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };
       if (m.t === 'welcome') {
-        ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
-        resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })), close: () => ws.close() });
+        const inventory = () => {
+          ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
+          resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })), close: () => ws.close() });
+        };
+        if (o.inventoryDelayMs) setTimeout(inventory, o.inventoryDelayMs); else inventory();
       } else if (m.t === 'rpc') {
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) return;
@@ -296,6 +299,25 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
     await assert.rejects(w.hub.releases.request('main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409 && /owner is typing/.test(e.message));
     ws.close();
     n1.close();
+  } finally { await w.done(); }
+});
+
+test('rolled back to, a hub reads a missed rotation from the node\'s inventory: one the other hub did is not done again', async () => {
+  const w = await world();
+  try {
+    const accounts = [{ id: 'a2', status: 'depleted' }, { id: 'a3', status: 'ready' }];
+    const n1 = await w.node('busy', { accounts });
+    n1.session('limited'); // runs out as the hub goes to standby: missed here, rotated by the new hub
+    w.hub.standby();
+    await sleep(300);
+    n1.close();
+    await sleep(200);
+    w.hub.activate(); // the new hub failed its watch after rotating it: rolled back here
+    // Its hello comes first; its inventory, saying the session is idle on its new account, 250 ms later.
+    const again = await w.node('idle', { accounts, inventoryDelayMs: 250 });
+    await sleep(1500);
+    assert.deepEqual(again.calls.map((c) => c.method).filter((m) => m === 'session.handoff' || m === 'session.submit'), [], 'not handed off a second time');
+    again.close();
   } finally { await w.done(); }
 });
 
