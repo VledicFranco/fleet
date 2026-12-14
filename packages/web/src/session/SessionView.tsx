@@ -1,11 +1,11 @@
 // One session's page: its live terminal, the composer and key bar, one-click answers (permission, trust), the
 // grant (what Lysica may do) and account controls, and the session's events.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, lysicaApi, post, wsManager, ui } from '../data/index.ts';
+import { del, errorText, post, wsManager, ui } from '../data/index.ts';
 import { baseName, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
-import { isLysica } from '../lysica/index.ts';
+import { isLysica, useLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
 
 const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
@@ -101,6 +101,15 @@ export function SessionView({ id }: { id: string }) {
   );
 }
 
+/** Her Stop: while the hub keeps her awake (ADR-006) it restarts her, conversation kept; otherwise a plain stop. */
+function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
+  const { status } = useLysica();
+  const kept = status !== null && status.keeper.enabled && status.keeper.state !== 'asleep';
+  return kept
+    ? <button className="btn btn-small" disabled={busy} onClick={stop} title="Fleet keeps Lysica awake: she starts again at once, with her conversation" data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
+    : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
+}
+
 async function run(fn: () => Promise<unknown>): Promise<void> {
   try { await fn(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
 }
@@ -116,10 +125,6 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const worker = s.role === 'worker';
-  // Her Stop restarts her only while the hub keeps her awake (ADR-006); with the keeper off it is a plain stop.
-  const [kept, setKept] = useState(false);
-  const lysica = isLysica(s);
-  useEffect(() => { if (lysica) void lysicaApi.status().then((st) => setKept(st.keeper.enabled && st.keeper.state !== 'asleep'), () => undefined); }, [lysica, s.state]);
   return (
     <div className="card session-header">
       <div className="row between wrap gap">
@@ -162,9 +167,8 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
                 onClick={() => void go(() => post(`${base}/handoff`, handoffTo ? { accountId: handoffTo } : {}))} data-testid="handoff-submit">Hand off</button>
             </span>
           )}
-          {s.state !== 'exited' && (lysica && kept
-            // Fleet keeps her awake (ADR-006): stopping her starts her again at once, her conversation kept.
-            ? <button className="btn btn-small" disabled={busy} onClick={() => void go(() => del(base))} title="Fleet keeps Lysica awake: she starts again at once, with her conversation" data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
+          {s.state !== 'exited' && (isLysica(s)
+            ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
             <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); navigate('/'); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>

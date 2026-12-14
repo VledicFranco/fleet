@@ -140,8 +140,10 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
   for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice (or a node without
-  `session.revive`) is abandoned for a new session; three starts inside a minute (she exits as soon as she starts) count
-  as a failure and give up that session; failures are forgotten only once she has stayed up a minute. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
+  `session.revive`) is abandoned for a new session; three starts inside a minute that Fleet did not stop (she exits as
+  soon as she starts) count as a failure; the same session is tried again after the back-off (her conversation is never
+  given up for a crash loop), and failures are forgotten only once she has stayed up a minute. A revive refused for now
+  (the session cap, a login) only backs off. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
   `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,
   audited `lysica.wake`). Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
@@ -189,7 +191,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
 - Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, a handoff, or `session.revive`: the hub
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
-  server and model it sends replace what the session was first started with).
+  server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
+  so a move brings them too).
 - Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
 
 **The generated settings file**

@@ -169,7 +169,9 @@ export class LysicaKeeper {
       case 'revive': {
         const s = plan.session;
         this.waking();
-        this.notTooFast(s.id);
+        // She exited because Fleet was asked to stop her (the owner's Restart, a retire): not a crash.
+        if (hub.stopRequested.delete(s.id)) this.starts = [];
+        this.notTooFast();
         try {
           this.allowTrust(s);
           const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
@@ -179,17 +181,20 @@ export class LysicaKeeper {
         } catch (e) {
           const n = (this.reviveFailures.get(s.id) ?? 0) + 1;
           this.reviveFailures.set(s.id, n);
-          // An older node has no revive, or her session cannot start again: start her afresh instead.
-          if (n >= REVIVE_TRIES || /unknown method/.test(String(e))) { this.abandoned.add(s.id); this.again = true; }
+          // An older node has no revive, or her session itself fails to start (twice): start her afresh instead. A
+          // refusal (the session cap, a login, a node going down) or a timeout only backs off: her conversation is kept.
+          const old = /unknown method/.test(String(e));
+          if (old || (n >= REVIVE_TRIES && /could not revive/.test(String(e)))) { this.abandoned.add(s.id); this.again = true; }
           throw e;
         }
         return;
       }
       case 'move': {
         this.waking();
+        if (hub.stopRequested.delete(plan.session.id)) this.starts = [];
         this.notTooFast();
         this.starts.push(Date.now());
-        try { await hub.handoff(plan.session.id, plan.accountId, 'system'); } catch (e) { this.abandoned.add(plan.session.id); throw e; }
+        await hub.handoff(plan.session.id, plan.accountId, 'system', this.launch());
         return;
       }
       case 'spawn': {
@@ -207,14 +212,15 @@ export class LysicaKeeper {
     }
   }
 
-  /** Three starts inside a minute: she exits as soon as she starts, so this attempt fails and the back-off applies. */
-  private notTooFast(sessionId?: string): void {
+  /**
+   * Three starts inside a minute that ended without Fleet stopping her: she dies as she starts, so this attempt fails
+   * and the back-off grows. The same session is tried again afterwards: a crash loop never costs her conversation, and
+   * never piles up new sessions (third review of ADR-006).
+   */
+  private notTooFast(): void {
     const now = Date.now();
     this.starts = this.starts.filter((t) => now - t < 60_000);
-    if (!startsTooFast(this.starts, now)) return;
-    // Her session keeps dying as it starts: the next attempt is a fresh session, after the back-off.
-    if (sessionId) this.abandoned.add(sessionId);
-    throw new Error('she stops right after every start; look at her terminal and the node log');
+    if (startsTooFast(this.starts, now)) throw new Error('she stops right after every start; look at her terminal and the node log');
   }
 
   /** What she is started with, now: her charter, her MCP server (this hub's URL and API token) and her model. */

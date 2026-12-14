@@ -30,6 +30,8 @@ export class Hub {
   readonly reported = new Set<string>();
   /** When this hub started (the keeper gives nodes a moment to report in). */
   readonly startedAt = Date.now();
+  /** Sessions Fleet asked to stop (session.kill), until the keeper reads it: an exit asked for is not a crash. */
+  readonly stopRequested = new Set<string>();
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
   readonly bus = new EventEmitter();
@@ -131,6 +133,7 @@ export class Hub {
       case 'account.removed': this.accounts.delete(m.accountId); this.broadcast({ t: 'account.removed', accountId: m.accountId }); this.changed(); break;
       case 'session': this.setSession(m.session); break;
       case 'session.removed': {
+        this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
@@ -160,6 +163,7 @@ export class Hub {
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
+    if (method === 'session.kill') this.stopRequested.add(String((params as { sessionId: string }).sessionId));
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
       if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
       else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
@@ -173,14 +177,14 @@ export class Hub {
     return pickAccount(this.accounts.values(), nodeId, exclude);
   }
 
-  async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
+  async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor, relaunch: Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = {}): Promise<SessionInfo> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new HttpError(404, 'no such session');
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    return this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id }, 60_000);
+    return this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...relaunch }, 60_000);
   }
 
   private async autoRotate(sessionId: string): Promise<void> {

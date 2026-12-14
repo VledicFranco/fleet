@@ -6,3 +6,4 @@ export { LysicaView } from './LysicaView.tsx';
 export { DriveWarning, LysicaOrb } from './Orb.tsx';
 export { LysicaCard } from './Card.tsx';
 export { isLysica } from './her.ts';
+export { useLysica } from './useLysica.ts';

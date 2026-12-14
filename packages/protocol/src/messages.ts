@@ -46,6 +46,16 @@ export const SpawnParams = z.object({
 });
 export type SpawnParams = z.infer<typeof SpawnParams>;
 
+/**
+ * What a session is restarted with when the hub has newer values than its first start (ADR-006): the charter, the
+ * `fleet` MCP server (hub URL and API token) and the model (null: Claude's default). Omitted fields keep what it had.
+ */
+export const Relaunch = {
+  appendSystemPrompt: z.string().optional(),
+  mcp: z.object({ hubUrl: z.string(), apiToken: z.string() }).optional(),
+  model: z.string().nullable().optional(),
+};
+
 export const RpcMethods = {
   'session.spawn': SpawnParams,
   'session.kill': z.object({ sessionId: z.string() }),
@@ -58,12 +68,10 @@ export const RpcMethods = {
   'session.resize': z.object({ sessionId: z.string(), cols: z.number().int().min(20).max(500), rows: z.number().int().min(5).max(200) }),
   'session.snapshot': z.object({ sessionId: z.string() }),
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
-  'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }),
-  /**
-   * Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). The
-   * charter, MCP server and model, when given, replace what it was first started with (null model: Claude's default).
-   */
-  'session.revive': z.object({ sessionId: z.string(), appendSystemPrompt: z.string().optional(), mcp: z.object({ hubUrl: z.string(), apiToken: z.string() }).optional(), model: z.string().nullable().optional() }),
+  /** Move a session to another account on its node, resuming its conversation; the Relaunch fields as for revive. */
+  'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }).extend(Relaunch),
+  /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). */
+  'session.revive': z.object({ sessionId: z.string() }).extend(Relaunch),
   'session.update': z.object({ sessionId: z.string(), autoRotate: z.boolean().optional(), grant: z.enum(['observe', 'drive']).optional() }),
   'account.create': z.object({ name: z.string().min(1).max(64), adoptConfigDir: z.string().optional() }),
   'account.login': z.object({ accountId: z.string() }),

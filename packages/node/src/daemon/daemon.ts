@@ -319,13 +319,7 @@ export class Daemon implements RpcTarget {
     const acc = this.accounts.must(s.info.accountId);
     const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions });
     if (refused) throw new Error(refused);
-    // What the hub sends now wins over what the session was first started with (a new charter, token, URL or model).
-    if (p.mcp || p.appendSystemPrompt) {
-      const extras = launchExtras(p, mcpCommand()) ?? {};
-      s.relaunchWith(extras);
-      this.extras.set(s.id, extras);
-    }
-    if (p.model !== undefined) s.set({ model: p.model });
+    this.relaunch(s, p);
     s.clearLimit();
     try { this.startSession(s); } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
@@ -338,7 +332,18 @@ export class Daemon implements RpcTarget {
   }
 
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
-  async handoff(sessionId: string, toAccountId: string): Promise<SessionInfo> {
+  /** What the hub sends now wins over what the session was first started with (a new charter, token, URL or model). */
+  private relaunch(s: ManagedSession, p: RpcParams<'session.revive'>): void {
+    if (p.mcp || p.appendSystemPrompt) {
+      const extras = launchExtras(p, mcpCommand()) ?? {};
+      s.relaunchWith(extras);
+      this.extras.set(s.id, extras);
+    }
+    if (p.model !== undefined) s.set({ model: p.model });
+  }
+
+  async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
+    const { sessionId, toAccountId } = p;
     const s = this.session(sessionId);
     const from = this.accounts.must(s.info.accountId);
     const to = this.accounts.must(toAccountId);
@@ -364,6 +369,7 @@ export class Daemon implements RpcTarget {
     }
     s.clearLimit();
     s.autoTrustOnce = true;
+    this.relaunch(s, p);
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
     try {
       s.start(copied !== null);

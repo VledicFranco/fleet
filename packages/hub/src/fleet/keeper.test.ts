@@ -15,7 +15,7 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
   const events: string[] = [];
-  const handoffs: Array<[string, string]> = [];
+  const handoffs: Array<[string, string, Record<string, unknown>]> = [];
   const node = { id: 'n1', name: 'desk', online: true, roots: ['/camp'], lastSeen: new Date().toISOString() } as NodeInfo;
   const hub = {
     bus: new EventEmitter(),
@@ -23,14 +23,16 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean } = {}) {
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' } as AccountInfo]]),
     sessions: new Map<string, SessionInfo>(),
     reported: new Set(['n1']),
+    stopRequested: new Set<string>(),
     startedAt: 0,
     cfg: { publicUrl: 'http://hub' },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
     audit: (_a: string, action: string) => { audits.push(action); },
     event: (e: { kind: string }) => { events.push(e.kind); },
-    handoff: async (id: string, to: string) => { handoffs.push([id, to]); return hub.sessions.get(id)!; },
+    handoff: async (id: string, to: string, _a: string, relaunch: Record<string, unknown>) => { handoffs.push([id, to, relaunch]); return hub.sessions.get(id)!; },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
+      if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId));
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;
@@ -109,7 +111,9 @@ test('her account is out of usage: her session moves to the account with headroo
   t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready' } as AccountInfo);
   t.hub.sessions.set('old', exitedLysica());
   await t.keeper.wakeNow();
-  assert.deepEqual(t.handoffs, [['old', 'a2']]);
+  assert.deepEqual(t.handoffs.map(([id, to]) => [id, to]), [['old', 'a2']]);
+  assert.deepEqual(t.handoffs[0][2].mcp, { hubUrl: 'http://hub', apiToken: 'tok' }, 'a move brings her current MCP server too');
+  assert.match(String(t.handoffs[0][2].appendSystemPrompt), /<identity>/);
 });
 
 test('the first computer has no ready account: she starts on the second', async () => {
@@ -130,7 +134,7 @@ test('a node without session.revive: she is started afresh instead, also when th
   assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.spawn'], 'the second ask starts her afresh, not another revive');
 });
 
-test('she exits right after every start: the back-off is not reset by her brief comebacks, and her session is given up', async () => {
+test('she exits right after every start: the back-off grows (not reset by brief comebacks); her conversation is kept', async () => {
   const t = stub({ exitAtOnce: true });
   t.hub.sessions.set('old', exitedLysica());
   const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
@@ -141,9 +145,35 @@ test('she exits right after every start: the back-off is not reset by her brief 
   assert.equal(st.state, 'waiting');
   assert.match(st.lastError ?? '', /right after every start/);
   assert.ok(st.nextTryAt);
-  // The owner's "Try now" starts her afresh instead of reviving the session that keeps dying.
+  // No new sessions pile up: "Try now" tries the same session again, with her conversation.
   await t.keeper.wakeNow();
-  assert.equal(t.calls.at(-1)?.method, 'session.spawn');
+  assert.deepEqual(t.calls.at(-1), { method: 'session.revive', params: t.calls[0].params });
+  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0);
+});
+
+test('the owner restarting her a few times in a minute is not a crash loop: the same session comes back each time', async () => {
+  const t = stub();
+  t.hub.sessions.set('old', exitedLysica());
+  await t.keeper.wakeNow();
+  for (let i = 0; i < 4; i++) {
+    await t.hub.rpc('n1', 'session.kill', { sessionId: 'old' }); // her Restart button
+    await t.keeper.settle();
+  }
+  assert.equal(t.calls.filter((c) => c.method === 'session.revive').length, 5);
+  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 0);
+  assert.equal(t.keeper.status().lastError, null);
+  assert.equal(t.hub.sessions.get('old')?.state, 'idle');
+});
+
+test('a revive refused for now (the session cap) backs off and keeps her session; a failing start twice gives it up', async () => {
+  const t = stub({ fail: 'node session cap reached (8)' });
+  t.hub.sessions.set('old', exitedLysica());
+  for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.revive', 'session.revive', 'session.revive']);
+  const broken = stub({ fail: 'could not revive old: spawn ENOENT' });
+  broken.hub.sessions.set('old', exitedLysica());
+  for (let i = 0; i < 3; i++) await broken.keeper.wakeNow();
+  assert.deepEqual(broken.calls.map((c) => c.method), ['session.revive', 'session.revive', 'session.spawn']);
 });
 
 test('a revive carries her charter, her MCP server and model as they are now (an upgrade or a new token reaches her)', async () => {

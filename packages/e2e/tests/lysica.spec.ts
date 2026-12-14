@@ -147,6 +147,23 @@ test('always awake: when her process exits she comes back as the same session, c
   await expect(page.getByTestId('lys-her').first()).toContainText('Echo: thank you Lysica');
 });
 
+test('a revive brings what the hub says now: an upgraded hub\'s address and model reach her, not those of her first start', async () => {
+  const first = (await lysica()).session!;
+  const mcpFile = path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', first.id, 'mcp.json');
+  // The hub restarts with a new public address and a new model for her; she keeps running meanwhile.
+  await fleet.stopHub();
+  fleet.hubEnv = { ...fleet.hubEnv, FLEET_HUB_PUBLIC_URL: `http://localhost:${new URL(fleet.url).port}`, FLEET_LYSICA_MODEL: 'e2e-newer-model' };
+  await fleet.startHub();
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'alpha back online');
+  await expect.poll(async () => (await lysica()).session?.id, { timeout: 20_000 }).toBe(first.id);
+  await fleet.ok('DELETE', `/api/sessions/${first.id}`);
+  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  const after = (await lysica()).session!;
+  expect(after.id).toBe(first.id);
+  expect(after.model).toBe('e2e-newer-model');
+  expect(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers.fleet.env.FLEET_HUB_URL).toBe(`http://localhost:${new URL(fleet.url).port}`);
+});
+
 test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brings the same session back', async ({ page }) => {
   const before = (await lysica()).session!;
   await login(page, fleet);

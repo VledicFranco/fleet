@@ -56,7 +56,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     return hit.route.h({ actor, body, params: hit.raw.map(decodeURIComponent), url: new URL(`http://x${p}`), res, apiToken: 'api-tok' } as unknown as Ctx);
   };
   const done = () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
-  return { call, audits, spawns, wakes, db, done };
+  return { call, audits, spawns, wakes, db, done, hub };
 }
 
 test('waking Lysica asks the keeper now, returns a live Lysica without doubling her, and says why she cannot wake', async () => {
@@ -76,6 +76,11 @@ test('waking Lysica asks the keeper now, returns a live Lysica without doubling 
     assert.ok(sleepy.audits.some((a) => a.kind === 'lysica.sleep'));
     await sleepy.call('POST', '/api/lysica', 'human');
     assert.equal(sleepy.db.setting('lysica.asleep'), 'false', 'waking her clears the switch');
+    // A failed stop left her running: Wake still clears Sleep, or the keeper would stop her against the owner's word.
+    sleepy.db.setSetting('lysica.asleep', 'true');
+    sleepy.hub.sessions.set('lys', { id: 'lys', nodeId: 'n1', accountId: 'a1', role: 'supervisor', name: 'Lysica', state: 'idle', cwd: '/c', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+    await sleepy.call('POST', '/api/lysica', 'human');
+    assert.equal(sleepy.db.setting('lysica.asleep'), 'false');
   } finally { sleepy.done(); }
   const awake = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
   try {
