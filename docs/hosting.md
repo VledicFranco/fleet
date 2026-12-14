@@ -1,13 +1,20 @@
 # Hosting Fleet on an always-on computer, reachable from your phone
 
-The hub listens on `127.0.0.1` only. Tailscale's `serve` publishes it to **your tailnet** over HTTPS (443) and HTTP (80),
-never to the LAN or the internet. On Windows a logon task starts the hub and this computer's node as you. On the phone,
-Chrome installs the page as an app (`docs/spec.md`: «The web UI is an installable app»).
+The hub listens on `127.0.0.1` only, and Tailscale's `serve` publishes it to **your tailnet** over HTTPS, never to the LAN
+or the internet. On Windows, a logon task runs a small supervisor that starts the hub and this computer's node as you and
+restarts them if either exits. On the phone, Chrome installs the page as an app (`docs/spec.md`: «The web UI is an
+installable app»).
+
+**Windows is outside v1's scope** (`docs/rfcs/001-fleet.md`: "Windows (ConPTY) is out of scope for v1"). The hub and the
+node run on Windows, but the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`). Stopping a
+session, or the node, does not end what `claude` started in it (a dev server, an MCP server), and a restarted node does
+not clean up after the previous run either. Check for such leftovers yourself. Making Windows supported is an owner
+decision (an ADR and an RFC change); this guide does not make it.
 
 ```
-phone, laptop (tailnet) ──https :443 / http :80──▶ tailscale serve ──▶ 127.0.0.1:7300  fleet-hub
-                                                                              ▲
-                                                           ws://127.0.0.1:7300│  fleet-node (same computer, as you)
+phone, laptop (tailnet) ──https :443──▶ tailscale serve ──▶ 127.0.0.1:7300  fleet-hub
+                                                                   ▲
+                                                ws://127.0.0.1:7300│  fleet-node (same computer, as you)
 ```
 
 Requirements: Node 24+ and Claude Code on the computer (README «Run it»); Tailscale on the computer and the phone,
@@ -16,79 +23,117 @@ with **MagicDNS** and **HTTPS certificates** enabled in the tailnet's admin cons
 ## 1. Publish the hub to the tailnet
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:7300
-tailscale serve --bg --http=80   http://127.0.0.1:7300
-tailscale serve status            # https://<computer>.<tailnet>.ts.net and http://<computer> (tailnet only)
+tailscale serve status     # https://<computer>.<tailnet>.ts.net (tailnet only)
 ```
-The configuration survives reboots. To undo it: `tailscale serve --https=443 off` and `tailscale serve --http=80 off`.
+The configuration survives reboots; `tailscale serve --https=443 off` undoes it. Keep **one** address: an installed app,
+its login cookie and its offline copy all belong to the exact address. If an earlier setup also published another port
+(`--https=7443`, `--http=80`), turn it off the same way once the phone has the app from the new address.
 
 Why this shape:
-- **Not `FLEET_HUB_HOST=0.0.0.0`:** that puts the login page on the LAN in plain HTTP, which the README forbids.
-- **Not `FLEET_HUB_HOST=<tailscale IP>`:** `tailscale serve` cannot proxy to the computer's own tailnet address (502),
-  and browsers install apps only from HTTPS.
-- **Not a reverse proxy with certificate files from `tailscale cert`:** those files expire after about 90 days.
+- **HTTPS only, no `--http=80`:** the login cookie has no `Secure` flag. Over `http://<computer>`, a device that later
+  resolves that name on the LAN (Tailscale off) would send it in clear to whatever answers there.
+- **Not `FLEET_HUB_HOST=0.0.0.0`:** that serves the login page to the whole LAN over plain HTTP. The password crosses the
+  network in clear, and a browser cannot install the app from it.
+- **Not `FLEET_HUB_HOST=<tailscale IP>`:** `tailscale serve` could not proxy to the computer's own tailnet address here
+  (it answered 502), and plain HTTP cannot install the app either.
+- **Not a reverse proxy with files from `tailscale cert`:** those certificates expire after about 90 days.
   `tailscale serve` renews its own.
-
-Another server already bound to `0.0.0.0:80` or `:443` (Caddy, IIS) does not stop `tailscale serve`: Tailscale answers
-tailnet traffic itself. Stop the other server if it should not still answer on the LAN.
 
 ## 2. Start Fleet at logon (Windows)
 The node must run **as you**, with your `claude`, its login and your `PATH`. That rules out a Windows service, which
 would run as LocalSystem, so Fleet starts from a scheduled task at logon.
 
-Keep the script **outside the repository**, because it holds the node token. Use a random one, for example
-`node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. The hub reads the same variable, so the hub
-and the node agree on it, while the owner password stays in the hub's `secrets.json`.
+Keep both scripts in one folder **outside the repository**, because the start script holds the node token. Use a random
+one, for example `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. The hub reads the same
+variable, so the hub and the node agree on it, while the owner password stays in the hub's `secrets.json`.
 
-`<home>\fleet-autostart\start-fleet.ps1`:
+`<home>\fleet-autostart\start-fleet.ps1` refuses to start if the port is taken. It records the exact process ids it
+starts, and if the hub or the node exits it ends the other and starts both again:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $repo = '<home>\Repositories\fleet'
-$logs = Join-Path $PSScriptRoot 'logs'
-New-Item -ItemType Directory -Force -Path $logs | Out-Null
+$port = 7300
 $env:FLEET_NODE_TOKEN = '<random token>'
-$env:FLEET_HUB_URL = 'ws://127.0.0.1:7300'
 $env:FLEET_NODE_NAME = '<computer>'
 $env:FLEET_ROOTS = '<home>\Repositories'
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$hub = Start-Process npm.cmd -ArgumentList 'run', 'hub' -WorkingDirectory $repo -WindowStyle Hidden -PassThru `
-  -RedirectStandardOutput "$logs\hub-$stamp.log" -RedirectStandardError "$logs\hub-$stamp.err.log"
-$up = $false
-for ($i = 0; $i -lt 60 -and -not $up; $i++) {
-  try { Invoke-WebRequest http://127.0.0.1:7300/ -UseBasicParsing -TimeoutSec 2 | Out-Null; $up = $true } catch { Start-Sleep 1 }
+
+$env:FLEET_HUB_PORT = "$port"
+$env:FLEET_HUB_URL = "ws://127.0.0.1:$port"
+$logs = Join-Path $PSScriptRoot 'logs'
+$pidFile = Join-Path $PSScriptRoot 'fleet.pids.json'
+New-Item -ItemType Directory -Force -Path $logs | Out-Null
+function Listening { [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
+function Run($script, $stamp) {
+  Start-Process npm.cmd -ArgumentList 'run', $script -WorkingDirectory $repo -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput (Join-Path $logs "$script-$stamp.log") -RedirectStandardError (Join-Path $logs "$script-$stamp.err.log")
 }
-if (-not $up) { throw 'the hub did not answer on 127.0.0.1:7300 within 60 s' }
-$node = Start-Process npm.cmd -ArgumentList 'run', 'node' -WorkingDirectory $repo -WindowStyle Hidden -PassThru `
-  -RedirectStandardOutput "$logs\node-$stamp.log" -RedirectStandardError "$logs\node-$stamp.err.log"
-Wait-Process -Id $hub.Id, $node.Id   # the task runs as long as Fleet does
+if (Listening) { throw "port $port is already in use: run stop-fleet.ps1 (or end whatever holds it) first" }
+
+while ($true) {
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $hub = Run 'hub' $stamp
+  $node = $null
+  for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not (Listening); $i++) { Start-Sleep 1 }
+  if (-not $hub.HasExited -and (Listening)) {
+    $node = Run 'node' $stamp
+    # Exact pids with their start times: stop-fleet.ps1 ends only these processes, never a reused pid.
+    @($hub, $node) | ForEach-Object { @{ id = $_.Id; started = $_.StartTime.ToString('o') } } | ConvertTo-Json | Set-Content $pidFile
+    while (-not $hub.HasExited -and -not $node.HasExited) { Start-Sleep 5 }
+  }
+  foreach ($p in @($hub, $node)) { if ($p -and -not $p.HasExited) { taskkill.exe /T /F /PID $p.Id | Out-Null } }
+  Remove-Item $pidFile -ErrorAction SilentlyContinue
+  Start-Sleep 10
+}
 ```
 
-Register it once, from an elevated PowerShell:
+`<home>\fleet-autostart\stop-fleet.ps1` stops the task first, so the loop cannot start Fleet again. Then it ends the
+hub's and the node's process trees by the recorded pids, each only if it is still the same process. Stopping the task
+alone is not enough: the hub and the node are grandchildren of the task and keep running.
+```powershell
+param([string]$TaskName = 'Fleet')
+$ErrorActionPreference = 'Stop'
+Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+$pidFile = Join-Path $PSScriptRoot 'fleet.pids.json'
+if (-not (Test-Path $pidFile)) { 'no fleet.pids.json: nothing recorded to stop'; return }
+# Assigned first: Windows PowerShell 5.1's ConvertFrom-Json returns the array as one object, which foreach then unrolls.
+$records = Get-Content $pidFile -Raw | ConvertFrom-Json
+foreach ($p in $records) {
+  $proc = Get-Process -Id $p.id -ErrorAction SilentlyContinue
+  if ($proc -and $proc.StartTime.ToString('o') -eq $p.started) { taskkill.exe /T /F /PID $p.id }
+  else { "pid $($p.id) is gone or is another process now: left alone" }
+}
+Remove-Item $pidFile
+```
+
+Register the task once, from an elevated PowerShell. The supervisor restarts Fleet itself, so the task needs no restart
+settings:
 ```powershell
 $user = "$env:COMPUTERNAME\<you>"
 Register-ScheduledTask -TaskName Fleet -Force `
   -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<home>\fleet-autostart\start-fleet.ps1"') `
   -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
   -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited) `
-  -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1))
+  -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew)
 ```
 
-Day to day: `Start-ScheduledTask Fleet` and `Stop-ScheduledTask Fleet` (no elevation needed); logs are in
-`<home>\fleet-autostart\logs\`. Stopping the task ends the node without its Ctrl-C cleanup. Its sessions resume on the
-next start, as after a crash (README).
+Day to day, no elevation needed: start with `Start-ScheduledTask Fleet`, stop with
+`powershell -File <home>\fleet-autostart\stop-fleet.ps1`. Logs are in `<home>\fleet-autostart\logs\`. A stop ends
+the node without its Ctrl-C cleanup; its sessions resume (`claude --resume`) on the next start.
 
 **Not covered yet:** macOS and Linux. A launchd agent or a `systemd --user` unit would play the same part; neither is
 written down here because neither has been run.
 
 ## 3. Install it on the phone
-In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`, sign in, then choose **Install app** from the ⋮
-menu. An installed app belongs to the exact address it came from, so install it again if the address changes. When the
-computer is asleep or off the tailnet, the app opens and says "Can't reach the hub", then reconnects on its own.
+In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. Sign in with the owner password, which is
+`password` in the hub's `secrets.json` (`<home>\.fleet\hub\` by default) unless you set `FLEET_HUB_PASSWORD`. Then
+choose **Install app** from the ⋮ menu. When the computer is asleep or off the tailnet, the app opens and says "Can't
+reach the hub", then reconnects on its own.
 
 ## 4. Update
 ```powershell
 cd <home>\Repositories\fleet
 git pull --ff-only; npm install; npm run build:web
-Stop-ScheduledTask Fleet; Start-ScheduledTask Fleet
+powershell -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
 A new build changes the service worker, so the phone picks up the new version the next time the app opens.
 
@@ -96,10 +141,16 @@ A new build changes the service worker, so the phone picks up the new version th
 | You see | Why | Do |
 |---|---|---|
 | 502 at the tailnet address | The hub is not running. | `Start-ScheduledTask Fleet`, then read the newest `hub-*.err.log`. |
+| The task ends right after starting, and `port 7300 is already in use` is in Task Scheduler's history | An old hub still holds the port. | Run `stop-fleet.ps1`; if the port is still taken, find the holder with `netstat -ano \| findstr :7300`. |
 | `hub refused connection: HTTP 401` in the node's log | The hub and node use different node tokens. | Give both the same `FLEET_NODE_TOKEN`, as the script does. |
 | "Can't reach the hub" in the app | The computer is asleep, off, or off the tailnet. | Wake it. The app retries every 3 s. |
 | No **Install app** in Chrome | The page came over `http://`. | Use the `https://` address. |
-| Gates red on a Windows clone (`[header]`, `no front matter`) | The clone was checked out with CRLF line endings, before `.gitattributes`. | Commit or stash your work, then `git rm -r -q --cached . && git reset --hard`. |
+
+**Checked** on a throwaway hub and node (port 7399, temporary data): the supervisor starts both and records their pids. It
+restarts both about 20 s after the hub is killed, and refuses a second start while the port is taken. `stop-fleet.ps1`
+ends both process trees and frees the port, and it leaves alone a recorded pid that now belongs to another process.
+**Not checked:** a reboot and logon end to end.
 
 **Wrong if:** after a reboot and logon, `https://<computer>.<tailnet>.ts.net/` does not show Fleet's login within a
-minute, or the hub answers on any address other than `127.0.0.1` (`netstat -ano | findstr :7300`).
+minute; or after `stop-fleet.ps1`, anything still listens on port 7300; or the hub answers on any address other than
+`127.0.0.1`.

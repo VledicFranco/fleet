@@ -28,7 +28,7 @@ README) or `localhost`.
 
 - **Hub**
   - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
-  - `FLEET_HUB_PASSWORD`: owner password. If unset, one is generated into `<data>/secrets.json` and printed.
+  - `FLEET_HUB_PASSWORD`: owner password. If unset, one is generated into `<data>/secrets.json` (the hub logs that file's path, never the password).
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
