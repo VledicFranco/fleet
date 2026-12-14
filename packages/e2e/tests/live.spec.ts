@@ -20,7 +20,7 @@ let worker: SessionInfo;
 const MODEL = process.env.FLEET_LIVE_MODEL ?? 'haiku';
 
 test.beforeAll(async () => {
-  fleet = await Fleet.start({ nodes: ['live'], claudeBin: process.env.FLEET_LIVE_CLAUDE_BIN ?? 'claude' });
+  fleet = await Fleet.start({ nodes: ['live'], claudeBin: process.env.FLEET_LIVE_CLAUDE_BIN ?? 'claude', hubEnv: { FLEET_LYSICA_MODEL: MODEL } });
   const configDir = process.env.FLEET_LIVE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
   acct = await fleet.ok<AccountInfo>('POST', '/api/accounts', { nodeId: await fleet.nodeId('live'), name: 'mine', adoptConfigDir: configDir });
   await expect.poll(async () => (await fleet.account('mine')).status, { timeout: 30_000 }).toBe('ready');
@@ -79,22 +79,19 @@ test('live: /usage probe reads real account usage without tokens', async () => {
   expect(typeof a.usage?.weekPct).toBe('number');
 });
 
-test('live: a real supervisor Claude drives the worker through the fleet MCP tools', async ({ page }) => {
+test('live: a real Lysica (the supervisor) drives the worker through the fleet MCP tools', async ({ page }) => {
   await fleet.ok('POST', `/api/sessions/${worker.id}/grant`, { grant: 'drive' });
+  // The harness turns the keeper off; waking her by hand starts the same session the keeper would (ADR-006).
+  const sup = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
   await login(page, fleet);
-  await page.getByTestId('sup-node').selectOption({ label: 'live' });
-  await page.getByTestId('sup-model').selectOption(MODEL);
-  await page.getByTestId('sup-submit').click();
-  await page.waitForURL(/#\/session\//);
-  await page.waitForFunction(() => !!(window as unknown as { __fleetTerm?: unknown }).__fleetTerm);
-  const sup = (await fleet.state()).sessions.find((s) => s.role === 'supervisor')!;
-  await expect.poll(async () => (await fleet.session('supervisor')).state, { timeout: 60_000 }).toMatch(/gate|idle/);
-  if ((await fleet.session('supervisor')).gate === 'trust') await page.getByTestId('trust-folder').click();
+  await openSession(page, fleet, sup.id);
+  await expect.poll(async () => (await fleet.session('Lysica')).state, { timeout: 60_000 }).toMatch(/gate|idle/);
+  if ((await fleet.session('Lysica')).gate === 'trust') await page.getByTestId('trust-folder').click();
   await expect(page.getByTestId('state-badge')).toHaveText(/idle/, { timeout: 60_000 });
   await page.getByTestId('composer').fill('Use your fleet MCP tools: call fleet_send_prompt with session "live-worker" and text "Reply with exactly: via-supervisor", then call fleet_wait on "live-worker", then tell me its last message.');
   await page.getByTestId('composer-send').click();
   await expect.poll(async () => (await fleet.session('live-worker')).lastMessage ?? '', { timeout: 180_000 }).toContain('via-supervisor');
-  await expect.poll(async () => (await fleet.session('supervisor')).state, { timeout: 120_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('Lysica')).state, { timeout: 120_000 }).toBe('idle');
   await openSession(page, fleet, sup.id);
   await page.screenshot({ path: test.info().outputPath('live-04-supervisor.png') });
   const audit = await fleet.ok<{ events: Array<{ kind: string; actor: string; sessionId: string }> }>('GET', '/api/audit?limit=50');

@@ -49,7 +49,7 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
           <span className="ev-body">
             <b>{eventText(e)}</b>
             {e.sessionId && sessionName?.(e.sessionId) ? <span className="chip">{sessionName(e.sessionId)}</span> : null}
-            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor}</span> : null}
+            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? 'Lysica' : e.actor}</span> : null}
             {eventDetail(e) && <span className="ev-detail">{eventDetail(e)}</span>}
           </span>
           <time className="ev-time">{clockTime(e.at)}</time>

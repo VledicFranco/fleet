@@ -1,0 +1,90 @@
+// What keeps Lysica awake (ADR-006), decision by decision: nothing while one is running, retire the older of two, answer
+// the folder question only for a folder the owner let her into, wait while computers report in or while her computer is
+// briefly offline, revive her own session (keeping her conversation) before starting a new one, move it when her
+// account has no headroom, and start her where she lived last.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { addCamp, campKey, keepBackoffMs, planKeep, readCamps, type KeepInput } from './index.ts';
+
+const NOW = Date.parse('2026-12-14T12:00:00Z');
+const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
+const acc = (id: string, nodeId: string, extra: Partial<AccountInfo> = {}): AccountInfo => ({ id, nodeId, name: id, status: 'ready', ...extra } as AccountInfo);
+const lys = (id: string, nodeId: string, extra: Partial<SessionInfo> = {}): SessionInfo =>
+  ({ id, nodeId, accountId: `${nodeId}-a`, role: 'supervisor', name: 'Lysica', state: 'idle', gate: null, cwd: `/${nodeId}/root`, createdAt: '2026-12-14T10:00:00Z', ...extra } as SessionInfo);
+
+function input(p: Partial<KeepInput> & { nodes: NodeInfo[] }): KeepInput {
+  return {
+    sessions: [], accounts: p.nodes.map((n) => acc(`${n.id}-a`, n.id)), reported: new Set(p.nodes.filter((n) => n.online).map((n) => n.id)),
+    booting: false, abandoned: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
+  };
+}
+
+test('one Lysica running: nothing to do; two: the older is retired', () => {
+  const a = lys('a', 'n1');
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a] })), { do: 'nothing', session: a });
+  const b = lys('b', 'n2', { createdAt: '2026-12-14T11:00:00Z' });
+  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [a, b] }));
+  assert.equal(plan.do, 'retire');
+  assert.ok(plan.do === 'retire' && plan.keep.id === 'b' && plan.retire.map((s) => s.id).join() === 'a');
+});
+
+test('a worker or another supervisor name is not her', () => {
+  const plan = planKeep(input({ nodes: [node('n1')], sessions: [lys('w', 'n1', { role: 'worker' }), lys('s', 'n1', { name: 'supervisor' })] }));
+  assert.equal(plan.do, 'spawn');
+});
+
+test('the folder question is answered only for a folder the owner let her into', () => {
+  const gated = lys('a', 'n1', { state: 'gate', gate: 'trust' });
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated] })).do, 'nothing');
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'trust');
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [{ ...gated, gate: 'login' }], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'nothing');
+});
+
+test('waits while the hub boots or a computer has not reported its sessions', () => {
+  assert.equal(planKeep(input({ nodes: [node('n1')], booting: true })).do, 'wait');
+  assert.equal(planKeep(input({ nodes: [node('n1')], reported: new Set() })).do, 'wait');
+});
+
+test('her computer went offline: wait a grace period, then start her elsewhere', () => {
+  const away = lys('a', 'n1');
+  const nodes = [node('n1', false, '2026-12-14T11:59:30Z'), node('n2')];
+  const plan = planKeep(input({ nodes, sessions: [away] }));
+  assert.equal(plan.do, 'wait');
+  assert.match(plan.do === 'wait' ? plan.reason : '', /n1.*offline/);
+  const later = planKeep(input({ nodes: [node('n1', false, '2026-12-14T11:50:00Z'), node('n2')], sessions: [away] }));
+  assert.deepEqual(later, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root' });
+});
+
+test('her session exited: revived on her account, so her conversation goes on', () => {
+  const asleep = lys('a', 'n1', { state: 'exited' });
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [asleep] })), { do: 'revive', session: asleep });
+});
+
+test('her account is out of usage: her session moves to one with headroom; with none, she waits', () => {
+  const asleep = lys('a', 'n1', { state: 'exited' });
+  const accounts = [acc('n1-a', 'n1', { depletedUntil: '2026-12-14T15:00:00Z' }), acc('n1-b', 'n1')];
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts })), { do: 'move', session: asleep, accountId: 'n1-b' });
+  const none = planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts: [acc('n1-a', 'n1', { status: 'needs-login' })] }));
+  assert.equal(none.do, 'wait');
+});
+
+test('a session the keeper gave up on is not revived: she starts afresh where she lived', () => {
+  const asleep = lys('a', 'n2', { state: 'exited' });
+  const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], abandoned: new Set(['a']) }));
+  assert.deepEqual(plan, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root' });
+});
+
+test('no computer online, or no account with headroom: wait and say why', () => {
+  const off = planKeep(input({ nodes: [node('n1', false)] }));
+  assert.ok(off.do === 'wait' && /no computer/.test(off.reason));
+  const broke = planKeep(input({ nodes: [node('n1')], accounts: [acc('x', 'n1', { status: 'needs-login' })] }));
+  assert.ok(broke.do === 'wait' && /no account/.test(broke.reason));
+});
+
+test('trusted camps round-trip; bad settings read as none; back-off doubles to five minutes', () => {
+  const raw = addCamp(addCamp(null, 'n1\n/a'), 'n1\n/a');
+  assert.deepEqual([...readCamps(raw)], ['n1\n/a']);
+  assert.equal(readCamps('not json').size, 0);
+  assert.deepEqual([0, 1, 2, 3, 10].map(keepBackoffMs), [0, 5_000, 10_000, 20_000, 300_000]);
+});

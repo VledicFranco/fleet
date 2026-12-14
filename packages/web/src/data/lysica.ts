@@ -1,10 +1,12 @@
-// The browser's port to Lysica (ADR-005): her status and waking her, the owner's drive switch, talking to her (her
+// The browser's port to Lysica (ADR-005, ADR-006): her status and the hub keeper's, waking her now, the owner's drive switch, talking to her (her
 // session's prompt and events routes), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and her art manifest (static files the hub serves under /lysica/). Views never fetch; they call these.
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { ApiError, get, post } from './api.ts';
 
-export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string }
+/** What the hub's keeper is doing about her (ADR-006): awake, waking her now, or waiting for something (reason). */
+export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting'; reason: string | null; lastError: string | null; nextTryAt: string | null }
+export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
 /** Her art (built by scripts/lysica/build.py into packages/web/assets/lysica/manifest.json). */
@@ -36,7 +38,8 @@ let manifestOnce: Promise<LysicaManifest | null> | null = null;
 
 export const lysicaApi = {
   status: () => get<LysicaStatus>('/api/lysica'),
-  wake: (body: { nodeId?: string; model?: string } = {}) => post<SessionInfo>('/api/lysica', body),
+  /** Ask the keeper to wake her now, skipping its back-off; 409 says why she cannot wake. */
+  wake: () => post<SessionInfo>('/api/lysica', {}),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
   say: (sessionId: string, text: string) => post<{ accepted?: boolean }>(`/api/sessions/${enc(sessionId)}/prompt`, { text }),
   trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),

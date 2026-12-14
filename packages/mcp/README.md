@@ -50,4 +50,4 @@ startup errors to stderr.
 ## Documentation
 RFC 001 §4.5 and [`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
 route (or add the route first, with its spec line), extend `tools.test.ts`, and name it in the supervisor charter
-(`packages/hub/src/api/supervisor.ts`) if the supervisor should reach for it.
+(`packages/hub/src/lysica/persona.ts`) if Lysica, the supervisor, should reach for it.

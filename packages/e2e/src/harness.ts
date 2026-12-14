@@ -62,7 +62,10 @@ export class Fleet {
     this.hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
       cwd: FLEET_ROOT,
       // A real GEMINI_API_KEY in the shell never reaches a test hub: a spec that needs Gemini hands in a fake one.
-      env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS), ...this.hubEnv },
+      env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS),
+        // Lysica is kept awake on a real hub (ADR-006); a spec about her turns the keeper on, every other spec counts
+        // only the sessions it starts.
+        FLEET_LYSICA_KEEP: 'off', ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
     for (let i = 0; i < 100; i++) {

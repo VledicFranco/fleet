@@ -1,5 +1,7 @@
-// The hub's Lysica door (ADR-005): her charter (persona layers), finding her session, and the store of her pictures.
-// The routes that use them are api/lysica.ts; Gemini itself is @fleet/gemini, handed in by main.ts.
+// The hub's Lysica door (ADR-005, ADR-006): her charter (persona layers), finding her session, what keeps her awake
+// (the pure plan; fleet/keeper.ts carries it out), and the store of her pictures. The routes that use them are
+// api/lysica.ts; Gemini itself is @fleet/gemini, handed in by main.ts.
 export { LAYERS, LYSICA_NAME, layer, lysicaCharter, type Layer } from './persona.ts';
 export { findLysica } from './session.ts';
+export { addCamp, campKey, isLysica, keepBackoffMs, planKeep, readCamps, type KeepInput, type KeepPlan } from './keep.ts';
 export { AUDIO_TYPES, IMAGE_TYPES, MAX_PICTURE, MediaStore, NotAPicture, baseType, isMediaId, type MediaInfo, type MediaKind } from './media.ts';

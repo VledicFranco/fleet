@@ -1,10 +1,14 @@
-// The audit page: every write the owner or the supervisor made through the hub, newest first, with its details.
+// The audit page: every write the owner, Lysica (the supervisor) or Fleet itself made through the hub, newest first,
+// with its details.
 import { useEffect, useMemo, useState } from 'react';
 import type { FleetEvent } from '@fleet/protocol';
 import { errorText, get } from '../data/index.ts';
 import { compactData, eventText, Icon, navigate, useFleet } from '../kit/index.ts';
 
-type Who = 'all' | 'human' | 'supervisor';
+type Who = 'all' | 'human' | 'supervisor' | 'system';
+
+/** Who acted, in the owner's words: the API token is always Lysica, the fleet's one supervisor (ADR-006). */
+const actorLabel = (a: string): string => (a === 'human' ? 'you' : a === 'supervisor' ? 'Lysica' : a === 'system' ? 'Fleet' : a);
 
 export function AuditView() {
   const fleet = useFleet();
@@ -33,11 +37,11 @@ export function AuditView() {
       <div className="section-head">
         <div>
           <h2><Icon name="shield" /> Audit log</h2>
-          <p className="muted small">Every action taken through the hub, by you or by the supervisor.</p>
+          <p className="muted small">Every action taken through the hub, by you, by Lysica or by Fleet itself.</p>
         </div>
         <div className="pills" role="radiogroup" aria-label="Filter by who acted">
-          {(['all', 'human', 'supervisor'] as Who[]).map((w) => (
-            <button key={w} role="radio" aria-checked={who === w} className={`pill${who === w ? ' on' : ''}`} onClick={() => setWho(w)} data-testid={`audit-filter-${w}`}>{w === 'all' ? 'Everyone' : w === 'human' ? 'You' : 'Supervisor'}</button>
+          {(['all', 'human', 'supervisor', 'system'] as Who[]).map((w) => (
+            <button key={w} role="radio" aria-checked={who === w} className={`pill${who === w ? ' on' : ''}`} onClick={() => setWho(w)} data-testid={`audit-filter-${w}`}>{w === 'all' ? 'Everyone' : w === 'human' ? 'You' : w === 'supervisor' ? 'Lysica' : 'Fleet'}</button>
           ))}
         </div>
       </div>
@@ -48,7 +52,7 @@ export function AuditView() {
           {rows.map((e) => (
             <tr key={e.id} data-testid="audit-row" data-actor={e.actor ?? 'system'} data-kind={e.kind}>
               <td className="muted small nowrap">{new Date(e.at).toLocaleString()}</td>
-              <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{e.actor === 'human' ? 'you' : e.actor ?? 'system'}</span></td>
+              <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{actorLabel(e.actor ?? 'system')}</span></td>
               <td><b>{eventText(e)}</b> <span className="muted small mono" data-testid="audit-kind">{e.kind.replace(/^audit\./, '')}</span></td>
               <td>
                 {e.sessionId ? <a href={`#/session/${encodeURIComponent(e.sessionId)}`} onClick={(ev) => { ev.preventDefault(); navigate(`/session/${encodeURIComponent(e.sessionId!)}`); }}>{sessionName.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</a> : '—'}

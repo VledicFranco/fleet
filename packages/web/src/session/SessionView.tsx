@@ -1,5 +1,5 @@
 // One session's page: its live terminal, the composer and key bar, one-click answers (permission, trust), the
-// supervisor grant and account controls, and the session's events.
+// grant (what Lysica may do) and account controls, and the session's events.
 import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
@@ -72,7 +72,7 @@ export function SessionView({ id }: { id: string }) {
       {s.state === 'awaiting-permission' && <PermissionPanel s={s} />}
       {suggestions.length > 0 && (
         <div className="card suggestions">
-          <h3><Icon name="bot" /> The supervisor suggests</h3>
+          <h3><Icon name="bot" /> Lysica suggests</h3>
           {suggestions.map((x) => <SuggestionRow key={x.id} id={x.id} text={x.text} />)}
         </div>
       )}
@@ -132,8 +132,8 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
         </div>
         <div className="controls">
           {worker && (
-            <label className="control" title="observe: the supervisor can read this session and suggest prompts. drive: it can also type and answer for you.">
-              <span><Icon name="bot" size={13} /> Supervisor may</span>
+            <label className="control" title="observe: Lysica can read this session and suggest prompts. drive: she can also type and answer for you.">
+              <span><Icon name="bot" size={13} /> Lysica may</span>
               <select value={s.grant} disabled={busy} onChange={(e) => void go(() => post(`${base}/grant`, { grant: e.target.value }))} data-testid="grant-select">
                 <option value="observe">observe</option>
                 <option value="drive">drive</option>

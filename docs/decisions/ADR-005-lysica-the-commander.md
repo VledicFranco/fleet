@@ -6,12 +6,14 @@
   accounts. Bring the text to speech and speech to text. Also bring the gemini capabilities of ../mallow's Mili […]
   Take the key from there, that one is mine too […] Use FCA»).
 - **Date:** 2026-12-12
+- **Amended by:** [ADR-006](ADR-006-lysica-is-the-supervisor-and-always-awake.md): she is the only supervisor and the
+  hub keeps her awake; the owner no longer wakes her, and `POST /api/supervisor` is gone.
 - **Decided by:** the owner (the request); the shape below by the agent that built it. Decision 3 widens what the owner
   can grant (D-3 is otherwise unchanged); the owner confirms it, by name, when granting the merge to `main`.
 
 ## Context
 - Fleet already has a supervisor: an ordinary Claude Code session with the `fleet` MCP tools and a charter
-  (`packages/hub/src/api/supervisor.ts`, RFC §4.5). It runs on the owner's accounts and follows them through rotation,
+  (`packages/hub/src/api/supervisor.ts` at the time, RFC §4.5). It runs on the owner's accounts and follows them through rotation,
   so it already satisfies P-2 to P-5. It had no persona, no voice, no chat page and no picture tools, and its prompts to
   workers become suggestions unless the owner grants drive per session (D-3).
 - Credi (the owner's `creditcomex` repository) is built from ordered persona layers, with her mood and stickers picked

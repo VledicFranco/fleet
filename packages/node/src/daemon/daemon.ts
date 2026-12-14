@@ -317,6 +317,29 @@ export class Daemon implements RpcTarget {
     return { ok: true };
   }
 
+  /**
+   * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
+   * transcript is there. The hub keeps Lysica awake this way (ADR-006). A running session comes back as it is.
+   */
+  revive(id: string): SessionInfo {
+    const s = this.session(id);
+    if (s.pty) return s.info;
+    if (this.shuttingDown) throw new Error('node is shutting down');
+    if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be revived');
+    const acc = this.accounts.must(s.info.accountId);
+    if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
+    if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
+    s.clearLimit();
+    try { this.startSession(s); } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      s.failed('revive', error);
+      throw new Error(`could not revive ${s.info.name}: ${error}`);
+    }
+    this.emit(s, 'session.revived', {});
+    this.persist();
+    return s.info;
+  }
+
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(sessionId: string, toAccountId: string): Promise<SessionInfo> {
     const s = this.session(sessionId);

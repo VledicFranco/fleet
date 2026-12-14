@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { herSession, strandedLysica } from './her.ts';
+import { herSession, herStatus } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -23,17 +23,27 @@ test('long messages: a prompt the node cut still matches what was sent; a cut re
   assert.equal(short.kind === 'her' && short.cut, undefined);
 });
 
-test('which session is Lysica: the newest live one on an online computer; one on an offline computer is stranded', () => {
+test('which session is Lysica: the newest live one on an online computer', () => {
   const sess = (id: string, nodeId: string, at: string, extra: Partial<SessionInfo> = {}) =>
     ({ id, nodeId, role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: at, ...extra }) as SessionInfo;
   const nodes = [{ id: 'up', name: 'desk', online: true }, { id: 'down', name: 'laptop', online: false }] as NodeInfo[];
   const old = sess('a', 'up', '2026-12-01');
   const away = sess('b', 'down', '2026-12-02');
   assert.equal(herSession([old, away], nodes)?.id, 'a', 'the newer one is on an offline computer');
-  assert.deepEqual(strandedLysica([old, away], nodes), { session: away, node: 'laptop' });
   assert.equal(herSession([away], nodes), null);
   assert.equal(herSession([sess('w', 'up', '2026-12-03', { role: 'worker' }), sess('x', 'up', '2026-12-04', { state: 'exited' })], nodes), null);
-  assert.equal(strandedLysica([old], nodes), null);
+});
+
+test('her status line: what she does, or what the keeper does while she is not running', () => {
+  const s = { state: 'idle' } as SessionInfo;
+  assert.deepEqual(herStatus(s, { hour: 12 }), { text: 'Ready for orders', tone: 'ok' });
+  assert.equal(herStatus(s, { hour: 23 }).text, 'Keeping watch under the moon');
+  assert.equal(herStatus({ state: 'busy' } as SessionInfo, { hour: 12, commanding: true }).text, 'Commanding the fleet');
+  assert.equal(herStatus({ state: 'gate', gate: 'trust' } as SessionInfo, { hour: 12 }).tone, 'warn');
+  assert.deepEqual(herStatus(null, { hour: 12 }), { text: 'Waking up', tone: 'busy' });
+  const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
+  assert.deepEqual(herStatus(null, { hour: 12, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });
+  assert.equal(herStatus(null, { hour: 12, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
 });
 
 test('the thread: prompts, her acts and replies, in event order, once each', () => {

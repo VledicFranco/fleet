@@ -19,13 +19,17 @@ export interface HubConfig {
   heartbeatMs: number;
 }
 
-const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.update', 'account.login']);
+const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
 
 export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
+  /** Online nodes whose inventory arrived since they connected: for those the hub knows every session. */
+  readonly reported = new Set<string>();
+  /** When this hub started (the keeper gives nodes a moment to report in). */
+  readonly startedAt = Date.now();
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
   readonly bus = new EventEmitter();
@@ -75,6 +79,9 @@ export class Hub {
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
 
+  /** Something about nodes, accounts or sessions changed (the Lysica keeper listens). */
+  private changed(): void { this.bus.emit('changed'); }
+
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
   humanIsActive(sessionId: string): boolean { return Date.now() - (this.humanActive.get(sessionId) ?? 0) < this.cfg.humanActiveMs; }
 
@@ -95,13 +102,16 @@ export class Hub {
     this.nodes.set(info.id, info);
     this.db.saveNode(info);
     this.broadcast({ t: 'node', node: info });
+    this.changed();
     this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: info.name, claudeVersion: info.claudeVersion } });
   }
 
   private nodeClosed(nodeId: string): void {
     const n = this.nodes.get(nodeId);
     if (n) { const off = { ...n, online: false, lastSeen: new Date().toISOString() }; this.nodes.set(n.id, off); this.db.saveNode(off); this.broadcast({ t: 'node', node: off }); }
+    this.reported.delete(nodeId);
     this.relay.nodeGone(nodeId);
+    this.changed();
     this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: {} });
   }
 
@@ -113,15 +123,18 @@ export class Hub {
         for (const a of m.accounts) this.setAccount(a);
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
+        this.reported.add(nodeId);
+        this.changed();
         break;
       }
       case 'account': this.setAccount(m.account); break;
-      case 'account.removed': this.accounts.delete(m.accountId); this.broadcast({ t: 'account.removed', accountId: m.accountId }); break;
+      case 'account.removed': this.accounts.delete(m.accountId); this.broadcast({ t: 'account.removed', accountId: m.accountId }); this.changed(); break;
       case 'session': this.setSession(m.session); break;
       case 'session.removed': {
         this.sessions.delete(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
+        this.changed();
         break;
       }
       case 'event': this.event(m.event); break;
@@ -132,6 +145,7 @@ export class Hub {
   private setAccount(a: AccountInfo): void {
     this.accounts.set(a.id, a);
     this.broadcast({ t: 'account', account: a });
+    this.changed();
   }
 
   private setSession(s: SessionInfo): void {
@@ -139,6 +153,7 @@ export class Hub {
     this.sessions.set(s.id, s);
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
+    this.changed();
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.autoRotate(s.id);
   }
 

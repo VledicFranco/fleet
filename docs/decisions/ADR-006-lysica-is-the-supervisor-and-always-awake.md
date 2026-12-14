@@ -1,0 +1,50 @@
+# ADR-006 · Lysica is the fleet's only supervisor, and the hub keeps her awake
+
+- **Status:** Accepted (2026-12-14, by the owner, «make the supervisor and lysica be the same, and Lysica to always be
+  awake and ready»)
+- **Date:** 2026-12-14
+- **Decided by:** the owner (the request); the shape below by the agent that built it. Amends ADR-005 decision 1 ("the
+  owner wakes her") and its rejected "new role" alternative stands: she keeps the `supervisor` role.
+
+## Context
+- Before this change there were two ways to start the same kind of session: the fleet page's "Supervisor" panel
+  (`POST /api/supervisor`, a session named `supervisor` with a plain charter) and Lysica's "Wake" button
+  (`POST /api/lysica`, the same role with her charter, `autoRotate` on). Both held the one API token, so the hub could
+  not tell them apart (ADR-005 decision 3 says so), and the drive switch had to warn about "any other supervisor".
+- Lysica ran only after the owner clicked "Wake"; when her process exited (a crash, `/exit`, a kill) she stayed down,
+  and waking her again started a new session with an empty conversation.
+- The node already resumes a session with `--resume` after a node restart and after a handoff
+  (`packages/node/src/daemon/daemon.ts`, `startSession`), so restarting her own session keeps her conversation.
+- An idle Claude Code session spends no tokens; it only holds a process and a PTY on one node.
+
+## Decision
+1. **One supervisor, and it is Lysica.** `POST /api/supervisor` and the fleet page's Supervisor panel are removed; the
+   UI calls the supervisor actor "Lysica" everywhere (audit, grants, suggestions). The role stays `supervisor`, so the
+   protocol, arbitration and the MCP tools are unchanged.
+2. **The hub keeps her awake** (`hub/src/fleet/keeper.ts`, decisions in `hub/src/lysica/keep.ts`, pure and unit-tested):
+   on every change and every 5 s it revives her exited session on its own account (new RPC `session.revive`), hands it
+   off to an account with headroom when hers has none, or starts her where she lived last; it retires the older of two
+   running Lysicas; it waits while computers report in after a hub start and for 2 minutes when her computer drops off.
+   Failures back off from 5 s to 5 minutes and are shown on her page and card with a "Try now".
+3. **The owner's "Let her in" is remembered for her base camp** (node and folder): when the keeper starts her there on
+   another account, the hub answers Claude Code's folder question again, audited as `lysica.trust`. Any other folder
+   question, and every other gate, still waits for the owner.
+4. `FLEET_LYSICA_KEEP=off` turns the keeper off (the e2e harness does, except for Lysica's own spec);
+   `FLEET_LYSICA_MODEL` picks her model, replacing the panel's model picker.
+
+## Alternatives rejected
+- **Keep both and rename the panel:** two doors to one role keeps the confusion and the "any other supervisor" warning.
+- **Start a new session when she exits:** loses her conversation every time; revive keeps it.
+- **A new `commander` role:** ADR-005 already rejected it; nothing here needs it.
+- **Auto-trust any folder for her:** the owner's trust decision is per folder; only the one they answered is repeated.
+
+## Consequences
+- Every hub with the keeper on runs one Lysica process on one node at all times (one PTY, one MCP server process).
+- Killing her from her terminal no longer puts her to sleep: she is back within seconds. To stop her, stop the hub
+  or set `FLEET_LYSICA_KEEP=off`.
+- A node older than this change has no `session.revive`: the keeper then starts her afresh (her conversation is lost
+  once, as before).
+
+**Wrong if:** with the keeper on and a ready account on an online computer, `GET /api/lysica` shows `session: null`
+for more than a minute without a `keeper.reason`; or two Lysica sessions stay running on online computers; or her
+session id changes after `DELETE /api/sessions/<her id>` while her account is ready.

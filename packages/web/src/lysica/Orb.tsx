@@ -6,19 +6,21 @@ import { useEffect, useState } from 'react';
 import { errorText, lysicaApi, ui, type LysicaManifest } from '../data/index.ts';
 import { Icon, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
-import { DRIVE_ALL_TITLE, herSession, markSeen, seenReply } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, markSeen, seenReply } from './her.ts';
+import { useLysica } from './useLysica.ts';
 
 export function LysicaOrb() {
   const fleet = useFleet();
   const [manifest, setManifest] = useState<LysicaManifest | null>(null);
   useEffect(() => { void lysicaApi.manifest().then(setManifest); }, []);
-  const s = herSession(fleet.sessions, fleet.nodes);
+  const { s, status } = useLysica();
+  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours() });
   const lastReply = s ? fleet.events.filter((e) => e.sessionId === s.id && e.kind === 'hook.Stop').at(-1)?.id ?? 0 : 0;
   const seen = seenReply();
-  const tone = !s ? 'rest' : s.state === 'awaiting-permission' || s.state === 'gate' || s.state === 'limited' ? 'warn' : s.state === 'busy' || s.state === 'spawning' ? 'busy' : 'ok';
+  const tone = st.tone === 'ok' || st.tone === 'warn' || st.tone === 'rest' ? st.tone : 'busy';
   const open = () => { markSeen(lastReply); navigate('/lysica'); };
   return (
-    <button className={`lys-orb tone-${tone}`} onClick={open} title={s ? 'Talk to Lysica' : 'Wake Lysica'} aria-label="Lysica" data-testid="lys-orb">
+    <button className={`lys-orb tone-${tone}`} onClick={open} title={`Lysica: ${st.text}`} aria-label={`Lysica: ${st.text}`} data-testid="lys-orb">
       <Portrait manifest={manifest} size={52} mood={tone === 'busy' ? 'thinking' : 'happy'} />
       {lastReply > seen && <i className="lys-orb-dot" data-testid="lys-orb-unread" />}
     </button>
@@ -37,7 +39,7 @@ export function DriveWarning() {
   };
   return (
     <span className="lys-drive-warning" role="status" title={DRIVE_ALL_TITLE} data-testid="lys-drive-warning">
-      <Icon name="shield" /> Supervisors drive every worker
+      <Icon name="shield" /> Lysica drives every worker
       <button onClick={() => void off()} data-testid="lys-drive-off">Turn off</button>
     </span>
   );

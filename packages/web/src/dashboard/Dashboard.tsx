@@ -1,11 +1,11 @@
-// The fleet at a glance. Order follows attention: what needs you, then live sessions, then the
-// supporting cast (accounts, computers, supervisor, activity).
-import { useEffect, useMemo, useState } from 'react';
+// The fleet at a glance. Order follows attention: what needs you, then Lysica, the commander (ADR-006), and the live
+// sessions she and you run, then the supporting cast (accounts, computers, activity).
+import { useMemo, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
 import { attention, baseName, EventList, Icon, Kbd, Meter, navigate, relTime, shortPath, StateBadge, useFleet, useTick, burst } from '../kit/index.ts';
-import { MODELS } from '../new-session/index.ts';
 import { suggestAccountName } from '../accounts/index.ts';
+import { LysicaCard, isLysica } from '../lysica/index.ts';
 
 const ACCOUNT_LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'depleted' };
 const ORDER: Record<SessionInfo['state'], number> = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning: 4, idle: 5, exited: 9 };
@@ -29,14 +29,16 @@ export function Dashboard() {
     return m;
   }, [fleet.suggestions]);
 
-  const work = fleet.sessions.filter((s) => s.role === 'worker' || s.role === 'supervisor');
+  // Lysica has her own card; the list is the work (an old supervisor someone started by hand still shows here).
+  const her = fleet.sessions.filter((s) => isLysica(s) && s.state !== 'exited');
+  const work = fleet.sessions.filter((s) => (s.role === 'worker' || s.role === 'supervisor') && !isLysica(s));
   const live = work.filter((s) => s.state !== 'exited').sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updatedAt.localeCompare(a.updatedAt));
   const finished = work.filter((s) => s.state === 'exited').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const setup = fleet.sessions.filter((s) => s.role === 'login' && s.state !== 'exited');
-  const needs = live.map((s) => ({ s, why: attention(s, sugCount.get(s.id) ?? 0) })).filter((x) => x.why);
+  const needs = [...her, ...live].map((s) => ({ s, why: attention(s, sugCount.get(s.id) ?? 0) })).filter((x) => x.why);
   const readyAccounts = fleet.accounts.filter((a) => a.status === 'ready').length;
   const online = fleet.nodes.filter((n) => n.online).length;
-  const working = live.filter((s) => s.state === 'busy').length;
+  const working = [...her, ...live].filter((s) => s.state === 'busy').length;
 
   if (!fleet.loaded) {
     return <div className="dashboard"><div className="skeleton-grid">{[0, 1, 2, 3].map((i) => <div key={i} className="card skeleton" style={{ ['--i' as string]: i }} />)}</div></div>;
@@ -69,6 +71,7 @@ export function Dashboard() {
 
       <div className="layout">
         <section className="main-col">
+          {fleet.nodes.length > 0 && <LysicaCard />}
           <div className="section-head">
             <h2><Icon name="terminal" /> Sessions <span className="count">{live.length}</span></h2>
             {live.length > 0 && <button className="btn btn-small" onClick={() => ui.open({ kind: 'new-session' })}><Icon name="plus" size={14} /> New</button>}
@@ -112,7 +115,6 @@ export function Dashboard() {
             {fleet.nodes.map((n) => <NodeCard key={n.id} node={n} sessions={fleet.sessions.filter((s) => s.nodeId === n.id && s.state !== 'exited' && s.role !== 'probe').length} />)}
             {fleet.nodes.length === 0 && <p className="muted small">None connected.</p>}
           </section>
-          <SupervisorPanel nodes={fleet.nodes} sessions={fleet.sessions} canStart={readyAccounts > 0} />
           <section className="card panel">
             <div className="section-head"><h2><Icon name="activity" /> Activity</h2><a className="small" href="#/audit">Audit log</a></div>
             <EventList events={fleet.events.filter((e) => !QUIET_EVENTS.has(e.kind) && !e.kind.startsWith('hook.')).slice(-9).reverse()} sessionName={(id) => sessName.get(id)} />
@@ -318,47 +320,3 @@ function AccountCard({ a, node, running }: { a: AccountInfo; node?: string; runn
   );
 }
 
-function SupervisorPanel({ nodes, sessions, canStart }: { nodes: NodeInfo[]; sessions: SessionInfo[]; canStart: boolean }) {
-  const [nodeId, setNodeId] = useState('');
-  const [model, setModel] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!nodes.some((n) => n.id === nodeId) && nodes.length) setNodeId((nodes.find((n) => n.online) ?? nodes[0]).id); }, [nodes, nodeId]);
-  const running = sessions.find((s) => s.role === 'supervisor' && s.state !== 'exited');
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const body: Record<string, unknown> = { nodeId };
-      if (model) body.model = model;
-      const s = await post<SessionInfo>('/api/supervisor', body);
-      navigate(`/session/${encodeURIComponent(s.id)}`);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="card panel supervisor" data-testid="supervisor-panel">
-      <div className="section-head"><h2><Icon name="bot" /> Supervisor</h2>{running && <StateBadge state={running.state} gate={running.gate} />}</div>
-      <p className="muted small">A Claude that watches every session for you. It can only act on sessions where you set its access to <b>drive</b>; otherwise its prompts arrive as suggestions.</p>
-      {running ? (
-        <button className="btn btn-primary" onClick={() => navigate(`/session/${encodeURIComponent(running.id)}`)} data-testid="sup-open"><Icon name="terminal" /> Open supervisor</button>
-      ) : (
-        <form className="row gap wrap" onSubmit={submit}>
-          <select value={nodeId} onChange={(e) => setNodeId(e.target.value)} aria-label="Computer" data-testid="sup-node">
-            {nodes.map((n) => <option key={n.id} value={n.id}>{n.name}{n.online ? '' : ' (offline)'}</option>)}
-          </select>
-          <select value={model} onChange={(e) => setModel(e.target.value)} aria-label="Model" data-testid="sup-model">
-            {MODELS.map((m) => <option key={m.value} value={m.value}>{m.value ? m.label : 'Default model'}</option>)}
-          </select>
-          <button className="btn btn-primary grow" type="submit" disabled={busy || !nodeId || !canStart} data-testid="sup-submit">{busy ? 'Starting…' : 'Start supervisor'}</button>
-        </form>
-      )}
-      {!canStart && !running && <div className="hint">Needs a ready account.</div>}
-      {error && <div className="error" data-testid="form-error">{error}</div>}
-    </section>
-  );
-}

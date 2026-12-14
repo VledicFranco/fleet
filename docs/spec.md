@@ -35,6 +35,7 @@ README) or `localhost`.
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
+  - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
@@ -93,13 +94,12 @@ POST   /api/accounts/:id/login          (human only) -> SessionInfo (role 'login
 POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth status`)
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
 DELETE /api/accounts/:id                (human only) -> {ok:true}
-POST   /api/supervisor {nodeId, accountId?, model?, cwd?} (human only) -> SessionInfo (role 'supervisor', with the fleet MCP)
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
-POST   /api/lysica {nodeId?, accountId?, model?, cwd?} (human only) -> SessionInfo (wakes her; returns the live one if she is up)
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting', reason, lastError, nextTryAt}}
+POST   /api/lysica (human only) -> SessionInfo (the live one, or the keeper tries now, skipping its back-off) | 409 {error: why she cannot wake}
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
 POST   /api/lysica/images {prompt, aspectRatio?, size?, refs?: id[]} -> Picture  (Gemini paints; refs are picture ids)
 POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to picture :id)
@@ -125,12 +125,23 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `supervisor.driveAll`): while on, a supervisor acts on every `worker` session as if it had the drive grant. It never
   reaches a `supervisor`, `login` or `probe` session, and the owner typing still wins (409).
 
-## Lysica (ADR-005)
+## Lysica (ADR-005, ADR-006)
 
-Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`) the owner wakes from the web page.
-- **Waking her** (`POST /api/lysica`): on the chosen node (default: the first online one), the account with the most
-  headroom, `autoRotate` on, her charter (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the
-  fleet MCP server. She is found again by role and name (`findLysica`), so nothing about her is stored.
+Lysica is the commander and the fleet's only supervisor: a supervisor session (role `supervisor`, name `Lysica`) that
+the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
+- **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
+  sessions change and every 5 s. With her running it does nothing (two running: the older is killed, `lysica.retire`).
+  When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
+  kept), or hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
+  the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
+  (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
+  `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
+  for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
+  attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice is abandoned for a new
+  session. Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
+- **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
+  The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
+  her there on another account. She is found by role and name (`findLysica`).
 - **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
   `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
@@ -170,7 +181,8 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 
 **Spawning `claude`**
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
-- Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart or a handoff).
+- Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, a handoff, or `session.revive`: the hub
+  starting an exited worker or supervisor session again on its own account, event `session.revived`).
 - Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
 
 **The generated settings file**

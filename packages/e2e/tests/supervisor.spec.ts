@@ -1,5 +1,5 @@
 // Supervisor (RFC §4.5): the fleet MCP server as a Claude Code session would load it; grants,
-// suggestions, arbitration (human wins), audit; and the supervisor session wiring itself.
+// suggestions, arbitration (human wins), audit. Starting the supervisor itself is Lysica's keeper (lysica.spec.ts).
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,35 +104,13 @@ test('supervisor can spawn on another node (account auto-picked) and its actions
   await login(page, fleet);
   await page.getByTestId('nav-audit').click();
   const rows = page.getByTestId('audit-row');
-  await expect(rows.filter({ hasText: 'supervisor' }).filter({ hasText: 'spawn' }).first()).toBeVisible();
-  await expect(rows.filter({ hasText: 'supervisor' }).filter({ hasText: 'suggest' }).first()).toBeVisible();
+  // The API token is Lysica's (ADR-006): the audit log says so.
+  await expect(rows.filter({ hasText: 'Lysica' }).filter({ hasText: 'spawn' }).first()).toBeVisible();
+  await expect(rows.filter({ hasText: 'Lysica' }).filter({ hasText: 'suggest' }).first()).toBeVisible();
   await expect(page.locator('[data-testid="audit-row"][data-actor="human"][data-kind="audit.grant"]').first()).toBeVisible();
   // Filter: only what the supervisor did.
   await page.getByTestId('audit-filter-supervisor').click();
   await expect(page.locator('[data-testid="audit-row"][data-actor="human"]')).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('audit.png'), fullPage: true });
-});
-
-test('start the supervisor from the UI: a Claude Code session with the fleet MCP + charter; its MCP config really works', async ({ page }) => {
-  await login(page, fleet);
-  await page.getByTestId('sup-node').selectOption({ label: 'alpha' });
-  await page.getByTestId('sup-submit').click();
-  await page.waitForURL(/#\/session\//);
-  await page.waitForFunction(() => !!(window as unknown as { __fleetTerm?: unknown }).__fleetTerm);
-  // The supervisor works from the node's root folder; like any session, the owner trusts it once.
-  await expectScreen(page, /Quick safety check/);
-  await page.getByTestId('key-down').click();
-  await page.getByTestId('key-enter').click();
-  await expectScreen(page, /MCP servers: fleet/);
-  await expectScreen(page, /System prompt appended/);
-  const sup = (await fleet.state()).sessions.find((s) => s.role === 'supervisor')!;
-  expect(sup.nodeId).toBe(await fleet.nodeId('alpha'));
-  // Launch the MCP server exactly as Claude Code would from the generated --mcp-config, and use it.
-  const cfg = JSON.parse(fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', sup.id, 'mcp.json'), 'utf8'));
-  const srv = cfg.mcpServers.fleet;
-  const c = await connectMcp(srv.command, srv.args, srv.env);
-  const r = (await c.callTool({ name: 'fleet_list_sessions', arguments: {} })) as { content: Array<{ text: string }> };
-  expect(r.content[0].text).toContain('builder');
-  await c.close();
 });

@@ -2,8 +2,8 @@
 
 `fleet-hub`: the one server everything meets at. It serves the web UI, holds the registry of nodes, accounts and
 sessions that nodes report, relays terminals to browsers, answers the REST API the browser and the supervisor use, keeps
-the event and audit log, moves a session to another account when its own runs out, and wakes Lysica, the commander, with
-her studio and voice on the owner's Gemini key (ADR-005). Level 2
+the event and audit log, moves a session to another account when its own runs out, and keeps Lysica, the commander and
+the fleet's only supervisor, awake, with her studio and voice on the owner's Gemini key (ADR-005, ADR-006). Level 2
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`, `@fleet/gemini` and
 `@fleet/web` (to find the built UI), never `@fleet/node`.
 
@@ -12,7 +12,7 @@ her studio and voice on the owner's Gemini key (ADR-005). Level 2
   [`docs/spec.md`](../../docs/spec.md) «Configuration». Its surface is HTTP: the web UI, `/api/*`, `/ws` (browsers),
   `/ws/node` (nodes).
 - `@fleet/hub` (`src/index.ts`), for tests and tooling: `Hub`, `createServer`, `Auth`, `loadSecrets`, `Db`, `HttpError`,
-  `SUPERVISOR_CHARTER`, Lysica's parts (`lysicaCharter`, `findLysica`, `MediaStore`, `LYSICA_NAME`, `LysicaDeps`) and
+  `LysicaKeeper`, Lysica's parts (`lysicaCharter`, `findLysica`, `planKeep`, `MediaStore`, `LYSICA_NAME`, `LysicaDeps`) and
   the rules (`pickAccount`, `arbitrate`, `waitPredicate`, `waitTimeout`).
 
 ## Boundary
@@ -34,14 +34,16 @@ decides the actor (`auth/`): the cookie and owner token are the owner, the API t
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/`, `auth/` ← `lysica/` (her
-charter, finding her session, the picture store) ← `fleet/` (`hub.ts` the registry, events, audit, RPC and rotation;
+charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
+audit, RPC and rotation; `keeper.ts` keeps Lysica awake;
 `nodes.ts` the node links; `relay.ts` browsers and the terminal splice; `sockets.ts` heartbeats) ← `api/` (`server.ts`
-plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `supervisor.ts`, `lysica.ts` the routes; `router.ts`,
+plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`, `lysica.ts` the routes; `router.ts`,
 `common.ts`, `http.ts`) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
-(`rules/rules.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`) and routes (`api/lysica.test.ts`).
+(`rules/rules.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake (`lysica/keep.test.ts`) and routes
+(`api/lysica.test.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`) and clean
 shutdown (`hygiene.spec.ts`).

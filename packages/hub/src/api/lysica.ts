@@ -1,13 +1,13 @@
-// Lysica's routes (ADR-005, docs/spec.md «Lysica»): wake her (owner only), the owner's "drive every worker" switch,
+// Lysica's routes (ADR-005, ADR-006, docs/spec.md «Lysica»): her status and the keeper's, waking her now (owner only), the owner's "drive every worker" switch,
 // her Gemini studio (paint, edit, look, search; the supervisor calls these through its MCP tools, the owner from the
 // page), her pictures, and the owner's voice: speech for her replies and transcription for what the owner says.
 // Every Gemini call spends the owner's credit, so each is audited.
 import type { Gemini, Media } from '@fleet/gemini';
 import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
 import { HttpError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
-import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, lysicaCharter, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
-import { DRIVE_ALL, refs, str } from './common.ts';
+import type { Hub, KeeperStatus, LysicaKeeper } from '../fleet/index.ts';
+import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
+import { DRIVE_ALL, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 export interface LysicaDeps {
@@ -15,7 +15,11 @@ export interface LysicaDeps {
   gemini: Gemini | null;
   media: MediaStore | null;
   voice: string;
+  /** What keeps her awake; null only in tests that build the routes alone. */
+  keeper: Pick<LysicaKeeper, 'status' | 'wakeNow'> | null;
 }
+
+const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
 
 const MAX_PROMPT = 8000;
 const MAX_SPEECH = 1500;
@@ -80,25 +84,18 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
 
   r.route('GET', '/api/lysica', () => ({
     name: LYSICA_NAME, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
-    gemini: !!deps.gemini, voice: deps.voice,
+    gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
   }));
 
-  r.route('POST', '/api/lysica', async (c) => {
+  // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it skips the keeper's back-off.
+  r.route('POST', '/api/lysica', async () => {
     const live = her();
     if (live) return live;
-    const online = [...hub.nodes.values()].filter((n) => n.online);
-    const nodeId = c.body.nodeId ? String(c.body.nodeId) : online[0]?.id;
-    const node = nodeId ? hub.nodes.get(nodeId) : undefined;
-    if (!node) throw new HttpError(nodeId ? 404 : 409, nodeId ? 'no such node' : 'no computer is online to wake Lysica on');
-    const accountId = c.body.accountId ? String(c.body.accountId) : hub.pickAccount(node.id)?.id;
-    if (!accountId) throw new HttpError(409, 'no ready account with headroom on that computer');
-    const s = await hub.rpc(node.id, 'session.spawn', {
-      accountId, cwd: c.body.cwd ? String(c.body.cwd) : node.roots[0], name: LYSICA_NAME, model: c.body.model ? String(c.body.model) : undefined,
-      role: 'supervisor', grant: 'observe', autoRotate: true, appendSystemPrompt: lysicaCharter(),
-      mcp: { hubUrl: hub.cfg.publicUrl, apiToken: c.apiToken },
-    });
-    hub.audit(c.actor, 'lysica.start', refs(s), { model: s.model });
-    return s;
+    if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    const st = await deps.keeper.wakeNow();
+    const s = her();
+    if (s) return s;
+    throw new HttpError(409, st.lastError ?? st.reason ?? 'she could not be woken yet');
   }, true);
 
   r.route('POST', '/api/lysica/drive', (c) => {

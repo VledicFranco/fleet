@@ -1,0 +1,24 @@
+// Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper), re-read when
+// her session changes or when a Lysica event or audit entry arrives (the keeper waiting, failing or waking her, the drive
+// switch), so a page never shows a stale "waking up".
+import { useCallback, useEffect, useState } from 'react';
+import type { SessionInfo } from '@fleet/protocol';
+import { lysicaApi, type LysicaStatus } from '../data/index.ts';
+import { useFleet } from '../kit/index.ts';
+import { herSession } from './her.ts';
+
+export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; refresh: () => void; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
+  const fleet = useFleet();
+  const s = herSession(fleet.sessions, fleet.nodes);
+  const [status, setStatus] = useState<LysicaStatus | null>(null);
+  const lastLysicaEvent = fleet.events.filter((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.')).at(-1)?.id ?? 0;
+  const refresh = useCallback(() => { void lysicaApi.status().then(setStatus, () => undefined); }, []);
+  useEffect(refresh, [refresh, s?.id, s?.state === 'exited', lastLysicaEvent]);
+  // While she is not running, ask again every few seconds: the keeper's state moves on its own (back-off, waking).
+  useEffect(() => {
+    if (s) return;
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [s, refresh]);
+  return { s, status, refresh, setStatus };
+}

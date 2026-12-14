@@ -6,7 +6,7 @@ import { webDistDir } from '@fleet/web';
 import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
-import { Hub } from './fleet/index.ts';
+import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { createServer } from './api/index.ts';
 import { MediaStore } from './lysica/index.ts';
 
@@ -25,8 +25,11 @@ const hub = new Hub(db, {
 });
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
-const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE };
-const server = createServer(hub, new Auth(secrets), webDistDir, lysica);
+// Lysica, the fleet's one supervisor, is kept awake by the hub (ADR-006); FLEET_LYSICA_KEEP=off is for test fleets.
+const auth = new Auth(secrets);
+const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
+const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
+const server = createServer(hub, auth, webDistDir, lysica);
 
 let stopping = false;
 const stop = (why: string, code: number) => {
@@ -34,6 +37,7 @@ const stop = (why: string, code: number) => {
   stopping = true;
   if (why) console.log(`[fleet-hub] ${why}: shutting down`);
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
+  keeper.stop();
   try { hub.closeAll(); } catch { /* best effort */ }
   server.close();
   server.closeAllConnections();
@@ -49,6 +53,7 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 server.listen(port, host, () => {
   console.log(`[fleet-hub] listening on http://${host}:${port} · data=${dataDir}`);
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
+  keeper.start();
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 });
 

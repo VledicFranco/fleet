@@ -9,6 +9,7 @@ export interface RpcTarget {
   spawn(p: SpawnParams): Promise<SessionInfo>;
   forget(id: string): { ok: true };
   handoff(sessionId: string, toAccountId: string): Promise<SessionInfo>;
+  revive(sessionId: string): SessionInfo;
   createAccount(name: string, adoptConfigDir?: string): AccountInfo;
   loginAccount(id: string): Promise<SessionInfo>;
   refreshAccount(id: string): Promise<AccountInfo>;
@@ -34,6 +35,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }
     case 'session.screen': return { text: await d.session(p.sessionId).screen(Boolean(p.scrollback)) };
     case 'session.handoff': return d.handoff(p.sessionId, String(p.toAccountId));
+    case 'session.revive': return d.revive(p.sessionId);
     case 'session.update': {
       const s = d.session(p.sessionId);
       const patch: Partial<SessionInfo> = {};

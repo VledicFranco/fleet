@@ -1,25 +1,22 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
-// named Lysica that has not exited, on a computer that is online), which of her replies the owner has already seen
-// (for the launcher's dot), and what her drive switch really allows.
+// named Lysica that has not exited, on a computer that is online), what she is doing in words (her status line, on her
+// page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
+// and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-006). Pure.
 import type { NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { KeeperStatus } from '../data/index.ts';
+import { isNight } from './mood.ts';
+
+export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === 'Lysica';
 
 export function herSession(sessions: SessionInfo[], nodes: NodeInfo[]): SessionInfo | null {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
-  return sessions.filter((s) => s.role === 'supervisor' && s.name === 'Lysica' && s.state !== 'exited' && online.has(s.nodeId))
+  return sessions.filter((s) => isLysica(s) && s.state !== 'exited' && online.has(s.nodeId))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
-/** A Lysica that is still running on a computer that is offline right now (she comes back when it reconnects). */
-export function strandedLysica(sessions: SessionInfo[], nodes: NodeInfo[]): { session: SessionInfo; node: string } | null {
-  const offline = new Map(nodes.filter((n) => !n.online).map((n) => [n.id, n.name]));
-  const s = sessions.filter((x) => x.role === 'supervisor' && x.name === 'Lysica' && x.state !== 'exited' && offline.has(x.nodeId))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  return s ? { session: s, node: offline.get(s.nodeId) ?? 'a computer' } : null;
-}
-
-/** What the drive switch really allows (the hub cannot tell supervisors apart: they share one token). */
-export const DRIVE_ALL_TITLE = 'When on, every supervisor (Lysica and any other you start) acts on every worker session as if you had granted it drive: '
-  + 'prompt, answer permissions, send keys, interrupt, kill, forget and hand off. Never on another supervisor, a login or a usage check, '
+/** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
+export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as if you had granted her drive: '
+  + 'prompt, answer permissions, send keys, interrupt, kill, forget and hand off. Never on herself, a login or a usage check, '
   + 'and you typing in a session still wins. Stays on until you turn it off.';
 
 const SEEN = 'fleet.lysica.seen';
@@ -28,4 +25,29 @@ export function seenReply(): number {
 }
 export function markSeen(id: number): void {
   try { if (id > seenReply()) localStorage.setItem(SEEN, String(id)); } catch { /* private mode */ }
+}
+
+export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
+
+/**
+ * What she is doing, in a few words, and its tone. Without a session it says what the keeper is doing: she is always
+ * being woken, so "resting" only ever means "on her way" or "waiting for something the owner can fix".
+ */
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number }): { text: string; tone: Tone } {
+  if (!s) {
+    const k = o.keeper;
+    if (k && k.state === 'waiting' && k.reason) return { text: `Can't wake yet: ${k.reason}`, tone: 'warn' };
+    if (k && !k.enabled) return { text: 'Not kept awake on this hub', tone: 'rest' };
+    return { text: 'Waking up', tone: 'busy' };
+  }
+  if (o.recording) return { text: 'Listening to you', tone: 'listen' };
+  if (o.speaking) return { text: 'Speaking', tone: 'speak' };
+  switch (s.state) {
+    case 'busy': return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
+    case 'spawning': return { text: 'Waking up', tone: 'busy' };
+    case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
+    case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
+    case 'limited': return { text: 'Out of usage: moving to another account', tone: 'warn' };
+    default: return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
+  }
 }

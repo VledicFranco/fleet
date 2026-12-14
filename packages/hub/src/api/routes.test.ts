@@ -15,7 +15,6 @@ const OWNER_ONLY = [
   'POST /api/accounts',
   'POST /api/accounts/:id/login',
   'DELETE /api/accounts/:id',
-  'POST /api/supervisor',
   'POST /api/suggestions/:id/accept',
   'POST /api/suggestions/:id/dismiss',
   'POST /api/lysica',

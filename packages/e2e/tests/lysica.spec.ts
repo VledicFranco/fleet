@@ -1,5 +1,6 @@
-// Lysica, the commander (ADR-005), end to end against fake-claude and a fake Gemini: the owner wakes her from her page
-// (a supervisor session on the account with the most headroom, trust in one click), talks to her by text and by voice
+// Lysica, the commander (ADR-005, ADR-006), end to end against fake-claude and a fake Gemini: the hub keeps her awake
+// (it starts her by itself on the account with the most headroom, the owner lets her in once, and when her process
+// exits she comes back as the same session with her conversation), the fleet page leads with her card, talks to her by text and by voice
 // (the browser's fake microphone, transcribed by "Gemini", her reply spoken back), her studio tools work through the
 // fleet MCP server as the supervisor (the key stays on the hub, every call audited, saveTo only writes new image
 // files), and "Lysica drives every worker" is the owner's switch.
@@ -35,11 +36,11 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.waitForFunction(() => [...document.querySelectorAll('main img')].slice(0, 12).every((i) => (i as HTMLImageElement).complete));
   await page.screenshot({ path: test.info().outputPath(name), animations: 'disabled' });
 }
-const lysica = () => fleet.ok<{ session: SessionInfo | null; driveAll: boolean; gemini: boolean }>('GET', '/api/lysica');
+const lysica = () => fleet.ok<{ session: SessionInfo | null; driveAll: boolean; gemini: boolean; keeper: { state: string; enabled: boolean } }>('GET', '/api/lysica');
 
 test.beforeAll(async () => {
   gem = await FakeGemini.start();
-  fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { GEMINI_API_KEY: FAKE_GEMINI_KEY, FLEET_GEMINI_BASE_URL: `${gem.url}/v1beta` } });
+  fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { GEMINI_API_KEY: FAKE_GEMINI_KEY, FLEET_GEMINI_BASE_URL: `${gem.url}/v1beta`, FLEET_LYSICA_KEEP: 'on' } });
   await fleet.loggedInAccount('alpha', 'main');
   // realpath: on macOS the temp dir is a symlink (/var -> /private/var) and the MCP process reports the resolved cwd.
   camp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-lysica-camp-')));
@@ -58,23 +59,30 @@ test.afterAll(async () => {
   if (camp) fs.rmSync(camp, { recursive: true, force: true });
 });
 
-test('the owner wakes Lysica from her page: a supervisor on the best account, trusted in one click, found again', async ({ page }) => {
-  expect((await lysica()).session).toBeNull();
+test('the hub wakes Lysica by itself: a supervisor on the best account; the owner lets her in once; her MCP works', async ({ page }) => {
+  // Nobody asked: the keeper starts her as soon as a computer with a ready account reports in.
+  await expect.poll(async () => (await lysica()).session?.name, { timeout: 20_000 }).toBe('Lysica');
   await login(page, fleet);
   await page.getByTestId('nav-lysica').click();
-  await expect(page.getByTestId('lys-wake')).toBeVisible();
-  await shot(page, 'lysica-resting.png');
-  await page.getByTestId('lys-wake-btn').click();
-  await page.getByTestId('lys-trust').click({ timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toContainText('Asks to enter her base camp', { timeout: 20_000 });
+  await page.getByTestId('lys-trust').click();
   await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
   const st = await lysica();
   expect(st.gemini).toBe(true);
+  expect(st.keeper).toMatchObject({ enabled: true, state: 'awake' });
   expect(st.session).toMatchObject({ name: 'Lysica', role: 'supervisor', autoRotate: true, accountId: (await fleet.account('main')).id });
   const cfg = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', st.session!.id, 'mcp.json'), 'utf8');
-  expect(JSON.parse(cfg).mcpServers.fleet).toBeTruthy();
   expect(cfg).not.toContain(FAKE_GEMINI_KEY);
+  // Her MCP server, launched exactly as Claude Code would from the generated --mcp-config, reaches the hub.
+  const srv = JSON.parse(cfg).mcpServers.fleet;
+  const own = new Client({ name: 'e2e-lysica-own', version: '0.0.0' });
+  await own.connect(new StdioClientTransport({ command: srv.command, args: srv.args, env: { ...(process.env as Record<string, string>), ...srv.env }, cwd: FLEET_ROOT }));
+  const listed = (await own.callTool({ name: 'fleet_list_sessions', arguments: {} })) as { content: Array<{ text: string }> };
+  expect(listed.content[0].text).toContain('Lysica');
+  await own.close();
   expect((await fleet.ok<SessionInfo>('POST', '/api/lysica', {})).id).toBe(st.session!.id);
   expect((await fleet.api('POST', '/api/lysica', {}, 'supervisor')).status).toBe(403);
+  expect((await fleet.api('POST', '/api/supervisor', { nodeId: await fleet.nodeId('alpha') })).status).toBe(404);
   // Her face, not the fallback sigil: a mood frame from her art, decoded by the browser.
   const face = page.locator('[data-testid="lys-avatar"] .ava-layer.on img.ava-base');
   await expect(face).toBeVisible();
@@ -120,6 +128,39 @@ test('the owner talks with their voice: the microphone is transcribed by Gemini 
   expect(heard.length).toBeGreaterThan(0);
   expect(heard.at(-1)!.text).toMatch(/Names that may appear: Lysica/);
   expect((await fleet.api('POST', '/api/lysica/transcribe', { mimeType: 'audio/webm', audio: 'AAAA' }, 'supervisor')).status).toBe(403);
+});
+
+test('always awake: when her process exits she comes back as the same session, conversation and all', async ({ page }) => {
+  const before = (await lysica()).session!;
+  await fleet.ok('DELETE', `/api/sessions/${before.id}`);
+  await expect.poll(async () => (await lysica()).session?.state, { timeout: 20_000 }).toBe('idle');
+  const after = (await lysica()).session!;
+  expect(after.id).toBe(before.id);
+  const events = await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${after.id}/events?limit=200`);
+  expect(events.events.some((e) => e.kind === 'session.revived')).toBe(true);
+  expect(events.events.filter((e) => e.kind === 'session.started').at(-1)?.data.resume).toBe(true);
+  const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
+  expect(audit.events.find((e) => e.kind === 'audit.lysica.revive')?.actor).toBe('system');
+  // Her earlier words are still on her page.
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-her').first()).toContainText('Echo: thank you Lysica');
+});
+
+test('the fleet page leads with her card: her status and last words, and an order sent from there opens her page', async ({ page }) => {
+  await login(page, fleet);
+  const card = page.getByTestId('lys-card');
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('lys-card-status')).toContainText(/Ready for orders|Keeping watch/);
+  await expect(page.getByTestId('lys-card-last')).toContainText('Echo:');
+  await expect(page.getByTestId('supervisor-panel')).toHaveCount(0);
+  // She is not one of the session cards: she has her own.
+  await expect(page.locator('[data-testid^="session-card"]').filter({ hasText: 'Lysica' })).toHaveCount(0);
+  await shot(page, 'fleet-with-lysica.png');
+  await page.getByTestId('lys-card-input').fill('status report please');
+  await page.getByTestId('lys-card-send').click();
+  await page.waitForURL(/#\/lysica$/);
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: status report please', { timeout: 20_000 });
 });
 
 test('her studio through the fleet MCP: paint, save a new file, look, search; audited as the supervisor; non-images refused', async ({ page }) => {

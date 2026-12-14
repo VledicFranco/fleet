@@ -59,6 +59,8 @@ export const RpcMethods = {
   'session.snapshot': z.object({ sessionId: z.string() }),
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
   'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }),
+  /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). */
+  'session.revive': z.object({ sessionId: z.string() }),
   'session.update': z.object({ sessionId: z.string(), autoRotate: z.boolean().optional(), grant: z.enum(['observe', 'drive']).optional() }),
   'account.create': z.object({ name: z.string().min(1).max(64), adoptConfigDir: z.string().optional() }),
   'account.login': z.object({ accountId: z.string() }),
@@ -83,6 +85,7 @@ export interface RpcResults {
   'session.snapshot': TermSnapshot;
   'session.screen': { text: string };
   'session.handoff': SessionInfo;
+  'session.revive': SessionInfo;
   'session.update': SessionInfo;
   'account.create': AccountInfo;
   'account.login': SessionInfo;

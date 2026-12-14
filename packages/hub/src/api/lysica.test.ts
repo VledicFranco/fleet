@@ -1,5 +1,5 @@
-// Lysica's routes with a stub hub and a stub Gemini: waking her picks an online computer and the account with the most
-// headroom and is idempotent; the drive switch is the owner's and is audited; the studio saves and audits what it
+// Lysica's routes with a stub hub and a stub Gemini: waking her asks the keeper (ADR-006), skips its back-off, returns a
+// live Lysica without doubling her and says why when she cannot wake; the drive switch is the owner's and is audited; the studio saves and audits what it
 // paints; a Gemini refusal keeps its status; without a key the studio answers 503 and the rest still works.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,13 +13,14 @@ import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { MediaStore } from '../lysica/index.ts';
 import { apiRouter } from './server.ts';
+import type { LysicaDeps } from './lysica.ts';
 import type { Ctx } from './router.ts';
 
 /** Real picture signatures: the store judges bytes, not the claimed type. */
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('painted')]);
 const WEBP = Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1');
 
-function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[] } = {}) {
+function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]; keeper?: Partial<LysicaDeps['keeper'] & object> | null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-lysica-api-'));
   const db = new Db(dir);
   const audits: Array<{ kind: string; data: unknown }> = [];
@@ -35,7 +36,17 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     rpc: async (_n: string, _m: string, p: Record<string, unknown>) => { spawns.push(p); return { id: 'lys', name: p.name, role: p.role, model: null } as unknown as SessionInfo; },
   } as unknown as Hub;
   const gemini = opts.gemini === null ? null : ({ image: async () => ({ mimeType: 'image/png', data: PNG }), ...opts.gemini } as Gemini);
-  const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda' });
+  const wakes: number[] = [];
+  const keeper = opts.keeper === null ? null : {
+    status: () => ({ enabled: true, state: 'awake' as const, reason: null, lastError: null, nextTryAt: null }),
+    wakeNow: async () => {
+      wakes.push(1);
+      (hub.sessions as Map<string, SessionInfo>).set('lys', { id: 'lys', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'spawning', createdAt: '2026-12-14' } as SessionInfo);
+      return { enabled: true, state: 'waking' as const, reason: null, lastError: null, nextTryAt: null };
+    },
+    ...opts.keeper,
+  };
+  const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper });
   const call = async (method: string, p: string, actor: Actor, body: Record<string, unknown> = {}) => {
     const hit = router.match(method, p.split('?')[0]);
     assert.ok(hit, `${method} ${p} exists`);
@@ -44,34 +55,26 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     return hit.route.h({ actor, body, params: hit.raw.map(decodeURIComponent), url: new URL(`http://x${p}`), res, apiToken: 'api-tok' } as unknown as Ctx);
   };
   const done = () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
-  return { call, audits, spawns, db, done };
+  return { call, audits, spawns, wakes, db, done };
 }
 
-test('waking Lysica: an online computer, the account with the most headroom, her charter and the fleet MCP; idempotent', async () => {
+test('waking Lysica asks the keeper now, returns a live Lysica without doubling her, and says why she cannot wake', async () => {
   const t = setup();
   try {
-    await t.call('POST', '/api/lysica', 'human');
-    const p = t.spawns[0];
-    assert.equal(p.name, 'Lysica');
-    assert.equal(p.role, 'supervisor');
-    assert.equal(p.accountId, 'acc-best');
-    assert.equal(p.cwd, '/r1');
-    assert.equal(p.autoRotate, true, 'she follows the owner\'s accounts as they run out');
-    assert.match(String(p.appendSystemPrompt), /<identity>/);
-    assert.deepEqual(p.mcp, { hubUrl: 'http://hub', apiToken: 'api-tok' });
-    assert.ok(t.audits.some((a) => a.kind === 'lysica.start'));
+    assert.equal(((await t.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'lys');
+    assert.equal(t.wakes.length, 1);
     await assert.rejects(t.call('POST', '/api/lysica', 'supervisor'), (e: unknown) => e instanceof HttpError && e.status === 403);
+    assert.deepEqual(((await t.call('GET', '/api/lysica', 'human')) as { keeper: { state: string } }).keeper.state, 'awake');
   } finally { t.done(); }
   const awake = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
   try {
     assert.equal(((await awake.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'l1');
-    assert.equal(awake.spawns.length, 0, 'a live Lysica is returned, not doubled');
+    assert.equal(awake.wakes.length, 0, 'a live Lysica is returned, not doubled');
   } finally { awake.done(); }
-  const stranded = setup({ sessions: [{ id: 'l0', nodeId: 'off', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
+  const stuck = setup({ keeper: { wakeNow: async () => ({ enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null }) } });
   try {
-    assert.equal(((await stranded.call('GET', '/api/lysica', 'human')) as { session: unknown }).session, null, 'her computer is offline');
-    assert.equal(((await stranded.call('POST', '/api/lysica', 'human')) as SessionInfo).id, 'lys', 'so a new Lysica wakes on an online one');
-  } finally { stranded.done(); }
+    await assert.rejects(stuck.call('POST', '/api/lysica', 'human'), (e: unknown) => e instanceof HttpError && e.status === 409 && /no computer is online/.test(e.message));
+  } finally { stuck.done(); }
 });
 
 test('the drive switch is the owner\'s, persists and is audited', async () => {

@@ -1,19 +1,20 @@
 // Lysica's page (ADR-005): she stands on the left under her moon, alive (mood, blinks, voice), with what she is doing,
 // her legion of workers and the owner's switches; the conversation, her studio and her sticker book are on the right.
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
-// through that session's prompt route and reads her through its hook events. When she is not running, it offers to
-// wake her.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+// through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-006): while
+// she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { errorText, lysicaApi, ui, useLocal, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
+import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herSession, markSeen, strandedLysica } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, markSeen } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
+import { useLysica } from './useLysica.ts';
 import { Recorder, Speaker } from './voice.ts';
 
 const speaker = new Speaker((t) => lysicaApi.speech(t));
@@ -30,7 +31,6 @@ export function LysicaView() {
   const manifest = useManifest();
   usePreload(manifest);
   useTick(1000);
-  const [status, setStatus] = useState<LysicaStatus | null>(null);
   const [history, setHistory] = useState<FleetEvent[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [pending, setPending] = useState<string[]>([]);
@@ -40,11 +40,8 @@ export function LysicaView() {
   const speaking = useSyncExternalStore(speaker.subscribe, speaker.getSpeaking);
   const voiceError = useSyncExternalStore(speaker.subscribe, speaker.getError);
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
-  const s = herSession(fleet.sessions, fleet.nodes);
+  const { s, status, setStatus } = useLysica();
   const sid = s?.id ?? null;
-
-  const refresh = useCallback(() => lysicaApi.status().then(setStatus).catch(() => undefined), []);
-  useEffect(() => { void refresh(); }, [refresh, sid]);
   useEffect(() => {
     setHistory([]);
     setLoadedFor(null);
@@ -109,7 +106,7 @@ export function LysicaView() {
         <div className="lys-sky" aria-hidden="true"><i className="lys-moon" /><i className="lys-stars" /><i className="lys-stars lys-stars-2" /></div>
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
         <div className="lys-name"><h1>Lysica</h1><span>Commander of your fleet</span></div>
-        {s ? <StatusLine s={s} commanding={commanding} speaking={speaking} recording={recording} /> : <p className="lys-status">Resting under the moon</p>}
+        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} />
         {s && (
           <div className="lys-controls">
             <button className={`pill${voiceOn ? ' on' : ''}`} onClick={() => { speaker.unlock(); if (voiceOn) speaker.stop(); setVoiceOn(!voiceOn); }} disabled={!status?.gemini}
@@ -120,7 +117,7 @@ export function LysicaView() {
             <button className="pill" onClick={() => navigate(`/session/${s.id}`)} title="Her own terminal"><Icon name="terminal" /> Terminal</button>
           </div>
         )}
-        {(s || status?.driveAll) && (
+        {status && (
           <label className="switch-row lys-drive" title={DRIVE_ALL_TITLE}>
             <input type="checkbox" checked={!!status?.driveAll} onChange={async (e) => {
               // Optimistic: the switch moves under the owner's finger; the hub's answer (or an error) settles it.
@@ -130,7 +127,7 @@ export function LysicaView() {
               try { drive((await lysicaApi.setDrive(want)).driveAll); } catch (err) { drive(!want); fail(errorText(err)); }
             }} data-testid="lys-drive" />
             <span><b>Lysica drives every worker</b><small className="muted">{status?.driveAll
-              ? 'On: she, and any supervisor you start, can prompt, answer, type in, stop, kill and move any worker.'
+              ? 'On: she can prompt, answer, type in, stop, kill and move any worker.'
               : 'Off: her prompts to workers wait for your approval.'}</small></span>
           </label>
         )}
@@ -147,7 +144,7 @@ export function LysicaView() {
       </section>
 
       <section className="lys-panel">
-        {!s ? <Wake manifest={manifest} onWoke={() => void refresh()} /> : (
+        {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} /> : (
           <>
             <nav className="lys-tabs" role="tablist">
               {(['chat', 'studio', 'stickers'] as const).map((t) => (
@@ -180,48 +177,34 @@ export function LysicaView() {
   );
 }
 
-function StatusLine({ s, commanding, speaking, recording }: { s: SessionInfo; commanding: boolean; speaking: boolean; recording: boolean }) {
-  const [text, tone] = recording ? ['Listening to you', 'listen']
-    : speaking ? ['Speaking', 'speak']
-    : s.state === 'busy' ? [commanding ? 'Commanding the fleet' : 'Thinking', 'busy']
-    : s.state === 'spawning' ? ['Waking up', 'busy']
-    : s.state === 'awaiting-permission' ? ['Waiting for your permission', 'warn']
-    : s.state === 'gate' ? ['Needs you in her terminal', 'warn']
-    : s.state === 'limited' ? ['Out of usage: moving to another account', 'warn']
-    : [isNight(new Date().getHours()) ? 'Keeping watch under the moon' : 'Ready for orders', 'ok'];
-  return <p className={`lys-status tone-${tone}`} data-testid="lys-status" data-state={s.state}><i className="dot" />{text}</p>;
+function StatusLine({ s, keeper, commanding, speaking, recording }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean }) {
+  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours() });
+  return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 
-function Wake({ manifest, onWoke }: { manifest: LysicaManifest | null; onWoke: () => void }) {
-  const fleet = useFleet();
-  const online = fleet.nodes.filter((n) => n.online);
-  const [nodeId, setNodeId] = useLocal<string>('lysica.node', '');
+/** While she is not running: what the keeper is doing, and "Try now" when it is waiting or failed. */
+function Waking({ manifest, keeper }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const chosen = online.find((n) => n.id === nodeId)?.id ?? online[0]?.id;
-  // A Lysica on a computer that dropped off comes back when it reconnects: waking another is a choice, not a click.
-  const stranded = strandedLysica(fleet.sessions, fleet.nodes);
-  const [another, setAnother] = useState(false);
-  const wake = async () => {
-    if (stranded && !another) { setAnother(true); return; }
+  const stuck = keeper?.state === 'waiting';
+  const tryNow = async () => {
     setBusy(true);
     setError(null);
-    try { await lysicaApi.wake({ nodeId: chosen }); burst(); onWoke(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await lysicaApi.wake(); burst(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <div className="lys-wake" data-testid="lys-wake" style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
-      <h2>{stranded ? `Lysica is on ${stranded.node}, which is offline` : 'Lysica is resting'}</h2>
-      {stranded && <p className="callout" data-testid="lys-stranded">She comes back on her own when {stranded.node} reconnects. Waking her here starts a second
-        Lysica; the first one keeps running there.</p>}
-      <p>Wake her and she will command your Claude Code agents for you: start workers on any of your computers, keep an eye on them, answer what they ask, and
-        move them to another account when one runs out. She can paint and look at pictures, search the web, and talk with you out loud.</p>
-      <p className="muted small">She runs as a Claude Code session on the account with the most headroom, and follows your accounts as they run out.</p>
-      {online.length > 1 && (
-        <div className="pills">{online.map((n) => <button key={n.id} className={`pill${n.id === chosen ? ' on' : ''}`} onClick={() => setNodeId(n.id)}><Icon name="computer" /> {n.name}</button>)}</div>
+    <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
+      <h2>{stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
+      {stuck
+        ? <p className="callout" data-testid="lys-keeper-reason">{keeper?.reason}{keeper?.lastError ? <><br /><span className="muted small">{keeper.lastError}</span></> : null}</p>
+        : <p className="lys-waking-line"><i className="lys-spinner" aria-hidden="true" /> Fleet keeps her awake: she starts on the account with the most headroom and follows your accounts as they run out.</p>}
+      <p className="muted small">She commands your Claude Code agents for you: starts workers on any of your computers, keeps an eye on them, answers what
+        they ask and moves them when an account runs out. She can paint and look at pictures, search the web, and talk with you out loud.</p>
+      {(stuck || error) && (
+        <button className="btn btn-primary btn-glow btn-big" onClick={() => void tryNow()} disabled={busy} data-testid="lys-wake-btn">
+          <Icon name="sparkles" /> {busy ? 'Waking her…' : 'Try now'}
+        </button>
       )}
-      <button className="btn btn-primary btn-glow btn-big" onClick={() => void wake()} disabled={busy || !chosen} data-testid="lys-wake-btn">
-        <Icon name="sparkles" /> {busy ? 'Waking her…' : !online.length ? 'No computer online' : stranded ? (another ? 'Yes, wake a second Lysica here' : 'Wake another Lysica here') : 'Wake Lysica'}
-      </button>
       {error && <div className="error" data-testid="lys-wake-error">{error}</div>}
     </div>
   );
