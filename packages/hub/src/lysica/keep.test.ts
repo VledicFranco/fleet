@@ -39,8 +39,9 @@ test('a retired session is never revived nor counted; one still running is liste
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [old], retired: new Set(['old']) })).do, 'spawn');
   const lingering = lys('old', 'n1');
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [lingering], retired: new Set(['old']) })).do, 'spawn', 'the fresh start does not wait on it');
-  assert.deepEqual(retiredRunning([lingering, lys('cur', 'n1')], [node('n1')], new Set(['old'])), [lingering]);
-  assert.deepEqual(retiredRunning([lys('old', 'n2')], [node('n2', false)], new Set(['old'])), [], 'not on an offline computer');
+  assert.deepEqual(retiredRunning([lingering, lys('cur', 'n1')], [node('n1')], new Set(['old']), new Set(['n1'])), [lingering]);
+  assert.deepEqual(retiredRunning([lys('old', 'n2')], [node('n2', false)], new Set(['old']), new Set(['n2'])), [], 'not on an offline computer');
+  assert.deepEqual(retiredRunning([lingering], [node('n1')], new Set(['old']), new Set()), [], 'not before its computer has reported again');
 });
 
 test('her account is out and her computer has no other with headroom: she waits there, not a new conversation elsewhere', () => {
@@ -80,7 +81,7 @@ test('her computer went offline: wait a grace period, then start her elsewhere',
   assert.equal(plan.do, 'wait');
   assert.match(plan.do === 'wait' ? plan.reason : '', /n1.*offline/);
   const later = planKeep(input({ nodes: [node('n1', false, '2026-12-14T11:50:00Z'), node('n2')], sessions: [away] }));
-  assert.deepEqual(later, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root' });
+  assert.deepEqual(later, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root', supersede: ['a'] }, 'the new conversation supersedes the stranded one');
 });
 
 test('her session exited: revived on her account, so her conversation goes on', () => {
@@ -99,7 +100,7 @@ test('her account is out of usage: her session moves to one with headroom; with 
 test('a retired session is not revived: she starts afresh where she lived', () => {
   const asleep = lys('a', 'n2', { state: 'exited' });
   const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], retired: new Set(['a']) }));
-  assert.deepEqual(plan, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root' });
+  assert.deepEqual(plan, { do: 'spawn', nodeId: 'n2', accountId: 'n2-a', cwd: '/n2/root', supersede: [] });
 });
 
 test('no computer online, or no account with headroom: wait and say why', () => {
@@ -143,4 +144,19 @@ test('after a hub restart her session on a computer that is away is known from l
   assert.ok(exitedAway.do === 'wait' && /laptop/.test(exitedAway.reason));
   // A retired current session is not waited for.
   assert.equal(planKeep(input({ nodes, current: { id: 'x', nodeId: 'laptop' }, retired: new Set(['x']) })).do, 'spawn');
+});
+
+test('only her current conversation continues: an older one left behind is never revived in its place', () => {
+  // x was left on the laptop when the keeper started y on the desk (x was superseded then). Had it not been: with the
+  // desk away now and x exited on the laptop, the plan revives her current session's computer first, never x.
+  const nodes = [node('laptop'), node('desk', false, '2026-12-14T11:00:00Z')];
+  const x = lys('x', 'laptop', { state: 'exited', createdAt: '2026-12-14T08:00:00Z' });
+  const y = lys('y', 'desk', { createdAt: '2026-12-14T10:00:00Z' });
+  const plan = planKeep(input({ nodes, sessions: [x, y], current: { id: 'y', nodeId: 'desk' } }));
+  assert.ok(plan.do === 'spawn' && plan.supersede.includes('x') && plan.supersede.includes('y'), JSON.stringify(plan));
+  // With x retired (as the keeper does on that spawn), it is never revived.
+  assert.ok(planKeep(input({ nodes, sessions: [x], retired: new Set(['x']), current: { id: 'y', nodeId: 'desk' }, startedAt: 0 })).do !== 'revive');
+  // A bad saved last-seen does not skip the wait.
+  const bad = planKeep(input({ nodes: [node('desk'), { ...node('laptop', false), lastSeen: 'garbage' }], current: { id: 'z', nodeId: 'laptop' }, startedAt: NOW - 60_000 }));
+  assert.equal(bad.do, 'wait');
 });

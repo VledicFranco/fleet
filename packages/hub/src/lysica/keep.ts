@@ -19,7 +19,8 @@ export type KeepPlan =
   | { do: 'wait'; reason: string }
   | { do: 'revive'; session: SessionInfo }
   | { do: 'move'; session: SessionInfo; accountId: string }
-  | { do: 'spawn'; nodeId: string; accountId: string; cwd: string };
+  /** A new conversation; `supersede` are her earlier sessions it replaces (retired first, so none comes back later). */
+  | { do: 'spawn'; nodeId: string; accountId: string; cwd: string; supersede: string[] };
 
 export interface KeepInput {
   // Arrays, not iterators: the plan reads each list more than once (a Map's values() would read as empty the second time).
@@ -89,12 +90,16 @@ export function planKeep(i: KeepInput): KeepPlan {
   const stranded = running.find((s) => !online(s.nodeId)) ?? known;
   if (stranded) {
     const n = nodes.get(stranded.nodeId);
-    const since = Math.max(n ? Date.parse(n.lastSeen) : 0, i.startedAt);
+    const seen = n ? Date.parse(n.lastSeen) : NaN;
+    const since = Math.max(Number.isFinite(seen) ? seen : 0, i.startedAt);
     if (i.now - since < i.strandedGraceMs) return { do: 'wait', reason: `she is on ${n?.name ?? 'a computer'}, which went offline; waiting for it to come back` };
   }
 
-  // Her own session first: reviving it keeps her conversation.
-  const exited = hers.find((s) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId));
+  // Her own session first: reviving it keeps her conversation. While her current session is known, only it continues
+  // (an older one left behind is superseded, never revived in its place); with none remembered, her newest.
+  const revivable = (s: SessionInfo) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId);
+  const current = i.current && !i.retired.has(i.current.id) ? i.current : null;
+  const exited = current ? hers.find((s) => s.id === current.id && revivable(s)) : hers.find(revivable);
   if (exited) {
     const own = i.accounts.find((a) => a.id === exited.accountId);
     const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now);
@@ -112,7 +117,10 @@ export function planKeep(i: KeepInput): KeepPlan {
   const order = [...onlineNodes].sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name));
   for (const n of order) {
     const acc = pickAccount(i.accounts, n.id, [], i.now);
-    if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0] };
+    // Only one conversation of hers continues: a new one supersedes every earlier session of hers (on a computer that
+    // went offline, or left exited), and those are retired, never revived in its place later.
+    const supersede = [...new Set([...hers.map((s) => s.id), ...(known ? [known.id] : [])])];
+    if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0], supersede };
   }
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
 }
@@ -129,8 +137,9 @@ export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: Re
 
 /** Retired sessions of hers still running on an online computer (a retired duplicate, one started afresh from): the
  *  keeper stops them before it plans, so the plan never waits on them. */
-export function retiredRunning(sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], retired: ReadonlySet<string>): SessionInfo[] {
-  const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
+export function retiredRunning(sessions: readonly SessionInfo[], nodes: readonly NodeInfo[], retired: ReadonlySet<string>, reported: ReadonlySet<string>): SessionInfo[] {
+  // Only on a computer that has reported since it connected: before that the hub's list for it may be stale.
+  const online = new Set(nodes.filter((n) => n.online && reported.has(n.id)).map((n) => n.id));
   return sessions.filter((s) => isLysica(s) && retired.has(s.id) && s.state !== 'exited' && online.has(s.nodeId));
 }
 

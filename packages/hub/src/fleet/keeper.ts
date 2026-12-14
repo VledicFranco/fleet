@@ -67,6 +67,8 @@ export class LysicaKeeper {
    */
   private readonly mayTrust = new Set<string>();
   private readonly onChange = () => this.poke();
+  /** Her remembered session was removed from the list: nothing to wait for any more. */
+  private readonly onRemoved = (id: string) => { if (this.current()?.id === id) this.hub.db.setSetting(LYSICA_CURRENT, 'null'); };
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
@@ -78,6 +80,7 @@ export class LysicaKeeper {
   start(): void {
     if (!this.o.enabled || this.timer) return;
     this.hub.bus.on('changed', this.onChange);
+    this.hub.bus.on('session.removed', this.onRemoved);
     this.timer = setInterval(() => void this.step(), this.o.tickMs ?? 5_000);
     this.timer.unref?.();
     this.poke();
@@ -85,6 +88,7 @@ export class LysicaKeeper {
 
   stop(): void {
     this.hub.bus.off('changed', this.onChange);
+    this.hub.bus.off('session.removed', this.onRemoved);
     if (this.timer) clearInterval(this.timer);
     if (this.soon) clearTimeout(this.soon);
     this.timer = this.soon = null;
@@ -176,7 +180,7 @@ export class LysicaKeeper {
       // same step (the owner's "start her afresh" answers with the new session).
       const retired = readList(hub.db.setting(LYSICA_RETIRED));
       // A stop that fails is reported and does not block her: the plan ignores retired sessions anyway.
-      const lingering = retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired);
+      const lingering = retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired, hub.reported);
       for (const id of this.stopFailures.keys()) if (!lingering.some((s) => s.id === id)) this.stopFailures.delete(id);
       for (const s of lingering) {
         const held = this.stopFailures.get(s.id);
@@ -184,7 +188,7 @@ export class LysicaKeeper {
         const link = hub.nodes.get(s.nodeId)?.connectedAt ?? null;
         if (held && held.link === link && now < held.nextAt) continue;
         try {
-          await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+          await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id }, 10_000); // short: it must not hold her start up
           this.stopFailures.delete(s.id);
           hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
         } catch (e) {
@@ -271,6 +275,7 @@ export class LysicaKeeper {
       case 'spawn': {
         this.waking();
         this.notTooFast();
+        this.retire(plan.supersede);
         const s = await hub.rpc(plan.nodeId, 'session.spawn', {
           accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, role: 'supervisor', grant: 'observe', autoRotate: true,
           ...this.launch(), model: this.o.model,

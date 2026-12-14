@@ -146,8 +146,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `session.exited` says `requested: false`) count as a failure; failures are forgotten once she has stayed up a minute.
   Only a node without `session.revive` makes it start her afresh (that session is retired). When her session exited and
   no account on her computer has headroom, she waits there (`lysica.waiting`); she starts on another computer only when
-  hers has been offline for 2 minutes (a new conversation; when that computer returns, the duplicate rule keeps the one
-  used last). Retired sessions are never her (`GET /api/lysica` lists them as `retired`), and are stopped first if they
+  hers has been offline for 2 minutes (a new conversation). **Only one conversation of hers continues:** a new one
+  supersedes (retires) every earlier session of hers, and while her current session is known (setting `lysica.current`)
+  only it is revived, so an older one never comes back in its place. Retired sessions are never her (`GET /api/lysica` lists them as `retired`), and are stopped first if they
   run (a stop that fails, `lysica.stop.failed`, does not hold her up and is retried after its own back-off); the list is never pruned (after a hub restart the
   hub knows only the sessions reported so far). Any handoff of her (the owner's, a rotation) is refused with 409 while
   she is asleep or for a retired session. "Start her afresh" waits (409, changing nothing) until every online computer

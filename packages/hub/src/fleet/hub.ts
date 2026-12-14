@@ -129,7 +129,7 @@ export class Hub {
     switch (m.t) {
       case 'inventory': {
         for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.broadcast({ t: 'session.removed', sessionId: id }); }
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); }
         for (const a of m.accounts) this.setAccount(a);
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
@@ -145,6 +145,7 @@ export class Hub {
         this.sessions.delete(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
+        this.bus.emit('session.removed', m.sessionId);
         this.changed();
         break;
       }
