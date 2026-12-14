@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { campKey } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
-import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_TRUSTED } from './keeper.ts';
+import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_TRUSTED } from './keeper.ts';
 
 function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
   const settings = new Map<string, string>();
@@ -268,6 +268,10 @@ test('a retired session that will not stop does not keep her down: she starts an
   await t.keeper.settle();
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.spawn']);
   assert.ok(t.events.includes('lysica.stop.failed'));
+  // The failed stop has its own back-off: the next step neither calls that node again nor reports it again.
+  await t.keeper.settle();
+  assert.equal(t.calls.filter((c) => c.method === 'session.kill').length, 1);
+  assert.equal(t.events.filter((e) => e === 'lysica.stop.failed').length, 1);
 });
 
 test('the hub asks the keeper before any handoff of her (a rotation included): refused while asleep or retired', () => {
@@ -279,4 +283,17 @@ test('the hub asks the keeper before any handoff of her (a rotation included): r
   t.settings.set(LYSICA_ASLEEP, 'false');
   t.settings.set(LYSICA_RETIRED, JSON.stringify([her.id]));
   assert.match(t.hub.handoffRefusal(her) ?? '', /retired/);
+});
+
+test('her running session is remembered, and "start afresh" retires it even when its computer is away after a restart', async () => {
+  const t = stub();
+  t.hub.sessions.set('cur', { ...exitedLysica(), id: 'cur', state: 'idle' });
+  await t.keeper.settle();
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_CURRENT) ?? 'null'), { id: 'cur', nodeId: 'n1' });
+  // A hub restart: the laptop holding her has not reported, so the hub lists nothing of hers.
+  const r = stub();
+  r.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'away', nodeId: 'laptop' }));
+  r.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: new Date(Date.now() - 60 * 60_000).toISOString() } as NodeInfo);
+  await r.keeper.startFresh();
+  assert.ok(JSON.parse(r.settings.get(LYSICA_RETIRED) ?? '[]').includes('away'));
 });

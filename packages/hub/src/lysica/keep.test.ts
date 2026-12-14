@@ -16,7 +16,7 @@ const lys = (id: string, nodeId: string, extra: Partial<SessionInfo> = {}): Sess
 function input(p: Partial<KeepInput> & { nodes: NodeInfo[] }): KeepInput {
   return {
     sessions: [], accounts: p.nodes.map((n) => acc(`${n.id}-a`, n.id)), reported: new Set(p.nodes.filter((n) => n.online).map((n) => n.id)),
-    booting: false, asleep: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), now: NOW, strandedGraceMs: 120_000, ...p,
+    booting: false, asleep: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), current: null, now: NOW, strandedGraceMs: 120_000, ...p,
   };
 }
 
@@ -125,4 +125,16 @@ test('a handoff the keeper would undo at once is refused: Lysica asleep, or a re
   assert.match(handoffRefusal(her, { asleep: true, retired: new Set() }) ?? '', /asleep/);
   assert.match(handoffRefusal(her, { asleep: false, retired: new Set(['a']) }) ?? '', /retired/);
   assert.equal(handoffRefusal({ ...her, role: 'worker' }, { asleep: true, retired: new Set(['a']) }), null);
+});
+
+test('after a hub restart her session on a computer that is away is known from lysica.current: she waits 2 minutes for it', () => {
+  // The hub lists no session of hers (the laptop has not reported since the restart); it went offline a minute ago.
+  const nodes = [node('desk'), node('laptop', false, '2026-12-14T11:59:00Z')];
+  const plan = planKeep(input({ nodes, current: { id: 'x', nodeId: 'laptop' } }));
+  assert.ok(plan.do === 'wait' && /laptop/.test(plan.reason));
+  // Offline for longer than the grace: she starts on a computer that is on (a new conversation, the one exception).
+  const later = planKeep(input({ nodes: [node('desk'), node('laptop', false, '2026-12-14T11:00:00Z')], current: { id: 'x', nodeId: 'laptop' } }));
+  assert.equal(later.do, 'spawn');
+  // A retired current session is not waited for.
+  assert.equal(planKeep(input({ nodes, current: { id: 'x', nodeId: 'laptop' }, retired: new Set(['x']) })).do, 'spawn');
 });

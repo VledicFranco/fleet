@@ -42,6 +42,9 @@ export interface KeepInput {
   now: number;
   /** How long a Lysica on a computer that went offline is waited for before another is started. */
   strandedGraceMs: number;
+  /** Her session as the keeper last saw it running (setting lysica.current): after a hub restart the hub knows only the
+   *  sessions reported so far, so a session on a computer that is away is known only by this. */
+  current: { id: string; nodeId: string } | null;
 }
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
@@ -76,7 +79,10 @@ export function planKeep(i: KeepInput): KeepPlan {
   if (i.booting) return { do: 'wait', reason: 'waiting for your computers to report in' };
   if (onlineNodes.some((n) => !i.reported.has(n.id))) return { do: 'wait', reason: 'waiting for a computer to report its sessions' };
 
-  const stranded = running.find((s) => !online(s.nodeId));
+  // Her session on a computer that went offline: the one the hub still lists, or (after a hub restart, when it lists
+  // none) the one the keeper last saw running.
+  const known = i.current && !i.retired.has(i.current.id) && !all.some((s) => s.id === i.current!.id) && nodes.has(i.current.nodeId) && !online(i.current.nodeId) ? i.current : null;
+  const stranded = running.find((s) => !online(s.nodeId)) ?? known;
   if (stranded) {
     const n = nodes.get(stranded.nodeId);
     const since = n ? Date.parse(n.lastSeen) : 0;

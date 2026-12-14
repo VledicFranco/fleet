@@ -97,6 +97,9 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   // conversation. The keeper never does that by itself.
   r.route('POST', '/api/lysica', async (c) => {
     const fresh = c.body.fresh === true;
+    // Refusals first: a refused request changes nothing (not Sleep, not the audit).
+    if (fresh && !deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    if (fresh && !deps.keeper!.allReported()) throw new HttpError(409, 'wait until every online computer has reported its sessions');
     // The owner's latest word wins: clear Sleep first, even if a failed stop left her running.
     const wasAsleep = hub.db.setting(LYSICA_ASLEEP) === 'true';
     if (wasAsleep) hub.db.setSetting(LYSICA_ASLEEP, 'false');
@@ -104,7 +107,6 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     if (wasAsleep || fresh || !live) hub.audit(c.actor, 'lysica.wake', live ? refs(live) : {}, { wasAsleep, fresh });
     if (live && !fresh) return live;
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
-    if (fresh && !deps.keeper.allReported()) throw new HttpError(409, 'wait until every online computer has reported its sessions');
     const st = fresh ? await deps.keeper.startFresh() : await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;

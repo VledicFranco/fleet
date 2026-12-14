@@ -16,6 +16,9 @@ export const LYSICA_ASLEEP = 'lysica.asleep';
  *  session.revive. They stay on their computers and in the list; the keeper never revives them. Grows by one id per
  *  such event, never pruned. */
 export const LYSICA_RETIRED = 'lysica.retired';
+/** Her session as the keeper last saw it running ({id, nodeId} JSON): survives a hub restart, when sessions on a
+ *  computer that is away are not known yet. */
+export const LYSICA_CURRENT = 'lysica.current';
 
 export interface KeeperOptions {
   /** The API token her `fleet` MCP server uses (she acts as the supervisor). */
@@ -54,6 +57,8 @@ export class LysicaKeeper {
   private state: KeeperStatus['state'] = 'waiting';
   /** When the keeper started or revived her (any session): a crash loop backs off instead of spinning. */
   private starts: number[] = [];
+  /** Retired sessions whose stop failed: each is retried after its own back-off, reported once per try. */
+  private readonly stopFailures = new Map<string, { n: number; nextAt: number }>();
   /** What the step under way is doing, for the failure's wording. */
   private acting: 'wake' | 'stop' = 'wake';
   /**
@@ -108,17 +113,32 @@ export class LysicaKeeper {
     // A computer that has not reported may hold a session of hers the hub cannot retire yet; it would come back later.
     if (!this.allReported()) throw new Error('wait until every online computer has reported its sessions');
     const ids = [...this.hub.sessions.values()].filter(isLysica).map((s) => s.id);
-    this.retire(ids);
+    // Her session on a computer that is away (known only from before a hub restart) is retired too.
+    const cur = this.current();
+    this.retire(cur ? [...ids, cur.id] : ids);
     return this.wakeNow();
   }
 
-  /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
-   *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */
+  private current(): { id: string; nodeId: string } | null {
+    try {
+      const v = JSON.parse(this.hub.db.setting(LYSICA_CURRENT) ?? 'null') as { id?: unknown; nodeId?: unknown } | null;
+      return v && typeof v.id === 'string' && typeof v.nodeId === 'string' ? { id: v.id, nodeId: v.nodeId } : null;
+    } catch { return null; }
+  }
+
+  /** Her running session, remembered so a hub restart still knows where she is. */
+  private remember(s: SessionInfo): void {
+    const cur = this.current();
+    if (cur?.id !== s.id || cur.nodeId !== s.nodeId) this.hub.db.setSetting(LYSICA_CURRENT, JSON.stringify({ id: s.id, nodeId: s.nodeId }));
+  }
+
   /** Every online computer has reported its sessions, so the hub knows all of hers that can run. */
   allReported(): boolean {
     return [...this.hub.nodes.values()].every((n) => !n.online || this.hub.reported.has(n.id));
   }
 
+  /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
+   *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */
   private retire(ids: string[]): void {
     if (ids.length) this.hub.db.setSetting(LYSICA_RETIRED, addToList(this.hub.db.setting(LYSICA_RETIRED), ...ids));
   }
@@ -157,10 +177,15 @@ export class LysicaKeeper {
       const retired = readList(hub.db.setting(LYSICA_RETIRED));
       // A stop that fails is reported and does not block her: the plan ignores retired sessions anyway.
       for (const s of retiredRunning([...hub.sessions.values()], [...hub.nodes.values()], retired)) {
+        const held = this.stopFailures.get(s.id);
+        if (held && now < held.nextAt) continue; // its own back-off: a node that stopped answering does not stall every step
         try {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+          this.stopFailures.delete(s.id);
           hub.audit('system', 'lysica.retire', refs(s), { reason: 'retired' });
         } catch (e) {
+          const n = (held?.n ?? 0) + 1;
+          this.stopFailures.set(s.id, { n, nextAt: Date.now() + keepBackoffMs(n) });
           hub.event({ kind: 'lysica.stop.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error: e instanceof Error ? e.message : String(e) } });
         }
       }
@@ -168,7 +193,7 @@ export class LysicaKeeper {
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, retired, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, retired, current: this.current(), trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id))),
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
@@ -184,6 +209,7 @@ export class LysicaKeeper {
     switch (plan.do) {
       case 'nothing':
         this.ok();
+        this.remember(plan.session);
         return;
       case 'wait':
         this.waiting(plan.reason);

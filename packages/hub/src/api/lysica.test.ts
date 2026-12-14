@@ -179,7 +179,10 @@ test('"start her afresh" is the owner\'s alone and audited, and waits until ever
   } finally { t.done(); }
   const early = setup({ keeper: { allReported: () => false } });
   try {
+    early.db.setSetting('lysica.asleep', 'true');
     await assert.rejects(early.call('POST', '/api/lysica', 'human', { fresh: true }), (e: unknown) => e instanceof HttpError && e.status === 409);
     assert.equal(early.wakes.length, 0);
+    assert.equal(early.db.setting('lysica.asleep'), 'true', 'a refused request changes nothing');
+    assert.ok(!early.audits.some((a) => a.kind === 'lysica.wake'));
   } finally { early.done(); }
 });
