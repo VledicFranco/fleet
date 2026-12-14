@@ -104,7 +104,7 @@ export function SessionView({ id }: { id: string }) {
 /** Her Stop: while the hub keeps her awake (ADR-006) it restarts her, conversation kept; otherwise a plain stop. */
 function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
   const { status } = useLysica();
-  const kept = status !== null && status.keeper.enabled && status.keeper.state !== 'asleep';
+  const kept = status !== null && status.keeper.enabled && !status.asleep;
   return kept
     ? <button className="btn btn-small" disabled={busy} onClick={stop} title="Fleet keeps Lysica awake: she starts again at once, with her conversation" data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;

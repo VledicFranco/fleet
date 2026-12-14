@@ -6,7 +6,9 @@ import { ApiError, get, post } from './api.ts';
 
 /** What the hub's keeper is doing about her (ADR-006): awake, waking her now, or waiting for something (reason). */
 export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting' | 'asleep'; reason: string | null; lastError: string | null; nextTryAt: string | null }
-export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus }
+export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus;
+  /** The owner put her to sleep and has not woken her. */
+  asleep: boolean }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
 /** Her art (built by scripts/lysica/build.py into packages/web/assets/lysica/manifest.json). */

@@ -30,8 +30,14 @@ export class Hub {
   readonly reported = new Set<string>();
   /** When this hub started (the keeper gives nodes a moment to report in). */
   readonly startedAt = Date.now();
-  /** Sessions Fleet asked to stop (session.kill), until the keeper reads it: an exit asked for is not a crash. */
+  /** Sessions whose last exit was asked for (the node's session.exited says requested): not a crash. The keeper reads it. */
   readonly stopRequested = new Set<string>();
+  /**
+   * What a session is relaunched with on a handoff when the hub knows newer values than its first start (ADR-006): the
+   * keeper sets it for Lysica, so a rotation, the owner's handoff and the keeper's move all bring her current charter,
+   * MCP server and model.
+   */
+  relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
   readonly bus = new EventEmitter();
@@ -140,7 +146,12 @@ export class Hub {
         this.changed();
         break;
       }
-      case 'event': this.event(m.event); break;
+      case 'event':
+        if (m.event.kind === 'session.exited' && m.event.sessionId) {
+          if (m.event.data?.requested) this.stopRequested.add(m.event.sessionId); else this.stopRequested.delete(m.event.sessionId);
+        }
+        this.event(m.event);
+        break;
       default: break; // hello again, or rpc.result (the links settle those)
     }
   }
@@ -163,7 +174,6 @@ export class Hub {
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
-    if (method === 'session.kill') this.stopRequested.add(String((params as { sessionId: string }).sessionId));
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
       if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
       else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
@@ -177,14 +187,14 @@ export class Hub {
     return pickAccount(this.accounts.values(), nodeId, exclude);
   }
 
-  async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor, relaunch: Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = {}): Promise<SessionInfo> {
+  async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new HttpError(404, 'no such session');
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    return this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...relaunch }, 60_000);
+    return this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
   }
 
   private async autoRotate(sessionId: string): Promise<void> {

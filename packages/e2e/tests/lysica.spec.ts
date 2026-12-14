@@ -164,6 +164,25 @@ test('a revive brings what the hub says now: an upgraded hub\'s address and mode
   expect(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers.fleet.env.FLEET_HUB_URL).toBe(`http://localhost:${new URL(fleet.url).port}`);
 });
 
+test('her account runs dry: rotation moves her to the account with headroom, with what the hub says now', async () => {
+  const before = (await lysica()).session!;
+  const main = await fleet.account('main');
+  const spare = await fleet.loggedInAccount('alpha', 'spare');
+  // The hub is upgraded again (a newer model for her) while she runs; then her account runs out mid-task.
+  await fleet.stopHub();
+  fleet.hubEnv = { ...fleet.hubEnv, FLEET_LYSICA_MODEL: 'e2e-third-model' };
+  await fleet.startHub();
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'alpha back online');
+  fleet.setFakeUsage(main, { weekPct: 100, sessionPct: 100 });
+  await fleet.ok('POST', `/api/sessions/${before.id}/prompt`, { text: 'one more thing' });
+  await expect.poll(async () => (await lysica()).session?.accountId, { timeout: 40_000 }).toBe(spare.id);
+  const after = (await lysica()).session!;
+  expect(after.id).toBe(before.id);
+  expect(after.model).toBe('e2e-third-model');
+  const kinds = (await fleet.state()).events.map((e) => e.kind);
+  expect(kinds).toContain('session.handoff');
+});
+
 test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brings the same session back', async ({ page }) => {
   const before = (await lysica()).session!;
   await login(page, fleet);

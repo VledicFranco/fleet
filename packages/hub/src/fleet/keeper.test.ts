@@ -10,7 +10,7 @@ import { campKey } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_TRUSTED } from './keeper.ts';
 
-function stub(opts: { fail?: string; exitAtOnce?: boolean } = {}) {
+function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -24,15 +24,21 @@ function stub(opts: { fail?: string; exitAtOnce?: boolean } = {}) {
     sessions: new Map<string, SessionInfo>(),
     reported: new Set(['n1']),
     stopRequested: new Set<string>(),
+    relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     startedAt: 0,
     cfg: { publicUrl: 'http://hub' },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
     audit: (_a: string, action: string) => { audits.push(action); },
     event: (e: { kind: string }) => { events.push(e.kind); },
-    handoff: async (id: string, to: string, _a: string, relaunch: Record<string, unknown>) => { handoffs.push([id, to, relaunch]); return hub.sessions.get(id)!; },
+    handoff: async (id: string, to: string) => {
+      if (opts.failHandoff) throw new Error(opts.failHandoff);
+      handoffs.push([id, to, hub.relaunchFor(hub.sessions.get(id)!)]);
+      return hub.sessions.get(id)!;
+    },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
-      if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId));
+      if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
+      if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;
@@ -112,7 +118,8 @@ test('her account is out of usage: her session moves to the account with headroo
   t.hub.sessions.set('old', exitedLysica());
   await t.keeper.wakeNow();
   assert.deepEqual(t.handoffs.map(([id, to]) => [id, to]), [['old', 'a2']]);
-  assert.deepEqual(t.handoffs[0][2].mcp, { hubUrl: 'http://hub', apiToken: 'tok' }, 'a move brings her current MCP server too');
+  assert.deepEqual(t.handoffs[0][2].mcp, { hubUrl: 'http://hub', apiToken: 'tok' }, 'any handoff of her brings her current MCP server');
+  assert.deepEqual(t.hub.relaunchFor({ role: 'worker', name: 'builder' } as SessionInfo), {}, 'a worker keeps what it was started with');
   assert.match(String(t.handoffs[0][2].appendSystemPrompt), /<identity>/);
 });
 
@@ -198,4 +205,36 @@ test('put to sleep by the owner: she is stopped and not started again until woke
   await t.keeper.settle();
   assert.equal(t.calls.length, 1);
   assert.equal(t.keeper.status().state, 'asleep');
+});
+
+test('a retired duplicate leaves the list: when the one kept exits later, that one is revived, not the duplicate', async () => {
+  const t = stub();
+  t.hub.sessions.set('A', { ...exitedLysica(), id: 'A', state: 'idle', createdAt: '2026-12-14T00:00:00Z' });
+  t.hub.sessions.set('B', { ...exitedLysica(), id: 'B', state: 'idle', createdAt: '2026-12-14T01:00:00Z' });
+  await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => `${c.method}:${c.params.sessionId}`), ['session.kill:B', 'session.forget:B']);
+  t.hub.sessions.set('A', { ...t.hub.sessions.get('A')!, state: 'exited' });
+  await t.keeper.settle();
+  assert.equal(t.calls.at(-1)?.method, 'session.revive');
+  assert.equal(t.calls.at(-1)?.params.sessionId, 'A');
+});
+
+test('her session dies on every resume: it is given up once for a fresh start; a fresh one that dies too is kept', async () => {
+  const t = stub({ exitAtOnce: true });
+  t.hub.sessions.set('old', exitedLysica());
+  const die = () => { for (const s of t.hub.sessions.values()) t.hub.sessions.set(s.id, { ...s, state: 'exited' }); };
+  const round = async () => { await t.keeper.settle(); await t.keeper.settle(); die(); };
+  for (let i = 0; i < 20; i++) await round();
+  assert.equal(t.calls.filter((c) => c.method === 'session.spawn').length, 1, 'one fresh start, never a pile of sessions');
+  assert.ok(t.calls.filter((c) => c.method === 'session.revive' && c.params.sessionId !== 'old').length > 0, 'the fresh one is retried');
+});
+
+test('a move that keeps failing gives way to a fresh start', async () => {
+  const t = stub({ failHandoff: 'handoff failed: could not copy the conversation' });
+  t.hub.accounts.set('a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' } as AccountInfo);
+  t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready' } as AccountInfo);
+  t.hub.sessions.set('old', exitedLysica());
+  for (let i = 0; i < 3; i++) await t.keeper.wakeNow();
+  assert.equal(t.calls.at(-1)?.method, 'session.spawn');
+  assert.equal(t.calls.at(-1)?.params.accountId, 'a2');
 });

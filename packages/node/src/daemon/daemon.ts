@@ -331,7 +331,6 @@ export class Daemon implements RpcTarget {
     return s.info;
   }
 
-  /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   /** What the hub sends now wins over what the session was first started with (a new charter, token, URL or model). */
   private relaunch(s: ManagedSession, p: RpcParams<'session.revive'>): void {
     if (p.mcp || p.appendSystemPrompt) {
@@ -342,6 +341,7 @@ export class Daemon implements RpcTarget {
     if (p.model !== undefined) s.set({ model: p.model });
   }
 
+  /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
     const { sessionId, toAccountId } = p;
     const s = this.session(sessionId);

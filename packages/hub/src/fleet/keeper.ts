@@ -4,7 +4,7 @@
 // folder the owner already let her into. Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
 // every act is audited as the system.
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, campKey, keepBackoffMs, lysicaCharter, planKeep, readCamps, startsTooFast, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, campKey, isLysica, keepBackoffMs, lysicaCharter, planKeep, readCamps, startsTooFast, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -35,6 +35,8 @@ export interface KeeperStatus {
 }
 
 const REVIVE_TRIES = 2;
+/** Crash loops (three quick deaths each) on one session before it is given up for a fresh start, once. */
+const LOOP_TRIES = 3;
 /** How long she must stay up before the keeper forgets earlier failures and starts. */
 const STABLE_MS = 60_000;
 
@@ -52,6 +54,9 @@ export class LysicaKeeper {
   private readonly abandoned = new Set<string>();
   /** When the keeper started or revived her (any session): a crash loop backs off instead of spinning. */
   private starts: number[] = [];
+  private readonly loops = new Map<string, number>();
+  /** A looping session was already given up since she last stayed up: the fresh one is kept, however it fares. */
+  private loopGaveUp = false;
   /** What the step under way is doing, for the failure's wording. */
   private acting: 'wake' | 'stop' = 'wake';
   /**
@@ -61,7 +66,10 @@ export class LysicaKeeper {
   private readonly mayTrust = new Set<string>();
   private readonly onChange = () => this.poke();
 
-  constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {}
+  constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
+    // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
+    hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
+  }
 
   start(): void {
     if (!this.o.enabled || this.timer) return;
@@ -87,7 +95,7 @@ export class LysicaKeeper {
 
   /** The owner asked for her now: forget the back-off and earlier starts, and try at once. */
   async wakeNow(): Promise<KeeperStatus> {
-    // Sessions given up on stay given up on: the owner's "now" should start her afresh, not repeat a failing revive.
+    // Sessions given up on stay given up on (an old node, a session that cannot start or keeps dying on resume).
     this.failures = 0;
     this.nextTryAt = 0;
     this.starts = [];
@@ -162,6 +170,9 @@ export class LysicaKeeper {
         this.acting = 'stop';
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+          // A duplicate goes from the list too, or a later revive could bring it back instead of the one kept. Put to
+          // sleep, she stays listed: waking her resumes that session.
+          if (plan.keep) await hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id });
           hub.audit('system', 'lysica.retire', refs(s), plan.keep ? { reason: 'another Lysica is running', keep: plan.keep.id } : { reason: 'the owner put her to sleep' });
         }
         if (!plan.keep) { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
@@ -171,7 +182,7 @@ export class LysicaKeeper {
         this.waking();
         // She exited because Fleet was asked to stop her (the owner's Restart, a retire): not a crash.
         if (hub.stopRequested.delete(s.id)) this.starts = [];
-        this.notTooFast();
+        this.notTooFast(s.id);
         try {
           this.allowTrust(s);
           const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
@@ -190,11 +201,21 @@ export class LysicaKeeper {
         return;
       }
       case 'move': {
+        const s = plan.session;
         this.waking();
-        if (hub.stopRequested.delete(plan.session.id)) this.starts = [];
-        this.notTooFast();
-        this.starts.push(Date.now());
-        await hub.handoff(plan.session.id, plan.accountId, 'system', this.launch());
+        if (hub.stopRequested.delete(s.id)) this.starts = [];
+        this.notTooFast(s.id);
+        try {
+          await hub.handoff(s.id, plan.accountId, 'system');
+          this.starts.push(Date.now());
+          this.reviveFailures.delete(s.id);
+        } catch (e) {
+          // A move that keeps failing (the copy of her conversation, the new account's start) gives way to a fresh start.
+          const n = (this.reviveFailures.get(s.id) ?? 0) + 1;
+          this.reviveFailures.set(s.id, n);
+          if (n >= REVIVE_TRIES) { this.abandoned.add(s.id); this.again = true; }
+          throw e;
+        }
         return;
       }
       case 'spawn': {
@@ -214,13 +235,21 @@ export class LysicaKeeper {
 
   /**
    * Three starts inside a minute that ended without Fleet stopping her: she dies as she starts, so this attempt fails
-   * and the back-off grows. The same session is tried again afterwards: a crash loop never costs her conversation, and
-   * never piles up new sessions (third review of ADR-006).
+   * and the back-off grows; the same session is tried again after it (a short crash loop must not cost her
+   * conversation). A session that has looped LOOP_TRIES times is given up once for a fresh start (its conversation may
+   * be what kills her); if the fresh one loops too, it is kept and retried, so sessions never pile up.
    */
-  private notTooFast(): void {
+  private notTooFast(sessionId?: string): void {
     const now = Date.now();
     this.starts = this.starts.filter((t) => now - t < 60_000);
-    if (startsTooFast(this.starts, now)) throw new Error('she stops right after every start; look at her terminal and the node log');
+    if (!startsTooFast(this.starts, now)) return;
+    if (sessionId) {
+      const n = (this.loops.get(sessionId) ?? 0) + 1;
+      this.loops.set(sessionId, n);
+      // Given up: the fresh session gets a fresh count (the back-off from this failure still applies).
+      if (n >= LOOP_TRIES && !this.loopGaveUp) { this.loopGaveUp = true; this.abandoned.add(sessionId); this.starts = []; }
+    }
+    throw new Error('she stops right after every start; look at her terminal and the node log');
   }
 
   /** What she is started with, now: her charter, her MCP server (this hub's URL and API token) and her model. */
@@ -244,6 +273,8 @@ export class LysicaKeeper {
     this.nextTryAt = 0;
     this.lastError = null;
     this.starts = [];
+    this.loops.clear();
+    this.loopGaveUp = false;
   }
 
   private waking(): void { this.state = 'waking'; this.reason = null; }

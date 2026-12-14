@@ -98,7 +98,7 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}}
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep}
 POST   /api/lysica (human only) -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -132,7 +132,7 @@ Lysica is the commander and the fleet's only supervisor: a supervisor session (r
 the hub keeps awake. The API token is hers; there is no other way to start a supervisor.
 - **The keeper** (`packages/hub/src/fleet/keeper.ts`, its decisions in `lysica/keep.ts`) acts whenever nodes, accounts or
   sessions change and every 5 s. With her running it does nothing (two running: the one at work stays, else the oldest;
-  the others are killed, `lysica.retire`).
+  the others are killed and removed from the list, `lysica.retire`).
   When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
   kept), or hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
@@ -141,8 +141,10 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it. A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes; a revive that fails twice (or a node without
   `session.revive`) is abandoned for a new session; three starts inside a minute that Fleet did not stop (she exits as
-  soon as she starts) count as a failure; the same session is tried again after the back-off (her conversation is never
-  given up for a crash loop), and failures are forgotten only once she has stayed up a minute. A revive refused for now
+  soon as she starts) count as a failure; the same session is tried again after the back-off; a session that loops three
+  times is given up once for a fresh start (a fresh one that loops too is kept: sessions never pile up), and failures
+  are forgotten only once she has stayed up a minute. An exit counts as asked for when the node's `session.exited`
+  says `requested`. A revive refused for now
   (the session cap, a login) only backs off. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
   `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,
   audited `lysica.wake`). Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.trust`.
@@ -192,7 +194,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, a handoff, or `session.revive`: the hub
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
-  so a move brings them too).
+  and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
 - Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
 
 **The generated settings file**

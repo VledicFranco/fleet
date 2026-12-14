@@ -85,6 +85,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   r.route('GET', '/api/lysica', () => ({
     name: LYSICA_NAME, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
     gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
+    asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
   }));
 
   // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and
@@ -94,9 +95,9 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     const wasAsleep = hub.db.setting(LYSICA_ASLEEP) === 'true';
     if (wasAsleep) hub.db.setSetting(LYSICA_ASLEEP, 'false');
     const live = her();
+    if (wasAsleep || !live) hub.audit(c.actor, 'lysica.wake', {}, { wasAsleep });
     if (live) return live;
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
-    hub.audit(c.actor, 'lysica.wake', {}, { wasAsleep });
     const st = await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;

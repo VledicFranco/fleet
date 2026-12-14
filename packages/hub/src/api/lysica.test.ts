@@ -79,8 +79,11 @@ test('waking Lysica asks the keeper now, returns a live Lysica without doubling 
     // A failed stop left her running: Wake still clears Sleep, or the keeper would stop her against the owner's word.
     sleepy.db.setSetting('lysica.asleep', 'true');
     sleepy.hub.sessions.set('lys', { id: 'lys', nodeId: 'n1', accountId: 'a1', role: 'supervisor', name: 'Lysica', state: 'idle', cwd: '/c', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);
+    const wakes = sleepy.audits.filter((a) => a.kind === 'lysica.wake').length;
     await sleepy.call('POST', '/api/lysica', 'human');
     assert.equal(sleepy.db.setting('lysica.asleep'), 'false');
+    assert.equal(sleepy.audits.filter((a) => a.kind === 'lysica.wake').length, wakes + 1, 'clearing Sleep is audited');
+    assert.equal(((await sleepy.call('GET', '/api/lysica', 'human')) as { asleep: boolean }).asleep, false);
   } finally { sleepy.done(); }
   const awake = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
   try {
