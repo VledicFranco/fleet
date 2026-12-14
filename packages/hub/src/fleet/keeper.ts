@@ -148,15 +148,19 @@ export class LysicaKeeper {
 
   /** Retire superseded sessions that are done, leave the ones reported running to the duplicate rule, and keep the
    *  undecided ones (computer not reported yet) in lysica.superseding ({id, nodeId} JSON list). */
-  private supersede(items: Superseded[]): void {
+  private supersede(items: Superseded[], typing = this.typing()): void {
     const hub = this.hub;
-    const typing = new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id)));
     const { retire, pending } = supersedable(items, [...hub.sessions.values()], [...hub.nodes.values()], hub.reported, typing);
     this.retire(retire.map((x) => x.id));
     const decided = new Set(items.map((x) => x.id));
     const before = this.superseding();
     const after = [...before.filter((x) => !decided.has(x.id)), ...pending];
     if (JSON.stringify(after) !== JSON.stringify(before)) hub.db.setSetting(LYSICA_SUPERSEDING, JSON.stringify(after));
+  }
+
+  /** Sessions a human is typing into now. Read once per step, so a decision and the plan after it agree. */
+  private typing(): Set<string> {
+    return new Set([...this.hub.sessions.keys()].filter((id) => this.hub.humanIsActive(id)));
   }
 
   private superseding(): Superseded[] {
@@ -202,8 +206,9 @@ export class LysicaKeeper {
       const hub = this.hub;
       const now = Date.now();
       // Sessions a start superseded on a computer that had not reported are decided now that it may have.
+      const typing = this.typing();
       const undecided = this.superseding();
-      if (undecided.length) this.supersede(undecided);
+      if (undecided.length) this.supersede(undecided, typing);
       // Retired sessions still running are stopped first; the plan never counts them, so a fresh start happens in this
       // same step (the owner's "start her afresh" answers with the new session).
       const retired = readList(hub.db.setting(LYSICA_RETIRED));
@@ -227,13 +232,13 @@ export class LysicaKeeper {
       }
       // A report that arrived during the stops is judged before the plan sees it.
       const late = this.superseding();
-      if (late.length) this.supersede(late);
+      if (late.length) this.supersede(late, typing);
       this.acting = 'wake';
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
         reported: hub.reported, retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
-        humanActive: new Set([...hub.sessions.keys()].filter((id) => hub.humanIsActive(id))),
+        humanActive: typing,
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
       });

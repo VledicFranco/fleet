@@ -41,7 +41,7 @@ test('a replaced node link is ignored: only the current link reports', () => {
   }
 });
 
-test('a replaced link\'s frames are dropped, its answers still settle its calls, and its waiting calls fail when it closes', async () => {
+test('a call made before a reconnect is settled by its answer on the new link, never another call\'s', async () => {
   const frames: number[] = [];
   const links = new NodeLinks({ hello: () => {}, message: () => {}, frame: () => frames.push(1), closed: () => {} }, 60_000, (n) => n);
   const a = new FakeWs();
@@ -49,19 +49,29 @@ test('a replaced link\'s frames are dropped, its answers still settle its calls,
   links.accept(a as unknown as WebSocket);
   try {
     a.say(hello);
-    const answered = links.rpc('n1', 'session.kill', { sessionId: 's' }, 60_000);
-    const unanswered = links.rpc('n1', 'session.kill', { sessionId: 't' }, 60_000);
-    const [first, second] = a.sent.filter((m) => typeof m.id === 'number');
+    const spawn = links.rpc('n1', 'session.kill', { sessionId: 'spawn-like' }, 60_000);
+    const spawnId = a.sent.find((m) => typeof m.id === 'number')!.id;
+    // The node redials (same daemon); the old link is replaced and kept open a moment, as a real socket is.
     links.accept(b as unknown as WebSocket);
     a.close = (code: number) => { a.closed = code; };
     b.say(hello);
     a.emit('message', Buffer.from([1, 2]), true);
     assert.deepEqual(frames, [], 'no screen from the replaced link');
-    a.say({ t: 'rpc.result', id: first.id, ok: true, result: { ok: true } });
-    assert.deepEqual(await answered, { ok: true }, 'the answer on its way settles the call');
+    const kill = links.rpc('n1', 'session.kill', { sessionId: 'k' }, 60_000);
+    const killId = b.sent.find((m) => typeof m.id === 'number')!.id;
+    assert.notEqual(killId, spawnId, 'ids are unique across links');
+    // The node answers the first call on its current link.
+    b.say({ t: 'rpc.result', id: spawnId, ok: true, result: { first: true } });
+    assert.deepEqual(await spawn, { first: true }, 'the answer settles its own call');
+    let killDone = false;
+    void kill.then(() => { killDone = true; }, () => { killDone = true; });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(killDone, false, 'the other call is not settled by it');
     a.emit('close');
-    await assert.rejects(unanswered, (e: Error & { status?: number }) => e.status === 503, 'fails at once, no timeout');
-    assert.equal(typeof second.id, 'number');
+    await new Promise((r) => setImmediate(r));
+    assert.equal(killDone, false, 'the replaced link closing fails nothing: the node is still there');
+    b.emit('close');
+    await assert.rejects(kill, (e: Error & { status?: number }) => e.status === 503, 'its last link closed: fails at once');
   } finally {
     for (const w of [a, b]) w.emit('close');
   }
