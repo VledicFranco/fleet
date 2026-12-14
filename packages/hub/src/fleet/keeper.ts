@@ -280,7 +280,12 @@ export class LysicaKeeper {
           ...this.launch(), model: this.o.model,
         }, 60_000);
         // Only once she is started does the new conversation supersede the earlier ones: a failed start retires nothing.
-        this.retire(plan.supersede);
+        // One that came back while she started (running on a computer that has reported) is left to the duplicate rule,
+        // which keeps the one the owner is typing into.
+        this.retire(plan.supersede.filter((id) => {
+          const now = hub.sessions.get(id);
+          return !(now && now.state !== 'exited' && hub.nodes.get(now.nodeId)?.online && hub.reported.has(now.nodeId));
+        }));
         this.starts.push(Date.now());
         this.allowTrust(s);
         hub.audit('system', 'lysica.start', refs(s), { model: s.model });

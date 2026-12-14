@@ -330,3 +330,18 @@ test('her remembered session is forgotten when it is removed from the list: the 
     assert.equal(t.settings.get(LYSICA_CURRENT), 'null');
   } finally { t.keeper.stop(); }
 });
+
+test('a superseded session that came back while she started is left to the duplicate rule, not retired', async () => {
+  const t = stub();
+  t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: false, roots: ['/l'], lastSeen: '2026-12-14T00:00:00Z' } as NodeInfo);
+  t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'idle' });
+  // The laptop reconnects and reports x running while the spawn is under way.
+  const rpc = t.hub.rpc;
+  t.hub.rpc = async (n: string, m: string, p: Record<string, unknown>) => {
+    if (m === 'session.spawn') { t.hub.nodes.set('laptop', { ...t.hub.nodes.get('laptop')!, online: true }); t.hub.reported.add('laptop'); }
+    return rpc(n, m, p);
+  };
+  await t.keeper.wakeNow();
+  assert.equal(t.calls.find((c) => c.method === 'session.spawn')?.method, 'session.spawn');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), []);
+});

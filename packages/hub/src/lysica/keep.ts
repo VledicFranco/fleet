@@ -19,7 +19,8 @@ export type KeepPlan =
   | { do: 'wait'; reason: string }
   | { do: 'revive'; session: SessionInfo }
   | { do: 'move'; session: SessionInfo; accountId: string }
-  /** A new conversation; `supersede` are her earlier sessions it replaces (retired first, so none comes back later). */
+  /** A new conversation; `supersede` are her earlier sessions it replaces (retired once the start succeeded, so none
+   *  comes back later; a failed start retires nothing). */
   | { do: 'spawn'; nodeId: string; accountId: string; cwd: string; supersede: string[] };
 
 export interface KeepInput {

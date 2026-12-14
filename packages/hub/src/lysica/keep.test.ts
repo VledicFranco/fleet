@@ -161,3 +161,12 @@ test('only her current conversation continues: an older one left behind is never
   const bad = planKeep(input({ nodes: [node('desk'), { ...node('laptop', false), lastSeen: 'garbage' }], current: { id: 'z', nodeId: 'laptop' }, startedAt: NOW - 60_000 }));
   assert.equal(bad.do, 'wait');
 });
+
+test('a session on a computer that has not reported since it connected is not judged: no duplicate retired, no sleep stop', () => {
+  const a = lys('a', 'n1');
+  const b = lys('b', 'n2', { createdAt: '2026-12-14T11:00:00Z', updatedAt: '2026-12-14T11:50:00Z' });
+  const nodes = [node('n1'), node('n2')];
+  // n2 is online but its sessions have not arrived: the hub's list for it may be stale, so nothing is retired on it.
+  assert.deepEqual(planKeep(input({ nodes, sessions: [a, b], reported: new Set(['n1']) })), { do: 'nothing', session: a });
+  assert.deepEqual(planKeep(input({ nodes, sessions: [b], reported: new Set(['n1']), asleep: true })), { do: 'rest' });
+});
