@@ -39,8 +39,9 @@ Files with one reason to change each: `model.ts` (entities), `messages.ts` (who 
 channel), `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
 
 ## Verification
-`npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), and the browser door
-staying zod-free (`browser.test.ts`). Every message is exercised end to end by `packages/e2e`.
+`npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
+staying zod-free (`browser.test.ts`), picture signatures (`media.test.ts`) and a node's exit codes keeping their
+numbers (`keeper.test.ts`). Every message is exercised end to end by `packages/e2e`.
 
 ## Observability
 Nothing to observe: no state and no I/O. Messages that fail their schema are dropped by the receiver, which logs it.
