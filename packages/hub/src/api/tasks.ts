@@ -20,15 +20,19 @@ function idOf(raw: string): number {
 
 export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void {
   r.route('POST', '/api/tasks', (c) => {
-    const out = need(tasks).create(c.body, c.actor);
+    const runner = need(tasks);
+    const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
+    if (known) return { task: known, existing: true };
+    // The gate sees a supervisor's filing before it lands, as it sees a spawn before the node is asked.
+    if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
+    const out = runner.create(c.body, c.actor);
     if (out.existing) return out;
-    if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: out.task.nodeId });
     hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });
     return out;
   });
 
   r.route('GET', '/api/tasks', (c) => ({
-    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: Number(c.url.searchParams.get('limit') ?? 50) || 50 }),
+    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: Math.min(200, Math.max(1, Number(c.url.searchParams.get('limit') ?? 50) || 50)) }),
   }));
 
   r.route('GET', '/api/tasks/:id', (c) => {
@@ -38,8 +42,10 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
   });
 
   r.route('POST', '/api/tasks/:id/cancel', (c) => {
-    const t = need(tasks).cancel(idOf(c.params[0]));
-    if (c.actor === 'supervisor') shadowGate(hub, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId });
+    const runner = need(tasks);
+    const before = runner.store.get(idOf(c.params[0]));
+    if (c.actor === 'supervisor' && before) shadowGate(hub, 'task.cancel', { sessionId: before.sessionId, nodeId: before.nodeId });
+    const t = runner.cancel(idOf(c.params[0]));
     hub.audit(c.actor, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id });
     return t;
   });

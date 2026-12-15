@@ -21,11 +21,11 @@ export interface NewTask {
   createdBy: string;
 }
 
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt'>>;
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd'>>;
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
-  reason: 'reason', verified: 'verified', finishedAt: 'finished_at',
+  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];

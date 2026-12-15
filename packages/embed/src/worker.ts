@@ -15,6 +15,7 @@ const loading = (async () => {
   if (process.env.FLEET_EMBED_CACHE) env.cacheDir = process.env.FLEET_EMBED_CACHE;
   return pipeline('feature-extraction', LOCAL_MODEL.id, {
     dtype: LOCAL_MODEL.dtype,
+    revision: LOCAL_MODEL.revision,
     // Two threads and no CPU arena: about 0.6 GB resident instead of 1.8 GB, at about 16 fragments a second.
     session_options: { intraOpNumThreads: 2, interOpNumThreads: 1, enableCpuMemArena: false },
   });

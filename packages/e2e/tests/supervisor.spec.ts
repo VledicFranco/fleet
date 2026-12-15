@@ -40,7 +40,9 @@ test.describe.configure({ mode: 'serial' });
 test('fleet MCP exposes the supervisor tools and a cross-node status', async () => {
   const tools = (await mcp.listTools()).tools.map((t) => t.name).sort();
   expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
-    'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search'].sort());
+    'fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
+    'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
+    'memory_facts', 'memory_forget', 'memory_remember', 'memory_search'].sort());
   const st = JSON.parse((await call('fleet_status')).text);
   expect(st.nodes.map((n: { name: string }) => n.name).sort()).toEqual(['alpha', 'beta']);
   expect(st.sessions.find((s: { name: string }) => s.name === 'builder').node).toBe('beta');
@@ -113,4 +115,42 @@ test('supervisor can spawn on another node (account auto-picked) and its actions
   await expect(page.locator('[data-testid="audit-row"][data-actor="human"]')).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('audit.png'), fullPage: true });
+});
+
+/** Answers the folder-trust question of a task's worker as the owner (a new folder always asks; UX rule 9). */
+async function trustTaskWorker(taskId: number): Promise<SessionInfo> {
+  await fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${taskId}` && (x.gate === 'trust' || x.state !== 'spawning')), 20_000, `task ${taskId} worker`);
+  const s = await fleet.session(`task-${taskId}`);
+  if (s.gate === 'trust') await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'enter'] });
+  return s;
+}
+const taskOf = async (id: number) => (await fleet.ok<{ status: string; verified: boolean; reason: string | null }>('GET', `/api/tasks/${id}`));
+
+test('a task Lysica files is solved only when Fleet finds its file; one waiting for the owner is confirmed on the page', async ({ page }) => {
+  const notes = path.join(fleet.root('alpha'), 'notes');
+  fs.mkdirSync(notes, { recursive: true });
+  const filed = JSON.parse((await call('fleet_task_start', { objective: 'create file NOTES.md', output: 'NOTES.md', node: 'alpha', cwd: notes, done_file: 'NOTES.md', done_contains: 'ok', key: 'e2e-notes' })).text);
+  expect(filed.task.status).toBe('queued');
+  expect(JSON.stringify(filed), 'Lysica reads ids and states, not the words a task was filed with').not.toContain('create file');
+  const w = await trustTaskWorker(filed.task.id);
+  expect((await fleet.api('POST', '/api/sessions', { nodeId: w.nodeId, cwd: notes }, 'supervisor')).status).toBe(409);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.pendingPermission), 20_000, 'the worker asks to write');
+  await fleet.ok('POST', `/api/sessions/${w.id}/answer`, { choice: 1 });
+  await expect.poll(async () => (await taskOf(filed.task.id)).status, { timeout: 20_000 }).toBe('solved');
+  expect((await taskOf(filed.task.id)).verified).toBe(true);
+  expect(fs.readFileSync(path.join(notes, 'NOTES.md'), 'utf8')).toBe('ok\n');
+
+  const review = path.join(fleet.root('alpha'), 'review');
+  fs.mkdirSync(review, { recursive: true });
+  const owner = JSON.parse((await call('fleet_task_start', { objective: 'look over the notes', output: 'a summary', node: 'alpha', cwd: review, done_owner: true, key: 'e2e-review' })).text);
+  await trustTaskWorker(owner.task.id);
+  await expect.poll(async () => (await taskOf(owner.task.id)).status, { timeout: 20_000 }).toBe('suspended');
+  expect((await fleet.api('POST', `/api/tasks/${owner.task.id}/confirm`, { ok: true }, 'supervisor')).status).toBe(403);
+  await login(page, fleet);
+  const row = page.getByTestId('task-row').filter({ hasText: 'look over the notes' });
+  await expect(row).toHaveAttribute('data-status', 'suspended');
+  await page.screenshot({ path: test.info().outputPath('tasks.png') });
+  await row.getByTestId('task-confirm').click();
+  await expect.poll(async () => (await taskOf(owner.task.id)).status, { timeout: 10_000 }).toBe('solved');
+  await expect(page.getByTestId('tasks-panel')).toHaveCount(0);
 });

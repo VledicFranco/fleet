@@ -35,7 +35,9 @@ README) or `localhost`.
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
-  - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the child sees `FLEET_EMBED_CACHE`, set by the hub, and stops after 5 idle minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
+  - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (not
+  `HF_TOKEN`) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
+  after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
 - **Node**
@@ -247,22 +249,33 @@ in `store/tasks.ts` (the hub's SQLite file).
   contains?}`: a file the worker leaves in its folder, holding `contains` when given; `{kind: 'owner'}`: the owner
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
-  task or a running worker already in that folder (one writer per folder), 429 more than 8 running or 60 a day.
+  task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
+  `.`, `..` and a trailing slash, and case on Windows; the spawned worker's real path replaces the given one), 429 more
+  than 8 running or 60 a day. While a task is active, `POST /api/sessions` in its folder is refused with 409.
 - **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
-  (`task-<id>`, `observe` grant) with the objective as its prompt and a charter stating the output, the check, and that
-  saying «done» does not make it done. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a
-  session gone for a whole lease is replaced while attempts remain. While its computer is away, nothing lapses.
+  (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
+  check, and that saying «done» does not make it done; a live session already named `task-<id>` (a spawn whose answer
+  was lost) is adopted instead. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a session gone
+  for a whole lease is replaced while attempts remain. While its computer is away, nothing lapses. A task waiting for
+  the owner holds no lease: closing its worker changes nothing. Every write names the statuses it may change, so a
+  step that read a task before another decided it never brings it back.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
-  (`session.check`, read-only, confined to the session's folder through symlinks, 1 MB read for `contains`). Pass →
-  `solved`, `verified: true`. Fail → the same worker is told why and sent back while attempts remain, else
-  `residual`. An owner check → `suspended` until `POST /api/tasks/:id/confirm`. A worker's words never decide.
+  (`session.check {sessionId, path, contains?, since?}` → `{exists, bytes, contains, fresh, refused}`: read-only,
+  confined to the session's folder through symlinks, opened without following a link or blocking, 1 MB read for
+  `contains`; `since` is the worker's start, and a file not changed since then fails). Pass → `solved`, `verified:
+  true`. Fail → the same worker is told why and sent back while attempts remain, else `residual`; the retry is
+  arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
+  typing makes it wait). A check that could not run, or a worker idle for a minute with no decision since, is checked
+  again on a tick. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
+  offers Confirm and Reject). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `no_account` (noted while waiting for one).
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
-  answering with task records only.
+  answering with ids, states and the hub's own reasons only (`{id, check, nodeId, sessionId, status, attempts,
+  maxAttempts, deadlineAt, reason, verified, finishedAt}`), never the words a task was filed with.
 
 ## Browser WebSocket `/ws`
 

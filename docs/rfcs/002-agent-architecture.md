@@ -162,7 +162,7 @@ IDs are stable; RFC 001 §9 keeps its own. ✅ built on this branch.
   hold rate measures real exposure.
 - ✅ **A-4** Task records with brief, done-check (a file under the worker's folder, or the owner) and outcome, a lease
   renewed while the worker lives, attempts and a deadline (Mili's mailbox and claims backstop); one writer per folder;
-  Lysica's `fleet_task_*` tools. Still open: a budget per task (V-4), PR and test-run checks (they need a command check,
+  Lysica's `fleet_task_*` tools; the owner confirms owner-checked tasks on the dashboard. Still open: a budget per task (V-4), PR and test-run checks (they need a command check,
   deliberately not built: a check must not become a way to run things on a computer), and the brief reaching workers
   through `SessionStart` (A-5; today it rides in the charter).
 - [ ] **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.

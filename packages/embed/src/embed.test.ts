@@ -43,3 +43,22 @@ test('a failing batch rejects; a crashing child fails what it owed and the next 
   assert.deepEqual(await e.embed([], 'query'), [], 'nothing to embed starts nothing');
   assert.equal(e.running(), false);
 });
+
+test('the child sees none of the hub\'s secrets, and a model that cannot load is not retried at once', async () => {
+  const keep = { ...process.env };
+  Object.assign(process.env, { FLEET_OWNER_TOKEN: 'o', FLEET_API_TOKEN: 'a', GEMINI_API_KEY: 'g', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' });
+  try {
+    const e = localEmbedder({ cacheDir: '.', workerPath });
+    const [[secrets, path]] = await e.embed(['env'], 'document');
+    e.close();
+    assert.deepEqual([secrets, path], [0, 1], 'no secret reaches the child; PATH does');
+  } finally {
+    for (const k of ['FLEET_OWNER_TOKEN', 'FLEET_API_TOKEN', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) if (!(k in keep)) delete process.env[k];
+  }
+  const lines: string[] = [];
+  const off = localEmbedder({ cacheDir: 'no-model', workerPath, retryMs: 60_000, log: (l) => lines.push(l) });
+  await assert.rejects(off.embed(['x'], 'document'), /offline/);
+  await assert.rejects(off.embed(['x'], 'document'), /tries again later/);
+  assert.equal(lines.filter((l) => l.includes('starting')).length, 1, 'one heavy start, not one per request');
+  off.close();
+});

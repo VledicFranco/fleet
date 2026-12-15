@@ -36,7 +36,8 @@ are the page, forms are dialogs with working defaults, trust, approve and switch
 Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← views (`dashboard`,
 `session`, `new-session`, `accounts`, `audit`, `lysica`) ← `app` ← `main.tsx`. `kit` holds the shared pieces (format,
 events, attention, routing hooks, icons, widgets, particles); `session` owns the xterm.js terminal (`Terminal.tsx`). The
-dashboard reuses the New session choices and the account naming rule through those dialogs' doors.
+dashboard reuses the New session choices and the account naming rule through those dialogs' doors; its `Tasks.tsx` is the
+Tasks panel (running tasks, and Confirm or Reject for one whose check is the owner; RFC 002 A-4).
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,

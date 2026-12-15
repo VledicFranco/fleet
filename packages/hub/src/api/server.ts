@@ -28,7 +28,7 @@ const NO_MEMORY: MemoryDeps = { feed: null };
 export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null): Router {
   const router = new Router();
   fleetRoutes(router, hub);
-  sessionRoutes(router, hub);
+  sessionRoutes(router, hub, tasks);
   accountRoutes(router, hub);
   suggestionRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);

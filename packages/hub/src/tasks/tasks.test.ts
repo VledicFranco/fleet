@@ -10,7 +10,7 @@ import { TaskRunner } from './index.ts';
 type Call = { method: string; params: Record<string, unknown> };
 
 /** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns. */
-function world(o: { check?: (n: number) => unknown; spawnFails?: boolean } = {}) {
+function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void> } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -19,9 +19,14 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean } = {})
   const nodes = new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]);
   let spawned = 0;
   let checks = 0;
+  const humans = new Set<string>();
+  const suggestions: Array<{ sessionId: string; text: string }> = [];
   const bus = new EventEmitter();
   const hub = {
     bus, sessions, nodes, reported,
+    humanIsActive: (id: string) => humans.has(id),
+    db: { setting: () => null, addSuggestion: (sessionId: string, text: string) => { suggestions.push({ sessionId, text }); return { sessionId, text }; } },
+    suggestionChanged: () => {},
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }]]),
     pickAccount: () => ({ id: 'a1' }),
     event: (e: FleetEvent) => { events.push(e); return e; },
@@ -29,6 +34,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean } = {})
       calls.push({ method, params });
       if (method === 'session.spawn') {
         if (o.spawnFails) throw new Error('node said no');
+        if (o.slowSpawn && spawned >= 1) await o.slowSpawn;
         const s = { id: `w${++spawned}`, nodeId: 'n1', cwd: params.cwd, role: 'worker', state: 'busy' } as SessionInfo;
         sessions.set(s.id, s);
         return s;
@@ -42,7 +48,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean } = {})
   runner.start(); // listens for Stop hooks; its own timer is an hour away (ticks are driven by hand)
   const stop = async (sessionId: string) => { bus.emit('event', { kind: 'hook.Stop', sessionId } as FleetEvent); await new Promise((r) => setTimeout(r, 0)); };
   return {
-    hub, store, runner, calls, events, sessions, reported, nodes, stop,
+    hub, store, runner, calls, events, sessions, reported, nodes, stop, humans, suggestions,
     advance: (ms: number) => { clock += ms; },
     kinds: () => events.map((e) => e.kind),
   };
@@ -65,7 +71,7 @@ test('a task goes to a worker with its brief and is solved only when its check p
   await w.stop('w1');
   const t = w.store.get(task.id)!;
   assert.deepEqual([t.status, t.verified, t.reason], ['solved', true, 'file found']);
-  assert.deepEqual(w.calls.find((c) => c.method === 'session.check')!.params, { sessionId: 'w1', path: 'NOTES.md', contains: 'v1.2' });
+  assert.deepEqual(w.calls.find((c) => c.method === 'session.check')!.params, { sessionId: 'w1', path: 'NOTES.md', contains: 'v1.2', since: undefined });
   assert.deepEqual(w.kinds(), ['task.created', 'task.started', 'task.verifying', 'task.solved']);
 });
 
@@ -144,4 +150,77 @@ test('an owner check waits for the owner; cancel stops tracking; refusals: one t
   assert.throws(() => w.runner.create({ ...brief, done: { kind: 'shell', run: 'rm -rf /' } }, 'owner'), (e: { status?: number }) => e.status === 400, 'no command checks');
   assert.throws(() => w.runner.create({ ...brief, nodeId: 'nope', cwd: '/w/x' }, 'owner'), (e: { status?: number }) => e.status === 404);
   assert.throws(() => w.runner.create({ ...brief, objective: ' ' }, 'owner'), (e: { status?: number }) => e.status === 400);
+});
+
+test('a stale step never revives a final task: a task solved while the tick waited on another spawn stays solved', async () => {
+  let release!: () => void;
+  const w = world({ check: () => found, slowSpawn: new Promise<void>((r) => { release = r; }) });
+  const b = w.runner.create({ ...brief, cwd: '/w/b' }, 'owner').task;
+  await w.runner.tick(); // B gets w1
+  const a = w.runner.create({ ...brief, cwd: '/w/a' }, 'owner').task; // A's spawn will hang
+  w.sessions.get('w1')!.state = 'exited';
+  w.advance(3 * 60_000); // B's lease has run out, as the tick will see it
+  const tick = w.runner.tick(); // claims A first (hangs), B's step waits behind it
+  await w.stop('w1'); // meanwhile B's worker stopped and its check passes
+  assert.equal(w.store.get(b.id)!.status, 'solved');
+  release();
+  await tick;
+  assert.deepEqual([w.store.get(b.id)!.status, w.store.get(b.id)!.sessionId], ['solved', 'w1'], 'not requeued, no new worker');
+  assert.equal(w.store.get(a.id)!.status, 'working');
+  await w.runner.tick();
+  assert.equal(w.calls.filter((c) => c.method === 'session.spawn').length, 2, 'one worker each, never a third');
+});
+
+test('a task waiting for the owner keeps waiting when its worker is closed: no new worker, the owner can still answer', async () => {
+  const w = world();
+  const t = w.runner.create({ ...brief, done: { kind: 'owner' } }, 'owner').task;
+  await w.runner.tick();
+  await w.stop('w1');
+  w.sessions.get('w1')!.state = 'exited';
+  w.advance(10 * 60_000);
+  await w.runner.tick();
+  assert.equal(w.store.get(t.id)!.status, 'suspended');
+  assert.equal(w.calls.filter((c) => c.method === 'session.spawn').length, 1);
+  assert.equal(w.runner.confirm(t.id, false).reason, 'owner_rejected');
+});
+
+test('a check that could not run is run again once the worker sits idle; a file older than the worker does not pass', async () => {
+  let n = 0;
+  const w = world({ check: () => (++n === 1 ? new Error('rpc timed out') : n === 2 ? { ...found, fresh: false } : { ...found, fresh: true }) });
+  const t = w.runner.create({ ...brief, maxAttempts: 3 }, 'owner').task;
+  await w.runner.tick();
+  await w.stop('w1');
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['verifying', 'check could not run']);
+  w.sessions.get('w1')!.state = 'idle';
+  w.advance(61_000);
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['working', 'file not changed since the task started'], 'a stale file sends the worker back');
+  await w.stop('w1');
+  assert.equal(w.store.get(t.id)!.status, 'solved');
+});
+
+test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a suggestion; the owner typing makes it wait', async () => {
+  const w = world({ check: () => missing });
+  const t = w.runner.create({ ...brief, maxAttempts: 3 }, 'supervisor').task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  w.humans.add('w1');
+  await w.stop('w1');
+  assert.deepEqual([w.store.get(t.id)!.attempts, w.store.get(t.id)!.reason], [1, 'retry waits: human is typing in this session']);
+  assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
+  w.humans.delete('w1');
+  await w.stop('w1');
+  assert.equal(w.store.get(t.id)!.attempts, 2);
+  assert.equal(w.suggestions.length, 1, 'a suggestion for the owner, not a prompt');
+  assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
+});
+
+test('a worker already running under the task\'s name is adopted, not doubled; one task per folder ignores spelling', async () => {
+  const w = world();
+  const t = w.runner.create({ ...brief, cwd: '/w/app/' }, 'owner').task;
+  w.sessions.set('old', { id: 'old', nodeId: 'n1', name: `task-${t.id}`, cwd: '/w/app', role: 'worker', state: 'busy' } as SessionInfo);
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(t.id)!.sessionId, w.calls.filter((c) => c.method === 'session.spawn').length], ['old', 0]);
+  assert.ok(w.runner.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
+  assert.throws(() => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
 });

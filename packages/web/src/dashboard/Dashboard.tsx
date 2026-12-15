@@ -6,6 +6,7 @@ import { del, errorText, post, ui } from '../data/index.ts';
 import { attention, baseName, EventList, Icon, Kbd, Meter, navigate, relTime, shortPath, StateBadge, useFleet, useTick, burst } from '../kit/index.ts';
 import { suggestAccountName } from '../accounts/index.ts';
 import { LysicaCard, isLysica } from '../lysica/index.ts';
+import { TasksPanel } from './Tasks.tsx';
 
 const ACCOUNT_LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'depleted' };
 const ORDER: Record<SessionInfo['state'], number> = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning: 4, idle: 5, exited: 9 };
@@ -109,6 +110,7 @@ export function Dashboard() {
         </section>
 
         <aside className="rail">
+          <TasksPanel />
           <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} />
           <section className="card panel">
             <div className="section-head"><h2><Icon name="computer" /> Computers</h2></div>

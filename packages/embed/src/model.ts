@@ -1,10 +1,12 @@
 // What the local embedder runs, pure: the model, its precision, the task prefixes EmbeddingGemma was trained with, and
 // the Matryoshka cut (its vectors keep their meaning when cut to 512, 256 or 128 dimensions and renormalised).
 // Measured on this repository's own probe (docs/spikes/local-embedder.md): related text scores 0.68–0.87 and
-// unrelated 0.29–0.46, English and Spanish alike, so memory's similarity floor (0.55) separates them.
+// unrelated 0.29–0.46, English and Spanish alike, so memory's similarity floor (0.5) separates them.
 
 export const LOCAL_MODEL = {
   id: 'onnx-community/embeddinggemma-300m-ONNX',
+  /** The model's files at one commit: what is downloaded never changes under Fleet (published 2025-09-04). */
+  revision: '5090578d9565bb06545b4552f76e6bc2c93e4a66',
   dtype: 'q8',
   /** The name memory stores with each vector: a different model or size rebuilds them. */
   name: 'embeddinggemma-300m-q8',

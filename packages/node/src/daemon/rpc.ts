@@ -51,7 +51,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.probe': return d.probeAccount(p.accountId);
     case 'account.remove': return d.removeAccount(p.accountId);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
-    case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined);
+    case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined, typeof p.since === 'string' ? p.since : undefined);
   }
   throw new Error(`unhandled ${method}`);
 }

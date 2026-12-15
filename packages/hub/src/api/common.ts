@@ -5,7 +5,7 @@ import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
-import { arbitrate, conversationTaint, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
+import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
 
 export function mustSession(hub: Hub, id: string): SessionInfo {
@@ -28,7 +28,7 @@ export function str(v: unknown, name: string): string {
 }
 
 /** The owner's setting: the supervisor (Lysica) drives every worker session without a per-session grant (ADR-005). */
-export const DRIVE_ALL = 'supervisor.driveAll';
+export { DRIVE_ALL } from '../rules/index.ts';
 
 /**
  * Arbitration for supervisor writes (RFC §4.2/§4.5). Returns 'suggest' when the prompt should become a suggestion.

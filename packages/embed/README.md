@@ -26,7 +26,7 @@ transcript (P-3): it embeds only the texts the caller hands it.
 - **Model:** EmbeddingGemma 300M, 8-bit, cut to 256 dimensions (768, 512, 256 or 128 allowed) and renormalised, with
   the task prefixes from its model card (`task: search result | query:` and `title: none | text:`). Chosen over
   `gte-small` (fails Spanish↔English) and `multilingual-e5-small` (noisy): related text scores 0.68–0.87 and unrelated
-  0.29–0.46, so memory's similarity floor (0.55) separates them in both languages.
+  0.29–0.46, so the model's similarity floor (0.5) separates them in both languages.
 - **Footprint:** the child runs ONNX with two threads and no CPU arena: about 0.6 GB resident while it runs, about 16
   1,000-character fragments a second; it is gone when idle, so the hub process stays small.
 - **Failure:** a request waits up to 15 minutes while the model loads or downloads, 60 seconds after; a dead child fails

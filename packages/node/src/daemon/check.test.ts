@@ -12,10 +12,14 @@ test('checkFile: finds files under the folder, reads for words, and never looks 
     fs.mkdirSync(path.join(root, 'out'), { recursive: true });
     fs.writeFileSync(path.join(root, 'out', 'report.md'), '# Report\nall tests pass\n');
     fs.writeFileSync(path.join(base, 'secret.txt'), 'outside');
-    assert.deepEqual(checkFile(root, 'out/report.md'), { exists: true, bytes: 24, contains: null, refused: null });
+    assert.deepEqual(checkFile(root, 'out/report.md'), { exists: true, bytes: 24, contains: null, fresh: null, refused: null });
     assert.equal(checkFile(root, 'out/report.md', 'all tests pass').contains, true);
     assert.equal(checkFile(root, 'out/report.md', 'FAIL').contains, false);
-    assert.deepEqual(checkFile(root, 'out/missing.md'), { exists: false, bytes: null, contains: null, refused: null });
+    assert.deepEqual(checkFile(root, 'out/missing.md'), { exists: false, bytes: null, contains: null, fresh: null, refused: null });
+    fs.writeFileSync(path.join(root, '..notes.md'), 'x');
+    assert.equal(checkFile(root, '..notes.md').exists, true, 'a name that starts with two dots is still inside');
+    assert.equal(checkFile(root, 'out/report.md', undefined, new Date(Date.now() - 60_000).toISOString()).fresh, true);
+    assert.equal(checkFile(root, 'out/report.md', undefined, new Date(Date.now() + 60_000).toISOString()).fresh, false, 'older than the task: not fresh');
     assert.equal(checkFile(root, '../secret.txt').refused, 'outside_folder');
     assert.equal(checkFile(root, 'out/../../secret.txt').refused, 'outside_folder');
     assert.equal(checkFile(root, path.join(base, 'secret.txt')).refused, 'absolute_path');

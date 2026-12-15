@@ -1,7 +1,9 @@
 // The hub's side of the local embedder: an `Embedder` (memory's port, matched by shape) that starts the embedding
 // child on the first request, sends it one batch at a time over IPC, and stops it after `idleMs` without work so the
 // model's ~0.6 GB goes back to the computer. A child that dies fails what it owed and is started again on the next
-// request; the hub's indexer backs the rows off and its search falls back to words in the meantime.
+// request, except one that could not load the model, which is not tried again for `retryMs`; the hub's indexer backs
+// the rows off and its search falls back to words in the meantime. The child gets only the environment it needs (an
+// allowlist): it runs third-party ML code with network access, and the hub's tokens and keys are not its business (P-3).
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LOCAL_MODEL, type EmbedTask, type FromWorker, type ToWorker } from './model.ts';
@@ -17,6 +19,8 @@ export interface LocalEmbedderOptions {
   firstLoadMs?: number;
   /** How long a request may take once the model is loaded. Default 60 seconds. */
   requestMs?: number;
+  /** After the model failed to load, wait this long before starting the child again. Default 10 minutes. */
+  retryMs?: number;
   /** The child's script (tests hand in a stand-in). */
   workerPath?: string;
   log?: (line: string) => void;
@@ -40,8 +44,10 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
   if (!LOCAL_MODEL.cuts.includes(dims)) throw new Error(`the local model gives ${LOCAL_MODEL.cuts.join(', ')} dimensions, not ${dims}`);
   const idleMs = o.idleMs ?? 5 * 60_000;
   const log = o.log ?? (() => {});
+  const retryMs = o.retryMs ?? 10 * 60_000;
   let child: ChildProcess | null = null;
   let ready = false;
+  let failedAt = 0;
   let nextId = 1;
   let idle: NodeJS.Timeout | null = null;
   const owed = new Map<number, { resolve: (v: Float32Array[]) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
@@ -56,6 +62,7 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
   };
   const stop = (why: string) => {
     if (idle) { clearTimeout(idle); idle = null; }
+    if (child && !ready && why !== 'closed') failedAt = Date.now(); // it died before the model was ready
     const c = child;
     child = null;
     ready = false;
@@ -71,7 +78,7 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
     const c = fork(o.workerPath ?? DEFAULT_WORKER, [], {
       // The hub runs under tsx; the child needs the same loader to read TypeScript.
       execArgv: process.execArgv,
-      env: { ...process.env, FLEET_EMBED_CACHE: o.cacheDir },
+      env: childEnv(process.env, o.cacheDir),
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     });
     c.stderr?.on('data', (b: Buffer) => log(`memory: embedder: ${b.toString().trim().slice(0, 300)}`));
@@ -100,6 +107,8 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
     close: () => stop('closed'),
     embed(texts, task, titles) {
       if (!texts.length) return Promise.resolve([]);
+      // A model that could not load (offline, the download failed) is not tried again for a while: each try is a heavy process.
+      if (!child && failedAt && Date.now() - failedAt < retryMs) return Promise.reject(new Error('the local embedder could not load; it tries again later'));
       child ??= start();
       const c = child;
       armIdle();
@@ -113,4 +122,13 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
       });
     },
   };
+}
+
+/** What the embedding child may see of the hub's environment: the OS basics, proxies, Hugging Face's own settings. */
+const CHILD_ENV = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|LANG|LC_[A-Z]+|TZ|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|NODE_OPTIONS|HF_[A-Z_]+)$/i;
+
+export function childEnv(env: NodeJS.ProcessEnv, cacheDir: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && CHILD_ENV.test(k) && k.toUpperCase() !== 'HF_TOKEN') out[k] = v;
+  return { ...out, FLEET_EMBED_CACHE: cacheDir };
 }

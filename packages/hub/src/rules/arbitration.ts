@@ -11,6 +11,9 @@ export type Arbitration =
   | { verdict: 'suggest' }
   | { verdict: 'refuse'; status: 403 | 409; reason: string };
 
+/** The owner's setting that lets Lysica drive every worker (her page's switch). */
+export const DRIVE_ALL = 'supervisor.driveAll';
+
 export function arbitrate(actor: Actor, s: Pick<SessionInfo, 'role' | 'grant'>, humanActive: boolean, op: 'prompt' | 'act', driveAll = false): Arbitration {
   if (actor !== 'supervisor') return { verdict: 'ok' };
   if (s.role === 'login' || s.role === 'probe') return { verdict: 'refuse', status: 403, reason: 'supervisor may not act on login/probe sessions' };

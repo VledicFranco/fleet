@@ -7,9 +7,10 @@ import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { waitPredicate, waitTimeout } from '../rules/index.ts';
 import { guard, mustSession, refs, shadowGate, str } from './common.ts';
+import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 
-export function sessionRoutes(r: Router, hub: Hub): void {
+export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null): void {
   r.route('POST', '/api/sessions', async (c) => {
     const nodeId = str(c.body.nodeId, 'nodeId');
     if (!hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
@@ -19,6 +20,9 @@ export function sessionRoutes(r: Router, hub: Hub): void {
     if (!accountId) throw new HttpError(409, 'no ready account with headroom on this node');
     const acc = hub.accounts.get(accountId);
     if (!acc || acc.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
+    // One writer per folder: a task's worker owns its folder until the task ends (RFC 002 A-4).
+    const task = tasks?.taskIn(nodeId, str(c.body.cwd, 'cwd'));
+    if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const s = await hub.rpc(nodeId, 'session.spawn', {
       accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,

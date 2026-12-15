@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { afterCheck, afterLapse, checkVerdict, describeCheck, leaseStep, retryPrompt, taskCharter } from './tasks.ts';
+import { afterCheck, afterLapse, checkVerdict, describeCheck, leaseStep, retryPrompt, taskCharter, sameFolder } from './tasks.ts';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 14, 10, min)).toISOString();
 const now = Date.parse(at(30));
@@ -41,4 +41,12 @@ test('the brief: the charter states the output, the check, and that «done» is 
   assert.match(charter, /saying you are done does not make it done/);
   assert.match(retryPrompt(t, 'file missing'), /not done yet \(file missing\).*out\/report\.md exists/);
   assert.equal(describeCheck({ kind: 'owner' }), 'the owner confirms the result on Fleet\'s page');
+});
+
+test('sameFolder ignores separators, dots and a trailing slash, and case only on Windows', () => {
+  assert.equal(sameFolder('/w/app/', '/w/./app'), true);
+  assert.equal(sameFolder('/w/app/x/..', '/w/app'), true);
+  assert.equal(sameFolder('C:\\W\\App', 'c:/w/app/', 'win32 10.0'), true);
+  assert.equal(sameFolder('/w/App', '/w/app', 'linux'), false);
+  assert.equal(sameFolder('/w/app', '/w/app2'), false);
 });

@@ -49,8 +49,11 @@ export function registerTaskTools(server: McpServer, c: FleetClient): void {
   }, async (a) => summary((await c.call<TaskInfo>('POST', `/api/tasks/${a.id}/cancel`)).data));
 }
 
-/** A task as Lysica reads it: the record minus bookkeeping. */
+/**
+ * A task as Lysica reads it: ids, states and the hub's own reasons, never the words it was filed with. Those came from
+ * whichever conversation filed it, possibly a tainted one, and these tools count as acting only (the provenance gate).
+ */
 function summary(t: TaskInfo) {
-  const { id, key, objective, output, done, nodeId, cwd, sessionId, status, attempts, maxAttempts, deadlineAt, reason, verified, finishedAt } = t;
-  return { id, key, objective, output, done, nodeId, cwd, sessionId, status, attempts, maxAttempts, deadlineAt, reason, verified, finishedAt };
+  const { id, nodeId, sessionId, status, attempts, maxAttempts, deadlineAt, reason, verified, finishedAt } = t;
+  return { id, check: t.done.kind, nodeId, sessionId, status, attempts, maxAttempts, deadlineAt, reason, verified, finishedAt };
 }
