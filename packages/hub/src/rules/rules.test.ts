@@ -92,7 +92,8 @@ test('a wait asks for a known condition and a timeout of 0 ms or more; anything 
   assert.deepEqual(waitRequest('change', 5000), { until: 'change', timeoutMs: 5000 });
   assert.deepEqual(waitRequest('exited', 0), { until: 'exited', timeoutMs: 0 });
   assert.deepEqual(waitRequest('permission', 3_600_000), { until: 'permission', timeoutMs: MAX_WAIT_MS }, 'longer is capped');
+  assert.deepEqual(waitRequest('idle', '5000'), { until: 'idle', timeoutMs: 5000 }, 'a string of digits, as a shell script writes it, waited before and still does');
   for (const until of ['idel', 'IDLE', 7, true, ''] as unknown[]) assert.ok('error' in waitRequest(until, 1000), `until ${String(until)}`);
-  for (const t of ['soon', '5000', -5, Number.NaN, Number.POSITIVE_INFINITY, true, {}] as unknown[]) assert.ok('error' in waitRequest('idle', t), `timeoutMs ${String(t)}`);
+  for (const t of ['soon', '-5', '5e3', ' 5', '', -5, Number.NaN, Number.POSITIVE_INFINITY, true, {}] as unknown[]) assert.ok('error' in waitRequest('idle', t), `timeoutMs ${String(t)}`);
 });
 

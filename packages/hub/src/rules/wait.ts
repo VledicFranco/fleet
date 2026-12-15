@@ -23,15 +23,16 @@ export type WaitUntil = typeof WAIT_UNTIL[number];
 
 /**
  * A wait's body, checked: `until` one of WAIT_UNTIL (idle when left out), `timeoutMs` a number of milliseconds, 0 or
- * more (60 s when left out, MAX_WAIT_MS at most); otherwise why not, for a 400. A typo once waited for idle, and a
- * timeout that was not a number answered timedOut at once.
+ * more, or a string of digits (as `jq --arg` writes one; 60 s when left out, MAX_WAIT_MS at most); otherwise why not,
+ * for a 400. A typo once waited for idle, and a timeout that was not a number answered timedOut at once.
  */
 export function waitRequest(until: unknown, timeoutMs: unknown): { until: WaitUntil; timeoutMs: number } | { error: string } {
   const u = until ?? 'idle';
   if (typeof u !== 'string' || !(WAIT_UNTIL as readonly string[]).includes(u)) return { error: `until must be one of ${WAIT_UNTIL.join(', ')}` };
-  if (timeoutMs !== undefined && timeoutMs !== null && (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 0)) {
+  const t = typeof timeoutMs === 'string' && /^\d+$/.test(timeoutMs) ? Number(timeoutMs) : timeoutMs;
+  if (t !== undefined && t !== null && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)) {
     return { error: 'timeoutMs must be a number of milliseconds, 0 or more' };
   }
-  return { until: u as WaitUntil, timeoutMs: waitTimeout(timeoutMs ?? undefined) };
+  return { until: u as WaitUntil, timeoutMs: waitTimeout(t ?? undefined) };
 }
 
