@@ -359,3 +359,40 @@ test('a hub stopping ends its long polls at once (timedOut), and a wait asked wh
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
 });
 
+test('a standby ends the waits already open; a wait asked on standby waits as usual, until the stop', async () => {
+  const w = await world();
+  try {
+    w.hub.sessions.set('s1', { id: 's1', nodeId: 'n1', state: 'busy' } as SessionInfo);
+    const idle = (s: SessionInfo) => s.state === 'idle';
+    const open = w.hub.waitSession('s1', idle, 60_000);
+    await sleep(50);
+    w.hub.standby();
+    assert.equal(await open, false, 'ended by the standby: the caller asks the new hub');
+    assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000), true, 'a condition that holds is answered on standby too');
+    let settled: boolean | null = null;
+    const onStandby = w.hub.waitSession('s1', idle, 60_000).then((v) => { settled = v; return v; });
+    await sleep(100);
+    assert.equal(settled, null, 'asked on standby, it waits: a rollback may make this hub the active one again');
+    w.hub.closeAll();
+    assert.equal(await onStandby, false, 'the stop ends it');
+  } finally { w.hub.sessions.delete('s1'); await w.done(); }
+});
+
+test('a caller that hangs up ends its wait, whether before it is asked or while it waits', async () => {
+  const w = await world();
+  try {
+    w.hub.sessions.set('s1', { id: 's1', nodeId: 'n1', state: 'busy' } as SessionInfo);
+    const idle = (s: SessionInfo) => s.state === 'idle';
+    const gone = new AbortController();
+    gone.abort();
+    assert.equal(await w.hub.waitSession('s1', idle, 60_000, gone.signal), false, 'already gone');
+    const leaving = new AbortController();
+    const t0 = Date.now();
+    const waiting = w.hub.waitSession('s1', idle, 60_000, leaving.signal);
+    await sleep(50);
+    leaving.abort();
+    assert.equal(await waiting, false);
+    assert.ok(Date.now() - t0 < 1000, 'at once, not at its timeout');
+  } finally { w.hub.sessions.delete('s1'); await w.done(); }
+});
+

@@ -43,7 +43,7 @@ export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
-  /** closeAll ran: the hub is stopping, and a long poll asked now answers timedOut at once. */
+  /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
   private stopping = false;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
@@ -362,8 +362,10 @@ export class Hub {
   }
 
   /**
-   * Resolves true when pred holds, false on timeout, removal, abort (the caller went away), or the hub standing by or
-   * stopping (the caller asks again, of the hub that has the port then).
+   * Resolves true when pred holds; false on timeout, removal or abort (the caller went away). A standby or a stop
+   * ends the waits already open with false (the caller asks again, of the hub that has the port then). A wait asked
+   * while the hub stops gets false at once unless its condition holds; one asked on standby waits as usual (a
+   * rollback may make this hub the active one again).
    */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const cur = this.sessions.get(sessionId);
