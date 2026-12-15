@@ -80,7 +80,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session.state]);
 
   return (
-    <div className="lys-thread" data-testid="lys-thread">
+    <div className="lys-thread" data-testid="lys-thread" data-history={history}>
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}

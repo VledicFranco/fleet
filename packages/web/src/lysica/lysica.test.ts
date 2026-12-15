@@ -184,7 +184,7 @@ test('no history yet is the same empty list every time (a view built on it does 
   assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
 });
 
-test('her voice starts after her loaded history: an old reply is never spoken again, one that came while it loaded is', () => {
+test('her voice starts after her loaded history: an old reply is never spoken again', () => {
   assert.equal(speechBaseline('loading', 5, 9), null, 'not before it settles');
   // Failed, then "Try again" loads: the loaded history's last reply (an hour old, 40) is the start, not the page's 0.
   assert.equal(speechBaseline('failed', 0, 0), 0);

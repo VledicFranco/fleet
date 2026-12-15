@@ -134,6 +134,8 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
   await page.getByTestId('lys-history-retry').click();
   await answered;
   expect(failed).toBe(2);
+  // Loaded, not just loading (words already on the page hide the note while it loads).
+  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await expect(note).toHaveCount(0);
   await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: thank you Lysica' }).first()).toBeVisible();
 });

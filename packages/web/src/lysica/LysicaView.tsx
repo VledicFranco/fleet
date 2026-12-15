@@ -33,6 +33,7 @@ export function LysicaView() {
   useTick(1000);
   const [hist, setHist] = useState<History | null>(null);
   const [retry, setRetry] = useState(0);
+  const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<string[]>([]);
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
@@ -44,7 +45,7 @@ export function LysicaView() {
   const sid = s?.id ?? null;
   useEffect(() => {
     if (!sid) return;
-    const gen = retry;
+    const gen = ++loads.current;
     setHist({ sid, gen, load: 'loading', events: [] });
     // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
     // never answers fails after 15 s.
