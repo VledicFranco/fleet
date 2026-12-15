@@ -2,7 +2,7 @@
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (her status line, on her
 // page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
 // and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-006). Pure.
-import type { NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import type { KeeperStatus } from '../data/index.ts';
 import { isNight } from './mood.ts';
 
@@ -53,10 +53,17 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   }
 }
 
-/** The first line of an empty conversation, true to her state: she is not "listening" while held at a screen. */
-export function emptyLead(s: SessionInfo | null): { lead: string; rest: string } {
-  if (s?.state === 'gate') return { lead: 'She is waiting for you.', rest: 'Answer the question above and she is ready for orders.' };
-  if (s?.state === 'limited') return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
-  if (!s || s.state === 'spawning' || s.state === 'exited') return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
-  return { lead: 'She is listening.', rest: 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.' };
+const ASK = 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.';
+
+/** The first line of an empty conversation, true to her running session's state: "listening" only when she is. (Her
+ *  page shows the conversation only with her session there; asleep or not started, it shows the waking panel.) */
+export function emptyLead(state: SessionState): { lead: string; rest: string } {
+  switch (state) {
+    case 'gate': return { lead: 'She is waiting for you.', rest: 'Answer the question above and she is ready for orders.' };
+    case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Answer the question above and she carries on.' };
+    case 'limited': return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
+    case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
+    case 'busy': return { lead: 'She is thinking.', rest: ASK };
+    case 'idle': return { lead: 'She is listening.', rest: ASK };
+  }
 }

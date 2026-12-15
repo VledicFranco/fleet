@@ -143,10 +143,10 @@ test('reduced motion: every moving picture has a still twin; a still one needs n
 });
 
 test('an empty conversation says what she is doing: listening only when she is', () => {
-  const s = (state: SessionInfo['state']) => ({ state } as SessionInfo);
-  assert.equal(emptyLead(s('idle')).lead, 'She is listening.');
-  assert.equal(emptyLead(s('gate')).lead, 'She is waiting for you.');
-  assert.equal(emptyLead(s('limited')).lead, 'Her account is out of usage.');
-  assert.equal(emptyLead(null).lead, 'She is waking.');
-  assert.equal(emptyLead(s('spawning')).lead, 'She is waking.');
+  const leads: Record<SessionInfo['state'], string> = {
+    idle: 'She is listening.', busy: 'She is thinking.', gate: 'She is waiting for you.',
+    'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account is out of usage.',
+    spawning: 'She is waking.', exited: 'She is waking.',
+  };
+  for (const [state, lead] of Object.entries(leads)) assert.equal(emptyLead(state as SessionInfo['state']).lead, lead, state);
 });

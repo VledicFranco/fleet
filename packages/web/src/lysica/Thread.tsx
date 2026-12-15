@@ -73,7 +73,7 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
     return out;
   }, [items, available]);
   const busy = session?.state === 'busy' || session?.state === 'spawning';
-  const empty = emptyLead(session);
+  const empty = emptyLead(session?.state ?? 'spawning');
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session?.state]);
 
