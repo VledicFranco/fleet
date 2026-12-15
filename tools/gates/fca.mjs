@@ -92,7 +92,7 @@ export function fcaFindings(repo, map = PACKAGES) {
         // except in the suite, which drives every process by path.
         const target = P.normalize(P.join(P.dirname(file), spec));
         if (map[dir]?.kind !== 'suite' && target !== `packages/${dir}` && !target.startsWith(`packages/${dir}/`)) add(file, line, 'boundary', `names a file outside its package (new URL('${spec}', import.meta.url)): import the other package through its exports, which can export the path`);
-        if (!testFile && isTestFile(target)) add(file, line, 'tests', `source names test code to run or read (${target}): move what it needs out of the test, or into the source`);
+        if (!testFile && (isTestFile(target) || isTestFile(`${target}/`))) add(file, line, 'tests', `source names test code to run or read (${target}): move what it needs out of the test, or into the source`);
         continue;
       }
       if (spec.startsWith('.') || spec.startsWith('/')) {
@@ -250,6 +250,7 @@ export function fcaSelftest(t) {
   t(rules(repo({ 'packages/top/src/index.ts': `${H}export * from './world.testkit.ts';\n`, 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] refuses a door that re-exports a testkit');
   t(!rules(repo({ 'packages/top/src/x.test.ts': "import { w } from './world.testkit.ts';\n", 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] lets a test import a testkit');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}const u = new URL('./run.testkit.mjs', import.meta.url);\n`, 'packages/top/src/run.testkit.mjs': `${H}export {};\n` })).includes('tests'), 'G-FCA [tests] refuses source that names a testkit to run (new URL)');
+  t(rules(repo({ 'packages/top/src/x.ts': `${H}const u = new URL('../fixtures', import.meta.url);\n` })).includes('tests'), 'G-FCA [tests] refuses source that names a fixtures folder (new URL, no slash)');
   t(rules(repo({ 'packages/top/src/world.testkit.ts': `${H}import './x.test.ts';\n`, 'packages/top/src/x.test.ts': "import { test } from 'node:test';\n" })).includes('tests'), 'G-FCA [tests] refuses a testkit that imports a test');
   t(rules(repo({ 'packages/top/src/world.testkit.ts': 'export const w = 1;\n' })).includes('header'), 'G-FCA [header] asks a testkit for one, as any source');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}const m = await import(name);\n` })).includes('unreadable'), 'G-FCA [unreadable] refuses a computed dynamic import');
