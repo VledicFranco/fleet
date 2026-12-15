@@ -75,8 +75,21 @@ export type HistoryLoad = 'loading' | 'loaded' | 'failed';
 export interface History { sid: string; load: HistoryLoad; events: FleetEvent[] }
 
 /** What her page shows for session `sid`: only history loaded for that very session (none, loading, for another). */
+const NO_EVENTS: FleetEvent[] = [];
+
 export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[] } {
-  return h?.sid === sid ? { load: h.load, events: h.events } : { load: 'loading', events: [] };
+  // The same empty list every time, so a view built from it does not change on every render.
+  return h?.sid === sid ? { load: h.load, events: h.events } : { load: 'loading', events: NO_EVENTS };
+}
+
+/**
+ * Where her voice starts for one load of her history (each session, each "Try again"): she speaks only replies after it.
+ * Loaded: her last reply in the loaded history, so one that came while it loaded is still spoken and an old one never
+ * is; failed: the last reply on the page (nothing tells old from new then); loading: not yet.
+ */
+export function speechBaseline(load: HistoryLoad, historyLast: number, pageLast: number): number | null {
+  if (load === 'loading') return null;
+  return load === 'loaded' ? historyLast : pageLast;
 }
 
 /** A history request's result, applied only if it was made for the session still shown: one for a session she moved

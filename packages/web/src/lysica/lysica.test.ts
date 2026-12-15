@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { emptyLead, herSession, herStatus, historyView, settleHistory, threadNote, type History } from './her.ts';
+import { emptyLead, herSession, herStatus, historyView, settleHistory, speechBaseline, threadNote, type History } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -177,4 +177,18 @@ test('her history is shown only for the session it was loaded for; a result for 
   assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [] });
   assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev] });
   assert.deepEqual(historyView(null, 'a'), { load: 'loading', events: [] });
+});
+
+test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
+  assert.equal(historyView(null, 'a').events, historyView(null, 'b').events);
+  assert.equal(historyView({ sid: 'x', load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
+});
+
+test('her voice starts after her loaded history: an old reply is never spoken again, one that came while it loaded is', () => {
+  assert.equal(speechBaseline('loading', 5, 9), null, 'not before it settles');
+  // Failed, then "Try again" loads: the loaded history's last reply (an hour old, 40) is the start, not the page's 0.
+  assert.equal(speechBaseline('failed', 0, 0), 0);
+  assert.equal(speechBaseline('loaded', 40, 0), 40);
+  // A reply (45) that arrived while the history (last reply 40) loaded is after the start: spoken.
+  assert.ok(45 > (speechBaseline('loaded', 40, 45) ?? Infinity));
 });

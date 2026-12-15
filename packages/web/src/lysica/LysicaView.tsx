@@ -10,7 +10,7 @@ import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } fr
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, type History } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -48,10 +48,13 @@ export function LysicaView() {
     // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
     // never answers fails after 15 s.
     const ctl = new AbortController();
-    void lysicaApi.events(sid, 400, AbortSignal.any([ctl.signal, AbortSignal.timeout(15_000)]))
-      .then((events) => { if (!ctl.signal.aborted) setHist((h) => settleHistory(h, sid, { events })); })
-      .catch(() => { if (!ctl.signal.aborted) setHist((h) => settleHistory(h, sid, { failed: true })); });
-    return () => ctl.abort();
+    let moved = false;
+    const timer = setTimeout(() => ctl.abort(), 15_000);
+    void lysicaApi.events(sid, 400, ctl.signal)
+      .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, { events })); })
+      .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, { failed: true })); })
+      .finally(() => clearTimeout(timer));
+    return () => { moved = true; clearTimeout(timer); ctl.abort(); };
   }, [sid, retry]);
   const shown = historyView(hist, sid ?? '');
   useEffect(() => () => { speaker.stop(); recorder.cancel(); }, []);
@@ -61,25 +64,32 @@ export function LysicaView() {
   useEffect(() => {
     if (!pending.length) return;
     const got = items.filter((i) => i.kind === 'you').map((i) => i.text);
-    setPending((p) => p.filter((t) => !got.some((g) => sameMessage(t, g))));
+    setPending((p) => {
+      const left = p.filter((t) => !got.some((g) => sameMessage(t, g)));
+      return left.length === p.length ? p : left; // unchanged: no new render
+    });
   }, [items]);
 
-  // She speaks each new reply (never the ones that were there when her history loaded).
-  const spoken = useRef<{ sid: string; id: number } | null>(null);
+  // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
+  // load of her history (speechBaseline).
+  const spoken = useRef<{ key: string; id: number } | null>(null);
   const lastId = lastReplyId(items);
+  const historyLast = useMemo(() => lastReplyId(threadFrom(shown.events)), [shown.events]);
   useEffect(() => { markSeen(lastId); }, [lastId]);
   useEffect(() => {
     // Once her history settled (loaded, or failed: she still speaks what comes next).
-    if (!sid || shown.load === 'loading') return;
-    if (spoken.current?.sid !== sid) { spoken.current = { sid, id: lastId }; return; }
+    const base = speechBaseline(shown.load, historyLast, lastId);
+    if (!sid || base === null) return;
+    const key = `${sid}:${retry}`;
+    if (spoken.current?.key !== key) spoken.current = { key, id: base };
     if (lastId <= spoken.current.id) return;
-    spoken.current = { sid, id: lastId };
+    spoken.current = { key, id: lastId };
     const reply = items.find((i) => i.id === lastId);
     if (reply?.kind === 'her') {
       if (/\b(done|finished|shipped|listo|terminad)/i.test(reply.text)) burst();
       if (voiceOn && status?.gemini) void speaker.say(speechChunks(speechText(reply.text)));
     }
-  }, [lastId, shown.load, sid]);
+  }, [lastId, shown.load, historyLast, sid, retry]);
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;

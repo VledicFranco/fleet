@@ -115,6 +115,28 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
+test('her history fails to load: the page says so above her words, "Try again" brings it, and nothing old is spoken', async ({ page }) => {
+  await login(page, fleet);
+  // The first history request fails (a hub hiccup); later ones go through.
+  let failed = 0;
+  await page.route('**/api/sessions/*/events*', async (route) => {
+    if (failed++ === 0) await route.fulfill({ status: 503, body: '{"error":"hub busy"}', contentType: 'application/json' });
+    else await route.continue();
+  });
+  await page.goto(`${fleet.url}/#/lysica`);
+  const note = page.getByTestId('lys-empty');
+  await expect(note).toContainText('Her earlier conversation did not load.');
+  const spokenBefore = gem.to('tts').length;
+  await page.getByTestId('lys-history-retry').click();
+  // The earlier conversation (the previous test's) is back, and the note is gone.
+  await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: thank you Lysica' }).first()).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // An old reply is never read out again after a retry (speechBaseline): give the page time to (wrongly) speak.
+  await page.waitForTimeout(1500);
+  expect(gem.to('tts').length).toBe(spokenBefore);
+  await page.unroute('**/api/sessions/*/events*');
+});
+
 test('the owner talks with their voice: the microphone is transcribed by Gemini and sent to her', async ({ page }) => {
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
