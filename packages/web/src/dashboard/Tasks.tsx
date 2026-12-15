@@ -12,6 +12,14 @@ export const TASK_STATUS_TEXT: Record<string, string> = {
   solved: 'solved', residual: 'ended unsolved', canceled: 'canceled',
 };
 
+/** A task's reason in the owner's words: the hub's closed codes read as sentences; its own sentences pass through. */
+export const TASK_REASON_TEXT: Record<string, string> = {
+  folder_busy: 'another worker is in that folder', no_account: 'no account with headroom', spawn_failed: 'the worker could not start',
+  check_failed: 'the check kept failing', check_unavailable: 'that computer cannot check files yet (update it)',
+  worker_exited: 'the worker went away', deadline: 'ran out of time', owner_rejected: 'you rejected it', canceled: 'canceled',
+};
+export const reasonText = (r: string): string => TASK_REASON_TEXT[r] ?? r.replace(/^refused: (\w+)$/, 'the file could not be checked ($1)');
+
 export function TasksPanel() {
   const fleet = useFleet();
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
@@ -50,7 +58,7 @@ function TaskRow({ t }: { t: TaskInfo }) {
       </div>
       <p className="muted small">
         {shortPath(t.cwd)} · done when {check} · try {t.attempts}/{t.maxAttempts} · due {relTime(t.deadlineAt)}
-        {t.reason && t.status !== 'suspended' ? ` · ${t.reason}` : ''}
+        {t.reason && t.status !== 'suspended' ? ` · ${reasonText(t.reason)}` : ''}
       </p>
       <div className="task-actions">
         {t.sessionId && <button className="btn btn-small" onClick={() => navigate(`/session/${encodeURIComponent(t.sessionId!)}`)}><Icon name="terminal" size={14} /> Worker</button>}

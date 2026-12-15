@@ -170,6 +170,10 @@ export const TaskInfo = z.object({
   createdBy: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** When the task's first worker started, on its computer's clock: a done file must be newer. */
+  startedAt: z.string().nullable(),
+  /** The hub's last decision on the task (claim, check, retry): a worker idle long after it is checked again. */
+  checkedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
 });
 export type TaskInfo = z.infer<typeof TaskInfo>;

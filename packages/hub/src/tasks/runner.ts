@@ -36,7 +36,8 @@ const whole = (v: unknown, name: string, min: number, max: number, dflt: number)
 
 export class TaskRunner {
   private timer: NodeJS.Timeout | null = null;
-  private ticking = false;
+  private pass: Promise<void> | null = null;
+  private again = false;
   private readonly checking = new Set<number>();
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -59,18 +60,33 @@ export class TaskRunner {
     this.timer = null;
   }
 
+  /**
+   * The folder as its computer resolves it (inside its roots, symlinks resolved), so one folder has one spelling for the
+   * one-writer rule. A computer that predates `workdirs.resolve`, or is away, leaves it as given.
+   */
+  async resolveFolder(nodeId: string, cwd: string): Promise<string> {
+    try {
+      return (await this.hub.rpc(nodeId, 'workdirs.resolve', { cwd })).cwd;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (/unknown method|unhandled|offline|503/.test(why)) return cwd;
+      throw new HttpError(400, why);
+    }
+  }
+
   /** Files a task (or returns the one filed under the same key). Refusals are HttpErrors the routes pass on. */
-  create(input: TaskInput, createdBy: string): { task: TaskInfo; existing: boolean } {
+  async create(input: TaskInput, createdBy: string): Promise<{ task: TaskInfo; existing: boolean }> {
     const objective = text(input.objective, 'objective', TASK_LIMITS.objectiveMax);
     const output = text(input.output, 'output', TASK_LIMITS.outputMax);
     const parsed = DoneCheck.safeParse(input.done);
     if (!parsed.success) throw new HttpError(400, 'done must be {kind: "file", path, contains?} or {kind: "owner"}');
     const nodeId = text(input.nodeId, 'nodeId', 200);
-    const cwd = text(input.cwd, 'cwd', 1000);
-    const key = input.key === undefined ? `task:${objective.slice(0, 80)}:${nodeId}:${cwd}:${this.now()}` : text(input.key, 'key', TASK_LIMITS.keyMax);
+    const given = text(input.cwd, 'cwd', 1000);
+    const key = input.key === undefined ? `task:${objective.slice(0, 80)}:${nodeId}:${given}:${this.now()}` : text(input.key, 'key', TASK_LIMITS.keyMax);
     const old = this.store.byKey(key);
     if (old) return { task: old, existing: true };
     if (!this.hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
+    const cwd = await this.resolveFolder(nodeId, given);
     const accountId = input.accountId ? text(input.accountId, 'accountId', 200) : null;
     if (accountId && this.hub.accounts.get(accountId)?.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
     const active = this.store.list({ active: true, limit: 200 });
@@ -98,10 +114,13 @@ export class TaskRunner {
     return this.taskIn(nodeId, cwd, ownTask) ? 'a task is already working in that folder' : this.workerIn(nodeId, cwd, ownSession);
   }
 
-  /** The active task working in `cwd` on `nodeId`, if any (the spawn route refuses a second writer beside it). */
+  /**
+   * The task holding `cwd` on `nodeId`, if any (the spawn route refuses a second writer beside it). A task waiting for the
+   * owner holds nothing: its worker is done, and the owner may open the folder to look before answering.
+   */
   taskIn(nodeId: string, cwd: string, ownTask?: number): TaskInfo | undefined {
     const os = this.hub.nodes.get(nodeId)?.os;
-    return this.store.list({ active: true, limit: 200 }).find((t) => t.id !== ownTask && t.nodeId === nodeId && sameFolder(t.cwd, cwd, os));
+    return this.store.list({ active: true, limit: 200 }).find((t) => t.id !== ownTask && t.status !== 'suspended' && t.nodeId === nodeId && sameFolder(t.cwd, cwd, os));
   }
 
   private workerIn(nodeId: string, cwd: string, ownSession: string | null): string | null {
@@ -125,17 +144,25 @@ export class TaskRunner {
     return done ?? this.must(id);
   }
 
-  /** One pass over the active tasks. Re-entrant calls are skipped. */
-  async tick(): Promise<void> {
-    if (this.ticking) return;
-    this.ticking = true;
-    try {
-      for (const { id } of this.store.list({ active: true, limit: 200 })) {
-        try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
+  /**
+   * One pass over the active tasks. A call during a pass is not lost: it waits for that pass and one more after it (so
+   * what changed meanwhile is seen), and resolves when that is done.
+   */
+  tick(): Promise<void> {
+    if (this.pass) { this.again = true; return this.pass; }
+    this.pass = (async () => {
+      try {
+        do {
+          this.again = false;
+          for (const { id } of this.store.list({ active: true, limit: 200 })) {
+            try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
+          }
+        } while (this.again);
+      } finally {
+        this.pass = null;
       }
-    } finally {
-      this.ticking = false;
-    }
+    })();
+    return this.pass;
   }
 
   private async step(id: number): Promise<void> {
@@ -154,12 +181,16 @@ export class TaskRunner {
     }
   }
 
-  /** Hands a queued task to a worker: one already running under its name (a spawn whose answer was lost), or a new one. */
+  /**
+   * Hands a queued task to a worker: one already running under its name in its folder (a spawn whose answer was lost;
+   * only the hub may give a session a `task-` name, so the name is the hub's word), or a new one.
+   */
   private async claim(t: TaskInfo): Promise<void> {
     const name = `task-${t.id}`;
-    const adopted = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === name && s.role === 'worker' && s.state !== 'exited');
+    const os = this.hub.nodes.get(t.nodeId)?.os;
+    const adopted = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === name && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && sameFolder(s.cwd, t.cwd, os));
     if (adopted) {
-      const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', sessionId: adopted.id, leaseUntil: this.leaseEnd(), reason: null, cwd: adopted.cwd }, this.iso());
+      const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', sessionId: adopted.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? adopted.createdAt ?? null }, this.iso());
       if (back) this.announce(back, 'task.started');
       return;
     }
@@ -168,7 +199,7 @@ export class TaskRunner {
     const accountId = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
     const attempts = t.attempts + 1;
-    const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId }, this.iso());
+    const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso() }, this.iso());
     if (!claimed) return;
     let s: SessionInfo;
     try {
@@ -185,7 +216,7 @@ export class TaskRunner {
       return;
     }
     // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
-    const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd }, this.iso());
+    const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
     if (working) this.announce(working, 'task.started');
   }
 
@@ -200,7 +231,7 @@ export class TaskRunner {
     if (this.checking.has(t.id) || !t.sessionId) return;
     this.checking.add(t.id);
     try {
-      const verifying = t.status === 'verifying' ? t : this.store.update(t.id, { attempts: t.attempts, from: ['working'] }, { status: 'verifying' }, this.iso());
+      const verifying = this.store.update(t.id, { attempts: t.attempts, from: ['working', 'verifying'] }, { status: 'verifying', checkedAt: this.iso() }, this.iso());
       if (!verifying) return;
       if (t.status !== 'verifying') this.announce(verifying, 'task.verifying');
       if (t.done.kind === 'owner') {
@@ -208,7 +239,8 @@ export class TaskRunner {
         if (waiting) this.announce(waiting, 'task.suspended');
         return;
       }
-      const since = this.hub.sessions.get(t.sessionId)?.createdAt; // the node's clock: the file must be newer than the worker
+      // The node's clock: the file must be newer than the task's first worker (a later worker may finish an earlier one's file).
+      const since = verifying.startedAt ?? this.hub.sessions.get(t.sessionId)?.createdAt;
       let verdict: { pass: boolean; reason: string };
       try {
         const a = await this.hub.rpc(t.nodeId, 'session.check', { sessionId: t.sessionId, path: t.done.path, contains: t.done.contains, since });
@@ -248,10 +280,10 @@ export class TaskRunner {
     const actor = t.createdBy === 'supervisor' ? 'supervisor' : 'human';
     const a = arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true');
     if (a.verdict === 'refuse') {
-      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}` }, this.iso());
+      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}`, checkedAt: this.iso() }, this.iso());
       return;
     }
-    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd() }, this.iso());
+    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
     if (!again) return;
     this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);

@@ -19,13 +19,13 @@ function idOf(raw: string): number {
 }
 
 export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void {
-  r.route('POST', '/api/tasks', (c) => {
+  r.route('POST', '/api/tasks', async (c) => {
     const runner = need(tasks);
     const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
     if (known) return { task: known, existing: true };
     // The gate sees a supervisor's filing before it lands, as it sees a spawn before the node is asked.
     if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
-    const out = runner.create(c.body, c.actor);
+    const out = await runner.create(c.body, c.actor);
     if (out.existing) return out;
     hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });
     return out;

@@ -1,8 +1,9 @@
 // A task's done-check on this computer (RFC 002 A-4, `session.check`): does a file exist under a session's folder,
 // does it hold some words, and was it changed since the task's worker started? Read-only and confined: the path is
 // relative, both it and the folder are resolved through symlinks before the containment test, and the file is opened
-// without following a link and without blocking, then checked again on the open descriptor, so a path swapped between
-// the test and the read never leads outside the folder nor stalls the daemon. It never runs anything. A refusal is an
+// without following a last-part link and without blocking; the open descriptor must then be the very file the test
+// approved (device and inode), so a part of the path swapped for a link in between is refused, and nothing stalls the
+// daemon. It never runs anything. A refusal is an
 // answer (`refused`), not an error, so the hub can tell «no» from «not allowed».
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,9 @@ export function checkFile(cwd: string, rel: string, contains?: string, since?: s
   try { fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK); } catch { return refuse('cannot_open'); }
   try {
     const st = fs.fstatSync(fd);
+    let approved: fs.Stats;
+    try { approved = fs.statSync(fs.realpathSync(target)); } catch { return refuse('changed'); }
+    if (!inside(fs.realpathSync(target)) || approved.ino !== st.ino || approved.dev !== st.dev) return refuse('changed');
     if (!st.isFile()) return { exists: false, bytes: null, contains: null, fresh: null, refused: 'not_a_file' };
     const fresh = since ? st.mtimeMs >= Date.parse(since) : null;
     if (contains === undefined) return { exists: true, bytes: st.size, contains: null, fresh, refused: null };

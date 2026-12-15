@@ -39,6 +39,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
         sessions.set(s.id, s);
         return s;
       }
+      if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
       if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
       return { accepted: true };
     },
@@ -60,7 +61,7 @@ const missing = { exists: false, bytes: null, contains: null, refused: null };
 
 test('a task goes to a worker with its brief and is solved only when its check passes', async () => {
   const w = world({ check: () => found });
-  const { task } = w.runner.create(brief, 'supervisor');
+  const { task } = await w.runner.create(brief, 'supervisor');
   assert.equal(task.status, 'queued');
   await w.runner.tick();
   const spawn = w.calls.find((c) => c.method === 'session.spawn')!;
@@ -77,7 +78,7 @@ test('a task goes to a worker with its brief and is solved only when its check p
 
 test('a worker that says done without doing it is sent back once, then the task ends residual', async () => {
   const w = world({ check: () => missing });
-  const { task } = w.runner.create(brief, 'owner');
+  const { task } = await w.runner.create(brief, 'owner');
   await w.runner.tick();
   await w.stop('w1');
   let t = w.store.get(task.id)!;
@@ -92,7 +93,7 @@ test('a worker that says done without doing it is sent back once, then the task 
 
 test('a worker that goes away is replaced after its lease; the second loss ends the task; an absent computer never lapses it', async () => {
   const w = world({ check: () => found });
-  const { task } = w.runner.create(brief, 'owner');
+  const { task } = await w.runner.create(brief, 'owner');
   await w.runner.tick();
   w.sessions.get('w1')!.state = 'exited';
   w.reported.delete('n1');
@@ -113,20 +114,19 @@ test('a worker that goes away is replaced after its lease; the second loss ends 
 
 test('deadlines, failed spawns and an old computer without the check end a task with their own reason', async () => {
   const late = world();
-  const a = late.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner').task;
+  const a = (await late.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner')).task;
   late.advance(6 * 60_000);
   await late.runner.tick();
   assert.equal(late.store.get(a.id)!.reason, 'deadline');
 
   const broken = world({ spawnFails: true });
-  const b = broken.runner.create({ ...brief, maxAttempts: 2 }, 'owner').task;
-  await broken.runner.tick();
-  assert.deepEqual([broken.store.get(b.id)!.status, broken.store.get(b.id)!.reason], ['queued', 'spawn_failed']);
-  await broken.runner.tick();
+  const b = (await broken.runner.create({ ...brief, maxAttempts: 2 }, 'owner')).task;
+  await broken.runner.tick(); // filing ticks too: both attempts are spent
+  assert.equal(broken.calls.filter((c) => c.method === 'session.spawn').length, 2);
   assert.deepEqual([broken.store.get(b.id)!.status, broken.store.get(b.id)!.reason], ['residual', 'spawn_failed']);
 
   const old = world({ check: () => new Error('unknown method session.check') });
-  const c = old.runner.create(brief, 'owner').task;
+  const c = (await old.runner.create(brief, 'owner')).task;
   await old.runner.tick();
   await old.stop('w1');
   assert.deepEqual([old.store.get(c.id)!.status, old.store.get(c.id)!.reason], ['residual', 'check_unavailable']);
@@ -134,30 +134,30 @@ test('deadlines, failed spawns and an old computer without the check end a task 
 
 test('an owner check waits for the owner; cancel stops tracking; refusals: one task per folder, same key is the same task, bad input', async () => {
   const w = world();
-  const { task } = w.runner.create({ ...brief, done: { kind: 'owner' } }, 'supervisor');
+  const { task } = await w.runner.create({ ...brief, done: { kind: 'owner' } }, 'supervisor');
   await w.runner.tick();
   await w.stop('w1');
   assert.equal(w.store.get(task.id)!.status, 'suspended');
   assert.deepEqual([w.runner.confirm(task.id, true).status, w.store.get(task.id)!.verified], ['solved', true]);
   assert.throws(() => w.runner.confirm(task.id, true), /not waiting/);
 
-  const k = w.runner.create({ ...brief, cwd: '/w/other', key: 'notes-1' }, 'supervisor');
-  assert.equal(w.runner.create({ ...brief, cwd: '/w/other', key: 'notes-1' }, 'supervisor').existing, true);
-  assert.throws(() => w.runner.create({ ...brief, cwd: '/w/other' }, 'supervisor'), (e: { status?: number }) => e.status === 409, 'a task already works there');
+  const k = await w.runner.create({ ...brief, cwd: '/w/other', key: 'notes-1' }, 'supervisor');
+  assert.equal((await w.runner.create({ ...brief, cwd: '/w/other', key: 'notes-1' }, 'supervisor')).existing, true);
+  await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/other' }, 'supervisor'), (e: { status?: number }) => e.status === 409, 'a task already works there');
   w.sessions.set('h1', { id: 'h1', nodeId: 'n1', cwd: '/w/hand', role: 'worker', state: 'idle' } as SessionInfo);
-  assert.throws(() => w.runner.create({ ...brief, cwd: '/w/hand' }, 'owner'), (e: { status?: number }) => e.status === 409, 'a worker already runs there');
+  await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/hand' }, 'owner'), (e: { status?: number }) => e.status === 409, 'a worker already runs there');
   assert.equal(w.runner.cancel(k.task.id).status, 'canceled');
-  assert.throws(() => w.runner.create({ ...brief, done: { kind: 'shell', run: 'rm -rf /' } }, 'owner'), (e: { status?: number }) => e.status === 400, 'no command checks');
-  assert.throws(() => w.runner.create({ ...brief, nodeId: 'nope', cwd: '/w/x' }, 'owner'), (e: { status?: number }) => e.status === 404);
-  assert.throws(() => w.runner.create({ ...brief, objective: ' ' }, 'owner'), (e: { status?: number }) => e.status === 400);
+  await assert.rejects(async () => w.runner.create({ ...brief, done: { kind: 'shell', run: 'rm -rf /' } }, 'owner'), (e: { status?: number }) => e.status === 400, 'no command checks');
+  await assert.rejects(async () => w.runner.create({ ...brief, nodeId: 'nope', cwd: '/w/x' }, 'owner'), (e: { status?: number }) => e.status === 404);
+  await assert.rejects(async () => w.runner.create({ ...brief, objective: ' ' }, 'owner'), (e: { status?: number }) => e.status === 400);
 });
 
 test('a stale step never revives a final task: a task solved while the tick waited on another spawn stays solved', async () => {
   let release!: () => void;
   const w = world({ check: () => found, slowSpawn: new Promise<void>((r) => { release = r; }) });
-  const b = w.runner.create({ ...brief, cwd: '/w/b' }, 'owner').task;
+  const b = (await w.runner.create({ ...brief, cwd: '/w/b' }, 'owner')).task;
   await w.runner.tick(); // B gets w1
-  const a = w.runner.create({ ...brief, cwd: '/w/a' }, 'owner').task; // A's spawn will hang
+  const a = (await w.runner.create({ ...brief, cwd: '/w/a' }, 'owner')).task; // A's spawn will hang
   w.sessions.get('w1')!.state = 'exited';
   w.advance(3 * 60_000); // B's lease has run out, as the tick will see it
   const tick = w.runner.tick(); // claims A first (hangs), B's step waits behind it
@@ -173,7 +173,7 @@ test('a stale step never revives a final task: a task solved while the tick wait
 
 test('a task waiting for the owner keeps waiting when its worker is closed: no new worker, the owner can still answer', async () => {
   const w = world();
-  const t = w.runner.create({ ...brief, done: { kind: 'owner' } }, 'owner').task;
+  const t = (await w.runner.create({ ...brief, done: { kind: 'owner' } }, 'owner')).task;
   await w.runner.tick();
   await w.stop('w1');
   w.sessions.get('w1')!.state = 'exited';
@@ -187,13 +187,12 @@ test('a task waiting for the owner keeps waiting when its worker is closed: no n
 test('a check that could not run is run again once the worker sits idle; a file older than the worker does not pass', async () => {
   let n = 0;
   const w = world({ check: () => (++n === 1 ? new Error('rpc timed out') : n === 2 ? { ...found, fresh: false } : { ...found, fresh: true }) });
-  const t = w.runner.create({ ...brief, maxAttempts: 3 }, 'owner').task;
+  const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, 'owner')).task;
   await w.runner.tick();
   await w.stop('w1');
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['verifying', 'check could not run']);
   w.sessions.get('w1')!.state = 'idle';
-  w.advance(61_000);
-  await w.runner.tick();
+  for (let i = 0; i < 13; i++) { w.advance(5_000); await w.runner.tick(); } // the real cadence: renewing the lease is not a decision
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['working', 'file not changed since the task started'], 'a stale file sends the worker back');
   await w.stop('w1');
   assert.equal(w.store.get(t.id)!.status, 'solved');
@@ -201,7 +200,7 @@ test('a check that could not run is run again once the worker sits idle; a file 
 
 test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a suggestion; the owner typing makes it wait', async () => {
   const w = world({ check: () => missing });
-  const t = w.runner.create({ ...brief, maxAttempts: 3 }, 'supervisor').task;
+  const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, 'supervisor')).task;
   await w.runner.tick();
   w.sessions.get('w1')!.grant = 'observe';
   w.humans.add('w1');
@@ -217,10 +216,18 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
 
 test('a worker already running under the task\'s name is adopted, not doubled; one task per folder ignores spelling', async () => {
   const w = world();
-  const t = w.runner.create({ ...brief, cwd: '/w/app/' }, 'owner').task;
-  w.sessions.set('old', { id: 'old', nodeId: 'n1', name: `task-${t.id}`, cwd: '/w/app', role: 'worker', state: 'busy' } as SessionInfo);
+  w.reported.delete('n1'); // filed while its computer has not reported: nothing is claimed yet
+  const t = (await w.runner.create({ ...brief, cwd: '/w/app/' }, 'owner')).task;
+  // the spawn's answer was lost: the worker exists, the hub never recorded it
+  w.sessions.set('old', { id: 'old', nodeId: 'n1', name: 'task-1', cwd: '/w/app', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
+  w.reported.add('n1');
+  assert.equal(t.id, 1);
   await w.runner.tick();
   assert.deepEqual([w.store.get(t.id)!.sessionId, w.calls.filter((c) => c.method === 'session.spawn').length], ['old', 0]);
+  const u = (await w.runner.create({ ...brief, cwd: '/w/u' }, 'owner')).task;
+  w.sessions.set('fake', { id: 'fake', nodeId: 'n1', name: `task-${u.id}`, cwd: '/elsewhere', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
+  await w.runner.tick();
+  assert.notEqual(w.store.get(u.id)!.sessionId, 'fake', 'a session in another folder is never taken for the task');
   assert.ok(w.runner.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
-  assert.throws(() => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
+  await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
 });

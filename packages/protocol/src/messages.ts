@@ -79,6 +79,8 @@ export const RpcMethods = {
   'account.probe': z.object({ accountId: z.string() }),
   'account.remove': z.object({ accountId: z.string() }),
   'workdirs.list': z.object({ query: z.string().optional() }),
+  /** The folder a session would run in: inside the node's roots, symlinks resolved (the one-writer-per-folder rule compares these). */
+  'workdirs.resolve': z.object({ cwd: z.string().min(1).max(1000) }),
   /**
    * A task's done-check (A-4): does `path`, relative to the session's folder and inside it, exist (and hold `contains`)?
    * With `since` (an ISO time on the node's clock), was it changed at or after it? Read-only.
@@ -109,6 +111,7 @@ export interface RpcResults {
   'account.probe': AccountInfo;
   'account.remove': { ok: true };
   'workdirs.list': { dirs: string[]; items: WorkdirItem[] };
+  'workdirs.resolve': { cwd: string };
   'session.check': { exists: boolean; bytes: number | null; contains: boolean | null; fresh: boolean | null; refused: string | null };
 }
 

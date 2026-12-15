@@ -125,10 +125,10 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
 }
 
 /** What the embedding child may see of the hub's environment: the OS basics, proxies, Hugging Face's own settings. */
-const CHILD_ENV = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|LANG|LC_[A-Z]+|TZ|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|NODE_OPTIONS|HF_[A-Z_]+)$/i;
+const CHILD_ENV = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|LANG|LC_[A-Z]+|TZ|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|HF_[A-Z_]+)$/i;
 
 export function childEnv(env: NodeJS.ProcessEnv, cacheDir: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) if (v !== undefined && CHILD_ENV.test(k) && k.toUpperCase() !== 'HF_TOKEN') out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && CHILD_ENV.test(k) && !/TOKEN|KEY|SECRET/i.test(k)) out[k] = v;
   return { ...out, FLEET_EMBED_CACHE: cacheDir };
 }

@@ -214,6 +214,11 @@ export class Daemon implements RpcTarget {
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
 
+  /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
+  resolveFolder(cwd: string): string {
+    return resolveCwd(this.roots, cwd);
+  }
+
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] } {
     const items = listWorkdirItems(this.roots, query);
     return { dirs: items.map((d) => d.path), items };

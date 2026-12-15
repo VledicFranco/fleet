@@ -52,7 +52,7 @@ export function checkVerdict(d: Extract<DoneCheck, { kind: 'file' }>, a: CheckAn
   if (!a.exists) return { pass: false, reason: 'file missing' };
   if (d.contains && !a.contains) return { pass: false, reason: 'file lacks the words' };
   // A file left from before the task proves nothing: it must have changed since the worker started.
-  if (a.fresh === false) return { pass: false, reason: 'file not changed since the task started' };
+  if (a.fresh === false) return { pass: false, reason: 'file not changed since the task started' }; // since its first worker started
   return { pass: true, reason: 'file found' };
 }
 
@@ -75,12 +75,12 @@ export type LeaseStep = 'claim' | 'renew' | 'hold' | 'wait' | 'lapse' | 'deadlin
  * missing session is really gone (after a hub restart, nothing lapses until the computer has reported). A task waiting
  * for the owner holds no lease: its worker may be closed, and only the owner or the deadline ends it.
  */
-export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineAt' | 'updatedAt'>, view: { session: SessionInfo | null; nodeReady: boolean }, now: number): LeaseStep {
+export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineAt' | 'updatedAt' | 'checkedAt'>, view: { session: SessionInfo | null; nodeReady: boolean }, now: number): LeaseStep {
   if (Date.parse(t.deadlineAt) <= now) return 'deadline';
   if (t.status === 'suspended') return 'wait';
   if (t.status === 'queued') return view.nodeReady ? 'claim' : 'wait';
   if (!view.nodeReady) return 'hold';
-  const quiet = now - Date.parse(t.updatedAt) >= TASK_LIMITS.recheckMs;
+  const quiet = now - Date.parse(t.checkedAt ?? t.updatedAt) >= TASK_LIMITS.recheckMs; // renewing a lease is not a decision
   if (quiet && (t.status === 'verifying' || (view.session?.state === 'idle' && t.status === 'working'))) return 'recheck';
   if (view.session && view.session.state !== 'exited') return 'renew';
   return t.leaseUntil && Date.parse(t.leaseUntil) > now ? 'wait' : 'lapse';
@@ -91,14 +91,14 @@ export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskM
   t.attempts < t.maxAttempts ? { to: 'retry', reason: 'the worker went away' } : { to: 'residual', reason: 'worker_exited' };
 
 /**
- * Whether two folders on one computer are the same, as far as the hub can tell without asking it: separators, `.`, `..`
- * and a trailing slash do not matter, and case does not on Windows. (Symlinks are resolved by the node: a spawned
- * session's folder is its real path, and the task keeps it.)
+ * Whether two folders on one computer are the same. Both should come from the node (`workdirs.resolve`, a session's
+ * folder), which resolves symlinks; here separators, `.`, `..` and a trailing slash do not matter, and case does not on
+ * Windows and macOS (their usual file systems ignore it; a case-sensitive volume only gets a stricter rule).
  */
 export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
   const norm = (p: string) => {
     const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
-    return nodeOs?.startsWith('win32') ? n.toLowerCase() : n;
+    return /^(win32|darwin)/.test(nodeOs ?? '') ? n.toLowerCase() : n;
   };
   return norm(a) === norm(b);
 }

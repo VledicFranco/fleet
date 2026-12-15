@@ -20,8 +20,10 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (!accountId) throw new HttpError(409, 'no ready account with headroom on this node');
     const acc = hub.accounts.get(accountId);
     if (!acc || acc.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
-    // One writer per folder: a task's worker owns its folder until the task ends (RFC 002 A-4).
-    const task = tasks?.taskIn(nodeId, str(c.body.cwd, 'cwd'));
+    // One writer per folder: a task's worker owns its folder until the task ends, and only the hub names a session
+    // `task-<id>` (the runner adopts such a session as its task's worker; RFC 002 A-4).
+    if (tasks && /^task-/i.test(String(c.body.name ?? ''))) throw new HttpError(400, 'names starting with task- belong to Fleet\'s tasks');
+    const task = tasks?.taskIn(nodeId, await tasks.resolveFolder(nodeId, str(c.body.cwd, 'cwd')));
     if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const s = await hub.rpc(nodeId, 'session.spawn', {

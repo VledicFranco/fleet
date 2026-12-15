@@ -12,11 +12,12 @@ import type { Ctx } from './router.ts';
 function setup(withTasks = true) {
   const audits: Array<{ actor: Actor; action: string; data: Record<string, unknown> }> = [];
   const hub = {
-    cfg: { supervisorGate: 'shadow' }, bus: new EventEmitter(),
+    cfg: { supervisorGate: 'shadow', allowedPermissionModes: ['default'] }, bus: new EventEmitter(),
     sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']),
-    accounts: new Map(), pickAccount: () => null,
+    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' }]]), pickAccount: () => ({ id: 'a1' }),
     db: { setting: () => null, sessionEvents: () => [] },
     event: (e: FleetEvent) => e,
+    rpc: async () => { throw new Error('unknown method workdirs.resolve'); },
     audit: (actor: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ actor, action, data }); },
   } as unknown as Hub;
   const runner = withTasks ? new TaskRunner(hub, new TaskStore(new DatabaseSync(':memory:')), { log: () => {} }) : null;
@@ -40,6 +41,8 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   assert.equal(r.match('POST', `/api/tasks/${out.task.id}/confirm`)!.route.humanOnly, true);
   assert.equal(r.match('POST', `/api/tasks/${out.task.id}/cancel`)!.route.humanOnly, false);
   await assert.rejects(async () => r.match('GET', '/api/tasks/x')!.route.h(ctx('human', '/api/tasks/x', ['x'])), (e: { status?: number }) => e.status === 400);
+  await assert.rejects(async () => r.match('POST', '/api/sessions')!.route.h(ctx('supervisor', '/api/sessions', [], { nodeId: 'n1', cwd: '/w2', name: 'task-9' })), (e: { status?: number }) => e.status === 400, 'task- names are the hub\'s');
+  await assert.rejects(async () => r.match('POST', '/api/sessions')!.route.h(ctx('human', '/api/sessions', [], { nodeId: 'n1', cwd: '/w' })), (e: { status?: number }) => e.status === 409, 'a queued task holds its folder');
   const off = setup(false);
   await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
 });
