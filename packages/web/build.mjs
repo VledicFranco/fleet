@@ -10,10 +10,6 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// The release this build is of, stamped by fleet-keeper (FLEET_WEB_RELEASE); empty for the source checkout. The page
-// compares it with the release the hub runs, and offers to reload when they differ (data/build.ts).
-const release = process.env.FLEET_WEB_RELEASE ?? '';
-if (release && !/^[0-9a-f]{40}$/.test(release)) throw new Error(`FLEET_WEB_RELEASE is not a release id: ${release}`);
 const require = createRequire(path.join(here, '..', '..', 'package.json'));
 const dist = path.join(here, 'dist');
 fs.rmSync(dist, { recursive: true, force: true });
@@ -28,7 +24,7 @@ const result = await esbuild.build({
   sourcemap: true,
   jsx: 'automatic',
   target: 'es2022',
-  define: { 'process.env.NODE_ENV': '"production"', __FLEET_RELEASE__: JSON.stringify(release) },
+  define: { 'process.env.NODE_ENV': '"production"' },
   metafile: true,
   logLevel: 'warning',
 });
@@ -42,12 +38,22 @@ const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here,
 fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, appCss, ...viewCss].join('\n'));
 const art = path.join(here, 'assets', 'lysica');
 if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
-// The page names its bundle by content (app.js?v=…): a browser never pairs a new page with the bundle of the release
+// The page names its bundle by content (app.js?v=…): a browser never pairs a new page with the bundle of the build
 // before from its HTTP cache (the hub lets it keep app.js and app.css for 5 minutes; the page itself, never).
-const contentId = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, f))).digest('hex').slice(0, 12);
+const contentId = (...files) => {
+  const h = crypto.createHash('sha256');
+  for (const f of files) h.update(fs.readFileSync(path.join(dist, f)));
+  return h.digest('hex').slice(0, 12);
+};
+// The build's own id, the page's code by content: in the page (<meta name="fleet-build">) and in dist/build.json, which
+// the hub reads (webBuildId) and tells every page it serves. A page whose id is not the hub's offers to reload.
+const build = contentId('app.js', 'app.css');
 const page = fs.readFileSync(path.join(here, 'src', 'index.html'), 'utf8');
-if (!page.includes('src="/app.js"') || !page.includes('href="/app.css"')) throw new Error('src/index.html no longer loads /app.js and /app.css');
-fs.writeFileSync(path.join(dist, 'index.html'), page.replace('src="/app.js"', `src="/app.js?v=${contentId('app.js')}"`).replace('href="/app.css"', `href="/app.css?v=${contentId('app.css')}"`));
+const marks = ['src="/app.js"', 'href="/app.css"', '<meta name="fleet-build" content="">'];
+for (const m of marks) if (!page.includes(m)) throw new Error(`src/index.html lost ${m}`);
+fs.writeFileSync(path.join(dist, 'index.html'), page.replace(marks[0], `src="/app.js?v=${contentId('app.js')}"`)
+  .replace(marks[1], `href="/app.css?v=${contentId('app.css')}"`).replace(marks[2], `<meta name="fleet-build" content="${build}">`));
+fs.writeFileSync(path.join(dist, 'build.json'), JSON.stringify({ id: build }) + '\n');
 
 // Last, once every file it keeps is written: a change to any of them changes the worker's bytes, so browsers install
 // the new worker and refresh the shell.

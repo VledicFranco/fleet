@@ -1,7 +1,7 @@
 // The app shell: login, the top bar, routing between the fleet, session and audit views, keyboard shortcuts and
 // the global dialogs. It owns the hub socket's life (start on login, stop on logout).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, authAfterFailedCheck, BUILT_FOR, errorText, get, onUnauthorized, post, reloadIntoHub, reloadOnItsOwn, reloadTried, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
+import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, post, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -155,31 +155,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 }
 
 /**
- * The hub runs a release this page's code is not (a page left open through a release, ADR-006): a pill says so, with
- * Reload. Hidden but still running (another tab; an app the phone has not frozen yet) the page reloads on its own,
- * once per release; on screen it never does, so a half-typed prompt is not lost. A phone usually freezes an app in
- * the background, so there the pill is what the owner sees on coming back.
+ * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
+ * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose a half-typed prompt
+ * (the composers keep their text only in the page).
  */
 function NewRelease() {
   const fleet = useFleet();
-  const hubRelease = fleet.hub?.release;
-  const stale = staleBuild(BUILT_FOR, hubRelease);
-  useEffect(() => {
-    if (!stale) return;
-    const unseen = () => {
-      if (document.visibilityState === 'hidden' && reloadOnItsOwn(BUILT_FOR, hubRelease, reloadTried())) reloadIntoHub(hubRelease ?? null);
-    };
-    unseen();
-    document.addEventListener('visibilitychange', unseen);
-    return () => document.removeEventListener('visibilitychange', unseen);
-  }, [stale, hubRelease]);
-  if (!stale) return null;
-  const now = hubRelease ? hubRelease.slice(0, 8) : 'the source checkout';
+  if (!staleBuild(PAGE_BUILD, fleet.hub?.web)) return null;
   return (
-    <span className="new-release" role="status" data-testid="new-release"
-      title={`Fleet now runs ${now}; this page is ${BUILT_FOR ? BUILT_FOR.slice(0, 8) : 'the source checkout'}'s. Reload to use the new one.`}>
+    <span className="new-release" role="status" data-testid="new-release" title="Fleet was updated since this page loaded. Reload to use the new version.">
       <Icon name="sparkles" /> Fleet was updated
-      <button onClick={() => reloadIntoHub(hubRelease ?? null)} data-testid="new-release-reload">Reload</button>
+      <button onClick={() => reloadIntoHub()} data-testid="new-release-reload">Reload</button>
     </span>
   );
 }

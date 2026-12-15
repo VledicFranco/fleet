@@ -5,11 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Releases, StateFile } from './releases/index.ts';
+import { unsupportedPlatform } from './rules.ts';
 import { HubKeeper, NodeKeeper } from './run/index.ts';
 
 const role = process.argv[2];
 if (role !== 'hub' && role !== 'node') {
   console.error('usage: fleet-keeper hub | fleet-keeper node');
+  process.exit(2);
+}
+const unsupported = unsupportedPlatform(process.platform);
+if (unsupported) {
+  console.error(`[fleet-keeper] ${unsupported}`);
   process.exit(2);
 }
 const env = process.env;

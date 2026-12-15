@@ -4,7 +4,7 @@
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { webDistDir } from '@fleet/web';
+import { webBuildId, webDistDir } from '@fleet/web';
 import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
@@ -33,6 +33,7 @@ const hub = new Hub(db, {
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
   release,
   releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',
+  webBuild: () => webBuildId(webDistDir),
 });
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;

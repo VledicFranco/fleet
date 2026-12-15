@@ -74,10 +74,12 @@ test('back in service before the hand-over finished (a rollback): the links stay
 
 function desk() {
   let typing = false;
+  let web: string | null = 'a1b2c3d4e5f6';
   const settings = new Map<string, string>();
   const events: FleetEvent[] = [];
   const listeners = new Set<(e: FleetEvent) => void>();
   const host: ReleaseHost = {
+    webBuild: () => web,
     setting: (k) => settings.get(k) ?? null,
     setSetting: (k, v) => { settings.set(k, v); },
     nodes: () => [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo],
@@ -90,8 +92,17 @@ function desk() {
   };
   const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
   d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
-  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; } };
+  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
 }
+
+test('the hub tells pages which web UI build it serves, read each time (a rebuild of the checkout\'s UI changes it)', () => {
+  const { d, rebuild } = desk();
+  assert.equal(d.info().web, 'a1b2c3d4e5f6');
+  rebuild('0f0f0f0f0f0f');
+  assert.equal(d.info().web, '0f0f0f0f0f0f');
+  rebuild(null);
+  assert.equal(d.info().web, null, 'no build, or one from before ids: pages are never told they are stale');
+});
 
 test('the supervisor releases only once the owner switched it on; the owner always', async () => {
   const { d } = desk();

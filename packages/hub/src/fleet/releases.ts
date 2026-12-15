@@ -15,6 +15,8 @@ export interface KeeperPort {
 }
 
 export interface ReleaseHost {
+  /** The id of the web UI build this hub serves (`@fleet/web`'s webBuildId), read each time; none in tests. */
+  webBuild?(): string | null;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   nodes(): NodeInfo[];
@@ -62,7 +64,7 @@ export class ReleaseDesk {
   }
 
   info(): HubInfo {
-    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout };
+    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout, web: this.host.webBuild?.() ?? null };
   }
 
   get supervisorMay(): boolean { return this.host.setting(SUPERVISOR_RELEASES) === 'true'; }

@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { closeServer, serveStatic } from './http.ts';
+import { closeServer, countResponses, serveStatic } from './http.ts';
 
 async function withDist(fn: (base: string) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-web-'));
@@ -134,5 +134,40 @@ test('a request arriving on an open connection while the hub stops is answered, 
   assert.match(second ?? '', /^HTTP\/1\.1 200 OK/, raw);
   assert.match(second ?? '', /\r\nconnection: close\r\n/i, 'the client learns not to send more on it');
   assert.match(second ?? '', /\r\n\r\nafter$/);
+});
+
+test('a download on a connection handed in by the keeper (which Node does not track) is waited for too', async () => {
+  const net = await import('node:net');
+  // As the hub under fleet-keeper: it listens on a private port, and the public port's connections are handed in.
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    let n = 0;
+    const t = setInterval(() => { res.write(`chunk ${n}\n`); if (++n === 8) { clearInterval(t); res.end(); } }, 60);
+    res.on('close', () => clearInterval(t));
+  });
+  countResponses(server);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  // (The keeper pauses each connection and sends it over IPC, where it arrives flowing; here it is handed straight over.)
+  const front = net.createServer((socket) => server.emit('connection', socket));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const got = new Promise<{ body: string; complete: boolean }>((resolve) => {
+      http.get({ host: '127.0.0.1', port: (front.address() as AddressInfo).port, path: '/', agent: false }, (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ body, complete: res.complete }));
+        res.on('aborted', () => resolve({ body, complete: false }));
+        res.on('error', () => resolve({ body, complete: false }));
+      }).on('error', () => resolve({ body: '', complete: false }));
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const t0 = Date.now();
+    await closeServer(server, 3000);
+    const took = Date.now() - t0;
+    const { body, complete } = await got;
+    assert.equal(complete, true, `the handed-in download finished before the stop was done (${took} ms)`);
+    assert.equal(body.split('\n').filter(Boolean).length, 8);
+    assert.ok(took > 150 && took < 2000, `waited for it, not for the grace (${took} ms)`);
+  } finally { front.close(); }
 });
 

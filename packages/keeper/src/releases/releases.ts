@@ -219,7 +219,7 @@ export class Releases {
         if (outside.length) throw new Error(`npm ci linked workspace packages outside the release (${outside.join(', ')}); fleet-keeper needs relative links, which npm does not make on Windows`);
       }
       const webBuild = path.join(tmp, 'packages', 'web', 'build.mjs');
-      if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS, { FLEET_WEB_RELEASE: release });
+      if (fs.existsSync(webBuild)) await run(process.execPath, [webBuild], tmp, BUILD_MS);
       const marker: Marker = { release, lock, builtAt: new Date().toISOString() };
       fs.writeFileSync(path.join(tmp, MARKER), JSON.stringify(marker, null, 1));
       const done = this.root(release);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterCrashLoop, buildEnv, childEnv, crashLoop, startAgainAfterRefusal, hubVerdict, label, releasesToDelete, restartDelay, startChain, validRef } from './rules.ts';
+import { afterCrashLoop, buildEnv, childEnv, crashLoop, startAgainAfterRefusal, hubVerdict, label, releasesToDelete, restartDelay, startChain, unsupportedPlatform, validRef } from './rules.ts';
 
 test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
   for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
@@ -79,5 +79,11 @@ test('a node refusing to start is started again for a minute from its first refu
   assert.equal(startAgainAfterRefusal(0, 0), true);
   assert.equal(startAgainAfterRefusal(0, 59_999), true, 'a node a killed keeper left stops within ~25 s');
   assert.equal(startAgainAfterRefusal(0, 60_000), false, 'bad configuration: restarting it cannot help');
+});
+
+test('fleet-keeper refuses Windows at start, saying why and where to look; macOS and Linux are fine', () => {
+  assert.match(unsupportedPlatform('win32') ?? '', /does not run on Windows.*absolute junctions.*docs\/hosting\.md/);
+  assert.equal(unsupportedPlatform('darwin'), null);
+  assert.equal(unsupportedPlatform('linux'), null);
 });
 

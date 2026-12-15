@@ -275,25 +275,46 @@ test('a session started by a node release inherits none of the keeper\'s variabl
   expect(seen).toEqual(['TSX_TSCONFIG_PATH', 'FLEET_KEEPER', 'FLEET_RELEASE', 'FLEET_KEEPER_CANARY'].map((n) => `env ${n}=(unset)`));
 });
 
-test('a page left open through a release says Fleet was updated, and reloads into the new release\'s page', async ({ page }) => {
-  // The checkout's build when this test runs alone, else the release an earlier test made.
-  const before = (await hubInfo()).release ?? 'source';
+test('a release that leaves the UI as it was asks no page to reload', async ({ page }) => {
   await login(page, fleet);
-  // The page knows which build it is, and names its bundle by content.
+  const before = (await hubInfo()).web!;
+  await expect(page.locator('html')).toHaveAttribute('data-build', before);
+  const next = repo.commit('readme-release', 'README.md', (t) => `${t}\nReleased while a page was open.\n`, 'a release that leaves the UI');
+  expect((await fleet.api('POST', '/api/release', { ref: next })).status).toBe(202);
+  await expect.poll(async () => (await hubInfo()).release, { timeout: 90_000 }).toBe(next);
+  expect((await hubInfo()).web).toBe(before);
+  await expect(page.getByTestId('ws-status')).toHaveText(/live/, { timeout: 20_000 });
+  await expect(page.getByTestId('hub-release')).toHaveText(next.slice(0, 8));
+  await expect(page.getByTestId('new-release')).toHaveCount(0);
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+});
+
+test('a page left open through a release that changes the UI says Fleet was updated, and Reload loads the new UI', async ({ page }) => {
+  await login(page, fleet);
+  // The page knows which build it is (its code by content), the same id the hub serves, and names its bundle by content.
+  const before = (await hubInfo()).web!;
+  expect(before).toMatch(/^[0-9a-f]{12}$/);
   await expect(page.locator('html')).toHaveAttribute('data-build', before);
   await expect(page.locator('script[src^="/app.js?v="]')).toHaveCount(1);
   await expect(page.getByTestId('new-release')).toHaveCount(0);
-  const next = repo.commit('ui-release', 'README.md', (t) => `${t}\nReleased while a page was open.\n`, 'a release while a page is open');
+  const next = repo.commit('ui-release', 'packages/web/src/app.css', (t) => `${t}\n.e2e-release-marker { color: #123456; }\n`, 'a release that changes the UI');
   expect((await fleet.api('POST', '/api/release', { ref: next })).status).toBe(202);
   await expect.poll(async () => (await hubInfo()).release, { timeout: 90_000 }).toBe(next);
-  // The page redialled the new hub, which runs other code than the page: it says so, and reloads only when asked.
+  const after = (await hubInfo()).web!;
+  expect(after).not.toBe(before);
+  // The page redialled the new hub, which serves another UI: it says so, and reloads only when asked.
   await expect(page.getByTestId('new-release')).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('html'), 'nothing reloads under the owner\'s eyes').toHaveAttribute('data-build', before);
   await page.screenshot({ path: test.info().outputPath('new-release.png') });
+  // Leaving it (another tab, another app) reloads nothing: a half-typed prompt would be lost.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await sleep(500);
+  await expect(page.locator('html')).toHaveAttribute('data-build', before);
   await page.getByTestId('new-release-reload').click();
-  await expect(page.locator('html')).toHaveAttribute('data-build', next, { timeout: 20_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-build', after, { timeout: 20_000 });
   await expect(page.getByTestId('new-release')).toHaveCount(0);
   await expect(page.getByTestId('ws-status')).toHaveText(/live/);
   await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
 });
-

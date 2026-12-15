@@ -1,6 +1,6 @@
 // The browser's model of the fleet: the hub REST client (api.ts), the one WebSocket that keeps the FleetState store
 // and routes terminal output (ws.ts), UI-only state such as dialogs, toasts and preferences (store.ts), and the port to
-// Lysica, the commander (lysica.ts), and which release this page's code is (build.ts).
+// Lysica, the commander (lysica.ts), and which build of the UI this page is (build.ts).
 export * from './api.ts';
 export * from './build.ts';
 export * from './ws.ts';

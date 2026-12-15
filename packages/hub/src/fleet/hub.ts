@@ -22,6 +22,8 @@ export interface HubConfig {
   release?: string | null;
   /** What a release defaults to, and all the supervisor may release (the keeper enforces it). */
   releaseBranch?: string;
+  /** The id of the web UI build the hub serves, read each time it tells a page (`webBuildId` from `@fleet/web`). */
+  webBuild?: () => string | null;
 }
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -75,6 +77,7 @@ export class Hub {
       markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
     }, cfg.heartbeatMs);
     this.releases = new ReleaseDesk({
+      webBuild: () => cfg.webBuild?.() ?? null,
       setting: (k) => this.db.setting(k),
       setSetting: (k, v) => this.db.setSetting(k, v),
       nodes: () => [...this.nodes.values()],

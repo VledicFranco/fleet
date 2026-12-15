@@ -133,7 +133,11 @@ export interface Rollout { release: string; state: 'running' | 'done' | 'failed'
  * under way, the release branch (what a release defaults to, and all the supervisor may release), whether the owner lets
  * the supervisor release at all (off by default), and the last rollout.
  */
-export interface HubInfo { release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null }
+export interface HubInfo {
+  release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null;
+  /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload. */
+  web?: string | null;
+}
 
 export interface FleetState {
   nodes: NodeInfo[];

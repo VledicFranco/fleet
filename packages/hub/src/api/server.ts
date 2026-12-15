@@ -8,7 +8,7 @@ import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { fleetRoutes } from './fleet.ts';
-import { MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
+import { countResponses, MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
 import { releaseRoutes } from './release.ts';
 import { Router, type Ctx } from './router.ts';
@@ -92,6 +92,7 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
       browserWss.handleUpgrade(req, socket, head, (ws) => (hub.handingOver ? handedOver(ws) : hub.acceptBrowser(ws)));
     } else reject(404);
   });
+  countResponses(server);
   return server;
 }
 

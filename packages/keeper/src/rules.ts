@@ -8,6 +8,16 @@ import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 /** Which refs reach git: the channel's own rule, so the hub refuses the same ones before asking (protocol keeper.ts). */
 export { validRef } from '@fleet/protocol';
 
+/**
+ * Why fleet-keeper will not run on this platform, or null. Windows: npm links the workspace packages there with
+ * absolute junctions, so a release would run another tree's packages, and every release would fail after its npm ci.
+ */
+export function unsupportedPlatform(platform: string): string | null {
+  return platform === 'win32'
+    ? 'fleet-keeper does not run on Windows (npm links the workspace packages there with absolute junctions, so a release would run the checkout\'s code). Run the hub and the node from the checkout: docs/hosting.md.'
+    : null;
+}
+
 /** What to run at start, in order: the committed release, the one before it, then the source checkout (null). */
 export function startChain(current: string | null, previous: string | null): Array<string | null> {
   const out: Array<string | null> = [current];

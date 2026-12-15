@@ -24,11 +24,11 @@ dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502)
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
 page's or a shell file's response to start (never cutting a download that has started). Only a 401 shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
 README) or `localhost`. The page loads `/app.js?v=<content hash>` and `/app.css?v=<content hash>`, so a new page is
-never paired with the release before's bundle from the browser's cache (the worker's cached shell matches them
-without the query). A page whose build is not the release the hub runs (`hub.release`; a page left open through a
-release, as an installed app on a phone is) shows «Fleet was updated» with Reload in the top bar. While hidden and
-still running (another tab; a phone usually freezes an app in the background instead) it reloads on its own, once
-per release per tab; on screen, only when the owner presses Reload.
+never paired with the build before's bundle from the browser's cache (the worker's cached shell matches them
+without the query). Each build has an id, its code by content, in the page (`<meta name="fleet-build">`) and in
+`dist/build.json`, which the hub reads each time it sends `hub.web`. A page whose id is not `hub.web` (left open
+through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was updated»
+with Reload in the top bar. It never reloads on its own: a half-typed prompt lives only in the page.
 
 ### Configuration (environment variables)
 
@@ -110,7 +110,7 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
-GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout}
+GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web}  (web: the id of the UI build it serves, or null)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice}
@@ -169,7 +169,7 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 - **Resize:** `{t:'resize', sessionId, cols, rows}`, sent by the viewer that is driving.
 - **Detach:** `{t:'detach', sessionId}`.
 - **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own. On hub shutdown sockets close with 1001.
-- **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
+- **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
 
 ## Node <-> hub `/ws/node`
 
@@ -187,10 +187,9 @@ Lysica is the commander: a supervisor session (role `supervisor`, name `Lysica`)
 Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
 (`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
-`npm ci`), the built web UI (built with `FLEET_WEB_RELEASE` set to the commit, so the page knows which release it is)
-and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be relative and stay inside the
-release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not cloned, and `npm ci` making
-such links fails the build, so fleet-keeper does not run on Windows. It is built in a temp dir and renamed into place only when
+`npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
+relative and stay inside the release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not
+cloned, and `npm ci` making such links fails the build. fleet-keeper refuses to start on Windows for that reason. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or
 not, makes it the newest); it moves a release aside before deleting it, and a build replaces half a release (a
 folder without its marker).
