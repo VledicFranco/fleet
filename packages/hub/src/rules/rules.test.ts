@@ -52,4 +52,6 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('node session cap reached (8)').status, 409);
   assert.equal(nodeError('the session was stopped during the handoff').status, 409);
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
+  // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
+  for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
 });

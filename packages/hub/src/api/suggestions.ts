@@ -19,7 +19,7 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(claimed);
     // Audited at the claim, so even a hub that stops mid-delivery leaves the owner's acceptance in the trail.
-    hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000) });
+    hub.audit(c.actor, 'suggestion.accept', refs(s), { suggestion: sug.id, text: sug.text.slice(0, 2000) });
     hub.markHuman(s.id);
     let r: { accepted: boolean };
     try {
@@ -29,11 +29,14 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
       // A task that ended meanwhile withdrew it (dismissed): reopening finds nothing to reopen, and it stays withdrawn.
       const after = unsent ? hub.db.reopenSuggestion(sug.id) : hub.db.resolveSuggestion(sug.id, 'accepted');
       if (after) hub.suggestionChanged(after);
-      hub.audit('system', unsent ? 'suggestion.undelivered' : 'suggestion.unknown', refs(s), { suggestion: sug.id, reason: e instanceof Error ? e.message : String(e) });
+      const kind = !unsent ? 'suggestion.unknown' : after ? 'suggestion.undelivered' : 'suggestion.withdrawn';
+      hub.audit('system', kind, refs(s), { suggestion: sug.id, reason: e instanceof Error ? e.message : String(e) });
       throw e;
     }
     const done = hub.db.resolveSuggestion(sug.id, 'accepted');
     if (done) hub.suggestionChanged(done);
+    // Typed: whether Claude took the prompt, and whether its task withdrew it meanwhile (it stays dismissed, yet was typed).
+    hub.audit('system', 'suggestion.delivered', refs(s), { suggestion: sug.id, accepted: r.accepted, withdrawn: done === null });
     return { ok: true, accepted: r.accepted };
   }, true);
   r.route('POST', '/api/suggestions/:id/dismiss', async (c) => {

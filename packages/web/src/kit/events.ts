@@ -47,8 +47,10 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.suggest': 'Suggested a prompt',
   'audit.suggestion.accept': 'Accepted a suggestion',
   'audit.suggestion.dismiss': 'Dismissed a suggestion',
-  'audit.suggestion.unknown': 'A sent suggestion may not have arrived',
+  'audit.suggestion.unknown': 'A sent suggestion may have arrived: check the session before sending it again',
   'audit.suggestion.undelivered': 'A suggestion could not be sent; it waits again',
+  'audit.suggestion.withdrawn': 'A suggestion could not be sent; its task had ended',
+  'audit.suggestion.delivered': 'A suggestion reached its session',
   'audit.lysica.start': 'Woke Lysica',
   'audit.lysica.revive': 'Woke Lysica again',
   'audit.lysica.retire': 'Retired an earlier Lysica session',
@@ -84,7 +86,7 @@ const EVENT_TEXT: Record<string, string> = {
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
-  'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn',
+  'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.delivered': 'ok',
 };
 
 export function eventText(e: FleetEvent): string {

@@ -111,3 +111,15 @@ test('ids stay unique across a hub restart: an answer to the old hub\'s call set
     b.emit('close');
   }
 });
+
+test('an RPC failure says whether the node may have acted: offline never sent it; a timeout or a lost link may have', async () => {
+  const links = new NodeLinks({ hello: () => {}, message: () => {}, frame: () => {}, closed: () => {} }, 60_000, (n) => n);
+  await assert.rejects(links.rpc('n1', 'session.kill', { sessionId: 's' }, 1_000), (e: { status?: number; unsent?: boolean }) => e.status === 503 && e.unsent === true);
+  const a = new FakeWs();
+  links.accept(a as unknown as WebSocket);
+  a.say(hello);
+  await assert.rejects(links.rpc('n1', 'session.kill', { sessionId: 's' }, 5), (e: { status?: number; unsent?: boolean }) => e.status === 504 && e.unsent === false);
+  const lost = links.rpc('n1', 'session.kill', { sessionId: 's' }, 60_000);
+  a.close(1006);
+  await assert.rejects(lost, (e: { status?: number; unsent?: boolean }) => e.status === 503 && e.unsent === false);
+});

@@ -186,6 +186,8 @@ export class ManagedSession {
     if (!this.pty) throw new Error('session is not running');
     const before = this.promptSubmits;
     const settled = () => this.promptSubmits > before || this.info.state === 'limited' || this.info.state === 'exited';
+    // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
+    // suggestion again (hub errors.ts, unsent); writes after the paste stay guarded with `this.pty?.`.
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.pty.write(bracketedPaste(text));

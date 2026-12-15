@@ -2,8 +2,10 @@
 // RPC to that status (404 unknown, 409 conflict with the current state, 503 shutting down, else 400).
 export class HttpError extends Error {
   /**
-   * `unsent`: the call never reached a node, or the node refused it before doing anything (its answer is a refusal), as
-   * opposed to a timeout or a link lost mid-call, after which the node may have acted.
+   * `unsent`: the call never reached a node, or the node answered with an error, as opposed to a timeout or a link lost
+   * mid-call, after which the node may have acted. An error answer means "did nothing" only for RPCs written so that
+   * nothing throws after their action: `session.submit` is (managed-session.ts says so); check before relying on it
+   * for another.
    */
   constructor(readonly status: number, message: string, readonly unsent = false) { super(message); }
 }

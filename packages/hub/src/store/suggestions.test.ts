@@ -21,6 +21,16 @@ test('a suggestion is settled once: accepting goes through sending; a settled on
     assert.equal(db.reopenSuggestion(t.id)!.status, 'pending', 'surely not delivered: pending again');
     db.claimSuggestion(t.id);
     assert.deepEqual(db.pendingSuggestions().map((x) => x.status), ['sending'], 'a sending one is still listed');
+    const w1 = db.addSuggestion('s1', 'w1');
+    assert.equal(db.withdrawSuggestion(w1.id)!.status, 'dismissed', 'a pending one is withdrawn');
+    const w2 = db.addSuggestion('s1', 'w2');
+    db.claimSuggestion(w2.id);
+    assert.equal(db.withdrawSuggestion(w2.id)!.status, 'dismissed', 'one on its way is withdrawn');
+    assert.equal(db.reopenSuggestion(w2.id), null, 'and a late refusal cannot reopen it');
+    const w3 = db.addSuggestion('s1', 'w3');
+    db.claimSuggestion(w3.id);
+    db.resolveSuggestion(w3.id, 'accepted');
+    assert.equal(db.withdrawSuggestion(w3.id), null, 'an accepted one stays accepted');
     db.close();
     db = new Db(dir);
     assert.equal(db.suggestion(t.id)!.status, 'accepted', 'after a restart mid-delivery it counts as accepted');

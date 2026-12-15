@@ -33,6 +33,7 @@ test('accepting: sending while the node types it, accepted after; a refused subm
     const s = ok.db.addSuggestion('s1', 'run the tests');
     await ok.accept(s.id);
     assert.deepEqual(ok.seen, ['sending', 'rpc while sending', 'accepted']);
+    assert.deepEqual(ok.audits.map((a) => [a.action, a.suggestion, a.accepted ?? null]), [['suggestion.accept', s.id, null], ['suggestion.delivered', s.id, true]]);
     await assert.rejects(async () => ok.accept(s.id), (e: { status?: number }) => e.status === 404);
   } finally { ok.done(); }
   const refused = setup(async () => { throw new HttpError(404, 'no session s1', true); });
@@ -58,5 +59,14 @@ test('a suggestion its task withdrew while it was on its way stays withdrawn whe
     const s = x.db.addSuggestion('s1', 'retry: the check failed');
     await assert.rejects(async () => x.accept(s.id));
     assert.equal(x.db.suggestion(s.id)!.status, 'dismissed');
+    assert.deepEqual(x.audits.map((a) => a.action), ['suggestion.accept', 'suggestion.withdrawn'], 'not "waits again"');
   } finally { x.done(); }
+  let y!: ReturnType<typeof setup>;
+  y = setup(async () => { y.db.withdrawSuggestion(1); return { accepted: true }; });
+  try {
+    const s = y.db.addSuggestion('s1', 'retry');
+    await y.accept(s.id);
+    assert.equal(y.db.suggestion(s.id)!.status, 'dismissed');
+    assert.deepEqual(y.audits.map((a) => [a.action, a.withdrawn ?? null]), [['suggestion.accept', null], ['suggestion.delivered', true]], 'typed though withdrawn: the trail says so');
+  } finally { y.done(); }
 });
