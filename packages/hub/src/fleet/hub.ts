@@ -43,6 +43,8 @@ export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
+  /** closeAll ran: the hub is stopping, and a long poll asked now answers timedOut at once. */
+  private stopping = false;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
@@ -131,10 +133,15 @@ export class Hub {
   acceptNode(ws: WebSocket): void { this.links.accept(ws); }
   acceptBrowser(ws: WebSocket): void { this.relay.accept(ws); }
 
-  /** Hub shutdown: tell every peer, so nodes redial at once and browsers show "reconnecting". */
+  /**
+   * Hub shutdown: tell every peer, so nodes redial at once and browsers show "reconnecting", and end the long polls
+   * (they answer timedOut, as on standby, instead of holding the stop until its grace and being cut).
+   */
   closeAll(): void {
+    this.stopping = true;
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
+    this.bus.emit('waits.end');
   }
 
   /**
@@ -146,7 +153,7 @@ export class Hub {
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
-    this.bus.emit('standby');
+    this.bus.emit('waits.end');
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -357,7 +364,7 @@ export class Hub {
   /** Resolves true when pred holds, false on timeout, removal or abort (the caller went away). */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const cur = this.sessions.get(sessionId);
-    if (!cur || signal?.aborted) return Promise.resolve(false);
+    if (!cur || signal?.aborted || this.stopping) return Promise.resolve(false);
     if (pred(cur)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const key = `session:${sessionId}`;
@@ -367,10 +374,10 @@ export class Hub {
         if (pred(s)) done(true);
       };
       const abort = () => done(false);
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('standby', abort); signal?.removeEventListener('abort', abort); resolve(v); };
+      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('waits.end', abort); signal?.removeEventListener('abort', abort); resolve(v); };
       const t = setTimeout(() => done(false), timeoutMs);
       this.bus.on(key, on);
-      this.bus.on('standby', abort);
+      this.bus.on('waits.end', abort);
       signal?.addEventListener('abort', abort, { once: true });
     });
   }

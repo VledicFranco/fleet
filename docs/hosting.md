@@ -161,7 +161,8 @@ This is the update by hand. The dashboard's **Release** button needs `fleet-keep
 `docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the
 workspace packages there with absolute junctions, so a release would run the checkout's code. On Windows the button
 does not appear (the hub runs without a keeper; the keeper refuses to start there), and the scripts above run the hub
-and node from the checkout. After an update, an app left open says «Fleet was updated» with Reload.
+and node from the checkout. After an update that changed the UI, an app left open says «Fleet was updated» with Reload
+once it has reconnected.
 
 A new build changes the service worker, so the phone picks up the new version the next time the app opens. The
 home-screen **icon** is the exception on an iPhone, which keeps the one it got when the app was added: remove the app

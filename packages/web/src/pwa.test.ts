@@ -81,7 +81,3 @@ test('the hub reads the build id from build.json, and says none for a missing, u
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the page template carries the empty build-id tag build.mjs fills', () => {
-  assert.ok(fs.readFileSync(at('./index.html'), 'utf8').includes('<meta name="fleet-build" content="">'));
-});
-

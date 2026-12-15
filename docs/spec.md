@@ -25,10 +25,12 @@ and retries every 3 s, one check at a time, each giving up after 5 s; the worker
 page's or a shell file's response to start (never cutting a download that has started). Only a 401 shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
 README) or `localhost`. The page loads `/app.js?v=<content hash>` and `/app.css?v=<content hash>`, so a new page is
 never paired with the build before's bundle from the browser's cache (the worker's cached shell matches them
-without the query). Each build has an id, its code by content, in the page (`<meta name="fleet-build">`) and in
-`dist/build.json`, which the hub reads each time it sends `hub.web`. A page whose id is not `hub.web` (left open
-through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was updated»
-with Reload in the top bar. It never reloads on its own: a half-typed prompt lives only in the page.
+without the query). Each build has an id, its code by content, written into `app.js` itself and into
+`dist/build.json`, which the hub reads each time it sends `hub.web`. A page whose code's id is not `hub.web` (left
+open through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was
+updated» with Reload in the top bar once it has reconnected; when either id is unknown (a build or a hub from before
+ids) it shows nothing. A release that leaves `app.js` and `app.css` as they were changes no id. The page never
+reloads on its own: a half-typed prompt lives only in the page.
 
 ### Configuration (environment variables)
 

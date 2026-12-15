@@ -15,9 +15,9 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
   `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
   `npm --workspace @fleet/web run icons`, which records the SVG's hash in `rendered-from.sha256`) and `dist/sw.js`
   (from `src/sw.js`, stamped with a hash of `app.js` so each build installs a fresh worker), registered by `main.tsx`.
-  `dist/index.html` names its bundle by content (`/app.js?v=<hash>`, `/app.css?v=<hash>`) and carries the build's
-  id, its code by content (`<meta name="fleet-build">`; the page knows it as `PAGE_BUILD`, `data/build.ts`, and shows
-  it as `<html data-build>`); `dist/build.json` holds the same id for the hub.
+  `dist/index.html` names its bundle by content (`/app.js?v=<hash>`, `/app.css?v=<hash>`). The build's id, its code
+  by content, is written into `app.js` itself (the page knows it as `PAGE_BUILD`, `data/build.ts`, and shows it as
+  `<html data-build>`) and into `dist/build.json` for the hub.
 - `webBuildId(dir?)` (Node, `src/index.ts`): the id in `dist/build.json`, or null; the hub sends it to pages as `hub.web`.
 
 ## Boundary
@@ -46,7 +46,8 @@ dashboard reuses the New session choices and the account naming rule through tho
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale), `pwa.test.ts` also the build id the hub reads and the install surface against Chrome's criteria (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
+`lysica/lysica.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale), the install surface against
+Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, …), which also takes screenshots for review.
 

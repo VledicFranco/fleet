@@ -342,3 +342,19 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
   } finally { await w.done(); }
 });
 
+test('a hub stopping ends its long polls at once (timedOut), and a wait asked while it stops does not start', async () => {
+  const w = await world();
+  try {
+    w.hub.sessions.set('s1', { id: 's1', nodeId: 'n1', state: 'busy' } as SessionInfo);
+    const t0 = Date.now();
+    const waiting = w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000);
+    await sleep(50);
+    w.hub.closeAll();
+    assert.equal(await waiting, false, 'answered timedOut, so the caller asks again (the next hub)');
+    assert.ok(Date.now() - t0 < 1000, `at once, not at the stop's grace (${Date.now() - t0} ms)`);
+    const late = Date.now();
+    assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000), false);
+    assert.ok(Date.now() - late < 100);
+  } finally { w.hub.sessions.delete('s1'); await w.done(); }
+});
+

@@ -135,7 +135,7 @@ export interface Rollout { release: string; state: 'running' | 'done' | 'failed'
  */
 export interface HubInfo {
   release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null;
-  /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload. */
+  /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload (never when either is unknown). */
   web?: string | null;
 }
 
