@@ -1,5 +1,6 @@
 // Test support for the api folder's tests (handover.test.ts, waits.test.ts): a real hub and API server on a temp data
-// dir, a stand-in node, and the owner's login. Nothing in the hub imports it.
+// dir, a stand-in node, and the owner's login. Nothing in the hub imports it, and api/index.ts must never export it:
+// G-FCA knows test support only by name (*.test.ts, tests/, fixtures/), so review holds this, not the gate.
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -16,11 +17,10 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
 export async function world(shared?: string, release: string | null = null) {
-  const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-handover-'));
+  const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release });
   const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir);
-  const routed: string[] = [];
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */

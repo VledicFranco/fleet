@@ -87,7 +87,6 @@ test('a session its node no longer lists ends the waits on it at once', async ()
   } finally { await w.done(); }
 });
 
-
 test('what POST /wait answers when it ends early: the session as it is now on a standby or a stop, as it was when it began if removed', async () => {
   for (const end of ['standby', 'stop', 'removed'] as const) {
     const w = await world();
