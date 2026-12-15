@@ -23,7 +23,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // One writer per folder: a task's worker owns its folder until the task ends, and only the hub names a session
     // `task-<id>` (the runner adopts such a session as its task's worker; RFC 002 A-4).
     if (tasks && /^task-/i.test(String(c.body.name ?? ''))) throw new HttpError(400, 'names starting with task- belong to Fleet\'s tasks');
-    const task = tasks?.taskIn(nodeId, await tasks.resolveFolder(nodeId, str(c.body.cwd, 'cwd')));
+    // Resolving costs a round trip, so only when a task is active on that computer.
+    const cwd = str(c.body.cwd, 'cwd');
+    const task = tasks?.hasActive(nodeId) ? tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd)) : undefined;
     if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const s = await hub.rpc(nodeId, 'session.spawn', {

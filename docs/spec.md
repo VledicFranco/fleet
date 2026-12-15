@@ -250,10 +250,10 @@ in `store/tasks.ts` (the hub's SQLite file).
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
   task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
-  `.`, `..` and a trailing slash, and case on Windows and macOS), 429 more
+  `.`, `..` and a trailing slash), 429 more
   than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
-  for a task. Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
+  for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
@@ -270,7 +270,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   true`. Fail → the same worker is told why and sent back while attempts remain, else `residual`; the retry is
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
   typing makes it wait). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
-  check or retry; renewing a lease is not one), is checked again on a tick. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
+  check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
+  suggestion, that re-check only reads the file (a pass solves the task; a failure spends nothing and adds nothing). An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
   offers Confirm and Reject). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),

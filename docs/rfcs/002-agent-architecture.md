@@ -164,7 +164,9 @@ IDs are stable; RFC 001 §9 keeps its own. ✅ built on this branch.
   renewed while the worker lives, attempts and a deadline (Mili's mailbox and claims backstop); one writer per folder;
   Lysica's `fleet_task_*` tools; the owner confirms owner-checked tasks on the dashboard. Still open: a budget per task (V-4), PR and test-run checks (they need a command check,
   deliberately not built: a check must not become a way to run things on a computer), and the brief reaching workers
-  through `SessionStart` (A-5; today it rides in the charter).
+  through `SessionStart` (A-5; today it rides in the charter), and a narrow two-writer window: a task filed while a
+  `POST /api/sessions` spawn is in flight to the same folder passes the one-writer check, since the session is known
+  only when the node answers (fix: hold the folder in the hub from the start of a spawn).
 - [ ] **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
 - ✅ **A-6** A local embedder (transformers.js, EmbeddingGemma) as the private default for meaning search. Still open:
   calibrate the floor on ~50 labelled questions from the owner's history (0.5 is from the spike's pairs).

@@ -121,8 +121,9 @@ test('deadlines, failed spawns and an old computer without the check end a task 
 
   const broken = world({ spawnFails: true });
   const b = (await broken.runner.create({ ...brief, maxAttempts: 2 }, 'owner')).task;
-  await broken.runner.tick(); // filing ticks too: both attempts are spent
-  assert.equal(broken.calls.filter((c) => c.method === 'session.spawn').length, 2);
+  await broken.runner.tick();
+  assert.deepEqual([broken.store.get(b.id)!.status, broken.store.get(b.id)!.reason], ['queued', 'spawn_failed']);
+  await broken.runner.tick();
   assert.deepEqual([broken.store.get(b.id)!.status, broken.store.get(b.id)!.reason], ['residual', 'spawn_failed']);
 
   const old = world({ check: () => new Error('unknown method session.check') });
@@ -230,4 +231,42 @@ test('a worker already running under the task\'s name is adopted, not doubled; o
   assert.notEqual(w.store.get(u.id)!.sessionId, 'fake', 'a session in another folder is never taken for the task');
   assert.ok(w.runner.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
   await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
+});
+
+test('a pass with nothing to do leaves the runner working: a task filed after an empty tick still gets a worker', async () => {
+  const w = world({ check: () => found });
+  w.reported.delete('n1');
+  await w.runner.tick(); // nothing active
+  await w.runner.tick();
+  w.reported.add('n1');
+  const t = (await w.runner.create(brief, 'owner')).task;
+  await w.runner.tick();
+  assert.equal(w.store.get(t.id)!.status, 'working');
+  assert.equal(w.calls.filter((c) => c.method === 'session.spawn').length, 1);
+});
+
+test('a retry left with the owner as a suggestion is not suggested again nor charged while it waits; the file appearing solves it', async () => {
+  let ready = false;
+  const w = world({ check: () => (ready ? found : missing) });
+  const t = (await w.runner.create({ ...brief, maxAttempts: 5 }, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  await w.stop('w1');
+  w.sessions.get('w1')!.state = 'idle';
+  for (let i = 0; i < 40; i++) { w.advance(5_000); await w.runner.tick(); } // over three minutes at the real cadence
+  assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts, w.store.get(t.id)!.status], [1, 2, 'working']);
+  ready = true; // the owner accepted it, or did the work by hand
+  for (let i = 0; i < 13; i++) { w.advance(5_000); await w.runner.tick(); }
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.verified], ['solved', true]);
+});
+
+test('resolving a folder: an away or old computer keeps the path as given; a real refusal is passed on', async () => {
+  const { HttpError } = await import('../errors.ts');
+  const answers: unknown[] = [new HttpError(503, 'node disconnected'), new HttpError(504, 'node rpc workdirs.resolve timed out'), new Error('unknown method workdirs.resolve'), new HttpError(400, 'cwd does not exist: /work/offline-503')];
+  const w = world();
+  (w.hub as unknown as { rpc: () => Promise<unknown> }).rpc = async () => { throw answers.shift(); };
+  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
+  await assert.rejects(w.runner.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
 });

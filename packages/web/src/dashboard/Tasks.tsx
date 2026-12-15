@@ -4,21 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { errorText, get, post, ui } from '../data/index.ts';
-import { Icon, navigate, relTime, shortPath, useFleet } from '../kit/index.ts';
-
-/** A task's status in the owner's words (UX rule 8). */
-export const TASK_STATUS_TEXT: Record<string, string> = {
-  queued: 'waiting for a worker', working: 'working', verifying: 'checking', suspended: 'waits for you',
-  solved: 'solved', residual: 'ended unsolved', canceled: 'canceled',
-};
-
-/** A task's reason in the owner's words: the hub's closed codes read as sentences; its own sentences pass through. */
-export const TASK_REASON_TEXT: Record<string, string> = {
-  folder_busy: 'another worker is in that folder', no_account: 'no account with headroom', spawn_failed: 'the worker could not start',
-  check_failed: 'the check kept failing', check_unavailable: 'that computer cannot check files yet (update it)',
-  worker_exited: 'the worker went away', deadline: 'ran out of time', owner_rejected: 'you rejected it', canceled: 'canceled',
-};
-export const reasonText = (r: string): string => TASK_REASON_TEXT[r] ?? r.replace(/^refused: (\w+)$/, 'the file could not be checked ($1)');
+import { Icon, navigate, relTime, shortPath, taskReasonText, taskStatusText, useFleet } from '../kit/index.ts';
 
 export function TasksPanel() {
   const fleet = useFleet();
@@ -54,11 +40,11 @@ function TaskRow({ t }: { t: TaskInfo }) {
     <div className="task-row" data-testid="task-row" data-status={t.status}>
       <div className="task-head">
         <b title={t.objective}>{t.objective.length > 80 ? `${t.objective.slice(0, 79)}…` : t.objective}</b>
-        <span className={`badge ${t.status === 'suspended' ? 'badge-warn' : ''}`}>{TASK_STATUS_TEXT[t.status] ?? t.status}</span>
+        <span className={`badge ${t.status === 'suspended' ? 'badge-warn' : ''}`}>{taskStatusText(t.status)}</span>
       </div>
       <p className="muted small">
         {shortPath(t.cwd)} · done when {check} · try {t.attempts}/{t.maxAttempts} · due {relTime(t.deadlineAt)}
-        {t.reason && t.status !== 'suspended' ? ` · ${reasonText(t.reason)}` : ''}
+        {t.reason && t.status !== 'suspended' ? ` · ${taskReasonText(t.reason)}` : ''}
       </p>
       <div className="task-actions">
         {t.sessionId && <button className="btn btn-small" onClick={() => navigate(`/session/${encodeURIComponent(t.sessionId!)}`)}><Icon name="terminal" size={14} /> Worker</button>}

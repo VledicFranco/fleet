@@ -21,6 +21,8 @@ export interface TaskInput {
 export interface TaskRunnerOptions { tickMs?: number; now?: () => number; log?: (line: string) => void }
 
 const RUNNING: readonly TaskStatus[] = ['working', 'verifying'];
+/** A task's reason while its retry waits with the owner as a suggestion. */
+const SUGGESTED = 'retry suggested to the owner: ';
 
 const text = (v: unknown, name: string, max: number): string => {
   if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} is required`);
@@ -50,7 +52,7 @@ export class TaskRunner {
 
   start(): void {
     this.hub.bus.on('event', this.onEvent);
-    this.timer = setInterval(() => void this.tick(), this.o.tickMs ?? 5_000);
+    this.timer = setInterval(() => { this.tick().catch((e: unknown) => this.log(`tasks: ${e instanceof Error ? e.message : e}`)); }, this.o.tickMs ?? 5_000);
     this.timer.unref();
   }
 
@@ -68,9 +70,10 @@ export class TaskRunner {
     try {
       return (await this.hub.rpc(nodeId, 'workdirs.resolve', { cwd })).cwd;
     } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      if (/unknown method|unhandled|offline|503/.test(why)) return cwd;
-      throw new HttpError(400, why);
+      // Away, disconnected or slow (503/504), or a computer that predates the call: keep the path as given.
+      if (e instanceof HttpError && e.status >= 503) return cwd;
+      if (e instanceof Error && /^unknown method /.test(e.message)) return cwd;
+      throw e instanceof HttpError ? e : new HttpError(400, String(e));
     }
   }
 
@@ -114,6 +117,11 @@ export class TaskRunner {
     return this.taskIn(nodeId, cwd, ownTask) ? 'a task is already working in that folder' : this.workerIn(nodeId, cwd, ownSession);
   }
 
+  /** Whether any task is active on `nodeId`. */
+  hasActive(nodeId: string): boolean {
+    return this.store.list({ active: true, limit: 200 }).some((t) => t.nodeId === nodeId);
+  }
+
   /**
    * The task holding `cwd` on `nodeId`, if any (the spawn route refuses a second writer beside it). A task waiting for the
    * owner holds nothing: its worker is done, and the owner may open the folder to look before answering.
@@ -150,18 +158,17 @@ export class TaskRunner {
    */
   tick(): Promise<void> {
     if (this.pass) { this.again = true; return this.pass; }
-    this.pass = (async () => {
-      try {
-        do {
-          this.again = false;
-          for (const { id } of this.store.list({ active: true, limit: 200 })) {
-            try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
-          }
-        } while (this.again);
-      } finally {
-        this.pass = null;
-      }
-    })();
+    // Assigned before any of the pass runs: a pass with nothing to do finishes at once, and must not leave the guard set.
+    const run = async () => {
+      let passes = 0;
+      do {
+        this.again = false;
+        for (const { id } of this.store.list({ active: true, limit: 200 })) {
+          try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
+        }
+      } while (this.again && ++passes < 3); // a busier hub catches up on the next timer tick; no waiter starves
+    };
+    this.pass = Promise.resolve().then(run).finally(() => { this.pass = null; });
     return this.pass;
   }
 
@@ -175,7 +182,7 @@ export class TaskRunner {
       case 'deadline': this.finish(t, 'residual', { reason: 'deadline' }); return;
       case 'claim': await this.claim(t); return;
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
-      case 'recheck': await this.verify(t); return;
+      case 'recheck': await this.verify(t, true); return;
       case 'wait': return;
       case 'lapse': this.move(t, afterLapse(t), true); return;
     }
@@ -226,8 +233,12 @@ export class TaskRunner {
     if (t?.status === 'working') await this.verify(t);
   }
 
-  /** Checks a working (or still-verifying) task's claim and applies what the rules decide. One check per task at a time. */
-  private async verify(t: TaskInfo): Promise<void> {
+  /**
+   * Checks a working (or still-verifying) task's claim and applies what the rules decide. One check per task at a time.
+   * `recheck` (a tick, not a Stop): while a retry waits with the owner as a suggestion, the file is only read again: a
+   * pass solves the task, a failure changes nothing (no second suggestion, no attempt spent).
+   */
+  private async verify(t: TaskInfo, recheck = false): Promise<void> {
     if (this.checking.has(t.id) || !t.sessionId) return;
     this.checking.add(t.id);
     try {
@@ -250,6 +261,10 @@ export class TaskRunner {
         if (/unknown method|unhandled/.test(why)) { this.finish(verifying, 'residual', { reason: 'check_unavailable' }); return; }
         this.log(`task ${t.id}: the check could not run (${why}); it runs again on a later tick`);
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { reason: 'check could not run' }, this.iso());
+        return;
+      }
+      if (recheck && !verdict.pass && verifying.reason?.startsWith(SUGGESTED)) {
+        this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', checkedAt: this.iso() }, this.iso());
         return;
       }
       this.move(verifying, afterCheck(verifying, verdict), false);
@@ -283,7 +298,8 @@ export class TaskRunner {
       this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}`, checkedAt: this.iso() }, this.iso());
       return;
     }
-    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
+    const reason = a.verdict === 'suggest' ? `${SUGGESTED}${why}` : why;
+    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
     if (!again) return;
     this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);

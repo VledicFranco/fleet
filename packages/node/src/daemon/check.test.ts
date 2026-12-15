@@ -33,3 +33,11 @@ test('checkFile: finds files under the folder, reads for words, and never looks 
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('workdirs.resolve answers the folder as a spawn would resolve it', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const seen: string[] = [];
+  const target = { resolveFolder: (c: string) => { seen.push(c); return '/real/app'; } } as unknown as Parameters<typeof dispatchRpc>[0];
+  assert.deepEqual(await dispatchRpc(target, 'workdirs.resolve', { cwd: '/link/app' }), { cwd: '/real/app' });
+  assert.deepEqual(seen, ['/link/app']);
+});

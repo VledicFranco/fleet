@@ -39,9 +39,12 @@ export function checkFile(cwd: string, rel: string, contains?: string, since?: s
   try { fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK); } catch { return refuse('cannot_open'); }
   try {
     const st = fs.fstatSync(fd);
-    let approved: fs.Stats;
-    try { approved = fs.statSync(fs.realpathSync(target)); } catch { return refuse('changed'); }
-    if (!inside(fs.realpathSync(target)) || approved.ino !== st.ino || approved.dev !== st.dev) return refuse('changed');
+    // bigint: Windows file ids can exceed 2^53, and two files must not compare equal.
+    const id = fs.fstatSync(fd, { bigint: true });
+    let now: string;
+    let approved: fs.BigIntStats;
+    try { now = fs.realpathSync(target); approved = fs.statSync(now, { bigint: true }); } catch { return refuse('changed'); }
+    if (!inside(now) || approved.ino !== id.ino || approved.dev !== id.dev) return refuse('changed');
     if (!st.isFile()) return { exists: false, bytes: null, contains: null, fresh: null, refused: 'not_a_file' };
     const fresh = since ? st.mtimeMs >= Date.parse(since) : null;
     if (contains === undefined) return { exists: true, bytes: st.size, contains: null, fresh, refused: null };

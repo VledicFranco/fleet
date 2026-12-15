@@ -32,3 +32,12 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventTone(event('rotation.failed')), 'err');
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
 });
+
+test('task statuses and reasons read in plain words; unknown ones pass through', async () => {
+  const { taskReasonText, taskStatusText } = await import('./tasks.ts');
+  assert.equal(taskStatusText('suspended'), 'waits for you');
+  assert.equal(taskReasonText('folder_busy'), 'another worker is in that folder');
+  assert.equal(taskReasonText('refused: outside_folder'), 'the file could not be checked (outside_folder)');
+  assert.equal(taskReasonText('file missing'), 'file missing');
+  assert.equal(taskStatusText('new_state'), 'new_state');
+});
