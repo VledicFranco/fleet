@@ -183,12 +183,12 @@ export class TaskRunner {
     const session = t.sessionId ? this.hub.sessions.get(t.sessionId) ?? null : null;
     const node = this.hub.nodes.get(t.nodeId);
     const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId));
-    if (t.suggestionId !== null && this.retryDecided(t)) return;
+    if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
       case 'deadline': this.finish(t, 'residual', { reason: 'deadline' }); return;
       case 'claim': await this.claim(t); return;
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
-      case 'recheck': await this.verify(t, true); return;
+      case 'recheck': await this.verify(t); return;
       case 'wait': return;
       case 'lapse': this.move(t, afterLapse(t), true); return;
     }
@@ -241,10 +241,10 @@ export class TaskRunner {
 
   /**
    * Checks a working (or still-verifying) task's claim and applies what the rules decide. One check per task at a time.
-   * `recheck` (a tick, not a Stop): while a retry waits with the owner as a suggestion, the file is only read again: a
-   * pass solves the task, a failure changes nothing (no second suggestion, no attempt spent).
+   * While a retry waits with the owner as a suggestion, the file is only read again: a pass solves the task, a failure
+   * changes nothing (no second suggestion, no attempt spent).
    */
-  private async verify(t: TaskInfo, recheck = false): Promise<void> {
+  private async verify(t: TaskInfo): Promise<void> {
     if (this.checking.has(t.id) || !t.sessionId) return;
     this.checking.add(t.id);
     try {
@@ -269,7 +269,9 @@ export class TaskRunner {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { reason: 'check could not run' }, this.iso());
         return;
       }
-      if (recheck && !verdict.pass && this.retryPending(verifying)) {
+      // Whatever made the worker stop (a re-check, or a turn the owner started), a retry still waiting with the owner is
+      // not suggested again nor charged again: the file is read, and only a pass changes anything.
+      if (!verdict.pass && this.retryPending(verifying)) {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', checkedAt: this.iso() }, this.iso());
         return;
       }
@@ -309,6 +311,7 @@ export class TaskRunner {
     this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
+      this.dropSuggestion(t); // never two: an older one the owner settled is gone, a pending one cannot be here (verify)
       const sug = this.hub.db.addSuggestion(s.id, prompt);
       this.hub.suggestionChanged(sug);
       this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
@@ -332,7 +335,7 @@ export class TaskRunner {
     if (t.suggestionId === null || this.retryPending(t)) return false;
     const status = this.hub.db.suggestion(t.suggestionId)?.status;
     if (status === 'dismissed') return this.finish(t, 'residual', { reason: 'retry_dismissed' }) !== null;
-    this.store.update(t.id, { attempts: t.attempts }, { suggestionId: null }, this.iso());
+    this.store.update(t.id, { attempts: t.attempts }, { suggestionId: null, checkedAt: this.iso() }, this.iso());
     return false;
   }
 

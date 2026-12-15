@@ -73,9 +73,16 @@ export class Db {
     return r ? { id: Number(r.id), sessionId: String(r.session_id), text: String(r.text), status: r.status as Suggestion['status'], createdAt: String(r.created_at), resolvedAt: (r.resolved_at as string) ?? null } : null;
   }
 
+  /** Settles a pending suggestion; null when it was not pending (someone else settled it first). */
   resolveSuggestion(id: number, status: 'accepted' | 'dismissed'): Suggestion | null {
-    this.db.prepare('UPDATE suggestions SET status = ?, resolved_at = ? WHERE id = ?').run(status, new Date().toISOString(), id);
-    return this.suggestion(id);
+    const r = this.db.prepare("UPDATE suggestions SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'").run(status, new Date().toISOString(), id);
+    return r.changes ? this.suggestion(id) : null;
+  }
+
+  /** Puts an accepted suggestion back to pending (its prompt could not be delivered). */
+  reopenSuggestion(id: number): Suggestion | null {
+    const r = this.db.prepare("UPDATE suggestions SET status = 'pending', resolved_at = NULL WHERE id = ? AND status = 'accepted'").run(id);
+    return r.changes ? this.suggestion(id) : null;
   }
 
   pendingSuggestions(): Suggestion[] {

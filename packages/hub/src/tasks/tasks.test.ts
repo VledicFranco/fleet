@@ -316,3 +316,15 @@ test('a task losing its worker dismisses its pending suggestion; a verifying tas
   await v.runner.tick();
   assert.equal(v.store.get(u.id)!.status, 'queued', 'lapsed to a new worker, not re-checked until the deadline');
 });
+
+test('a second stop while a retry waits with the owner adds no suggestion and no charge; canceling leaves none pending', async () => {
+  const w = world({ check: () => missing });
+  const t = (await w.runner.create({ ...brief, maxAttempts: 5 }, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  await w.stop('w1');
+  await w.stop('w1'); // the owner ran a turn of their own
+  assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts], [1, 2]);
+  w.runner.cancel(t.id);
+  assert.deepEqual(w.suggestions.map((x) => x.status), ['dismissed']);
+});

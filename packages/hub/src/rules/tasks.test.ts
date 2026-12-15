@@ -43,6 +43,19 @@ test('the brief: the charter states the output, the check, and that «done» is 
   assert.equal(describeCheck({ kind: 'owner' }), 'the owner confirms the result on Fleet\'s page');
 });
 
+test('leaseStep: a verifying task whose worker is gone lapses; one with a live worker is re-checked once quiet; a starting worker renews', () => {
+  const at = Date.UTC(2026, 0, 1, 12);
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const base = { deadlineAt: iso(at + 3_600_000), leaseUntil: iso(at - 1), updatedAt: iso(at - 120_000), checkedAt: iso(at - 120_000) };
+  const s = (state: string) => ({ state } as SessionInfo);
+  assert.equal(leaseStep({ ...base, status: 'verifying' }, { session: null, nodeReady: true }, at), 'lapse');
+  assert.equal(leaseStep({ ...base, status: 'verifying' }, { session: s('exited'), nodeReady: true }, at), 'lapse');
+  assert.equal(leaseStep({ ...base, status: 'verifying' }, { session: s('gate'), nodeReady: true }, at), 'recheck');
+  assert.equal(leaseStep({ ...base, status: 'working' }, { session: s('idle'), nodeReady: true }, at), 'recheck');
+  assert.equal(leaseStep({ ...base, status: 'working' }, { session: s('spawning'), nodeReady: true }, at), 'renew');
+  assert.equal(leaseStep({ ...base, status: 'working', checkedAt: iso(at - 5_000) }, { session: s('idle'), nodeReady: true }, at), 'renew', 'not quiet yet');
+});
+
 test('sameFolder ignores separators, dots and a trailing slash, and case only on Windows', () => {
   assert.equal(sameFolder('/w/app/', '/w/./app'), true);
   assert.equal(sameFolder('/w/app/x/..', '/w/app'), true);
