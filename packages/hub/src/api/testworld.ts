@@ -1,0 +1,79 @@
+// Test support for the api folder's tests (handover.test.ts, waits.test.ts): a real hub and API server on a temp data
+// dir, a stand-in node, and the owner's login. Nothing in the hub imports it.
+import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocket } from 'ws';
+import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
+import { Auth, loadSecrets } from '../auth/index.ts';
+import { Hub } from '../fleet/index.ts';
+import { Db } from '../store/index.ts';
+import { createServer } from './server.ts';
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
+export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
+
+export async function world(shared?: string, release: string | null = null) {
+  const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-handover-'));
+  const db = new Db(dir);
+  const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release });
+  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir);
+  const routed: string[] = [];
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */
+  const dial = () => new Promise<number | 'open'>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
+    const t = setTimeout(() => { ws.close(); resolve('open'); }, 300);
+    ws.on('close', (code) => { clearTimeout(t); resolve(code); });
+    ws.on('error', () => undefined);
+  });
+  /**
+   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`) and remembers the calls.
+   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
+   */
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; forget(): void; removed(): void; close(): void };
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
+    const nodeId = o.nodeId ?? 'n1';
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const t = new Date().toISOString();
+    const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
+    const accounts = (o.accounts ?? []).map((a) => ({ nodeId, name: a.id, configDir: `/c/${a.id}`, ...a }));
+    ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };
+      if (m.t === 'welcome') {
+        welcomed = true;
+        const inventory = () => {
+          ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
+          resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })),
+            forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
+            removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
+        };
+        if (o.inventoryDelayMs) setTimeout(inventory, o.inventoryDelayMs); else inventory();
+      } else if (m.t === 'rpc') {
+        calls.push({ method: m.method ?? '', params: m.params ?? {} });
+        if (o.hold?.includes(m.method ?? '')) return;
+        ws.send(JSON.stringify({ t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } }));
+      }
+    });
+    ws.on('error', () => undefined);
+    // A hub that refuses the link fails the test now, instead of leaving it waiting for a welcome that never comes.
+    let welcomed = false;
+    ws.on('close', (code) => { if (!welcomed) reject(new Error(`the hub closed the stand-in node's link before its welcome (${code})`)); });
+  });
+  // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
+  const done = async (keep = false) => { hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  return { dir, hub, db, server, dial, node, done };
+}
+
+/** The owner's cookie for `w`'s hub, and its address. */
+export async function owner(w: Awaited<ReturnType<typeof world>>): Promise<{ base: string; cookie: string }> {
+  const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
+  const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
+  const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+  return { base, cookie: (login.headers.get('set-cookie') ?? '').split(';')[0] };
+}

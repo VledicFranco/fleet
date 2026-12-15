@@ -49,7 +49,8 @@ plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `supervisor.ts`
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
 (`fleet/fleet.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`) and routes (`api/lysica.test.ts`),
 the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`), and
-ends long polls at once (`api/handover.test.ts`).
+ends long polls at once, and what a long poll answers when it ends early (`api/waits.test.ts`; it and
+`api/handover.test.ts` share a real hub, server and stand-in node from `api/testworld.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).
