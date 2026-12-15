@@ -21,7 +21,7 @@ in their own turn; loaded for anything else, stop after step 2.
 | Promises | whatever this conversation left as "later" or "next": a validation owed, review findings open, a `TODO` this session wrote, an RFC §9 line not updated |
 | Knowledge only in the chat | a decision, gotcha or lesson a future session needs, and its home: an ADR, a standard, a rule, a README, the RFC, or memory |
 | Still running | background tasks, Monitors, crons and wakeups this session made; servers it started (`lsof -a -nP -iTCP -sTCP:LISTEN -c node`, then keep only pids this session started); Playwright browsers |
-| Temporary files | in `${TMPDIR:-/tmp}`, the `fleet-*` folders this session's tests and tools made (`fleet-e2e-*`, `fleet-ci-*`, `fleet-hub-world-*`, `fleet-fc-*` and the rest: every temp folder made in `packages/` and `tools/` is named `fleet-…`, and only tests, the e2e harness and `ci-local.sh` make one; a killed run leaves them); `packages/e2e/test-results/`, `playwright-report/`; `tmp/` |
+| Temporary files | in `${TMPDIR:-/tmp}`, the `fleet-*` folders and files this session's tests and tools made (`fleet-e2e-*`, `fleet-ci-*`, `fleet-hub-world-*`, `fleet-fc-*` and the rest: what `packages/` and `tools/` make there is named `fleet-…`, and only tests, the e2e harness and `ci-local.sh` make any; `git grep -n -e mkdtemp -e mktemp -e tmpdir -- packages tools` shows one that is not; a killed run leaves them); `packages/e2e/test-results/`, `playwright-report/`; `tmp/` |
 
 The owner's live Fleet (`~/.fleet`, its `fleet-node`/`fleet-hub` and `claude --resume …` processes) is never on this
 list: not inventoried for cleanup, not stopped, not read.

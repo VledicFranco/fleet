@@ -111,7 +111,7 @@ const flow = { configDir: '', cwd: '', sessionId: 'c0ffee00-0000-4000-8000-00000
 test('fresh config: onboarding → login → trust → main, hooks + statusline + echo turn', async () => {
   flow.configDir = tmp('fc-cfg-');
   flow.cwd = tmp('fc-cwd-');
-  const marker = path.join(flow.cwd, '..', `fc-cmdhook-${path.basename(flow.cwd)}.jsonl`);
+  const marker = path.join(flow.configDir, 'cmdhook.jsonl'); // outside the project, inside a folder the test removes
   const statusFile = path.join(flow.configDir, 'status.json');
   const settings = settingsFor('flow', {
     statusLine: { type: 'command', command: `cat > '${statusFile}'; echo fleet-status-ok` },

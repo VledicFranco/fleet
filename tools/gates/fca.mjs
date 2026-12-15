@@ -11,10 +11,11 @@
 //                Node built-ins carry `node:`
 //   [doors]      a folder under src/ is reached from outside it only through its index.ts, at every depth
 //   [cycles]     no two files import each other in a loop, and no two sibling folders do (type-only imports count)
-//   [tests]      source never imports a test or test support (fixtures/, tests/, *.testkit.*)
+//   [tests]      source never imports a test or test support (fixtures/, tests/, *.testkit.*) nor names one by new URL;
+//                a testkit imports no test
 //   [unreadable] a dynamic import or import.meta.resolve takes one string literal, so the graph can be read
 //   [resolve]    a relative import names a file that exists
-//   [header]     every hand-written source file opens with a comment that says what it is
+//   [header]     every hand-written source file opens with a comment that says what it is (a testkit too)
 import path from 'node:path';
 import { builtinModules } from 'node:module';
 import { readImports, headerComment } from './imports.mjs';
