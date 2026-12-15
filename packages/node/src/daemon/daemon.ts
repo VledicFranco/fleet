@@ -183,14 +183,16 @@ export class Daemon implements RpcTarget {
 
   private async onHubMessage(m: HubToNode): Promise<void> {
     if (m.t === 'rpc') {
+      // Only the call itself can answer ok:false: the hub reads an error answer as "the node did nothing" (hub errors.ts,
+      // unsent), so nothing that runs after the call succeeded may turn its answer into an error.
+      let answer: NodeToHub;
       try {
-        const result = await dispatchRpc(this, m.method as RpcMethod, m.params);
-        this.flushSessionUpdates();
-        this.send({ t: 'rpc.result', id: m.id, ok: true, result });
+        answer = { t: 'rpc.result', id: m.id, ok: true, result: await dispatchRpc(this, m.method as RpcMethod, m.params) };
       } catch (e) {
-        this.flushSessionUpdates();
-        this.send({ t: 'rpc.result', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+        answer = { t: 'rpc.result', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) };
       }
+      try { this.flushSessionUpdates(); } catch { /* the answer below still goes */ }
+      this.send(answer);
     } else if (m.t === 'term.sub') {
       const s = this.sessions.get(m.sessionId);
       if (!s || this.termSubs.has(m.sessionId)) return;

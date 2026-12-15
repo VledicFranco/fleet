@@ -41,3 +41,11 @@ test('task statuses and reasons read in plain words; unknown ones pass through',
   assert.equal(taskReasonText('file missing'), 'file missing');
   assert.equal(taskStatusText('new_state'), 'new_state');
 });
+
+test('a delivered suggestion reads as delivered only when Claude took it', async () => {
+  const { eventText, eventTone } = await import('./events.ts');
+  const ev = (data: Record<string, unknown>) => ({ id: 1, at: '', kind: 'audit.suggestion.delivered', actor: 'system', data }) as unknown as FleetEvent;
+  assert.deepEqual([eventText(ev({ accepted: true, withdrawn: false })), eventTone(ev({ accepted: true, withdrawn: false }))], ['A suggestion reached its session', 'ok']);
+  assert.deepEqual([eventText(ev({ accepted: false, withdrawn: false })), eventTone(ev({ accepted: false, withdrawn: false }))], ['A suggestion was typed, but Claude did not take it', 'warn']);
+  assert.equal(eventText(ev({ accepted: true, withdrawn: true })), 'A suggestion reached its session; its task had ended');
+});

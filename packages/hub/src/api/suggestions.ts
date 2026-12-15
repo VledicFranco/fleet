@@ -30,7 +30,7 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
       const after = unsent ? hub.db.reopenSuggestion(sug.id) : hub.db.resolveSuggestion(sug.id, 'accepted');
       if (after) hub.suggestionChanged(after);
       const kind = !unsent ? 'suggestion.unknown' : after ? 'suggestion.undelivered' : 'suggestion.withdrawn';
-      hub.audit('system', kind, refs(s), { suggestion: sug.id, reason: e instanceof Error ? e.message : String(e) });
+      hub.audit('system', kind, refs(s), { suggestion: sug.id, reason: e instanceof Error ? e.message : String(e), ...(kind === 'suggestion.unknown' ? { withdrawn: after === null } : {}) });
       throw e;
     }
     const done = hub.db.resolveSuggestion(sug.id, 'accepted');

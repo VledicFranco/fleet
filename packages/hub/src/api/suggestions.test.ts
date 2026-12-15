@@ -70,3 +70,19 @@ test('a suggestion its task withdrew while it was on its way stays withdrawn whe
     assert.deepEqual(y.audits.map((a) => [a.action, a.withdrawn ?? null]), [['suggestion.accept', null], ['suggestion.delivered', true]], 'typed though withdrawn: the trail says so');
   } finally { y.done(); }
 });
+
+test('a suggestion typed but not taken by Claude is audited as such; a timeout after its task withdrew it says so', async () => {
+  const no = setup(async () => ({ accepted: false }));
+  try {
+    const s = no.db.addSuggestion('s1', 'x');
+    await no.accept(s.id);
+    assert.deepEqual(no.audits.at(-1), { action: 'suggestion.delivered', suggestion: s.id, accepted: false, withdrawn: false });
+  } finally { no.done(); }
+  let late!: ReturnType<typeof setup>;
+  late = setup(async () => { late.db.withdrawSuggestion(1); throw new HttpError(504, 'node rpc session.submit timed out'); });
+  try {
+    const s = late.db.addSuggestion('s1', 'x');
+    await assert.rejects(async () => late.accept(s.id));
+    assert.deepEqual([late.audits.at(-1)!.action, late.audits.at(-1)!.withdrawn], ['suggestion.unknown', true]);
+  } finally { late.done(); }
+});

@@ -4,8 +4,8 @@ export class HttpError extends Error {
   /**
    * `unsent`: the call never reached a node, or the node answered with an error, as opposed to a timeout or a link lost
    * mid-call, after which the node may have acted. An error answer means "did nothing" only for RPCs written so that
-   * nothing throws after their action: `session.submit` is (managed-session.ts says so); check before relying on it
-   * for another.
+   * nothing throws after their action: `session.submit` is (managed-session.ts says so), and the node's RPC loop
+   * (daemon.ts onHubMessage) never turns a success into an error; check before relying on it for another.
    */
   constructor(readonly status: number, message: string, readonly unsent = false) { super(message); }
 }

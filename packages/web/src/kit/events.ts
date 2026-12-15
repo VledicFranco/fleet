@@ -86,14 +86,19 @@ const EVENT_TEXT: Record<string, string> = {
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
-  'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.delivered': 'ok',
+  'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
 };
 
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
+  if (e.kind === 'audit.suggestion.delivered') {
+    const base = e.data.accepted === false ? 'A suggestion was typed, but Claude did not take it' : 'A suggestion reached its session';
+    return e.data.withdrawn ? `${base}; its task had ended` : base;
+  }
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
+  if (e.kind === 'audit.suggestion.delivered' && (e.data.accepted === false || e.data.withdrawn)) return 'warn';
   return EVENT_TONE[e.kind] ?? 'plain';
 }
 /** The one detail worth showing next to an event, if any. */
