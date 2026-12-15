@@ -1,6 +1,6 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
 // handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
-import type { AccountInfo, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { checkFile } from './check.ts';
@@ -25,8 +25,10 @@ export interface RpcTarget {
  * (hub errors.ts, unsent), so `flush` (session updates, sent before the answer so the hub sees them first) runs either
  * way and can never turn a success into an error; its failure goes to `onFlushError`.
  */
-export async function rpcAnswer(id: number, call: () => Promise<unknown>, flush: () => void, onFlushError: (e: unknown) => void): Promise<{ t: 'rpc.result'; id: number; ok: boolean; result?: unknown; error?: string }> {
-  let answer: { t: 'rpc.result'; id: number; ok: boolean; result?: unknown; error?: string };
+export type RpcAnswer = Extract<NodeToHub, { t: 'rpc.result' }>;
+
+export async function rpcAnswer(id: number, call: () => Promise<unknown>, flush: () => void, onFlushError: (e: unknown) => void): Promise<RpcAnswer> {
+  let answer: RpcAnswer;
   try {
     answer = { t: 'rpc.result', id, ok: true, result: await call() };
   } catch (e) {
@@ -34,6 +36,19 @@ export async function rpcAnswer(id: number, call: () => Promise<unknown>, flush:
   }
   try { flush(); } catch (e) { onFlushError(e); }
   return answer;
+}
+
+/**
+ * Sends every waiting session update now. Each entry leaves the map before its send, so a send that throws strands no
+ * session (one left in the map with a cleared timer would never be scheduled again); those not reached keep their timers.
+ */
+export function flushUpdates(timers: Map<string, NodeJS.Timeout>, info: (id: string) => SessionInfo | undefined, send: (m: NodeToHub) => void): void {
+  for (const [id, t] of [...timers]) {
+    clearTimeout(t);
+    timers.delete(id);
+    const s = info(id);
+    if (s) send({ t: 'session', session: s });
+  }
 }
 
 export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown): Promise<unknown> {
