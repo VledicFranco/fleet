@@ -52,3 +52,11 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
     default: return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
   }
 }
+
+/** The first line of an empty conversation, true to her state: she is not "listening" while held at a screen. */
+export function emptyLead(s: SessionInfo | null): { lead: string; rest: string } {
+  if (s?.state === 'gate') return { lead: 'She is waiting for you.', rest: 'Answer the question above and she is ready for orders.' };
+  if (s?.state === 'limited') return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
+  if (!s || s.state === 'spawning' || s.state === 'exited') return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
+  return { lead: 'She is listening.', rest: 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.' };
+}

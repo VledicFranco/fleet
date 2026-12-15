@@ -8,6 +8,7 @@ import type { LysicaManifest } from '../data/index.ts';
 import { clockTime } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
+import { emptyLead } from './her.ts';
 import { stickerFor } from './mood.ts';
 
 const ACT_GLYPH: Record<ActIcon, string> = { fleet: '☾', spawn: '⚔', order: '➤', wait: '⧗', read: '◉', stop: '■', swap: '⇄', paint: '✎', look: '◎', search: '⌕', tool: '✦' };
@@ -72,6 +73,7 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
     return out;
   }, [items, available]);
   const busy = session?.state === 'busy' || session?.state === 'spawning';
+  const empty = emptyLead(session);
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session?.state]);
 
@@ -80,7 +82,7 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
       {list.length === 0 && pending.length === 0 && (
         <div className="lys-empty">
           <Portrait manifest={manifest} size={64} mood="happy" />
-          <p><b>She is listening.</b> Ask her to start work on any of your computers, check on your agents, paint something, or look something up.</p>
+          <p><b>{empty.lead}</b> {empty.rest}</p>
           <p className="muted small">Try: “Start a worker in my notes repo that summarizes this week's commits”, or hold the moon button and just talk.</p>
         </div>
       )}

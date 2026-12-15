@@ -208,7 +208,8 @@ test('put to sleep by the owner: she is stopped and not started again until woke
   const st = await t.keeper.settle();
   assert.equal(st.state, 'asleep', 'the sleep route answers asleep at once');
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill']);
-  assert.deepEqual(t.audits, ['lysica.retire']);
+  assert.deepEqual(t.audits, ['lysica.rest'], 'a stop for her sleep, not a retirement');
+  assert.deepEqual(JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]'), [], 'she wakes into the same conversation');
   await t.keeper.settle();
   assert.equal(t.calls.length, 1);
   assert.equal(t.keeper.status().state, 'asleep');

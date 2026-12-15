@@ -278,7 +278,9 @@ export class LysicaKeeper {
         if (plan.why === 'duplicate') this.retire(plan.retire.map((s) => s.id));
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
-          hub.audit('system', 'lysica.retire', refs(s), plan.why === 'duplicate' ? { reason: 'another Lysica is running', keep: plan.keep?.id ?? null } : { reason: 'the owner put her to sleep' });
+          // Asleep is a stop, not a retirement: she wakes into the same conversation (lysica.rest), unlike a duplicate.
+          if (plan.why === 'duplicate') hub.audit('system', 'lysica.retire', refs(s), { reason: 'another Lysica is running', keep: plan.keep?.id ?? null });
+          else hub.audit('system', 'lysica.rest', refs(s), { reason: 'the owner put her to sleep' });
         }
         if (plan.why === 'asleep') { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
         return;

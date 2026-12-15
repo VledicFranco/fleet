@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { herSession, herStatus } from './her.ts';
+import { emptyLead, herSession, herStatus } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -140,4 +140,13 @@ test('reduced motion: every moving picture has a still twin; a still one needs n
   assert.equal(stillOf(m, 'stickers/animated/nobody.webp'), undefined); // no twin: the moving one stays
   assert.equal(stillOf(m, 'stickers/hello.webp'), undefined);
   assert.equal(stillOf(null, 'stickers/animated/hello.webp'), undefined);
+});
+
+test('an empty conversation says what she is doing: listening only when she is', () => {
+  const s = (state: SessionInfo['state']) => ({ state } as SessionInfo);
+  assert.equal(emptyLead(s('idle')).lead, 'She is listening.');
+  assert.equal(emptyLead(s('gate')).lead, 'She is waiting for you.');
+  assert.equal(emptyLead(s('limited')).lead, 'Her account is out of usage.');
+  assert.equal(emptyLead(null).lead, 'She is waking.');
+  assert.equal(emptyLead(s('spawning')).lead, 'She is waking.');
 });
