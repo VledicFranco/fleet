@@ -28,6 +28,8 @@ export class Db {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, file TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL, prompt TEXT, parent TEXT, actor TEXT, created_at TEXT NOT NULL);
     `);
+    // A suggestion left `sending` by a hub that stopped mid-delivery may have reached its worker: it counts as accepted.
+    this.db.prepare("UPDATE suggestions SET status = 'accepted', resolved_at = ? WHERE status = 'sending'").run(new Date().toISOString());
     this.tasks = new TaskStore(this.db);
   }
 
@@ -73,20 +75,27 @@ export class Db {
     return r ? { id: Number(r.id), sessionId: String(r.session_id), text: String(r.text), status: r.status as Suggestion['status'], createdAt: String(r.created_at), resolvedAt: (r.resolved_at as string) ?? null } : null;
   }
 
-  /** Settles a pending suggestion; null when it was not pending (someone else settled it first). */
+  /** Settles a pending suggestion (dismissed), or a sending one (accepted, once delivered); null when it was not in that state. */
   resolveSuggestion(id: number, status: 'accepted' | 'dismissed'): Suggestion | null {
-    const r = this.db.prepare("UPDATE suggestions SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'").run(status, new Date().toISOString(), id);
+    const from = status === 'accepted' ? 'sending' : 'pending';
+    const r = this.db.prepare('UPDATE suggestions SET status = ?, resolved_at = ? WHERE id = ? AND status = ?').run(status, new Date().toISOString(), id, from);
     return r.changes ? this.suggestion(id) : null;
   }
 
-  /** Puts an accepted suggestion back to pending (its prompt could not be delivered). */
+  /** The owner accepted a pending suggestion: it is `sending` while its text goes to the worker; null when it was not pending. */
+  claimSuggestion(id: number): Suggestion | null {
+    const r = this.db.prepare("UPDATE suggestions SET status = 'sending' WHERE id = ? AND status = 'pending'").run(id);
+    return r.changes ? this.suggestion(id) : null;
+  }
+
+  /** Puts a sending suggestion back to pending (its text surely did not reach the worker). */
   reopenSuggestion(id: number): Suggestion | null {
-    const r = this.db.prepare("UPDATE suggestions SET status = 'pending', resolved_at = NULL WHERE id = ? AND status = 'accepted'").run(id);
+    const r = this.db.prepare("UPDATE suggestions SET status = 'pending' WHERE id = ? AND status = 'sending'").run(id);
     return r.changes ? this.suggestion(id) : null;
   }
 
   pendingSuggestions(): Suggestion[] {
-    return (this.db.prepare("SELECT id FROM suggestions WHERE status = 'pending' ORDER BY id").all() as Row[]).map((r) => this.suggestion(Number(r.id))!);
+    return (this.db.prepare("SELECT id FROM suggestions WHERE status IN ('pending', 'sending') ORDER BY id").all() as Row[]).map((r) => this.suggestion(Number(r.id))!);
   }
 
   setting(key: string): string | null {

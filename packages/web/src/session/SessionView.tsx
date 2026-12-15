@@ -74,7 +74,7 @@ export function SessionView({ id }: { id: string }) {
       {suggestions.length > 0 && (
         <div className="card suggestions">
           <h3><Icon name="bot" /> Lysica suggests</h3>
-          {suggestions.map((x) => <SuggestionRow key={x.id} id={x.id} text={x.text} />)}
+          {suggestions.map((x) => <SuggestionRow key={x.id} id={x.id} text={x.text} sending={x.status === 'sending'} />)}
         </div>
       )}
 
@@ -202,18 +202,21 @@ function PermissionPanel({ s }: { s: SessionInfo }) {
   );
 }
 
-function SuggestionRow({ id, text }: { id: number; text: string }) {
+function SuggestionRow({ id, text, sending }: { id: number; text: string; sending: boolean }) {
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const act = async (what: 'accept' | 'dismiss') => {
     setError(null);
-    try { await post(`/api/suggestions/${id}/${what}`); } catch (e) { setError(errorText(e)); }
+    setBusy(true);
+    try { await post(`/api/suggestions/${id}/${what}`); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
+  const off = busy || sending;
   return (
     <div className="suggestion" data-testid="suggestion">
       <pre>{text}</pre>
       <div className="row gap">
-        <button className="btn btn-primary btn-small" onClick={() => void act('accept')} data-testid="suggestion-accept"><Icon name="send" size={13} /> Send it</button>
-        <button className="btn btn-small" onClick={() => void act('dismiss')} data-testid="suggestion-dismiss">Dismiss</button>
+        <button className="btn btn-primary btn-small" disabled={off} onClick={() => void act('accept')} data-testid="suggestion-accept"><Icon name="send" size={13} /> {sending ? 'Sending…' : 'Send it'}</button>
+        <button className="btn btn-small" disabled={off} onClick={() => void act('dismiss')} data-testid="suggestion-dismiss">Dismiss</button>
       </div>
       {error && <div className="error">{error}</div>}
     </div>

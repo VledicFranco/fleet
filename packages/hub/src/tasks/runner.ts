@@ -236,7 +236,9 @@ export class TaskRunner {
   /** A session stopped (Claude Code's Stop hook): if it holds a working task, its claim is checked now. */
   private async stopped(sessionId: string): Promise<void> {
     const t = this.store.bySession(sessionId);
-    if (t?.status === 'working') await this.verify(t);
+    if (t?.status !== 'working') return;
+    if (t.suggestionId !== null && !this.retryPending(t) && this.retryDecided(t)) return; // the owner dismissed its retry
+    await this.verify(this.store.get(t.id) ?? t);
   }
 
   /**
@@ -311,7 +313,7 @@ export class TaskRunner {
     this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
-      this.dropSuggestion(t); // never two: an older one the owner settled is gone, a pending one cannot be here (verify)
+      this.dropSuggestion(t); // never two pending: verify never sends back while one waits; this guards any other path
       const sug = this.hub.db.addSuggestion(s.id, prompt);
       this.hub.suggestionChanged(sug);
       this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
@@ -323,7 +325,8 @@ export class TaskRunner {
 
   /** Whether the task's retry still waits with the owner as a pending suggestion. */
   private retryPending(t: TaskInfo): boolean {
-    return t.suggestionId !== null && this.hub.db.suggestion(t.suggestionId)?.status === 'pending';
+    const status = t.suggestionId === null ? null : this.hub.db.suggestion(t.suggestionId)?.status;
+    return status === 'pending' || status === 'sending'; // sending: the owner accepted it and it is on its way
   }
 
   /**

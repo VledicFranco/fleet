@@ -74,7 +74,7 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 POST   /api/login {password}            -> {ok:true} + cookie       (401 on wrong password)
 POST   /api/logout                      -> {ok:true}
 GET    /api/me                          -> {actor}                  (401 if not logged in)
-GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending)}
+GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?}
@@ -99,8 +99,8 @@ POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth sta
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
 DELETE /api/accounts/:id                (human only) -> {ok:true}
 GET    /api/suggestions                 -> {suggestions}
-POST   /api/suggestions/:id/accept      (human only) -> {ok:true}  (sends the text as a prompt)
-POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}
+POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; a submit the node refused or never got puts it back to `pending`, one that may have arrived (timeout, link lost) counts as accepted and is audited `accepted: "unknown"`; a hub restart settles a `sending` one as accepted; 404 unless pending)
+POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported}
 POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
@@ -271,9 +271,9 @@ in `store/tasks.ts` (the hub's SQLite file).
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
   typing makes it wait). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
   check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
-  suggestion (`suggestionId`), that re-check only reads the file (a pass solves the task; a failure spends nothing and
-  adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends
-  the task `retry_dismissed`. A task that ends or loses its worker dismisses its pending suggestion. A verifying task
+  suggestion (`suggestionId`, pending or sending), any check, after a re-check or a stop, only reads the file (a pass
+  solves the task; a failure spends nothing and adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends
+  the task `retry_dismissed` (seen on the next tick or stop, whichever comes first). A task that ends or loses its worker dismisses its pending suggestion. A verifying task
   whose worker is gone lapses instead of being re-checked. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
   offers Confirm and Reject). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never

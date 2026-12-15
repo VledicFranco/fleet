@@ -123,7 +123,8 @@ export const Suggestion = z.object({
   id: z.number(),
   sessionId: z.string(),
   text: z.string(),
-  status: z.enum(['pending', 'accepted', 'dismissed']),
+  /** `sending`: the owner accepted it and its text is on the way to the worker. */
+  status: z.enum(['pending', 'sending', 'accepted', 'dismissed']),
   createdAt: z.string(),
   resolvedAt: z.string().nullable().optional(),
 });

@@ -138,7 +138,7 @@ class WsManager {
           accounts: msg.accounts,
           sessions: msg.sessions,
           events: msg.events.slice(-MAX_EVENTS),
-          suggestions: msg.suggestions.filter((x) => x.status === 'pending'),
+          suggestions: msg.suggestions.filter((x) => x.status === 'pending' || x.status === 'sending'),
           connected: true,
           loaded: true,
         });
@@ -166,7 +166,8 @@ class WsManager {
       }
       case 'suggestion': {
         const rest = s.suggestions.filter((x) => x.id !== msg.suggestion.id);
-        this.patch({ suggestions: msg.suggestion.status === 'pending' ? [...rest, msg.suggestion] : rest });
+        const open = msg.suggestion.status === 'pending' || msg.suggestion.status === 'sending';
+        this.patch({ suggestions: open ? [...rest, msg.suggestion] : rest });
         break;
       }
       case 'term.snapshot':

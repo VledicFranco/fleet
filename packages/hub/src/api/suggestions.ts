@@ -11,20 +11,26 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     const sug = hub.db.suggestion(Number(c.params[0]));
     if (!sug || sug.status !== 'pending') throw new HttpError(404, 'no pending suggestion');
     const s = mustSession(hub, sug.sessionId);
-    // Claimed before the node is asked: a suggestion settled meanwhile (a task that ended dismisses its own) is never
-    // revived by a slow submit; one whose submit fails goes back to pending.
-    const claimed = hub.db.resolveSuggestion(sug.id, 'accepted');
+    // Claimed as `sending` before the node is asked, so no one settles it twice and a task waiting on it still counts it
+    // as pending. If the text surely did not arrive (the node refused, or was offline before anything was sent) it goes
+    // back to pending; if it may have arrived (a timeout, a link lost mid-call) it counts as accepted, so a second
+    // click cannot type it twice, and the audit says the outcome is unknown.
+    const claimed = hub.db.claimSuggestion(sug.id);
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
+    hub.suggestionChanged(claimed);
     hub.markHuman(s.id);
     let r: { accepted: boolean };
     try {
       r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: sug.text });
     } catch (e) {
-      const back = hub.db.reopenSuggestion(sug.id);
-      if (back) hub.suggestionChanged(back);
+      const notSent = e instanceof HttpError && (e.status < 500 || /is offline$/.test(e.message));
+      const after = notSent ? hub.db.reopenSuggestion(sug.id) : hub.db.resolveSuggestion(sug.id, 'accepted');
+      if (after) hub.suggestionChanged(after);
+      if (!notSent) hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000), accepted: 'unknown' });
       throw e;
     }
-    hub.suggestionChanged(claimed);
+    const done = hub.db.resolveSuggestion(sug.id, 'accepted');
+    if (done) hub.suggestionChanged(done);
     hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000), accepted: r.accepted });
     return { ok: true, accepted: r.accepted };
   }, true);

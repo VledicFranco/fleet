@@ -29,7 +29,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       setting: () => null,
       addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
       suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
-      resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id); if (x) x.status = status; return x ?? null; },
+      resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
     },
     suggestionChanged: () => {},
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }]]),
@@ -327,4 +327,19 @@ test('a second stop while a retry waits with the owner adds no suggestion and no
   assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts], [1, 2]);
   w.runner.cancel(t.id);
   assert.deepEqual(w.suggestions.map((x) => x.status), ['dismissed']);
+});
+
+test('a retry being delivered still counts as waiting; a stop right after the owner dismissed it ends the task', async () => {
+  const w = world({ check: () => missing });
+  const t = (await w.runner.create({ ...brief, maxAttempts: 5 }, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  await w.stop('w1');
+  w.suggestions[0].status = 'sending'; // the owner clicked Send it; the node is typing it
+  for (let i = 0; i < 3; i++) { w.advance(5_000); await w.runner.tick(); }
+  assert.equal(w.store.get(t.id)!.suggestionId, 1, 'still tracked while it is on its way');
+  w.suggestions[0].status = 'pending'; // the submit failed: back with the owner
+  w.suggestions[0].status = 'dismissed';
+  await w.stop('w1'); // before any tick
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason, w.suggestions.length], ['residual', 'retry_dismissed', 1]);
 });

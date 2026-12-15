@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Actor, SessionInfo, Suggestion } from '@fleet/protocol';
+import type { Hub } from '../fleet/index.ts';
+import { HttpError } from '../errors.ts';
+import { Db } from '../store/index.ts';
+import { apiRouter } from './server.ts';
+import type { Ctx } from './router.ts';
+
+function setup(submit: () => Promise<{ accepted: boolean }>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-sugr-'));
+  const db = new Db(dir);
+  const seen: string[] = [];
+  const audits: Array<Record<string, unknown>> = [];
+  const hub = {
+    db, cfg: { supervisorGate: 'shadow' },
+    sessions: new Map([['s1', { id: 's1', nodeId: 'n1', role: 'worker', grant: 'observe', state: 'idle' } as SessionInfo]]),
+    markHuman: () => {}, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
+    audit: (_a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ action, ...data }); },
+    rpc: async () => { seen.push(`rpc while ${db.suggestion(1)!.status}`); return submit(); },
+  } as unknown as Hub;
+  const r = apiRouter(hub);
+  const accept = (id: number) => r.match('POST', `/api/suggestions/${id}/accept`)!.route.h({ actor: 'human', params: [String(id)], body: {}, url: new URL('http://x/'), res: { on() {} } } as unknown as Ctx);
+  return { db, seen, audits, accept, done: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('accepting: sending while the node types it, accepted after; a refused submit goes back to pending, a timeout counts as accepted and is audited unknown; a double click is refused', async () => {
+  const ok = setup(async () => ({ accepted: true }));
+  try {
+    const s = ok.db.addSuggestion('s1', 'run the tests');
+    await ok.accept(s.id);
+    assert.deepEqual(ok.seen, ['sending', 'rpc while sending', 'accepted']);
+    await assert.rejects(async () => ok.accept(s.id), (e: { status?: number }) => e.status === 404);
+  } finally { ok.done(); }
+  const refused = setup(async () => { throw new HttpError(404, 'no session s1'); });
+  try {
+    const s = refused.db.addSuggestion('s1', 'x');
+    await assert.rejects(async () => refused.accept(s.id), (e: { status?: number }) => e.status === 404);
+    assert.equal(refused.db.suggestion(s.id)!.status, 'pending', 'surely not typed: the owner can try again');
+  } finally { refused.done(); }
+  const slow = setup(async () => { throw new HttpError(504, 'node rpc session.submit timed out'); });
+  try {
+    const s = slow.db.addSuggestion('s1', 'x');
+    await assert.rejects(async () => slow.accept(s.id), (e: { status?: number }) => e.status === 504);
+    assert.equal(slow.db.suggestion(s.id)!.status, 'accepted', 'may have been typed: never typed twice');
+    assert.deepEqual(slow.audits.map((a) => [a.action, a.accepted]), [['suggestion.accept', 'unknown']]);
+  } finally { slow.done(); }
+});
