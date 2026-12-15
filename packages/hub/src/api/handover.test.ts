@@ -38,7 +38,7 @@ async function world(shared?: string, release: string | null = null) {
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`) and remembers the calls.
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
-  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; close(): void };
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; forget(): void; close(): void };
   const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
@@ -52,7 +52,8 @@ async function world(shared?: string, release: string | null = null) {
       if (m.t === 'welcome') {
         const inventory = () => {
           ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
-          resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })), close: () => ws.close() });
+          resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })),
+            forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })), close: () => ws.close() });
         };
         if (o.inventoryDelayMs) setTimeout(inventory, o.inventoryDelayMs); else inventory();
       } else if (m.t === 'rpc') {
@@ -359,6 +360,9 @@ test('a hub stopping ends its long polls at once (timedOut), and a wait asked wh
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
 });
 
+/** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
+const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
+
 test('a standby ends the waits already open; a wait asked on standby waits as usual, until the stop', async () => {
   const w = await world();
   try {
@@ -367,14 +371,14 @@ test('a standby ends the waits already open; a wait asked on standby waits as us
     const open = w.hub.waitSession('s1', idle, 60_000);
     await sleep(50);
     w.hub.standby();
-    assert.equal(await open, false, 'ended by the standby: the caller asks the new hub');
-    assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000), true, 'a condition that holds is answered on standby too');
+    assert.equal(await soon(open), false, 'ended by the standby: the caller asks the new hub');
+    assert.equal(await soon(w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000)), true, 'a condition that holds is answered on standby too');
     let settled: boolean | null = null;
     const onStandby = w.hub.waitSession('s1', idle, 60_000).then((v) => { settled = v; return v; });
     await sleep(100);
     assert.equal(settled, null, 'asked on standby, it waits: a rollback may make this hub the active one again');
     w.hub.closeAll();
-    assert.equal(await onStandby, false, 'the stop ends it');
+    assert.equal(await soon(onStandby), false, 'the stop ends it');
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
 });
 
@@ -385,14 +389,45 @@ test('a caller that hangs up ends its wait, whether before it is asked or while 
     const idle = (s: SessionInfo) => s.state === 'idle';
     const gone = new AbortController();
     gone.abort();
-    assert.equal(await w.hub.waitSession('s1', idle, 60_000, gone.signal), false, 'already gone');
+    assert.equal(await soon(w.hub.waitSession('s1', idle, 60_000, gone.signal)), false, 'already gone');
     const leaving = new AbortController();
-    const t0 = Date.now();
     const waiting = w.hub.waitSession('s1', idle, 60_000, leaving.signal);
     await sleep(50);
     leaving.abort();
-    assert.equal(await waiting, false);
-    assert.ok(Date.now() - t0 < 1000, 'at once, not at its timeout');
+    assert.equal(await soon(waiting), false, 'at once, not at its timeout');
+    assert.equal(w.hub.bus.listenerCount('session:s1'), 0, 'nothing left listening');
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
+});
+
+test('a caller hanging up on POST /api/sessions/:id/wait ends the wait on the hub', async () => {
+  const w = await world();
+  try {
+    await w.node('busy');
+    const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
+    const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
+    const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    const caller = new AbortController();
+    const asked = fetch(`http://${base}/api/sessions/s-n1/wait`, { method: 'POST', signal: caller.signal, headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ until: 'idle', timeoutMs: 60_000 }) }).catch(() => 'hung up');
+    for (let i = 0; i < 40 && w.hub.bus.listenerCount('session:s-n1') === 0; i++) await sleep(25);
+    assert.equal(w.hub.bus.listenerCount('session:s-n1'), 1, 'the wait is open');
+    caller.abort();
+    assert.equal(await asked, 'hung up');
+    for (let i = 0; i < 40 && w.hub.bus.listenerCount('session:s-n1') > 0; i++) await sleep(25);
+    assert.equal(w.hub.bus.listenerCount('session:s-n1'), 0, 'not held for its 10 minutes');
+  } finally { await w.done(); }
+});
+
+test('a session its node no longer lists ends the waits on it at once', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy');
+    for (let i = 0; i < 40 && !w.hub.sessions.has('s-n1'); i++) await sleep(25);
+    const waiting = w.hub.waitSession('s-n1', (s) => s.state === 'idle', 60_000);
+    await sleep(50);
+    n1.forget();
+    assert.equal(await soon(waiting), false, 'removed: answered at once, not at the timeout');
+    assert.equal(w.hub.sessions.has('s-n1'), false);
+  } finally { await w.done(); }
 });
 
