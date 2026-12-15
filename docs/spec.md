@@ -98,7 +98,7 @@ POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
-POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up, and with timedOut, `session` as it was when the wait began, when the hub stops or hands over to a new release or the session is removed, its node no longer listing it)
+POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up, and with timedOut when the hub stops or hands over to a new release, or when the session is removed, its node no longer listing it; `session` is the session as it is then, or, once removed, as it was when the wait began)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo

@@ -354,7 +354,7 @@ test('a hub stopping ends its long polls at once (timedOut), and a wait asked wh
     w.hub.closeAll();
     assert.equal(await soon(waiting), false, 'answered timedOut at once, so the caller asks again (the next hub)');
     assert.equal(await soon(w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000), 100), false, 'asked while it stops: at once');
-    assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000), true, 'a condition that holds already is answered as it is');
+    assert.equal(await soon(w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000), 100), true, 'a condition that holds already is answered as it is');
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
 });
 
@@ -425,8 +425,42 @@ test('a session its node no longer lists ends the waits on it at once', async ()
     await sleep(50);
     assert.equal(w.hub.bus.listenerCount('session:s-n1'), 1, 'the wait is open');
     n1.forget();
-    assert.equal(await soon(waiting), false, 'removed: answered at once, not at the timeout');
+    assert.equal(await soon(waiting, 5000), false, 'removed: answered at once (the inventory crosses a socket), not at the timeout');
     assert.equal(w.hub.sessions.has('s-n1'), false);
   } finally { await w.done(); }
+});
+
+/** The owner's cookie for `w`'s hub, and its address. */
+async function owner(w: Awaited<ReturnType<typeof world>>): Promise<{ base: string; cookie: string }> {
+  const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
+  const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
+  const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+  return { base, cookie: (login.headers.get('set-cookie') ?? '').split(';')[0] };
+}
+
+test('what POST /wait answers when it ends early: the session as it is now on a standby or a stop, as it was when it began if removed', async () => {
+  for (const end of ['standby', 'stop', 'removed'] as const) {
+    const w = await world();
+    try {
+      const n1 = await w.node('busy');
+      const { base, cookie } = await owner(w);
+      for (let i = 0; i < 40 && !w.hub.sessions.has('s-n1'); i++) await sleep(25);
+      assert.ok(w.hub.sessions.has('s-n1'), 'the node listed its session');
+      const asked = fetch(`http://${base}/api/sessions/s-n1/wait`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ until: 'exited', timeoutMs: 60_000 }) })
+        .then(async (r) => (await r.json()) as { timedOut: boolean; session?: SessionInfo });
+      for (let i = 0; i < 40 && w.hub.bus.listenerCount('session:s-n1') === 0; i++) await sleep(25);
+      assert.equal(w.hub.bus.listenerCount('session:s-n1'), 1, `${end}: the wait is open`);
+      n1.session('idle'); // a change that does not end the wait
+      for (let i = 0; i < 40 && w.hub.sessions.get('s-n1')?.state !== 'idle'; i++) await sleep(25);
+      if (end === 'standby') w.hub.standby();
+      else if (end === 'stop') w.hub.closeAll();
+      else n1.forget();
+      const got = await soon(asked, 5000);
+      assert.notEqual(got, 'still waiting', `${end}: answered at once`);
+      const r = got as { timedOut: boolean; session?: SessionInfo };
+      assert.equal(r.timedOut, true, end);
+      assert.equal(r.session?.state, end === 'removed' ? 'busy' : 'idle', `${end}: the session ${end === 'removed' ? 'as it was when the wait began' : 'as it is now'}`);
+    } finally { await w.done(); }
+  }
 });
 
