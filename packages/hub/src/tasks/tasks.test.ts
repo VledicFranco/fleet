@@ -29,6 +29,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       setting: () => null,
       addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
       suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
+      withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
       resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
     },
     suggestionChanged: () => {},
@@ -338,7 +339,9 @@ test('a retry being delivered still counts as waiting; a stop right after the ow
   w.suggestions[0].status = 'sending'; // the owner clicked Send it; the node is typing it
   for (let i = 0; i < 3; i++) { w.advance(5_000); await w.runner.tick(); }
   assert.equal(w.store.get(t.id)!.suggestionId, 1, 'still tracked while it is on its way');
-  w.suggestions[0].status = 'pending'; // the submit failed: back with the owner
+  w.suggestions[0].status = 'pending'; // the submit was refused: back with the owner
+  w.advance(5_000); await w.runner.tick();
+  assert.equal(w.store.get(t.id)!.suggestionId, 1, 'back with the owner, still tracked');
   w.suggestions[0].status = 'dismissed';
   await w.stop('w1'); // before any tick
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason, w.suggestions.length], ['residual', 'retry_dismissed', 1]);

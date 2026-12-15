@@ -345,7 +345,7 @@ export class TaskRunner {
   /** A task leaving its worker takes its pending retry suggestion with it: accepting it later would prompt a dead session. */
   private dropSuggestion(t: TaskInfo): void {
     if (!this.retryPending(t)) return;
-    const s = this.hub.db.resolveSuggestion(t.suggestionId!, 'dismissed');
+    const s = this.hub.db.withdrawSuggestion(t.suggestionId!);
     if (s) this.hub.suggestionChanged(s);
   }
 

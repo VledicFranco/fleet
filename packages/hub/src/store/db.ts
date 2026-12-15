@@ -88,6 +88,12 @@ export class Db {
     return r.changes ? this.suggestion(id) : null;
   }
 
+  /** Withdraws a suggestion that is pending or on its way (its task ended): a late refusal cannot reopen it. */
+  withdrawSuggestion(id: number): Suggestion | null {
+    const r = this.db.prepare("UPDATE suggestions SET status = 'dismissed', resolved_at = ? WHERE id = ? AND status IN ('pending', 'sending')").run(new Date().toISOString(), id);
+    return r.changes ? this.suggestion(id) : null;
+  }
+
   /** Puts a sending suggestion back to pending (its text surely did not reach the worker). */
   reopenSuggestion(id: number): Suggestion | null {
     const r = this.db.prepare("UPDATE suggestions SET status = 'pending' WHERE id = ? AND status = 'sending'").run(id);

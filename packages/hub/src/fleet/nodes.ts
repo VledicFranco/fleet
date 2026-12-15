@@ -97,7 +97,7 @@ export class NodeLinks {
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
     const conn = this.conns.get(nodeId);
-    if (!conn || conn.ws.readyState !== 1) return Promise.reject(new HttpError(503, `node ${this.nameOf(nodeId)} is offline`));
+    if (!conn || conn.ws.readyState !== 1) return Promise.reject(new HttpError(503, `node ${this.nameOf(nodeId)} is offline`, true));
     const id = this.nextId++;
     let waiting = this.pending.get(nodeId);
     if (!waiting) { waiting = new Map(); this.pending.set(nodeId, waiting); }

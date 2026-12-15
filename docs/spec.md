@@ -99,7 +99,7 @@ POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth sta
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
 DELETE /api/accounts/:id                (human only) -> {ok:true}
 GET    /api/suggestions                 -> {suggestions}
-POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; a submit the node refused or never got puts it back to `pending`, one that may have arrived (timeout, link lost) counts as accepted and is audited `accepted: "unknown"`; a hub restart settles a `sending` one as accepted; 404 unless pending)
+POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim; a submit the node refused or never got puts it back to `pending` (audited `suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (audited `suggestion.unknown`); a task that ends meanwhile withdraws it for good; a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported}

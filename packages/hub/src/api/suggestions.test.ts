@@ -35,17 +35,28 @@ test('accepting: sending while the node types it, accepted after; a refused subm
     assert.deepEqual(ok.seen, ['sending', 'rpc while sending', 'accepted']);
     await assert.rejects(async () => ok.accept(s.id), (e: { status?: number }) => e.status === 404);
   } finally { ok.done(); }
-  const refused = setup(async () => { throw new HttpError(404, 'no session s1'); });
+  const refused = setup(async () => { throw new HttpError(404, 'no session s1', true); });
   try {
     const s = refused.db.addSuggestion('s1', 'x');
     await assert.rejects(async () => refused.accept(s.id), (e: { status?: number }) => e.status === 404);
     assert.equal(refused.db.suggestion(s.id)!.status, 'pending', 'surely not typed: the owner can try again');
+    assert.deepEqual(refused.audits.map((a) => a.action), ['suggestion.accept', 'suggestion.undelivered']);
   } finally { refused.done(); }
   const slow = setup(async () => { throw new HttpError(504, 'node rpc session.submit timed out'); });
   try {
     const s = slow.db.addSuggestion('s1', 'x');
     await assert.rejects(async () => slow.accept(s.id), (e: { status?: number }) => e.status === 504);
     assert.equal(slow.db.suggestion(s.id)!.status, 'accepted', 'may have been typed: never typed twice');
-    assert.deepEqual(slow.audits.map((a) => [a.action, a.accepted]), [['suggestion.accept', 'unknown']]);
+    assert.deepEqual(slow.audits.map((a) => a.action), ['suggestion.accept', 'suggestion.unknown'], 'audited at the claim, then the unknown outcome');
   } finally { slow.done(); }
+});
+
+test('a suggestion its task withdrew while it was on its way stays withdrawn when the node then refuses it', async () => {
+  let x!: ReturnType<typeof setup>;
+  x = setup(async () => { x.db.withdrawSuggestion(1); throw new HttpError(404, 'no session s1', true); });
+  try {
+    const s = x.db.addSuggestion('s1', 'retry: the check failed');
+    await assert.rejects(async () => x.accept(s.id));
+    assert.equal(x.db.suggestion(s.id)!.status, 'dismissed');
+  } finally { x.done(); }
 });

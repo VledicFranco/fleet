@@ -18,20 +18,22 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     const claimed = hub.db.claimSuggestion(sug.id);
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(claimed);
+    // Audited at the claim, so even a hub that stops mid-delivery leaves the owner's acceptance in the trail.
+    hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000) });
     hub.markHuman(s.id);
     let r: { accepted: boolean };
     try {
       r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: sug.text });
     } catch (e) {
-      const notSent = e instanceof HttpError && (e.status < 500 || /is offline$/.test(e.message));
-      const after = notSent ? hub.db.reopenSuggestion(sug.id) : hub.db.resolveSuggestion(sug.id, 'accepted');
+      const unsent = e instanceof HttpError && e.unsent;
+      // A task that ended meanwhile withdrew it (dismissed): reopening finds nothing to reopen, and it stays withdrawn.
+      const after = unsent ? hub.db.reopenSuggestion(sug.id) : hub.db.resolveSuggestion(sug.id, 'accepted');
       if (after) hub.suggestionChanged(after);
-      if (!notSent) hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000), accepted: 'unknown' });
+      hub.audit('system', unsent ? 'suggestion.undelivered' : 'suggestion.unknown', refs(s), { suggestion: sug.id, reason: e instanceof Error ? e.message : String(e) });
       throw e;
     }
     const done = hub.db.resolveSuggestion(sug.id, 'accepted');
     if (done) hub.suggestionChanged(done);
-    hub.audit(c.actor, 'suggestion.accept', refs(s), { text: sug.text.slice(0, 2000), accepted: r.accepted });
     return { ok: true, accepted: r.accepted };
   }, true);
   r.route('POST', '/api/suggestions/:id/dismiss', async (c) => {
