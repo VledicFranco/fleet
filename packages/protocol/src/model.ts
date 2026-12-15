@@ -129,6 +129,51 @@ export const Suggestion = z.object({
 });
 export type Suggestion = z.infer<typeof Suggestion>;
 
+/**
+ * How a task proves it is done (RFC 002 §4, A-4): a worker's «done» is a claim; the hub decides. `file`: a file exists
+ * under the session's folder (and holds `contains`, when given), checked by the node. `owner`: the owner confirms.
+ */
+export const DoneCheck = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('file'), path: z.string().min(1).max(500), contains: z.string().min(1).max(200).optional() }),
+  z.object({ kind: z.literal('owner') }),
+]);
+export type DoneCheck = z.infer<typeof DoneCheck>;
+
+export const TASK_STATUSES = ['queued', 'working', 'verifying', 'suspended', 'solved', 'residual', 'canceled'] as const;
+export const TaskStatus = z.enum(TASK_STATUSES);
+export type TaskStatus = z.infer<typeof TaskStatus>;
+/** Why a task ended without being solved: a closed list (the harness's residual reasons, in Fleet's words). */
+export const TASK_RESIDUALS = ['check_failed', 'check_unavailable', 'worker_exited', 'spawn_failed', 'deadline', 'owner_rejected', 'no_account'] as const;
+export type TaskResidual = (typeof TASK_RESIDUALS)[number];
+
+/** A task: a brief the hub hands a worker, with a lease while it works and an outcome only a check can make solved. */
+export const TaskInfo = z.object({
+  id: z.number(),
+  /** The caller's key: the same key twice is the same task. */
+  key: z.string(),
+  objective: z.string(),
+  output: z.string(),
+  done: DoneCheck,
+  nodeId: z.string(),
+  cwd: z.string(),
+  accountId: z.string().nullable(),
+  model: z.string().nullable(),
+  sessionId: z.string().nullable(),
+  status: TaskStatus,
+  attempts: z.number(),
+  maxAttempts: z.number(),
+  leaseUntil: z.string().nullable(),
+  deadlineAt: z.string(),
+  /** The last check's word, or the residual reason. */
+  reason: z.string().nullable(),
+  verified: z.boolean(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type TaskInfo = z.infer<typeof TaskInfo>;
+
 export const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'] as const;
 
 /** One entry of the workdir picker (a directory under a node's roots). */

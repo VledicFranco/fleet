@@ -1,8 +1,9 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
-// handed to the part of the daemon that does it. An unknown method, or a refusal, comes back to the hub as an error.
+// handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
 import type { AccountInfo, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
+import { checkFile } from './check.ts';
 
 export interface RpcTarget {
   session(id: string): ManagedSession;
@@ -50,6 +51,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.probe': return d.probeAccount(p.accountId);
     case 'account.remove': return d.removeAccount(p.accountId);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
+    case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined);
   }
   throw new Error(`unhandled ${method}`);
 }

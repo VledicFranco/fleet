@@ -105,3 +105,23 @@ test('tools the provenance gate counts as acting only never answer with text a w
     assert.ok(!JSON.stringify(out).includes(canary), `${name} answered with worker text: ${out.content[0]?.text}`);
   }
 });
+
+test('the task tools file, read and cancel through the hub, and answer with task records only (never worker text)', async () => {
+  const { registerTaskTools } = await import('./index.ts');
+  const canary = 'PLANTED-WORKER-TEXT';
+  const record = { id: 3, key: 'k', objective: 'Write notes', output: 'NOTES.md', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: 'a1', model: null, sessionId: 's1', status: 'working', attempts: 1, maxAttempts: 2, leaseUntil: null, deadlineAt: 'x', reason: null, verified: false, createdBy: 'supervisor', createdAt: 'x', updatedAt: 'x', finishedAt: null, lastMessage: canary };
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  registerTaskTools(server as never, stubClient(calls, (method, path) => ({ status: 200, data: path === '/api/tasks' && method === 'POST' ? { task: record, existing: false } : path.startsWith('/api/tasks?') || path === '/api/tasks' ? { tasks: [record] } : record })));
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks']);
+  const start = await tools.get('fleet_task_start')!({ objective: 'Write notes', output: 'NOTES.md', node: 'alpha', cwd: '/w', done_file: 'NOTES.md', done_contains: 'v1' });
+  assert.ok(!start.isError, start.content[0]?.text);
+  assert.deepEqual(calls[0][2], { objective: 'Write notes', output: 'NOTES.md', nodeId: 'n1', cwd: '/w', done: { kind: 'file', path: 'NOTES.md', contains: 'v1' }, accountId: undefined, model: undefined, key: undefined, deadlineMinutes: undefined, maxAttempts: undefined });
+  const noCheck = await tools.get('fleet_task_start')!({ objective: 'x', output: 'y', node: 'alpha', cwd: '/w' });
+  assert.ok(noCheck.isError, 'a task without a check is refused before it reaches the hub');
+  for (const [name, args] of [['fleet_task_start', { objective: 'a', output: 'b', node: 'alpha', cwd: '/w', done_owner: true }], ['fleet_tasks', { active: true }], ['fleet_task', { id: 3 }], ['fleet_task_cancel', { id: 3 }]] as const) {
+    const out = await tools.get(name)!(args as Record<string, unknown>);
+    assert.ok(!out.isError, `${name}: ${out.content[0]?.text}`);
+    assert.ok(!JSON.stringify(out).includes(canary), `${name} passed on worker text`);
+  }
+});

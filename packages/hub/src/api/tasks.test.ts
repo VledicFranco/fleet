@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import type { Actor, FleetEvent } from '@fleet/protocol';
+import type { Hub } from '../fleet/index.ts';
+import { TaskStore } from '../store/index.ts';
+import { TaskRunner } from '../tasks/index.ts';
+import { apiRouter } from './server.ts';
+import type { Ctx } from './router.ts';
+
+function setup(withTasks = true) {
+  const audits: Array<{ actor: Actor; action: string; data: Record<string, unknown> }> = [];
+  const hub = {
+    cfg: { supervisorGate: 'shadow' }, bus: new EventEmitter(),
+    sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']),
+    accounts: new Map(), pickAccount: () => null,
+    db: { setting: () => null, sessionEvents: () => [] },
+    event: (e: FleetEvent) => e,
+    audit: (actor: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ actor, action, data }); },
+  } as unknown as Hub;
+  const runner = withTasks ? new TaskRunner(hub, new TaskStore(new DatabaseSync(':memory:')), { log: () => {} }) : null;
+  return { r: apiRouter(hub, undefined, undefined, runner), audits };
+}
+const ctx = (actor: Actor, path: string, params: string[] = [], body: Record<string, unknown> = {}) =>
+  ({ actor, params, body, url: new URL(`http://x${path}`), res: { on() {} } }) as unknown as Ctx;
+
+test('task routes: Lysica files a task (audited, gated), anyone reads it, only the owner confirms, and no runner means 503', async () => {
+  const { r, audits } = setup();
+  const body = { objective: 'Write notes', output: 'NOTES.md', nodeId: 'n1', cwd: '/w', done: { kind: 'owner' }, key: 'k1' };
+  const out = await r.match('POST', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks', [], body)) as { task: { id: number; status: string }; existing: boolean };
+  assert.deepEqual([out.task.status, out.existing], ['queued', false]);
+  assert.deepEqual(audits.filter((a) => a.action === 'task').map((a) => [a.actor, a.data.task, a.data.done]), [['supervisor', out.task.id, 'owner']]);
+  assert.ok(audits.some((a) => a.action === 'gate.shadow' && a.data.action === 'task'), 'no supervisor session is running: the gate counts it untrusted');
+  const again = await r.match('POST', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks', [], body)) as { existing: boolean };
+  assert.equal(again.existing, true);
+  assert.equal(audits.filter((a) => a.action === 'task').length, 1, 'the same key twice is filed and audited once');
+  const list = await r.match('GET', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks?active=1')) as { tasks: unknown[] };
+  assert.equal(list.tasks.length, 1);
+  assert.equal(r.match('POST', `/api/tasks/${out.task.id}/confirm`)!.route.humanOnly, true);
+  assert.equal(r.match('POST', `/api/tasks/${out.task.id}/cancel`)!.route.humanOnly, false);
+  await assert.rejects(async () => r.match('GET', '/api/tasks/x')!.route.h(ctx('human', '/api/tasks/x', ['x'])), (e: { status?: number }) => e.status === 400);
+  const off = setup(false);
+  await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
+});

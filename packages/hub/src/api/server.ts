@@ -11,6 +11,8 @@ import { fleetRoutes } from './fleet.ts';
 import { MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
 import { memoryRoutes } from './memory.ts';
+import { taskRoutes } from './tasks.ts';
+import type { TaskRunner } from '../tasks/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import { Router, type Ctx } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
@@ -23,7 +25,7 @@ export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
 const NO_MEMORY: MemoryDeps = { feed: null };
 
 /** The API's whole route table, every area registered on one router. */
-export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY): Router {
+export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null): Router {
   const router = new Router();
   fleetRoutes(router, hub);
   sessionRoutes(router, hub);
@@ -31,11 +33,12 @@ export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: Memo
   suggestionRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);
   memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
+  taskRoutes(router, hub, tasks);
   return router;
 }
 
-export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY): http.Server {
-  const router = apiRouter(hub, lysica, memory);
+export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null): http.Server {
+  const router = apiRouter(hub, lysica, memory, tasks);
 
   const loginAttempts: number[] = [];
   const server = http.createServer(async (req, res) => {

@@ -7,7 +7,7 @@ when the two disagree, this package wins.
 
 ## Interface
 - `@fleet/protocol` (`src/index.ts`):
-  - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`,
+  - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`, the task record (`TaskInfo`, `DoneCheck`, `TASK_STATUSES`, `TASK_RESIDUALS`; RFC 002 A-4),
     `WorkdirItem`, the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the

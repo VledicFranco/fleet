@@ -1,16 +1,19 @@
 // Hub persistence: node:sqlite (built into Node 24; no native dependency). Events (incl. audit),
 // known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
-// (key/value, such as whether Lysica drives every worker) and the index of Lysica's media (the bytes are files).
+// (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files) and the
+// task records (tasks.ts, RFC 002 A-4).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion } from '@fleet/protocol';
+import { TaskStore } from './tasks.ts';
 
 type Row = Record<string, unknown>;
 
 export class Db {
   private readonly db: DatabaseSync;
   private inserts = 0;
+  readonly tasks: TaskStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -25,6 +28,7 @@ export class Db {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, file TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL, prompt TEXT, parent TEXT, actor TEXT, created_at TEXT NOT NULL);
     `);
+    this.tasks = new TaskStore(this.db);
   }
 
   addEvent(e: NewFleetEvent): FleetEvent {

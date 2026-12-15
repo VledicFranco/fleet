@@ -22,6 +22,7 @@ const OWNER_ONLY = [
   'POST /api/lysica/sleep',
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
+  'POST /api/tasks/:id/confirm',
 ].sort();
 
 function stubHub(session: Partial<SessionInfo>) {

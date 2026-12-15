@@ -79,6 +79,8 @@ export const RpcMethods = {
   'account.probe': z.object({ accountId: z.string() }),
   'account.remove': z.object({ accountId: z.string() }),
   'workdirs.list': z.object({ query: z.string().optional() }),
+  /** A task's done-check (A-4): does `path`, relative to the session's folder and inside it, exist (and hold `contains`)? Read-only. */
+  'session.check': z.object({ sessionId: z.string(), path: z.string().min(1).max(500), contains: z.string().min(1).max(200).optional() }),
 } as const;
 export type RpcMethod = keyof typeof RpcMethods;
 export type RpcParams<M extends RpcMethod> = z.infer<(typeof RpcMethods)[M]>;
@@ -104,6 +106,7 @@ export interface RpcResults {
   'account.probe': AccountInfo;
   'account.remove': { ok: true };
   'workdirs.list': { dirs: string[]; items: WorkdirItem[] };
+  'session.check': { exists: boolean; bytes: number | null; contains: boolean | null; refused: string | null };
 }
 
 export interface TermSnapshot { sessionId: string; seq: number; cols: number; rows: number; data: string }

@@ -13,6 +13,7 @@ import { gateModeOf } from './rules/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
+import { TaskRunner } from './tasks/index.ts';
 
 const env = process.env;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
@@ -69,7 +70,9 @@ const memory = memoryOn
   })
   : null;
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
-const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity });
+// Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
+const tasks = new TaskRunner(hub, db.tasks);
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks);
 
 let stopping = false;
 const stop = (why: string, code: number) => {
@@ -79,6 +82,7 @@ const stop = (why: string, code: number) => {
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
   keeper.stop();
   memory?.stop();
+  tasks.stop();
   local?.close();
   try { hub.closeAll(); } catch { /* best effort */ }
   server.close();
@@ -98,6 +102,7 @@ server.listen(port, host, () => {
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
   keeper.start();
   memory?.start();
+  tasks.start();
   if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 });

@@ -1,0 +1,53 @@
+// The task routes (RFC 002 A-4): file a task (owner or Lysica), list and read tasks, cancel one, and the owner's word
+// on a task whose check is the owner (owner only). Who filed or changed a task is decided by the credential; every
+// write is audited, and Lysica's pass the provenance gate.
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import type { TaskRunner } from '../tasks/index.ts';
+import { shadowGate } from './common.ts';
+import type { Router } from './router.ts';
+
+function need(t: TaskRunner | null): TaskRunner {
+  if (!t) throw new HttpError(503, 'tasks are not running on this hub');
+  return t;
+}
+
+function idOf(raw: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'a task id is a whole number');
+  return n;
+}
+
+export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void {
+  r.route('POST', '/api/tasks', (c) => {
+    const out = need(tasks).create(c.body, c.actor);
+    if (out.existing) return out;
+    if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: out.task.nodeId });
+    hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });
+    return out;
+  });
+
+  r.route('GET', '/api/tasks', (c) => ({
+    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: Number(c.url.searchParams.get('limit') ?? 50) || 50 }),
+  }));
+
+  r.route('GET', '/api/tasks/:id', (c) => {
+    const t = need(tasks).store.get(idOf(c.params[0]));
+    if (!t) throw new HttpError(404, `there is no task ${c.params[0]}`);
+    return t;
+  });
+
+  r.route('POST', '/api/tasks/:id/cancel', (c) => {
+    const t = need(tasks).cancel(idOf(c.params[0]));
+    if (c.actor === 'supervisor') shadowGate(hub, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId });
+    hub.audit(c.actor, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id });
+    return t;
+  });
+
+  r.route('POST', '/api/tasks/:id/confirm', (c) => {
+    if (typeof c.body.ok !== 'boolean') throw new HttpError(400, 'ok must be true or false');
+    const t = need(tasks).confirm(idOf(c.params[0]), c.body.ok);
+    hub.audit(c.actor, 'task.confirm', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id, ok: c.body.ok });
+    return t;
+  }, true);
+}

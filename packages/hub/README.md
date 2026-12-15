@@ -37,8 +37,9 @@ Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` �
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit, RPC and rotation; `keeper.ts` keeps Lysica awake;
 `nodes.ts` the node links; `relay.ts` browsers and the terminal splice; `sockets.ts` heartbeats) ← `memory/` (what of the
-events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3) ← `api/` (`server.ts`
-plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`, `lysica.ts`, `memory.ts` the routes; `router.ts`,
+events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3) and `tasks/` (the task runner: briefs
+to workers, leases, outcomes by done-check; RFC 002 A-4) ← `api/` (`server.ts`
+plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`, `lysica.ts`, `memory.ts`, `tasks.ts` the routes; `router.ts`,
 `common.ts`, `http.ts`) ← `main.ts`.
 
 ## Verification

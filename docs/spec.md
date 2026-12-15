@@ -118,6 +118,11 @@ GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
+POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}
+GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first)
+GET    /api/tasks/:id                   -> TaskInfo
+POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
+POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
 ```
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
@@ -232,6 +237,32 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`).
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
   call these routes as the supervisor.
+
+## Tasks (RFC 002 §4, A-4)
+A task is a brief the hub hands a new worker, with an outcome only its done-check can make `solved` (Mili's mailbox
+and claims backstop, CreditComex's outcomes). Code: `packages/hub/src/tasks/`, rules in `rules/tasks.ts`, records
+in `store/tasks.ts` (the hub's SQLite file).
+- **Filing** (`POST /api/tasks`, the owner or Lysica; audited `audit.task`, Lysica's through the provenance gate):
+  `objective` (≤ 4,000 characters, the worker's first prompt), `output` (≤ 500), `done` (`{kind: 'file', path,
+  contains?}`: a file the worker leaves in its folder, holding `contains` when given; `{kind: 'owner'}`: the owner
+  confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
+  (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
+  task or a running worker already in that folder (one writer per folder), 429 more than 8 running or 60 a day.
+- **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
+  (`task-<id>`, `observe` grant) with the objective as its prompt and a charter stating the output, the check, and that
+  saying «done» does not make it done. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a
+  session gone for a whole lease is replaced while attempts remain. While its computer is away, nothing lapses.
+- **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
+  (`session.check`, read-only, confined to the session's folder through symlinks, 1 MB read for `contains`). Pass →
+  `solved`, `verified: true`. Fail → the same worker is told why and sent back while attempts remain, else
+  `residual`. An owner check → `suspended` until `POST /api/tasks/:id/confirm`. A worker's words never decide.
+- **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
+  change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `no_account` (noted while waiting for one).
+- **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
+  `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
+- **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
+  answering with task records only.
 
 ## Browser WebSocket `/ws`
 

@@ -15,6 +15,7 @@ import type { FleetEvent } from '@fleet/protocol';
 const ACTS_ONLY = new Set([
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff',
   'fleet_probe_usage', 'fleet_kill', 'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
+  'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
 ]);
 /** Claude Code's own tools that read nothing from outside. */
 const BUILTIN_ACTS_ONLY = new Set(['TodoWrite']);

@@ -12,7 +12,8 @@ can never widen its own permissions (RFC §4.5, D-3). Level 1
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
   `fleet_probe_usage`, `fleet_kill`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
-  `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
+  `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
+  `fleet_task_cancel`; RFC 002 A-4). `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
