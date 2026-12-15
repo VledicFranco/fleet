@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { arbitrate, nodeUpdateWaitMs, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { arbitrate, nodeUpdateWaitMs, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -84,5 +84,15 @@ test('the hub waits for a node it asked to update longer than the node waits for
   assert.equal(nodeUpdateWaitMs('draining', 10 * 60_000), 15 * 60_000, 'set from the drain the hub asked for');
   // Before: one 75 min wait from the ask, less than a 30 min build and a 60 min drain (round 9's L4).
   assert.ok(nodeUpdateWaitMs('asked', NODE_DRAIN_MS) + nodeUpdateWaitMs('draining', NODE_DRAIN_MS) > RELEASE_PREPARE_MS + NODE_DRAIN_MS);
+});
+
+test('a wait asks for a known condition and a timeout of 0 ms or more; anything else is refused, never guessed', () => {
+  assert.deepEqual(waitRequest(undefined, undefined), { until: 'idle', timeoutMs: 60_000 });
+  assert.deepEqual(waitRequest(null, null), { until: 'idle', timeoutMs: 60_000 }, 'null is left out');
+  assert.deepEqual(waitRequest('change', 5000), { until: 'change', timeoutMs: 5000 });
+  assert.deepEqual(waitRequest('exited', 0), { until: 'exited', timeoutMs: 0 });
+  assert.deepEqual(waitRequest('permission', 3_600_000), { until: 'permission', timeoutMs: MAX_WAIT_MS }, 'longer is capped');
+  for (const until of ['idel', 'IDLE', 7, true, ''] as unknown[]) assert.ok('error' in waitRequest(until, 1000), `until ${String(until)}`);
+  for (const t of ['soon', '5000', -5, Number.NaN, Number.POSITIVE_INFINITY, true, {}] as unknown[]) assert.ok('error' in waitRequest('idle', t), `timeoutMs ${String(t)}`);
 });
 

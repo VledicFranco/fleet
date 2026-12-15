@@ -21,7 +21,7 @@ in their own turn; loaded for anything else, stop after step 2.
 | Promises | whatever this conversation left as "later" or "next": a validation owed, review findings open, a `TODO` this session wrote, an RFC §9 line not updated |
 | Knowledge only in the chat | a decision, gotcha or lesson a future session needs, and its home: an ADR, a standard, a rule, a README, the RFC, or memory |
 | Still running | background tasks, Monitors, crons and wakeups this session made; servers it started (`lsof -a -nP -iTCP -sTCP:LISTEN -c node`, then keep only pids this session started); Playwright browsers |
-| Temporary files | `${TMPDIR:-/tmp}/fleet-e2e-*`, `fleet-ci-*`, `fleet-hooks-test-*` this session made; `packages/e2e/test-results/`, `playwright-report/`; `tmp/` |
+| Temporary files | in `${TMPDIR:-/tmp}`, the folders this session's tests and tools made: `fleet-e2e-*`, `fleet-ci-*`, `fleet-hooks-test-*`, `fleet-hub-world-*`, and every other prefix `git grep -n -e mkdtemp -e mktemp -- packages tools` shows (only tests, the e2e harness and `ci-local.sh` make them; a killed run leaves them); `packages/e2e/test-results/`, `playwright-report/`; `tmp/` |
 
 The owner's live Fleet (`~/.fleet`, its `fleet-node`/`fleet-hub` and `claude --resume …` processes) is never on this
 list: not inventoried for cleanup, not stopped, not read.
@@ -39,9 +39,9 @@ item)? delete the listed temp dirs and branches? A yes covers exactly the item i
 ## 3. Clean up (only after the owner asked to close)
 1. Stop what this session started: its background tasks, Monitors, crons, servers (by exact pid), browsers.
 2. Worktrees this session made: `git worktree remove <path>` when clean, never `--force`; `git worktree prune`.
-3. Temp dirs this session made (by name and age, never a pattern that could match the owner's data):
-   `fleet-e2e-*`, `fleet-ci-*`, `fleet-hooks-test-*` older than the session; `packages/e2e/test-results/`,
-   `playwright-report/`; what this session wrote in `tmp/`.
+3. Temp dirs this session made (by name and age, never a pattern that could match the owner's data): the prefixes
+   step 1 lists, made since the session began; `packages/e2e/test-results/`, `playwright-report/`; what this session
+   wrote in `tmp/`.
 4. Local branches whose commits are on `origin/main` (`git branch --merged origin/main`, never `main`).
 5. Measure again: `git status --short` empty, nothing this session started still running.
 

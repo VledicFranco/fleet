@@ -4,7 +4,7 @@
 import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { waitPredicate, waitTimeout } from '../rules/index.ts';
+import { waitPredicate, waitRequest } from '../rules/index.ts';
 import { guard, mustSession, refs, str } from './common.ts';
 import type { Router } from './router.ts';
 
@@ -88,8 +88,10 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, Number(c.url.searchParams.get('limit') ?? 100)) }));
   r.route('POST', '/api/sessions/:id/wait', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    const pred = waitPredicate(String(c.body.until ?? 'idle'), s.state);
-    const timeoutMs = waitTimeout(c.body.timeoutMs);
+    const asked = waitRequest(c.body.until, c.body.timeoutMs);
+    if ('error' in asked) throw new HttpError(400, asked.error);
+    const pred = waitPredicate(asked.until, s.state);
+    const timeoutMs = asked.timeoutMs;
     // A long poll: if the caller hangs up, stop waiting instead of holding a listener for up to 10 minutes.
     const gone = new AbortController();
     c.res.on('close', () => gone.abort());

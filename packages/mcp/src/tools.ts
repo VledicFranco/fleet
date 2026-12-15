@@ -22,6 +22,15 @@ function brief(s: SessionInfo, st?: FleetState) {
  */
 export const RELEASE_CALL_MS = RELEASE_ANSWER_MS + 20_000;
 
+/**
+ * fleet_wait's longest wait in one call: the hub's wait plus WAIT_CALL_SLACK_MS stays under 300 s, where Node's fetch
+ * gives up on a response's headers whatever the signal says (a longer wait would be reported "hub unreachable"). A
+ * longer wait answers timedOut, and the supervisor calls again.
+ */
+export const WAIT_MAX_SEC = 270;
+/** How much longer than the hub's wait fleet_wait's call waits for the answer. */
+export const WAIT_CALL_SLACK_MS = 15_000;
+
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
@@ -57,12 +66,13 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return r.status === 202 ? { suggested: true, suggestionId: r.data.suggestion?.id, note: 'observe-only session: queued as a suggestion for the owner' } : { accepted: r.data.accepted };
   });
 
-  tool('fleet_wait', 'Wait for a session to settle (idle / needs permission / limited / exited), or for a specific condition.', {
+  tool('fleet_wait', `Wait for a session to settle (idle / needs permission / limited / exited), or for a specific condition. At most ${WAIT_MAX_SEC} s per call (default 120): timedOut true means call again to wait longer.`, {
     session: z.string(), until: z.enum(['idle', 'permission', 'change', 'exited']).optional(), timeoutSec: z.number().optional(),
   }, async (a) => {
     const s = await c.resolveSession(a.session);
-    const timeoutMs = (a.timeoutSec ?? 120) * 1000;
-    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs }, Math.min(timeoutMs, 10 * 60_000) + 15_000);
+    const sec = Math.min(Math.max(Number.isFinite(a.timeoutSec) ? a.timeoutSec! : 120, 0), WAIT_MAX_SEC);
+    const timeoutMs = Math.round(sec * 1000);
+    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs }, timeoutMs + WAIT_CALL_SLACK_MS);
     return { timedOut: r.data.timedOut, ...brief(r.data.session, await c.fleet()) };
   });
 

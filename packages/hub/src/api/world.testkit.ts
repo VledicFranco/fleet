@@ -1,6 +1,6 @@
 // Test support for the api folder's tests (handover.test.ts, waits.test.ts): a real hub and API server on a temp data
-// dir, a stand-in node, and the owner's login. No source file may import or re-export it: G-FCA knows test support
-// only by isTestFile (tools/gates/fca.mjs), which this file is not, so review holds this, not the gate.
+// dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a source file
+// that imports it.
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';

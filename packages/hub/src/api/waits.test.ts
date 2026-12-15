@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { owner, sleep, soon, world } from './testworld.ts';
+import { owner, sleep, soon, world } from './world.testkit.ts';
 
 test('a hub stopping ends its long polls at once (timedOut), and a wait asked while it stops does not start unless it holds already', async () => {
   const w = await world();
@@ -136,3 +136,23 @@ test('the stand-in node fails at once when the hub refuses its link (a hub on st
     await assert.rejects(soon(w.node('idle'), 2000).then((v) => { if (v === 'still waiting') throw new Error('still waiting'); return v; }), /before its welcome \(1012\)/);
   } finally { await w.done(); }
 });
+
+test('POST /wait refuses an unknown condition or a timeout that is not 0 ms or more, with a 400 that says why', async () => {
+  const w = await world();
+  try {
+    await w.node('busy');
+    const { base, cookie } = await owner(w);
+    for (let i = 0; i < 40 && !w.hub.sessions.has('s-n1'); i++) await sleep(25);
+    assert.ok(w.hub.sessions.has('s-n1'), 'the node listed its session');
+    const ask = (body: unknown) => fetch(`http://${base}/api/sessions/s-n1/wait`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: (await r.json()) as { error?: string; timedOut?: boolean } }));
+    const typo = await ask({ until: 'idel' });
+    assert.equal(typo.status, 400);
+    assert.match(typo.body.error ?? '', /until must be one of idle, permission, change, exited/);
+    const soonish = await ask({ until: 'idle', timeoutMs: 'soon' });
+    assert.equal(soonish.status, 400);
+    assert.match(soonish.body.error ?? '', /timeoutMs must be a number/);
+    assert.deepEqual(await ask({ until: 'change', timeoutMs: 0 }), { status: 200, body: { session: w.hub.sessions.get('s-n1'), timedOut: true } }, 'a valid wait still answers');
+  } finally { await w.done(); }
+});
+

@@ -10,8 +10,7 @@ import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { loadSecrets } from '../auth/index.ts';
 import { attachKeeper } from '../keeper/index.ts';
-
-import { sleep, world } from './testworld.ts';
+import { sleep, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -108,6 +107,24 @@ test('a node that went to sleep is linked but silent: the canary does not count 
     const asleep = await w.node('idle', { nodeId: 'asleep', autoPong: false });
     assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake']);
     assert.deepEqual(await w.hub.respondingNodes(500), ['awake']);
+    awake.close();
+    asleep.close();
+  } finally { await w.done(); }
+});
+
+test('the keeper\'s health check hears only the nodes that answer a ping: a silent one is not waited for by the watch', async () => {
+  const w = await world();
+  const sent: Array<{ t: string }> = [];
+  const proc = Object.assign(new EventEmitter(), { send: (m: { t: string }) => { sent.push(m); return true; } });
+  attachKeeper(w.hub, w.server, proc);
+  try {
+    const awake = await w.node('idle', { nodeId: 'awake' });
+    const asleep = await w.node('idle', { nodeId: 'asleep', autoPong: false });
+    assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake'], 'both linked');
+    proc.emit('message', { t: 'health?', id: 7 });
+    // The channel gives each ping 2 s.
+    for (let i = 0; i < 200 && !sent.some((m) => m.t === 'health'); i++) await sleep(25);
+    assert.deepEqual(sent.find((m) => m.t === 'health'), { t: 'health', id: 7, ok: true, detail: '', nodes: ['awake'], restarting: [] });
     awake.close();
     asleep.close();
   } finally { await w.done(); }

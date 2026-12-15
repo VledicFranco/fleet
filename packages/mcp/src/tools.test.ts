@@ -4,7 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { RELEASE_ANSWER_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
 import { FleetClient, registerFleetTools } from './index.ts';
-import { RELEASE_CALL_MS } from './tools.ts';
+import { RELEASE_CALL_MS, WAIT_CALL_SLACK_MS, WAIT_MAX_SEC } from './tools.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 
@@ -96,5 +96,22 @@ test('fleet_release waits for the hub longer than the hub waits for its keeper',
   assert.equal(waits[0], RELEASE_CALL_MS);
   // Node's fetch (undici) gives up on a response's headers at 300 s whatever the signal says: a longer wait is not one.
   assert.ok(RELEASE_CALL_MS < 300_000, `${RELEASE_CALL_MS} ms: past fetch's own 300 s`);
+});
+
+test('fleet_wait asks the hub for at most WAIT_MAX_SEC and waits a little longer for its answer, under fetch\'s 300 s', async () => {
+  const asked: Array<{ body: unknown; timeoutMs: number }> = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient([], () => ({ status: 200, data: {} }));
+  (c as unknown as { call: (...a: unknown[]) => Promise<unknown> }).call = async (_m, _p, body, timeoutMs) => {
+    asked.push({ body, timeoutMs: Number(timeoutMs) });
+    return { status: 200, data: { session: session(), timedOut: true } };
+  };
+  registerFleetTools(server as never, c);
+  for (const timeoutSec of [undefined, 30, 600, -5, Number.NaN]) await tools.get('fleet_wait')!({ session: 'builder', timeoutSec });
+  assert.deepEqual(asked.map((a) => (a.body as { timeoutMs: number }).timeoutMs), [120_000, 30_000, WAIT_MAX_SEC * 1000, 0, 120_000],
+    'the default, as asked, capped (call again for longer), never negative, a non-number is the default');
+  for (const a of asked) assert.equal(a.timeoutMs, (a.body as { timeoutMs: number }).timeoutMs + WAIT_CALL_SLACK_MS);
+  // Node's fetch (undici) gives up on a response's headers at 300 s whatever the signal says.
+  assert.ok(WAIT_MAX_SEC * 1000 + WAIT_CALL_SLACK_MS < 300_000, `${WAIT_MAX_SEC} s + slack: past fetch's own 300 s`);
 });
 

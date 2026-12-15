@@ -11,7 +11,7 @@
 //                Node built-ins carry `node:`
 //   [doors]      a folder under src/ is reached from outside it only through its index.ts, at every depth
 //   [cycles]     no two files import each other in a loop, and no two sibling folders do (type-only imports count)
-//   [tests]      source never imports a test or test support (fixtures/, tests/)
+//   [tests]      source never imports a test or test support (fixtures/, tests/, *.testkit.*)
 //   [unreadable] a dynamic import or import.meta.resolve takes one string literal, so the graph can be read
 //   [resolve]    a relative import names a file that exists
 //   [header]     every hand-written source file opens with a comment that says what it is
@@ -24,8 +24,8 @@ const P = path.posix;
 export const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx)$/;
 /** Build output, dependencies and reports: never source. */
 export const UNSCANNED = /(^|\/)(node_modules|dist|test-results|playwright-report)\//;
-const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
-/** Tests and what only tests use. */
+const TEST = /\.(test|spec|testkit)\.[cm]?[jt]sx?$/;
+/** Tests and what only tests use: a package's top-level tests/ and fixtures/, and a *.testkit.ts beside the tests in src/. */
 export const isTestFile = (rel) => TEST.test(rel) || /^packages\/[^/]+\/(tests|fixtures)\//.test(rel);
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
@@ -240,6 +240,9 @@ export function fcaSelftest(t) {
   t(rules(repo({ 'packages/top/src/a.ts': `${H}import './b.ts';\n`, 'packages/top/src/b.ts': `${H}import type { A } from './a.ts';\n` })).includes('cycles'), 'G-FCA [cycles] refuses two files importing each other, a type-only import included');
   t(rules(repo({ 'packages/top/src/a/index.ts': `${H}export * from './x.ts';\n`, 'packages/top/src/a/x.ts': `${H}import '../b/index.ts';\n`, 'packages/top/src/b/index.ts': `${H}export * from './y.ts';\n`, 'packages/top/src/b/y.ts': `${H}import '../a/index.ts';\n` })).includes('cycles'), 'G-FCA [cycles] refuses two sibling folders that import each other without a file loop');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}import './x.test.ts';\n`, 'packages/top/src/x.test.ts': "import './x.ts';\n" })).includes('tests'), 'G-FCA [tests] refuses source that imports a test');
+  t(rules(repo({ 'packages/top/src/x.ts': `${H}import { w } from './world.testkit.ts';\n`, 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] refuses source that imports a testkit (test support in src/)');
+  t(rules(repo({ 'packages/top/src/index.ts': `${H}export * from './world.testkit.ts';\n`, 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] refuses a door that re-exports a testkit');
+  t(!rules(repo({ 'packages/top/src/x.test.ts': "import { w } from './world.testkit.ts';\n", 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] lets a test import a testkit');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}const m = await import(name);\n` })).includes('unreadable'), 'G-FCA [unreadable] refuses a computed dynamic import');
   t(rules(repo({ 'packages/top/src/x.ts': "import '@fleet/mid';\n" })).includes('header'), 'G-FCA [header] refuses a source file without a header comment');
   t(!rules(repo({ 'packages/top/src/x.test.ts': "import { test } from 'node:test';\n" })).includes('header'), 'G-FCA [header] does not ask tests for one');

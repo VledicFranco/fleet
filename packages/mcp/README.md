@@ -25,7 +25,8 @@ acts as `supervisor` (the hub decides who may do what from the credential, never
 ## Ports
 `FleetClient` is the port to the hub: tools take it as an argument, so a test hands in a stub. `StudioFiles` (read,
 exists, write, cwd) is the studio's port to the disk. Every call has a deadline (`timeoutMs`), so a hung hub becomes a
-tool error, not a stuck supervisor.
+tool error, not a stuck supervisor. Every deadline stays under 300 s, where Node's fetch gives up on an answer whatever
+the deadline says: `fleet_wait` waits 270 s at most per call and answers `timedOut`, so the supervisor calls again.
 
 ## Domain
 How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
@@ -39,7 +40,7 @@ current tip (403).
 `tools.ts` (the fleet tool table), `studio.ts` (the studio tools), `main.ts` (process wiring and exit).
 
 ## Verification
-`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, suggestion versus accepted, refusals as tool errors,
+`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
 probe sessions hidden, and the client's bearer token and error text; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the

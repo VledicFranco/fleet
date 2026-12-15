@@ -51,8 +51,8 @@ plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `supervisor.ts`
 the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
-back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports as responding (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session, and
-what they answer then (`api/waits.test.ts`). Those two share a real hub, server and stand-in node (`api/testworld.ts`).
+back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
+what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`). Those two share a real hub, server and stand-in node (`api/world.testkit.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

@@ -42,8 +42,9 @@ export const ToKeeper = z.discriminatedUnion('t', [
   /** Node: the hub accepted its link (welcome), after the sessions it had to resume were started. */
   z.object({ t: z.literal('up') }),
   /**
-   * The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it right now; `restarting`, those not
-   * linked that told it they are restarting into a release (their own update), which take longer to come back.
+   * The answer to `health?`. Hub: `nodes` are the ids of the nodes linked to it that answer a ping (within 2 s);
+   * `restarting`, those not linked that told it they are restarting into a release (their own update), which take
+   * longer to come back.
    */
   z.object({ t: z.literal('health'), id: z.number(), ok: z.boolean(), detail: z.string(), nodes: z.array(z.string()).optional(), restarting: z.array(z.string()).optional() }),
   /** Hub: the owner or the supervisor asks for a release of `ref` (a branch, tag or sha of the keeper's repository). */
