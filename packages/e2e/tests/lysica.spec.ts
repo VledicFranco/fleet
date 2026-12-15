@@ -129,8 +129,9 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
       const res = await route.fetch();
       const body = (await res.json()) as { events: Record<string, unknown>[] };
       const sessionId = /sessions\/([^/]+)\/events/.exec(route.request().url())![1];
-      body.events.unshift({ id: 1, kind: 'hook.Stop', at: '2026-01-01T00:00:00Z', sessionId, data: { lastMessage: 'only-in-history marker' } });
-      await route.fulfill({ response: res, json: body });
+      body.events.unshift({ id: 0, kind: 'hook.Stop', at: '2026-01-01T00:00:00Z', sessionId, data: { lastMessage: 'only-in-history marker' } });
+      // id 0: no real event has it (ids start at 1). Only the status is kept: the old content-length would not fit.
+      await route.fulfill({ status: res.status(), json: body });
     }
   });
   await page.goto(`${fleet.url}/#/lysica`);
