@@ -59,11 +59,23 @@ const ASK = 'Ask her to start work on any of your computers, check on your agent
  *  page shows the conversation only with her session there; asleep or not started, it shows the waking panel.) */
 export function emptyLead(state: SessionState): { lead: string; rest: string } {
   switch (state) {
-    case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you let her through Claude Code\'s screen, she is ready for orders.' };
+    case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
     case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Allow or deny her request and she carries on.' };
     case 'limited': return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };
     case 'idle': return { lead: 'She is listening.', rest: ASK };
   }
+}
+
+/** Whether her earlier conversation has arrived on her page. */
+export type HistoryLoad = 'loading' | 'loaded' | 'failed';
+
+/** The note an empty thread shows, or none: while her history loads it says so (never a confident "empty"); if it
+ *  failed it says that; once loaded and still empty, her state's line (emptyLead) with a tip. */
+export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState): { lead: string; rest: string; tip: boolean } | null {
+  if (!empty) return null;
+  if (history === 'loading') return { lead: 'Loading her conversation…', rest: '', tip: false };
+  if (history === 'failed') return { lead: 'Her conversation did not load.', rest: 'Reload the page to try again; she still hears you.', tip: false };
+  return { ...emptyLead(state), tip: state === 'idle' };
 }

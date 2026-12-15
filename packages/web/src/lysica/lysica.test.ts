@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { emptyLead, herSession, herStatus } from './her.ts';
+import { emptyLead, herSession, herStatus, threadNote } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -154,4 +154,12 @@ test('an empty conversation says what she is doing: listening only when she is',
     // Says no direction: what it refers to sits above it for one state and below for another.
     assert.doesNotMatch(e.rest, /\b(above|below)\b/, state);
   }
+});
+
+test('an empty thread is called empty only once her history has loaded; loading and failure say so', () => {
+  assert.equal(threadNote('loading', true, 'idle')?.lead, 'Loading her conversation…');
+  assert.equal(threadNote('failed', true, 'idle')?.lead, 'Her conversation did not load.');
+  assert.deepEqual(threadNote('loaded', true, 'idle'), { ...emptyLead('idle'), tip: true });
+  assert.equal(threadNote('loaded', true, 'gate')?.tip, false, 'no "try asking" while she is held');
+  for (const h of ['loading', 'loaded', 'failed'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');
 });

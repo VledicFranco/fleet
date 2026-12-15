@@ -55,7 +55,7 @@ export const lysicaApi = {
   trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),
   answer: (sessionId: string, choice: number) => post(`/api/sessions/${enc(sessionId)}/answer`, { choice }),
   interrupt: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/interrupt`),
-  events: (sessionId: string, limit = 400) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`).then((r) => r.events),
+  events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),
   pictures: (limit = 48) => get<{ items: Picture[] }>(`/api/lysica/media?limit=${limit}`).then((r) => r.items),
   paint: (prompt: string, aspectRatio?: string) => post<Picture>('/api/lysica/images', { prompt, aspectRatio }),
   async upload(file: Blob, name?: string): Promise<Picture> {

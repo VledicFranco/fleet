@@ -8,7 +8,7 @@ import type { LysicaManifest } from '../data/index.ts';
 import { clockTime } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
-import { emptyLead } from './her.ts';
+import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
 
 const ACT_GLYPH: Record<ActIcon, string> = { fleet: '☾', spawn: '⚔', order: '➤', wait: '⧗', read: '◉', stop: '■', swap: '⇄', paint: '✎', look: '◎', search: '⌕', tool: '✦' };
@@ -53,9 +53,9 @@ function rows(items: ThreadItem[]): Row[] {
   return out;
 }
 
-export function Thread({ items, pending, session, loaded, manifest, onAnswer }: {
-  /** `loaded`: her history has arrived (before that an empty thread is not an empty conversation). */
-  items: ThreadItem[]; pending: string[]; session: SessionInfo; loaded: boolean; manifest: LysicaManifest | null; onAnswer: (choice: number) => void;
+export function Thread({ items, pending, session, history, manifest, onAnswer }: {
+  /** `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). */
+  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onAnswer: (choice: number) => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
@@ -74,17 +74,17 @@ export function Thread({ items, pending, session, loaded, manifest, onAnswer }: 
     return out;
   }, [items, available]);
   const busy = session.state === 'busy' || session.state === 'spawning';
-  const empty = emptyLead(session.state);
+  const note = threadNote(history, list.length + pending.length === 0, session.state);
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session.state]);
 
   return (
     <div className="lys-thread" data-testid="lys-thread">
-      {loaded && list.length === 0 && pending.length === 0 && (
-        <div className="lys-empty">
+      {note && (
+        <div className="lys-empty" data-testid="lys-empty">
           <Portrait manifest={manifest} size={64} mood="happy" />
-          <p><b>{empty.lead}</b> {empty.rest}</p>
-          <p className="muted small">Try: “Start a worker in my notes repo that summarizes this week's commits”, or hold the moon button and just talk.</p>
+          <p><b>{note.lead}</b> {note.rest}</p>
+          {note.tip && <p className="muted small">Try: “Start a worker in my notes repo that summarizes this week's commits”, or hold the moon button and just talk.</p>}
         </div>
       )}
       {list.map((r) => {

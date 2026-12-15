@@ -33,6 +33,7 @@ export function LysicaView() {
   useTick(1000);
   const [history, setHistory] = useState<FleetEvent[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
   const [pending, setPending] = useState<string[]>([]);
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
@@ -45,7 +46,14 @@ export function LysicaView() {
   useEffect(() => {
     setHistory([]);
     setLoadedFor(null);
-    if (sid) void lysicaApi.events(sid).then(setHistory).catch(() => undefined).finally(() => setLoadedFor(sid));
+    setFailedFor(null);
+    if (!sid) return;
+    // A request for a session she has moved off is dropped: it must not land over the new one's history.
+    const ctl = new AbortController();
+    void lysicaApi.events(sid, 400, ctl.signal)
+      .then((h) => { if (!ctl.signal.aborted) { setHistory(h); setLoadedFor(sid); } })
+      .catch(() => { if (!ctl.signal.aborted) setFailedFor(sid); });
+    return () => ctl.abort();
   }, [sid]);
   useEffect(() => () => { speaker.stop(); recorder.cancel(); }, []);
 
@@ -62,7 +70,8 @@ export function LysicaView() {
   const lastId = lastReplyId(items);
   useEffect(() => { markSeen(lastId); }, [lastId]);
   useEffect(() => {
-    if (!sid || loadedFor !== sid) return;
+    // Once her history settled (loaded, or failed: she still speaks what comes next).
+    if (!sid || (loadedFor !== sid && failedFor !== sid)) return;
     if (spoken.current?.sid !== sid) { spoken.current = { sid, id: lastId }; return; }
     if (lastId <= spoken.current.id) return;
     spoken.current = { sid, id: lastId };
@@ -71,7 +80,7 @@ export function LysicaView() {
       if (/\b(done|finished|shipped|listo|terminad)/i.test(reply.text)) burst();
       if (voiceOn && status?.gemini) void speaker.say(speechChunks(speechText(reply.text)));
     }
-  }, [lastId, loadedFor, sid]);
+  }, [lastId, loadedFor, failedFor, sid]);
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;
@@ -168,7 +177,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread items={items} pending={pending} session={s} loaded={loadedFor === s.id} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
+            {tab === 'chat' && <Thread items={items} pending={pending} session={s} history={failedFor === s.id ? 'failed' : loadedFor === s.id ? 'loaded' : 'loading'} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
             {tab === 'chat' && (
