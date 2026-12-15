@@ -18,6 +18,8 @@ import { Db } from '../store/index.ts';
 import { createServer } from './server.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
+const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
 async function world(shared?: string, release: string | null = null) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-handover-'));
@@ -347,21 +349,14 @@ test('a hub stopping ends its long polls at once (timedOut), and a wait asked wh
   const w = await world();
   try {
     w.hub.sessions.set('s1', { id: 's1', nodeId: 'n1', state: 'busy' } as SessionInfo);
-    const t0 = Date.now();
     const waiting = w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000);
     await sleep(50);
     w.hub.closeAll();
-    assert.equal(await waiting, false, 'answered timedOut, so the caller asks again (the next hub)');
-    assert.ok(Date.now() - t0 < 1000, `at once, not at the stop's grace (${Date.now() - t0} ms)`);
-    const late = Date.now();
-    assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000), false);
-    assert.ok(Date.now() - late < 100);
+    assert.equal(await soon(waiting), false, 'answered timedOut at once, so the caller asks again (the next hub)');
+    assert.equal(await soon(w.hub.waitSession('s1', (s) => s.state === 'idle', 60_000), 100), false, 'asked while it stops: at once');
     assert.equal(await w.hub.waitSession('s1', (s) => s.state === 'busy', 60_000), true, 'a condition that holds already is answered as it is');
   } finally { w.hub.sessions.delete('s1'); await w.done(); }
 });
-
-/** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
-const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
 test('a standby ends the waits already open; a wait asked on standby waits as usual, until the stop', async () => {
   const w = await world();
@@ -407,6 +402,8 @@ test('a caller hanging up on POST /api/sessions/:id/wait ends the wait on the hu
     const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
     const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
     const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    for (let i = 0; i < 40 && !w.hub.sessions.has('s-n1'); i++) await sleep(25);
+    assert.ok(w.hub.sessions.has('s-n1'), 'the node listed its session');
     const caller = new AbortController();
     const asked = fetch(`http://${base}/api/sessions/s-n1/wait`, { method: 'POST', signal: caller.signal, headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ until: 'idle', timeoutMs: 60_000 }) }).catch(() => 'hung up');
     for (let i = 0; i < 40 && w.hub.bus.listenerCount('session:s-n1') === 0; i++) await sleep(25);
@@ -414,7 +411,7 @@ test('a caller hanging up on POST /api/sessions/:id/wait ends the wait on the hu
     caller.abort();
     assert.equal(await asked, 'hung up');
     for (let i = 0; i < 40 && w.hub.bus.listenerCount('session:s-n1') > 0; i++) await sleep(25);
-    assert.equal(w.hub.bus.listenerCount('session:s-n1'), 0, 'not held for its 10 minutes');
+    assert.equal(w.hub.bus.listenerCount('session:s-n1'), 0, 'not held for its timeout');
   } finally { await w.done(); }
 });
 
@@ -423,8 +420,10 @@ test('a session its node no longer lists ends the waits on it at once', async ()
   try {
     const n1 = await w.node('busy');
     for (let i = 0; i < 40 && !w.hub.sessions.has('s-n1'); i++) await sleep(25);
+    assert.ok(w.hub.sessions.has('s-n1'), 'the node listed its session');
     const waiting = w.hub.waitSession('s-n1', (s) => s.state === 'idle', 60_000);
     await sleep(50);
+    assert.equal(w.hub.bus.listenerCount('session:s-n1'), 1, 'the wait is open');
     n1.forget();
     assert.equal(await soon(waiting), false, 'removed: answered at once, not at the timeout');
     assert.equal(w.hub.sessions.has('s-n1'), false);
