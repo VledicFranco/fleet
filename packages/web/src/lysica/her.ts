@@ -71,32 +71,48 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
 /** Whether her earlier conversation has arrived on her page. */
 export type HistoryLoad = 'loading' | 'loaded' | 'failed';
 
-/** Her earlier conversation as loaded for one session: tagged with that session, so it is never shown for another. */
-export interface History { sid: string; load: HistoryLoad; events: FleetEvent[] }
+/** Her earlier conversation as loaded for one session: tagged with that session, so it is never shown for another, and
+ *  with which load it is (`gen`: each request, a "Try again" included, is a new one). */
+export interface History { sid: string; gen: number; load: HistoryLoad; events: FleetEvent[] }
 
 /** What her page shows for session `sid`: only history loaded for that very session (none, loading, for another). */
 const NO_EVENTS: FleetEvent[] = [];
 
-export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[] } {
-  // The same empty list every time, so a view built from it does not change on every render.
-  return h?.sid === sid ? { load: h.load, events: h.events } : { load: 'loading', events: NO_EVENTS };
+export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[]; key: string | null } {
+  // The same empty list every time, so a view built from it does not change on every render. `key` names this load.
+  return h?.sid === sid ? { load: h.load, events: h.events, key: `${sid}:${h.gen}` } : { load: 'loading', events: NO_EVENTS, key: null };
 }
 
 /**
- * Where her voice starts for one load of her history (each session, each "Try again"): she speaks only replies after it.
- * Loaded: her last reply in the loaded history, so one that came while it loaded is still spoken and an old one never
- * is; failed: the last reply on the page (nothing tells old from new then); loading: not yet.
+ * Where her voice starts for one load of her history: she speaks only replies after it. Loaded: her last reply in the
+ * loaded history, so an old one is never spoken (a reply that lands after the hub answered is); failed: the last reply
+ * on the page (nothing tells old from new then); loading: not yet.
  */
 export function speechBaseline(load: HistoryLoad, historyLast: number, pageLast: number): number | null {
   if (load === 'loading') return null;
   return load === 'loaded' ? historyLast : pageLast;
 }
 
+/** What her voice remembers: the load it started from (`key`) and the last reply id it has passed. */
+export interface Spoken { key: string; id: number }
+
+/**
+ * One step of her voice, run on every render: whether to speak the page's last reply. The start is taken once per load
+ * of her history (a new `key`, set only when that load is the one shown), never from a render in between (a "Try
+ * again" render still showing the failed load keeps the failed load's key).
+ */
+export function speechStep(prev: Spoken | null, key: string | null, base: number | null, lastId: number): { next: Spoken | null; speak: boolean } {
+  if (key === null || base === null) return { next: prev, speak: false };
+  const cur = prev?.key === key ? prev : { key, id: base };
+  if (lastId <= cur.id) return { next: cur, speak: false };
+  return { next: { key, id: lastId }, speak: true };
+}
+
 /** A history request's result, applied only if it was made for the session still shown: one for a session she moved
  *  off (start afresh, a new session) lands nowhere. */
-export function settleHistory(h: History | null, sid: string, result: { events: FleetEvent[] } | { failed: true }): History | null {
-  if (h?.sid !== sid) return h;
-  return 'events' in result ? { sid, load: 'loaded', events: result.events } : { sid, load: 'failed', events: [] };
+export function settleHistory(h: History | null, sid: string, gen: number, result: { events: FleetEvent[] } | { failed: true }): History | null {
+  if (h?.sid !== sid || h.gen !== gen) return h;
+  return 'events' in result ? { sid, gen, load: 'loaded', events: result.events } : { sid, gen, load: 'failed', events: [] };
 }
 
 /** The note a thread shows, or none: while her history loads and nothing is there yet it says so (never a confident

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { emptyLead, herSession, herStatus, historyView, settleHistory, speechBaseline, threadNote, type History } from './her.ts';
+import { emptyLead, herSession, herStatus, historyView, settleHistory, speechBaseline, speechStep, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -165,23 +165,23 @@ test('an empty thread is called empty only once her history has loaded; loading 
   for (const h of ['loading', 'loaded'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');
 });
 
-test('her history is shown only for the session it was loaded for; a result for a session she moved off lands nowhere', () => {
+test('her history is shown only for the session and load it was made for; a stale result lands nowhere', () => {
   const ev = { id: 1, kind: 'hook.Stop', data: {}, at: '2026-12-14T00:00:00Z', sessionId: 'a' } as FleetEvent;
-  const loadingB: History = { sid: 'b', load: 'loading', events: [] };
-  // A's slow answer arrives after she moved to b: ignored.
-  assert.equal(settleHistory(loadingB, 'a', { events: [ev] }), loadingB);
-  assert.deepEqual(settleHistory(loadingB, 'b', { events: [ev] }), { sid: 'b', load: 'loaded', events: [ev] });
-  assert.deepEqual(settleHistory(loadingB, 'b', { failed: true }), { sid: 'b', load: 'failed', events: [] });
+  const loadingB: History = { sid: 'b', gen: 0, load: 'loading', events: [] };
+  // A's slow answer arrives after she moved to b: ignored. So is an earlier load's answer after a "Try again".
+  assert.equal(settleHistory(loadingB, 'a', 0, { events: [ev] }), loadingB);
+  assert.equal(settleHistory({ ...loadingB, gen: 1 }, 'b', 0, { events: [ev] })?.gen, 1);
+  assert.deepEqual(settleHistory(loadingB, 'b', 0, { events: [ev] }), { sid: 'b', gen: 0, load: 'loaded', events: [ev] });
+  assert.deepEqual(settleHistory(loadingB, 'b', 0, { failed: true }), { sid: 'b', gen: 0, load: 'failed', events: [] });
   // A's loaded history is never shown for b, not even for the render before b's request starts.
-  const loadedA: History = { sid: 'a', load: 'loaded', events: [ev] };
-  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [] });
-  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev] });
-  assert.deepEqual(historyView(null, 'a'), { load: 'loading', events: [] });
+  const loadedA: History = { sid: 'a', gen: 0, load: 'loaded', events: [ev] };
+  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], key: null });
+  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], key: 'a:0' });
 });
 
 test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
   assert.equal(historyView(null, 'a').events, historyView(null, 'b').events);
-  assert.equal(historyView({ sid: 'x', load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
+  assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
 });
 
 test('her voice starts after her loaded history: an old reply is never spoken again, one that came while it loaded is', () => {
@@ -189,6 +189,26 @@ test('her voice starts after her loaded history: an old reply is never spoken ag
   // Failed, then "Try again" loads: the loaded history's last reply (an hour old, 40) is the start, not the page's 0.
   assert.equal(speechBaseline('failed', 0, 0), 0);
   assert.equal(speechBaseline('loaded', 40, 0), 40);
-  // A reply (45) that arrived while the history (last reply 40) loaded is after the start: spoken.
-  assert.ok(45 > (speechBaseline('loaded', 40, 45) ?? Infinity));
+});
+
+test('"Try again" never reads out an old reply: her voice starts from the load that is shown, render by render', () => {
+  // The renders of the page, in order, as React gives them: [what historyView shows, the page's last reply id].
+  const renders: { key: string | null; load: History['load']; historyLast: number; lastId: number }[] = [
+    { key: 'l:0', load: 'failed', historyLast: 0, lastId: 0 },   // her history failed; her last reply (40) is not on the page
+    { key: 'l:0', load: 'failed', historyLast: 0, lastId: 0 },   // the "Try again" render: retry went up, the failed load still shown
+    { key: 'l:1', load: 'loading', historyLast: 0, lastId: 0 },  // the new load starts
+    { key: 'l:1', load: 'loaded', historyLast: 40, lastId: 40 }, // it arrives with last night's reply, 40
+    { key: 'l:1', load: 'loaded', historyLast: 40, lastId: 41 }, // then she really replies
+  ];
+  let spoken: Spoken | null = null;
+  const said: number[] = [];
+  for (const r of renders) {
+    const step = speechStep(spoken, r.key, speechBaseline(r.load, r.historyLast, r.lastId), r.lastId);
+    spoken = step.next;
+    if (step.speak) said.push(r.lastId);
+  }
+  assert.deepEqual(said, [41], 'only the new reply, never last night\'s');
+  // Nothing before her history settles; a reply on a failed load's page is spoken once it is new.
+  assert.deepEqual(speechStep(null, null, null, 9), { next: null, speak: false });
+  assert.deepEqual(speechStep({ key: 'l:0', id: 5 }, 'l:0', 5, 6), { next: { key: 'l:0', id: 6 }, speak: true });
 });

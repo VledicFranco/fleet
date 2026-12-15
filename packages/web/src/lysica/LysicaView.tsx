@@ -10,7 +10,7 @@ import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } fr
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, type History } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, speechStep, type History, type Spoken } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -44,15 +44,16 @@ export function LysicaView() {
   const sid = s?.id ?? null;
   useEffect(() => {
     if (!sid) return;
-    setHist({ sid, load: 'loading', events: [] });
+    const gen = retry;
+    setHist({ sid, gen, load: 'loading', events: [] });
     // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
     // never answers fails after 15 s.
     const ctl = new AbortController();
     let moved = false;
     const timer = setTimeout(() => ctl.abort(), 15_000);
     void lysicaApi.events(sid, 400, ctl.signal)
-      .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, { events })); })
-      .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, { failed: true })); })
+      .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { events })); })
+      .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { failed: true })); })
       .finally(() => clearTimeout(timer));
     return () => { moved = true; clearTimeout(timer); ctl.abort(); };
   }, [sid, retry]);
@@ -72,24 +73,21 @@ export function LysicaView() {
 
   // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
   // load of her history (speechBaseline).
-  const spoken = useRef<{ key: string; id: number } | null>(null);
+  const spoken = useRef<Spoken | null>(null);
   const lastId = lastReplyId(items);
   const historyLast = useMemo(() => lastReplyId(threadFrom(shown.events)), [shown.events]);
   useEffect(() => { markSeen(lastId); }, [lastId]);
   useEffect(() => {
     // Once her history settled (loaded, or failed: she still speaks what comes next).
-    const base = speechBaseline(shown.load, historyLast, lastId);
-    if (!sid || base === null) return;
-    const key = `${sid}:${retry}`;
-    if (spoken.current?.key !== key) spoken.current = { key, id: base };
-    if (lastId <= spoken.current.id) return;
-    spoken.current = { key, id: lastId };
+    const step = speechStep(spoken.current, shown.key, speechBaseline(shown.load, historyLast, lastId), lastId);
+    spoken.current = step.next;
+    if (!step.speak) return;
     const reply = items.find((i) => i.id === lastId);
     if (reply?.kind === 'her') {
       if (/\b(done|finished|shipped|listo|terminad)/i.test(reply.text)) burst();
       if (voiceOn && status?.gemini) void speaker.say(speechChunks(speechText(reply.text)));
     }
-  }, [lastId, shown.load, historyLast, sid, retry]);
+  }, [lastId, shown.load, shown.key, historyLast]);
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;

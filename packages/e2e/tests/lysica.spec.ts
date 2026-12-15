@@ -115,7 +115,10 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
-test('her history fails to load: the page says so above her words, "Try again" brings it, and nothing old is spoken', async ({ page }) => {
+test('her history fails to load: the page says so, and "Try again" loads it', async ({ page }) => {
+  // What her voice does across a failed load and a retry is pinned render by render by speechStep's unit test
+  // (lysica.test.ts); here the old reply is already on the page from the fleet's own feed, so a check on speech could
+  // not fail and is not made.
   await login(page, fleet);
   // The first history request fails (a hub hiccup); later ones go through.
   let failed = 0;
@@ -126,15 +129,13 @@ test('her history fails to load: the page says so above her words, "Try again" b
   await page.goto(`${fleet.url}/#/lysica`);
   const note = page.getByTestId('lys-empty');
   await expect(note).toContainText('Her earlier conversation did not load.');
-  const spokenBefore = gem.to('tts').length;
+  // The retry makes a new request, which goes through; once it has answered the note stays gone (a failed load says so).
+  const answered = page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/events/.test(r.url()) && r.status() === 200);
   await page.getByTestId('lys-history-retry').click();
-  // The earlier conversation (the previous test's) is back, and the note is gone.
-  await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: thank you Lysica' }).first()).toBeVisible();
+  await answered;
+  expect(failed).toBe(2);
   await expect(note).toHaveCount(0);
-  // An old reply is never read out again after a retry (speechBaseline): give the page time to (wrongly) speak.
-  await page.waitForTimeout(1500);
-  expect(gem.to('tts').length).toBe(spokenBefore);
-  await page.unroute('**/api/sessions/*/events*');
+  await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: thank you Lysica' }).first()).toBeVisible();
 });
 
 test('the owner talks with their voice: the microphone is transcribed by Gemini and sent to her', async ({ page }) => {

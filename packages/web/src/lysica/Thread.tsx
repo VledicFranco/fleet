@@ -82,7 +82,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
   return (
     <div className="lys-thread" data-testid="lys-thread">
       {note && (
-        <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-note'} data-testid="lys-empty">
+        <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
           <p><b>{note.lead}</b> {note.rest}</p>
           {note.retry && <button className="btn btn-small" onClick={onRetry} data-testid="lys-history-retry">Try again</button>}
