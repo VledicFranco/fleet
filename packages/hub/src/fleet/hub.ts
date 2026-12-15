@@ -361,11 +361,15 @@ export class Hub {
     try { return JSON.parse(this.db.setting(PENDING_RESUMES) ?? '{}') as Record<string, { text: string; until: number }>; } catch { return {}; }
   }
 
-  /** Resolves true when pred holds, false on timeout, removal or abort (the caller went away). */
+  /**
+   * Resolves true when pred holds, false on timeout, removal, abort (the caller went away), or the hub standing by or
+   * stopping (the caller asks again, of the hub that has the port then).
+   */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const cur = this.sessions.get(sessionId);
-    if (!cur || signal?.aborted || this.stopping) return Promise.resolve(false);
+    if (!cur || signal?.aborted) return Promise.resolve(false);
     if (pred(cur)) return Promise.resolve(true);
+    if (this.stopping) return Promise.resolve(false);
     return new Promise((resolve) => {
       const key = `session:${sessionId}`;
       const on = () => {

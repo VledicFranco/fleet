@@ -98,7 +98,7 @@ POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
-POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up)
+POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (max 10 min; ends early if the caller hangs up, and with timedOut when the hub stops or hands over to a new release)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
@@ -244,8 +244,8 @@ folder without its marker).
      meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
      once), so a session the other hub rotated is not rotated again.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
-     A hub stopping lets responses being sent finish (5 s at most, answering anything still arriving with
-     `connection: close`).
+     A hub stopping ends its long polls at once (timedOut) and lets responses being sent finish (5 s at most,
+     answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
