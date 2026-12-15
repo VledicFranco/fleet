@@ -149,3 +149,20 @@ test('facts: a writer\'s taint lowers what is stored, a writer replaces their ow
   assert.deepEqual([gone.subject, gone.text], ['', '']);
   assert.notEqual(m.fact(owned.id)!.subject, '');
 });
+
+test('documents reach the embedder with their context as a title, and a model\'s own floor is used unless the caller sets one', async () => {
+  const m = new MemoryStore(':memory:');
+  const seen: Array<{ texts: string[]; task: string; titles?: readonly (string | null)[] }> = [];
+  const dir = (t: string) => { const v = new Float32Array(4); v[t.includes('alpha') ? 0 : 1] = 1; v[3] = 0.6; const n = Math.hypot(...v); return v.map((x) => x / n); };
+  const e: Embedder = { model: 'titled', dims: 4, floor: 0.9, async embed(texts, task, titles) { seen.push({ texts, task, titles }); return texts.map(dir); } };
+  m.addEpisode({ at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', kind: 'reply', text: 'alpha release notes are ready', title: 'notes', where: 'laptop · /w', integrity: 'untrusted' });
+  m.remember({ kind: 'note', subject: 'beta', text: 'beta ships after the alpha', author: 'owner' });
+  await createIndexer({ store: m, embedder: e }).tick();
+  const doc = seen.find((s) => s.task === 'document')!;
+  assert.deepEqual(doc.titles?.map((t) => (t ?? '').split(' · ')[0]), ['beta', 'notes'], 'a fact titled by its subject, an episode by its context');
+  assert.ok(!doc.texts.some((t) => t.includes('laptop')), 'the context is not glued into the text');
+  // 'zzz' points between the two (cosine ≈ 0.74): under the model's floor 0.9, over a caller's 0.5.
+  const between: Embedder = { ...e, embed: async (texts) => texts.map(() => { const v = new Float32Array([0.5, 0.5, 0, 0.6]); const n = Math.hypot(...v); return v.map((x) => x / n); }) };
+  assert.equal((await search(m, between, 'zzz', {})).hits.length, 0, 'the model floor holds');
+  assert.ok((await search(m, between, 'zzz', { minSimilarity: 0.5 })).hits.length > 0, 'the caller overrides it');
+});

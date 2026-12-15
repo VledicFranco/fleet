@@ -12,6 +12,7 @@ import { MediaStore } from './lysica/index.ts';
 import { gateModeOf } from './rules/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
+import { localEmbedder } from '@fleet/embed';
 
 const env = process.env;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
@@ -42,13 +43,27 @@ function numberEnv(name: string, min: number, max: number, whole = false): numbe
   console.error(`[fleet-hub] ${name}=${raw} is not ${whole ? 'a whole number' : 'a number'} from ${min} to ${max}: using the default`);
   return undefined;
 }
-if (env.FLEET_MEMORY_EMBED === 'gemini' && !gemini) console.error('[fleet-hub] FLEET_MEMORY_EMBED=gemini needs GEMINI_API_KEY: memory searches by words only');
-// Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words; by meaning too only when the owner
-// turned on Gemini embeddings (FLEET_MEMORY_EMBED=gemini sends session text to Google).
+// Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words and by meaning. Meaning comes from a
+// local model by default (FLEET_MEMORY_EMBED=local: EmbeddingGemma in a child process, downloaded once into
+// <data>/models; nothing leaves the computer), from Gemini only when the owner chooses it (=gemini sends session text
+// to Google), or not at all (=off).
 const memoryOn = env.FLEET_MEMORY !== 'off';
-const embedOn = memoryOn && env.FLEET_MEMORY_EMBED === 'gemini' && gemini !== null;
+const embedMode = env.FLEET_MEMORY_EMBED || 'local';
+if (!['local', 'gemini', 'off'].includes(embedMode)) console.error(`[fleet-hub] FLEET_MEMORY_EMBED=${embedMode} is not local, gemini or off: memory searches by words only`);
+if (embedMode === 'gemini' && !gemini) console.error('[fleet-hub] FLEET_MEMORY_EMBED=gemini needs GEMINI_API_KEY: memory searches by words only');
+const embedDims = numberEnv('FLEET_MEMORY_DIMS', 1, 3072, true) ?? 256;
+const local = memoryOn && embedMode === 'local' ? localEmbedderOrNull() : null;
+const embedder = local ?? (memoryOn && embedMode === 'gemini' && gemini ? geminiEmbedder(gemini, embedDims) : null);
+function localEmbedderOrNull() {
+  try {
+    return localEmbedder({ cacheDir: path.join(dataDir, 'models'), dims: embedDims, log: (l) => console.log(`[fleet-hub] ${l}`) });
+  } catch (e) {
+    console.error(`[fleet-hub] ${e instanceof Error ? e.message : e}: memory searches by words only`);
+    return null;
+  }
+}
 const memory = memoryOn
-  ? new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedOn ? geminiEmbedder(gemini!, numberEnv('FLEET_MEMORY_DIMS', 1, 3072, true) ?? 256) : null, {
+  ? new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedder, {
     retentionDays: numberEnv('FLEET_MEMORY_DAYS', 1, 36_500) ?? 180,
     tickMs: 10_000,
   })
@@ -64,6 +79,7 @@ const stop = (why: string, code: number) => {
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
   keeper.stop();
   memory?.stop();
+  local?.close();
   try { hub.closeAll(); } catch { /* best effort */ }
   server.close();
   server.closeAllConnections();

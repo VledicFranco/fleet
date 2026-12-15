@@ -1,0 +1,16 @@
+{
+  "name": "@fleet/embed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local text embedder for Fleet's memory: EmbeddingGemma through transformers.js, in a child process the hub starts on demand and stops when idle. Nothing leaves the computer.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
+  }
+}

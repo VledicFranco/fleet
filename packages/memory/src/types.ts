@@ -109,7 +109,13 @@ export interface SearchResult {
 export interface Embedder {
   readonly model: string;
   readonly dims: number;
-  embed(texts: string[], task: 'document' | 'query'): Promise<Float32Array[]>;
+  /**
+   * One vector per text. A document may carry a title (an episode's context line, a fact's subject), which a model
+   * that knows titles reads as such (contextual retrieval) instead of as part of the text.
+   */
+  embed(texts: string[], task: 'document' | 'query', titles?: readonly (string | null)[]): Promise<Float32Array[]>;
+  /** The cosine floor this model was calibrated for, when it knows one; search uses it unless told otherwise. */
+  readonly floor?: number;
 }
 
 export const REFUSALS = ['too_short', 'too_long', 'secret', 'cap', 'daily_cap', 'unknown_fact', 'closed', 'outranked', 'bad_kind'] as const;

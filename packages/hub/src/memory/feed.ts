@@ -20,7 +20,7 @@ export function geminiEmbedder(gemini: Gemini, dims: number): Embedder {
   return {
     model: gemini.models.embed,
     dims,
-    embed: (texts, task) => gemini.embed({ texts, dims, task }),
+    embed: (texts, task, titles) => gemini.embed({ texts, dims, task, titles }),
   };
 }
 

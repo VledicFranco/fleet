@@ -122,6 +122,11 @@ test('embed: one batchEmbedContents call, task and size per text, vectors back i
   assert.equal(req.headers['x-goog-api-key'], 'k-9');
   assert.deepEqual(req.body.requests[1], { model: 'models/gemini-embedding-001', content: { parts: [{ text: 'b' }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 3 });
   assert.deepEqual(await g.embed({ texts: [], dims: 3, task: 'document' }), []);
+  await g.embed({ texts: ['a', 'b'], dims: 3, task: 'document', titles: ['notes · laptop', null] });
+  assert.equal(s.seen[1].body.requests[0].title, 'notes · laptop', 'a document title is sent');
+  assert.equal('title' in s.seen[1].body.requests[1], false, 'no title, no field');
+  await g.embed({ texts: ['a', 'b'], dims: 3, task: 'query', titles: ['ignored', 'ignored'] });
+  assert.equal('title' in s.seen[2].body.requests[0], false, 'a query never carries one');
   const short = createGemini({ apiKey: 'k', fetch: stub(200, { embeddings: [{ values: [1, 2] }] }).fetch });
   await assert.rejects(short.embed({ texts: ['a'], dims: 3, task: 'document' }), (e: unknown) => e instanceof GeminiError && e.status === 422);
 });

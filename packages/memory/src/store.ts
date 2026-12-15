@@ -37,7 +37,7 @@ const factOf = (r: Row): Fact => ({
   source: (r.source as string) ?? null,
 });
 
-export interface Pending { table: VectorTable; id: number; text: string }
+export interface Pending { table: VectorTable; id: number; text: string; title: string | null }
 
 export class MemoryStore {
   readonly db: DatabaseSync;
@@ -180,12 +180,12 @@ export class MemoryStore {
     const until = new Date(now + EMBED_CLAIM_MS).toISOString();
     for (const table of ['facts', 'episodes'] as const) {
       if (out.length >= n) break;
-      const textCol = table === 'facts' ? `subject || ': ' || text` : `context || '\n' || text`;
+      const titleCol = table === 'facts' ? 'subject' : 'context';
       const extra = table === 'facts' ? `AND valid_to IS NULL` : '';
-      const rows = this.db.prepare(`SELECT id, ${textCol} AS t FROM ${table}
+      const rows = this.db.prepare(`SELECT id, ${titleCol} AS title, text AS t FROM ${table}
         WHERE embedding IS NULL AND (embed_after IS NULL OR embed_after <= ?) ${extra} ORDER BY id DESC LIMIT ?`).all(iso, n - out.length) as Row[];
       const claim = this.db.prepare(`UPDATE ${table} SET embed_after = ?, embed_tries = embed_tries + 1 WHERE id = ?`);
-      for (const r of rows) { claim.run(until, Number(r.id)); out.push({ table, id: Number(r.id), text: String(r.t) }); }
+      for (const r of rows) { claim.run(until, Number(r.id)); out.push({ table, id: Number(r.id), text: String(r.t), title: r.title ? String(r.title) : null }); }
     }
     return out;
   }

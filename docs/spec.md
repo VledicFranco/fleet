@@ -35,7 +35,7 @@ README) or `localhost`.
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
-  - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default off; `gemini` turns it on, and needs `GEMINI_API_KEY`): search by meaning as well as words; it sends prompts and replies to Gemini's embedding model, so it is the owner's choice. `FLEET_MEMORY_DIMS` (default 256): the vectors' size. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default 0.55): the cosine floor for a match by meaning.
+  - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the child sees `FLEET_EMBED_CACHE`, set by the hub, and stops after 5 idle minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
 - **Node**
@@ -225,7 +225,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited
   (`audit.memory.remember`, `audit.memory.forget`); `FLEET_MEMORY=off` makes every route but stats answer 503.
 - **Search**: words (FTS5 BM25, accents and case folded, a hit must hold half the query's words) and, with
-  `FLEET_MEMORY_EMBED=gemini`, meaning (cosine over `gemini-embedding-001` vectors at `FLEET_MEMORY_DIMS`, at or above the
+  meaning unless `FLEET_MEMORY_EMBED=off` (cosine over EmbeddingGemma or `gemini-embedding-001` vectors at `FLEET_MEMORY_DIMS`, at or above the
   similarity floor), fused by reciprocal rank (k = 60). At most 8 hits (25 when asked), 3 from one session, 9,000
   characters. `Hit` is `{source: episode|fact, id, at, kind, title, context, text, integrity, sessionId, score, by:
   ['words'|'meaning']}`. Vectors are made in the background (a tick every 10 s and after each new episode); until a row

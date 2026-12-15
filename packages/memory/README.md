@@ -30,8 +30,10 @@ transcript or a credential (P-3): it holds only the text the caller hands it, an
 secret. It never calls a network; vectors come through the `Embedder` port.
 
 ## Ports
-- `Embedder` (`model`, `dims`, `embed(texts, 'document' | 'query')`): Gemini on the owner's key in the hub, a stub in
-  tests. It may throw or hang: the indexer backs the rows off, a search waits `embedTimeoutMs` (3 s) and then answers
+- `Embedder` (`model`, `dims`, `embed(texts, 'document' | 'query', titles?)`, optional `floor`): the local model
+  (`@fleet/embed`) or Gemini in the hub, a stub in tests. A document goes with its title (an episode's context line, a
+  fact's subject), which the model reads as a title rather than as text (contextual retrieval); `floor` is the cosine
+  floor the model was calibrated for, used unless the caller sets `minSimilarity`. It may throw or hang: the indexer backs the rows off, a search waits `embedTimeoutMs` (3 s) and then answers
   by words alone, saying so in `mode`.
 - The clock (`now` arguments), so caps, claims and back-off are tested without waiting.
 

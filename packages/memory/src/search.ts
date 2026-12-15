@@ -75,8 +75,8 @@ function wordSide(store: MemoryStore, ws: string[], o: SearchOptions): Candidate
   return [facts, episodes];
 }
 
-function meaningSide(store: MemoryStore, v: Float32Array, o: SearchOptions): Candidate[][] {
-  const floor = o.minSimilarity ?? SEARCH_DEFAULTS.minSimilarity;
+function meaningSide(store: MemoryStore, v: Float32Array, o: SearchOptions, modelFloor?: number): Candidate[][] {
+  const floor = o.minSimilarity ?? modelFloor ?? SEARCH_DEFAULTS.minSimilarity;
   const scan = (sql: string, args: string[], source: 'fact' | 'episode'): Candidate[] =>
     top((store.db.prepare(sql).iterate(...args) as Iterable<Row>), SEARCH_DEFAULTS.side, (r) => cosine(v, fromBlob(r.embedding as Uint8Array)))
       .filter((x) => x.score >= floor)
@@ -105,7 +105,7 @@ export async function search(store: MemoryStore, embedder: Embedder | null, quer
   const ws = words(query);
   const vector = await queryVector(embedder, query, o.embedTimeoutMs ?? SEARCH_DEFAULTS.embedTimeoutMs);
   const lexical = wordSide(store, ws, o);
-  const semantic = vector ? meaningSide(store, vector, o) : [[], []];
+  const semantic = vector ? meaningSide(store, vector, o, embedder?.floor) : [[], []];
   const lists = [...lexical, ...semantic];
   const scores = rrf(lists.map((l) => l.map((c) => c.key)));
   const byKey = new Map<string, Candidate>();

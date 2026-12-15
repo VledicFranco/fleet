@@ -92,9 +92,12 @@ instead of at an empty account.
 - **Search** is hybrid: FTS5 BM25 (accents folded, half the words required) + cosine over vectors + RRF (k = 60), capped
   at 8 hits, 3 per session, 9,000 characters; words-only until a row has its vector, and whenever the embedder is off,
   failing or slow (`mode` says which). This is CreditComex's ADR-219 design on SQLite.
-- **Vectors** come from Gemini's `gemini-embedding-001` at 256 dimensions **only when the owner turns it on**
-  (`FLEET_MEMORY_EMBED=gemini`): it sends session text to Google, which ADR-005's grant did not cover. A local model
-  (EmbeddingGemma or `gte-small` through transformers.js) is the private alternative behind the same port (A-6).
+- **Vectors** come by default from a local model: EmbeddingGemma 300M (8-bit, 256 dimensions) through transformers.js,
+  in a child process the hub starts on demand and stops when idle (`@fleet/embed`); nothing leaves the computer.
+  Chosen on measurements over `gte-small` and `multilingual-e5-small` because it separates related from unrelated text
+  in English and Spanish alike ([`docs/spikes/local-embedder.md`](../spikes/local-embedder.md)). Documents carry their
+  context as the model's title (contextual retrieval). Gemini's `gemini-embedding-001` is the owner's alternative
+  (`FLEET_MEMORY_EMBED=gemini`: it sends session text to Google, which ADR-005's grant did not cover).
 - **Rules from CreditComex and Mili:** caps per author (500 standing facts, 60 a day, so Lysica cannot use up the
   owner's room), a secret filter, the author decided by the credential, a fact stored no more trusted than the
   conversation that wrote it, episodes labelled (Lysica's prompts `principal`, workers' `model`, every reply
@@ -160,8 +163,8 @@ IDs are stable; RFC 001 §9 keeps its own. ✅ built on this branch.
 - [ ] **A-4** Task records with brief, done-check, budget and outcome; `fleet_spawn` takes a task; one writer per
   worktree.
 - [ ] **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
-- [ ] **A-6** A local embedder (transformers.js) as the private default for meaning search; calibrate
-  `FLEET_MEMORY_MIN_SIMILARITY` on ~50 labelled questions from the owner's history.
+- ✅ **A-6** A local embedder (transformers.js, EmbeddingGemma) as the private default for meaning search. Still open:
+  calibrate the floor on ~50 labelled questions from the owner's history (0.5 is from the spike's pairs).
 - [ ] **A-7** Idle consolidation by a worker session, proposals as suggestions.
 - [ ] **A-8** Competence routing from verified outcomes.
 - [ ] **A-9** The harness's experiment runner over fake-claude scenarios; a pass^k report; the owner's live set.

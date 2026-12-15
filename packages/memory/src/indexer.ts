@@ -33,7 +33,7 @@ export function createIndexer(o: IndexerOptions): Indexer {
         if (!rows.length) return { embedded: 0, failed: 0, busy: false };
         let vectors: Float32Array[] | null = null;
         try {
-          vectors = await o.embedder.embed(rows.map((r) => r.text.slice(0, 2000)), 'document');
+          vectors = await o.embedder.embed(rows.map((r) => r.text.slice(0, 2000)), 'document', rows.map((r) => r.title));
         } catch (e) {
           o.log?.(`memory: embedding ${rows.length} rows failed (${e instanceof Error ? e.name : 'error'}); they back off`);
         }

@@ -34,7 +34,7 @@ export interface Gemini {
   speak(req: { text: string; voice?: string }): Promise<Media>;
   transcribe(req: { audio: Media; names?: string[] }): Promise<string>;
   /** One vector per text, in order, `dims` numbers each (Gemini truncates its Matryoshka vector); a document or a query. */
-  embed(req: { texts: string[]; dims: number; task: 'document' | 'query' }): Promise<Float32Array[]>;
+  embed(req: { texts: string[]; dims: number; task: 'document' | 'query'; titles?: readonly (string | null)[] }): Promise<Float32Array[]>;
 }
 
 /** A refusal or failure from Gemini, with the HTTP status the hub should answer with. */
@@ -151,7 +151,8 @@ export function createGemini(cfg: GeminiConfig): Gemini {
       const model = `models/${models.embed}`;
       const taskType = req.task === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT';
       const r = await call(models.embed, {
-        requests: req.texts.map((text) => ({ model, content: { parts: [{ text }] }, taskType, outputDimensionality: req.dims })),
+        // A title is read only with RETRIEVAL_DOCUMENT (Gemini's embedding API).
+        requests: req.texts.map((text, i) => ({ model, content: { parts: [{ text }] }, taskType, outputDimensionality: req.dims, ...(req.task === 'document' && req.titles?.[i] ? { title: req.titles[i] } : {}) })),
       }, timeoutMs, 'batchEmbedContents');
       const out = (r.embeddings ?? []).map((e) => Float32Array.from(e.values ?? []));
       if (out.length !== req.texts.length || out.some((v) => v.length !== req.dims || !v.every(Number.isFinite))) {
