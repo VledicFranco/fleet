@@ -19,7 +19,7 @@ import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now, sleep } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { ProcWatch } from './reaper.ts';
-import { dispatchRpc, type RpcTarget } from './rpc.ts';
+import { dispatchRpc, rpcAnswer, type RpcTarget } from './rpc.ts';
 
 export interface DaemonConfig {
   name: string;
@@ -183,16 +183,9 @@ export class Daemon implements RpcTarget {
 
   private async onHubMessage(m: HubToNode): Promise<void> {
     if (m.t === 'rpc') {
-      // Only the call itself can answer ok:false: the hub reads an error answer as "the node did nothing" (hub errors.ts,
-      // unsent), so nothing that runs after the call succeeded may turn its answer into an error.
-      let answer: NodeToHub;
-      try {
-        answer = { t: 'rpc.result', id: m.id, ok: true, result: await dispatchRpc(this, m.method as RpcMethod, m.params) };
-      } catch (e) {
-        answer = { t: 'rpc.result', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) };
-      }
-      try { this.flushSessionUpdates(); } catch { /* the answer below still goes */ }
-      this.send(answer);
+      const answer = await rpcAnswer(m.id, () => dispatchRpc(this, m.method as RpcMethod, m.params), () => this.flushSessionUpdates(),
+        (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
+      this.send(answer as NodeToHub);
     } else if (m.t === 'term.sub') {
       const s = this.sessions.get(m.sessionId);
       if (!s || this.termSubs.has(m.sessionId)) return;
@@ -394,12 +387,14 @@ export class Daemon implements RpcTarget {
    * (e.g. a prompt accepted) ahead of the state change it implies (busy): read-after-write for callers.
    */
   private flushSessionUpdates(): void {
-    for (const [id, t] of this.sendTimers) {
+    // Each entry leaves the map before its send: a send that throws must not strand a session with a dead timer (it
+    // would never be scheduled again).
+    for (const [id, t] of [...this.sendTimers]) {
       clearTimeout(t);
+      this.sendTimers.delete(id);
       const s = this.sessions.get(id);
       if (s) this.send({ t: 'session', session: s.info });
     }
-    this.sendTimers.clear();
   }
 
   private sessionChanged(s: ManagedSession): void {

@@ -46,6 +46,7 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
   const { eventText, eventTone } = await import('./events.ts');
   const ev = (data: Record<string, unknown>) => ({ id: 1, at: '', kind: 'audit.suggestion.delivered', actor: 'system', data }) as unknown as FleetEvent;
   assert.deepEqual([eventText(ev({ accepted: true, withdrawn: false })), eventTone(ev({ accepted: true, withdrawn: false }))], ['A suggestion reached its session', 'ok']);
-  assert.deepEqual([eventText(ev({ accepted: false, withdrawn: false })), eventTone(ev({ accepted: false, withdrawn: false }))], ['A suggestion was typed, but Claude did not take it', 'warn']);
+  assert.deepEqual([eventText(ev({ accepted: false, withdrawn: false })), eventTone(ev({ accepted: false, withdrawn: false }))], ['A suggestion was typed, but Claude has not confirmed it: check the session before sending it again', 'warn']);
   assert.equal(eventText(ev({ accepted: true, withdrawn: true })), 'A suggestion reached its session; its task had ended');
+  assert.match(eventText({ ...ev({ withdrawn: true }), kind: 'audit.suggestion.unknown' } as FleetEvent), /; its task had ended$/);
 });

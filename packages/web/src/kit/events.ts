@@ -91,8 +91,9 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
 
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
+  if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;
   if (e.kind === 'audit.suggestion.delivered') {
-    const base = e.data.accepted === false ? 'A suggestion was typed, but Claude did not take it' : 'A suggestion reached its session';
+    const base = e.data.accepted === false ? 'A suggestion was typed, but Claude has not confirmed it: check the session before sending it again' : 'A suggestion reached its session';
     return e.data.withdrawn ? `${base}; its task had ended` : base;
   }
   return EVENT_TEXT[e.kind] ?? e.kind;

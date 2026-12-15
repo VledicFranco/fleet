@@ -20,6 +20,22 @@ export interface RpcTarget {
   resolveFolder(cwd: string): string;
 }
 
+/**
+ * The answer to one hub RPC. Only `call` decides ok or not: the hub reads an error answer as "the node did nothing"
+ * (hub errors.ts, unsent), so `flush` (session updates, sent before the answer so the hub sees them first) runs either
+ * way and can never turn a success into an error; its failure goes to `onFlushError`.
+ */
+export async function rpcAnswer(id: number, call: () => Promise<unknown>, flush: () => void, onFlushError: (e: unknown) => void): Promise<{ t: 'rpc.result'; id: number; ok: boolean; result?: unknown; error?: string }> {
+  let answer: { t: 'rpc.result'; id: number; ok: boolean; result?: unknown; error?: string };
+  try {
+    answer = { t: 'rpc.result', id, ok: true, result: await call() };
+  } catch (e) {
+    answer = { t: 'rpc.result', id, ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  try { flush(); } catch (e) { onFlushError(e); }
+  return answer;
+}
+
 export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown): Promise<unknown> {
   const schema = RpcMethods[method];
   if (!schema) throw new Error(`unknown method ${method}`);
