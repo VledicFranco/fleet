@@ -1,0 +1,11 @@
+// @fleet/memory's door: the store (episodes and facts on node:sqlite), hybrid search, the live indexer, the words of
+// memory, and the pure helpers a caller needs (the secret filter, the word list, RRF).
+export { MemoryStore, FACT_LIMITS, EMBED_MAX_TRIES } from './store.ts';
+export { search, queryVector, SEARCH_DEFAULTS, SNIPPET } from './search.ts';
+export type { SearchOptions } from './search.ts';
+export { createIndexer } from './indexer.ts';
+export type { Indexer, IndexerOptions } from './indexer.ts';
+export { redact, words, fragments } from './text.ts';
+export { rrf, cosine } from './rank.ts';
+export { INTEGRITY, EPISODE_KINDS, FACT_KINDS, REFUSALS, MemoryRefused, atLeast, integrityOf } from './types.ts';
+export type { Author, Embedder, Episode, EpisodeKind, Fact, FactKind, Hit, Integrity, NewEpisode, NewFact, Refusal, SearchResult } from './types.ts';

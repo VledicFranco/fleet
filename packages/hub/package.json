@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@fleet/gemini": "*",
+    "@fleet/harness": "*",
+    "@fleet/memory": "*",
     "@fleet/protocol": "*",
     "@fleet/web": "*",
     "ws": "^8.18.0"

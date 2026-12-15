@@ -9,6 +9,9 @@ import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { createServer } from './api/index.ts';
 import { MediaStore } from './lysica/index.ts';
+import { gateModeOf } from './rules/index.ts';
+import { MemoryStore } from '@fleet/memory';
+import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 
 const env = process.env;
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
@@ -22,6 +25,7 @@ const hub = new Hub(db, {
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+  supervisorGate: gateModeOf(env.FLEET_SUPERVISOR_GATE),
 });
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
@@ -29,7 +33,18 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const auth = new Auth(secrets);
 const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
-const server = createServer(hub, auth, webDistDir, lysica);
+// Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words; by meaning too only when the owner
+// turned on Gemini embeddings (FLEET_MEMORY_EMBED=gemini sends session text to Google).
+const memoryOn = env.FLEET_MEMORY !== 'off';
+const embedOn = memoryOn && env.FLEET_MEMORY_EMBED === 'gemini' && gemini !== null;
+const memory = memoryOn
+  ? new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedOn ? geminiEmbedder(gemini!, Number(env.FLEET_MEMORY_DIMS ?? 256)) : null, {
+    retentionDays: Number(env.FLEET_MEMORY_DAYS ?? 180),
+    tickMs: 10_000,
+  })
+  : null;
+const minSimilarity = env.FLEET_MEMORY_MIN_SIMILARITY ? Number(env.FLEET_MEMORY_MIN_SIMILARITY) : undefined;
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity });
 
 let stopping = false;
 const stop = (why: string, code: number) => {
@@ -38,10 +53,12 @@ const stop = (why: string, code: number) => {
   if (why) console.log(`[fleet-hub] ${why}: shutting down`);
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
   keeper.stop();
+  memory?.stop();
   try { hub.closeAll(); } catch { /* best effort */ }
   server.close();
   server.closeAllConnections();
   try { db.close(); } catch { /* already closed */ }
+  try { memory?.store.close(); } catch { /* already closed */ }
   process.exit(code);
 };
 
@@ -54,6 +71,8 @@ server.listen(port, host, () => {
   console.log(`[fleet-hub] listening on http://${host}:${port} · data=${dataDir}`);
   if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
   keeper.start();
+  memory?.start();
+  if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 });
 

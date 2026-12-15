@@ -111,3 +111,17 @@ test('speak: a WAV answer passes through; transcribe sends the audio and the nam
 test('createGemini refuses to start without a key', () => {
   assert.throws(() => createGemini({ apiKey: '' }), /apiKey/);
 });
+
+test('embed: one batchEmbedContents call, task and size per text, vectors back in order; a wrong-sized answer is a 422', async () => {
+  const s = stub(200, { embeddings: [{ values: [0.1, 0.2, 0.3] }, { values: [0.4, 0.5, 0.6] }] });
+  const g = createGemini({ apiKey: 'k-9', fetch: s.fetch });
+  const out = await g.embed({ texts: ['a', 'b'], dims: 3, task: 'query' });
+  assert.deepEqual(out.map((v) => Array.from(v).map((n) => Math.round(n * 10))), [[1, 2, 3], [4, 5, 6]]);
+  const [req] = s.seen;
+  assert.match(req.url, /models\/gemini-embedding-001:batchEmbedContents$/);
+  assert.equal(req.headers['x-goog-api-key'], 'k-9');
+  assert.deepEqual(req.body.requests[1], { model: 'models/gemini-embedding-001', content: { parts: [{ text: 'b' }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 3 });
+  assert.deepEqual(await g.embed({ texts: [], dims: 3, task: 'document' }), []);
+  const short = createGemini({ apiKey: 'k', fetch: stub(200, { embeddings: [{ values: [1, 2] }] }).fetch });
+  await assert.rejects(short.embed({ texts: ['a'], dims: 3, task: 'document' }), (e: unknown) => e instanceof GeminiError && e.status === 422);
+});

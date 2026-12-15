@@ -1,0 +1,17 @@
+{
+  "name": "@fleet/harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Composable agent harnesses: small parts that compose like functions, run by one kernel under the same checks.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./evals": "./src/evals/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "effect": "4.1.7"
+  }
+}

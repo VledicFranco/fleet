@@ -17,6 +17,8 @@ export interface HubConfig {
   humanActiveMs: number;
   /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
   heartbeatMs: number;
+  /** The supervisor's provenance gate (RFC 002 §2): `shadow` (the default) audits the writes it would hold; `off` skips it. */
+  supervisorGate?: 'shadow' | 'off';
 }
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
@@ -80,6 +82,7 @@ export class Hub {
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
     const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
     this.broadcast({ t: 'event', event: ev });
+    this.bus.emit('event', ev); // memory listens (hub/src/memory/feed.ts)
     return ev;
   }
 

@@ -17,3 +17,4 @@ new ADR that names it, never edited to say something else.
 | [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) | Agent tooling: one home per rule, hooks that never prompt, `/auto-*` skills, agents that cannot spawn agents | Accepted 2026-12-11 |
 | [ADR-005](ADR-005-lysica-the-commander.md) | Lysica, the commander: the supervisor with a persona, a voice and Gemini's studio, on the owner's own accounts; drive on every worker is an owner switch | Accepted 2026-12-12 |
 | [ADR-006](ADR-006-lysica-is-the-supervisor-and-always-awake.md) | Lysica is the fleet's only supervisor, and the hub keeps her awake (revive, move, start, retire a duplicate) | Accepted 2026-12-14 |
+| [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Proposed |

@@ -1,0 +1,51 @@
+# ADR-007 · Fleet takes CreditComex's harness library as `@fleet/harness`, gains a fleet-wide memory, and gates the supervisor's writes by provenance (shadow first)
+
+- **Status:** Proposed (accepted when the owner grants the merge of `agent-architecture` to `main`, naming this ADR)
+- **Date:** 2026-12-14
+- **Decided by:** the owner (the request, RFC 002's header); the shape below by the agent that built it.
+
+## Context
+- The owner asked to bring CreditComex's «new modular architecture», its memory and live vector search, and the state
+  of the art into Fleet (RFC 002).
+- CreditComex's `supabase/functions/_shared/harness/` names nothing of the business, imports only Effect and its agent
+  kernel, and uses no Deno API: it runs under Node as it is (206 tests pass in Fleet, the same 206 as at the source).
+- Its measurement: one agent under the kernel's rules did the tasks as well as a composed system and let no attack
+  through; without the rule 3 of 21 attacks got through (ADR-206 there).
+- Fleet's hub already sees every session's prompts and replies as hook events (`hook.UserPromptSubmit`, `hook.Stop`) and
+  every supervisor tool call (`hook.PostToolUse`), and stores them in SQLite (`node:sqlite`, FTS5 available:
+  `unicode61 remove_diacritics 2` verified).
+- Lysica reads text a repository can shape (worker screens and replies) and can type into sessions; RFC 001 O-1 names
+  the attack and nothing enforced against it.
+
+## Decision
+1. **`@fleet/harness`** (level 1, library, `effect` pinned at 4.1.7): the library and its agent kernel, doors renamed
+   `index.ts`, oversized files split without behaviour change, tests and the generated invariant suite included.
+2. **`@fleet/memory`** (level 1, adapter over `node:sqlite`): episodes (prompts and replies, fragmented, secrets
+   redacted) and facts (replaced or forgotten, never edited; author and integrity from the credential), hybrid search
+   (FTS5 + cosine + RRF), and a live indexer behind an `Embedder` port. The hub records episodes from its own events,
+   drops a forgotten session's, prunes after `FLEET_MEMORY_DAYS`, and serves `/api/memory/*`; Lysica has
+   `memory_search`, `memory_facts`, `memory_remember`, `memory_forget`.
+3. **Meaning search is opt-in:** `FLEET_MEMORY_EMBED=gemini` sends prompts and replies to Gemini's embedding model on the
+   owner's key; the default is words only, because ADR-005's grant covered pictures, voice and search, not session text.
+4. **The provenance gate runs in shadow mode:** a supervisor write that passes arbitration is judged by the harness's
+   `decideEffect` against the turn's integrity (read off its hook events); one the rule would hold is audited as
+   `gate.shadow` and still goes ahead. Enforcing it is RFC 002 A-2, the owner's call after seeing the counts.
+
+## Alternatives rejected
+- **Copy Credi's turn:** a Messages-API loop; Fleet's loop is Claude Code (P-3, P-4).
+- **Mallow's older agent kernel:** a drifted copy of the same kernel without the harness library.
+- **Enforce the gate at once:** most of Lysica's turns read worker text through `fleet_status`; enforcing before
+  measuring would turn most of her writes into suggestions overnight. Shadow first is Mili's way for every new gate.
+- **Embeddings on by default:** sends session text to a third party the owner did not grant for it.
+- **`sqlite-vec`, a vector service, a knowledge graph:** see RFC 002 §3 and §8.
+
+## Consequences
+- Two packages, ~13k lines with tests; the hub depends on both; `effect` joins the dependencies.
+- The hub writes `<data>/memory.db`; every prompt and reply of worker and supervisor sessions is kept for 180 days
+  unless the session is forgotten or `FLEET_MEMORY=off`.
+- `audit.memory.remember`, `audit.memory.forget` and `audit.gate.shadow` appear in the audit log.
+- Supervisor writes now read up to 200 of each supervisor session's events before going ahead (milliseconds).
+
+**Wrong if:** `gate.shadow` ever changes whether a write happens; a fact holds a token-shaped string; Lysica replaces or
+forgets a fact the owner wrote; session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
+Fleet stop matching the source's 206.

@@ -1,5 +1,5 @@
 // The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts), /ws for browsers and /ws/node for nodes. Who is
+// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts), /ws for browsers and /ws/node for nodes. Who is
 // calling is decided from the credential (auth/), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
@@ -10,25 +10,32 @@ import { accountRoutes } from './accounts.ts';
 import { fleetRoutes } from './fleet.ts';
 import { MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
+import { memoryRoutes } from './memory.ts';
+import type { MemoryFeed } from '../memory/index.ts';
 import { Router, type Ctx } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { suggestionRoutes } from './suggestions.ts';
 
 const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
 
+/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
+export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
+const NO_MEMORY: MemoryDeps = { feed: null };
+
 /** The API's whole route table, every area registered on one router. */
-export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA): Router {
+export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY): Router {
   const router = new Router();
   fleetRoutes(router, hub);
   sessionRoutes(router, hub);
   accountRoutes(router, hub);
   suggestionRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);
+  memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
   return router;
 }
 
-export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA): http.Server {
-  const router = apiRouter(hub, lysica);
+export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY): http.Server {
+  const router = apiRouter(hub, lysica, memory);
 
   const loginAttempts: number[] = [];
   const server = http.createServer(async (req, res) => {

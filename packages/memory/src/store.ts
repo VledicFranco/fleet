@@ -1,0 +1,211 @@
+// Fleet's memory store on node:sqlite: episodes are appended (cut into fragments, secrets redacted, the same fragment
+// stored once), facts are remembered, replaced and forgotten under caps and the integrity rule, and the indexer claims
+// rows that still need a vector. Words are searchable the moment a row lands; meaning once its vector does.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { migrate, type VectorTable } from './schema.ts';
+import { contextLine, digest, fragments, redact, visible } from './text.ts';
+import { toBlob } from './rank.ts';
+import {
+  FACT_KINDS, MemoryRefused, atLeast, integrityOf,
+  type Episode, type EpisodeKind, type Fact, type FactKind, type Integrity, type NewEpisode, type NewFact,
+} from './types.ts';
+
+type Row = Record<string, unknown>;
+
+/** Caps on facts, so a runaway or poisoned writer cannot flood what Lysica reads (CreditComex ADR-044's lesson). */
+export const FACT_LIMITS = { minChars: 3, maxChars: 600, maxSubject: 80, maxOpen: 500, maxNewPerDay: 60 } as const;
+/** An embedding claim lapses after 2 minutes; a row is tried 5 times, backing off 2^n minutes up to a day. */
+export const EMBED_CLAIM_MS = 120_000;
+export const EMBED_MAX_TRIES = 5;
+const NEVER = '9999-12-31T00:00:00.000Z';
+
+const episodeOf = (r: Row): Episode => ({
+  id: Number(r.id), at: String(r.at), kind: r.kind as EpisodeKind, sessionId: (r.session_id as string) ?? null,
+  nodeId: (r.node_id as string) ?? null, title: String(r.title), context: String(r.context), text: String(r.text),
+  integrity: r.integrity as Integrity,
+});
+
+const factOf = (r: Row): Fact => ({
+  id: Number(r.id), kind: r.kind as FactKind, subject: String(r.subject), text: String(r.text), author: r.author as Fact['author'],
+  integrity: r.integrity as Integrity, validFrom: String(r.valid_from), validTo: (r.valid_to as string) ?? null,
+  closed: (r.closed as Fact['closed']) ?? null, replacedBy: r.replaced_by == null ? null : Number(r.replaced_by),
+  source: (r.source as string) ?? null,
+});
+
+export interface Pending { table: VectorTable; id: number; text: string }
+
+export class MemoryStore {
+  readonly db: DatabaseSync;
+
+  /** `file` is a path, or `:memory:` for a test. */
+  constructor(file: string) {
+    if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    migrate(this.db);
+  }
+
+  close(): void { this.db.close(); }
+
+  // ---- episodes ----
+
+  /** Appends an episode as fragments; returns how many fragments were new. Secrets are replaced by `[redacted]`. */
+  addEpisode(e: NewEpisode): number {
+    const clean = redact(visible(e.text)).text;
+    const context = contextLine(e.title, e.where, e.at);
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    let added = 0;
+    for (const [i, frag] of fragments(clean).entries()) {
+      const hash = digest(e.kind, e.sessionId ?? '', e.at, String(i), frag);
+      added += Number(ins.run(e.at, e.kind, e.sessionId, e.nodeId, e.title.slice(0, 120), context, frag, e.integrity, hash).changes);
+    }
+    return added;
+  }
+
+  episode(id: number): Episode | null {
+    const r = this.db.prepare('SELECT * FROM episodes WHERE id = ?').get(id) as Row | undefined;
+    return r ? episodeOf(r) : null;
+  }
+
+  /** Forgets everything a session said and was told (when the owner forgets the session). */
+  dropSession(sessionId: string): number {
+    return Number(this.db.prepare('DELETE FROM episodes WHERE session_id = ?').run(sessionId).changes);
+  }
+
+  /** Deletes episodes older than `before` (ISO); facts are never aged out, only replaced or forgotten. */
+  pruneEpisodes(before: string): number {
+    return Number(this.db.prepare('DELETE FROM episodes WHERE at < ?').run(before).changes);
+  }
+
+  // ---- facts ----
+
+  /**
+   * Remembers a fact, or replaces a standing one. Refused (MemoryRefused) when it is too short or long, holds a secret,
+   * is over the caps, or would replace a fact written by someone more trusted (Lysica cannot overwrite the owner).
+   * The same open text about the same subject is the same fact: remembering it again returns the standing one.
+   */
+  remember(f: NewFact, now = new Date().toISOString()): { fact: Fact; replaced: Fact | null; existing: boolean } {
+    if (!(FACT_KINDS as readonly string[]).includes(f.kind)) throw new MemoryRefused('bad_kind', `a fact's kind is one of ${FACT_KINDS.join(', ')}`);
+    const text = visible(f.text).replace(/\s+/g, ' ').trim();
+    const subject = visible(f.subject).replace(/\s+/g, ' ').trim().toLowerCase();
+    if (text.length < FACT_LIMITS.minChars || !subject) throw new MemoryRefused('too_short', 'a fact needs a subject and at least a few words');
+    if (text.length > FACT_LIMITS.maxChars || subject.length > FACT_LIMITS.maxSubject) {
+      throw new MemoryRefused('too_long', `a fact is at most ${FACT_LIMITS.maxChars} characters and its subject ${FACT_LIMITS.maxSubject}`);
+    }
+    if (redact(`${subject} ${text}`).redacted) throw new MemoryRefused('secret', 'memory never holds a credential, token or password');
+    const integrity = integrityOf(f.author);
+    const same = this.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL AND subject = ? AND text = ?').get(subject, text) as Row | undefined;
+    if (same) return { fact: factOf(same), replaced: null, existing: true };
+
+    let old: Fact | null = null;
+    if (f.replaces != null) {
+      old = this.fact(f.replaces);
+      if (!old) throw new MemoryRefused('unknown_fact', `there is no fact ${f.replaces}`);
+      if (old.closed) throw new MemoryRefused('closed', `fact ${old.id} was already ${old.closed}`);
+      if (!atLeast(integrity, old.integrity)) throw new MemoryRefused('outranked', `fact ${old.id} was written by the owner; only the owner replaces it`);
+    }
+    const open = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_to IS NULL').get() as Row).n);
+    if (!old && open >= FACT_LIMITS.maxOpen) throw new MemoryRefused('cap', `memory holds ${FACT_LIMITS.maxOpen} standing facts: replace or forget one first`);
+    const today = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_from >= ?').get(now.slice(0, 10)) as Row).n);
+    if (today >= FACT_LIMITS.maxNewPerDay) throw new MemoryRefused('daily_cap', `at most ${FACT_LIMITS.maxNewPerDay} facts a day`);
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const id = Number(this.db.prepare(`INSERT INTO facts (kind, subject, text, author, integrity, valid_from, source) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(f.kind, subject, text, f.author, integrity, now, f.source ?? null).lastInsertRowid);
+      if (old) this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'replaced', replaced_by = ? WHERE id = ?`).run(now, id, old.id);
+      this.db.exec('COMMIT');
+      return { fact: this.fact(id)!, replaced: old ? this.fact(old.id) : null, existing: false };
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  /**
+   * Forgets a standing fact: it is closed and its words are erased at once (a forgotten thing is gone, unlike a
+   * replaced one, which keeps what Fleet used to believe). Lysica forgets only what she wrote.
+   */
+  forget(id: number, by: Fact['author'], now = new Date().toISOString()): Fact {
+    const f = this.fact(id);
+    if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
+    if (f.closed) throw new MemoryRefused('closed', `fact ${id} was already ${f.closed}`);
+    if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
+    this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'forgotten', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
+    return this.fact(id)!;
+  }
+
+  fact(id: number): Fact | null {
+    const r = this.db.prepare('SELECT * FROM facts WHERE id = ?').get(id) as Row | undefined;
+    return r ? factOf(r) : null;
+  }
+
+  /** Standing facts (newest first), or also the closed ones; optionally of one kind or subject. */
+  facts(o: { kind?: FactKind; subject?: string; includeClosed?: boolean; limit?: number } = {}): Fact[] {
+    const where: string[] = [];
+    const args: Array<string | number> = [];
+    if (!o.includeClosed) where.push('valid_to IS NULL');
+    if (o.kind) { where.push('kind = ?'); args.push(o.kind); }
+    if (o.subject) { where.push('subject = ?'); args.push(o.subject.trim().toLowerCase()); }
+    const sql = `SELECT * FROM facts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
+    return (this.db.prepare(sql).all(...args, Math.min(o.limit ?? 100, 500)) as Row[]).map(factOf);
+  }
+
+  // ---- vectors ----
+
+  /** The model and size the stored vectors were made with; a different pair clears every vector so spaces never mix. */
+  useEmbedder(model: string, dims: number): boolean {
+    const key = `${model}@${dims}`;
+    const was = (this.db.prepare(`SELECT value FROM meta WHERE key = 'embedder'`).get() as Row | undefined)?.value;
+    if (was === key) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    this.db.exec(`UPDATE episodes SET embedding = NULL, embed_tries = 0, embed_after = NULL;
+      UPDATE facts SET embedding = NULL, embed_tries = 0, embed_after = NULL WHERE closed IS NOT 'forgotten';`);
+    this.db.prepare(`INSERT INTO meta (key, value) VALUES ('embedder', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key);
+    this.db.exec('COMMIT');
+    return was !== undefined;
+  }
+
+  /** Claims up to `n` rows that need a vector (facts first); a claim lapses after EMBED_CLAIM_MS. */
+  claimPending(n: number, now = Date.now()): Pending[] {
+    const out: Pending[] = [];
+    const iso = new Date(now).toISOString();
+    const until = new Date(now + EMBED_CLAIM_MS).toISOString();
+    for (const table of ['facts', 'episodes'] as const) {
+      if (out.length >= n) break;
+      const textCol = table === 'facts' ? `subject || ': ' || text` : `context || '\n' || text`;
+      const extra = table === 'facts' ? `AND valid_to IS NULL` : '';
+      const rows = this.db.prepare(`SELECT id, ${textCol} AS t FROM ${table}
+        WHERE embedding IS NULL AND (embed_after IS NULL OR embed_after <= ?) ${extra} ORDER BY id DESC LIMIT ?`).all(iso, n - out.length) as Row[];
+      const claim = this.db.prepare(`UPDATE ${table} SET embed_after = ?, embed_tries = embed_tries + 1 WHERE id = ?`);
+      for (const r of rows) { claim.run(until, Number(r.id)); out.push({ table, id: Number(r.id), text: String(r.t) }); }
+    }
+    return out;
+  }
+
+  setVector(table: VectorTable, id: number, v: Float32Array): void {
+    this.db.prepare(`UPDATE ${table} SET embedding = ?, embed_after = NULL WHERE id = ?`).run(toBlob(v), id);
+  }
+
+  /** A failed try backs off 2^tries minutes (a day at most); after EMBED_MAX_TRIES the row stays words-only. */
+  failVector(table: VectorTable, id: number, now = Date.now()): void {
+    const tries = Number((this.db.prepare(`SELECT embed_tries t FROM ${table} WHERE id = ?`).get(id) as Row | undefined)?.t ?? 0);
+    const after = tries >= EMBED_MAX_TRIES ? NEVER : new Date(now + Math.min(2 ** tries * 60_000, 86_400_000)).toISOString();
+    this.db.prepare(`UPDATE ${table} SET embed_after = ? WHERE id = ?`).run(after, id);
+  }
+
+  /** Counts for the page and the logs. */
+  stats(): { episodes: number; facts: number; vectors: number; pending: number; embedder: string | null } {
+    const one = (sql: string) => Number((this.db.prepare(sql).get() as Row).n);
+    return {
+      episodes: one('SELECT count(*) n FROM episodes'),
+      facts: one('SELECT count(*) n FROM facts WHERE valid_to IS NULL'),
+      vectors: one('SELECT (SELECT count(*) FROM episodes WHERE embedding IS NOT NULL) + (SELECT count(*) FROM facts WHERE embedding IS NOT NULL) n'),
+      pending: one(`SELECT (SELECT count(*) FROM episodes WHERE embedding IS NULL AND (embed_after IS NULL OR embed_after < '9999'))
+        + (SELECT count(*) FROM facts WHERE embedding IS NULL AND valid_to IS NULL AND (embed_after IS NULL OR embed_after < '9999')) n`),
+      embedder: ((this.db.prepare(`SELECT value FROM meta WHERE key = 'embedder'`).get() as Row | undefined)?.value as string) ?? null,
+    };
+  }
+}

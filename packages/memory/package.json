@@ -1,0 +1,13 @@
+{
+  "name": "@fleet/memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fleet's memory: episodes and facts on node:sqlite, hybrid search (FTS5 + vectors + rank fusion) and a live indexer behind an embedder port.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  }
+}

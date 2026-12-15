@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { Actor, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { MemoryStore } from '@fleet/memory';
+import type { Hub } from '../fleet/index.ts';
+import { HttpError } from '../errors.ts';
+import { MemoryFeed } from '../memory/index.ts';
+import { apiRouter } from './server.ts';
+import type { Ctx } from './router.ts';
+
+const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId: 'n1', accountId: 'a1', name: 'builder', cwd: '/w/app', role: 'worker', state: 'idle', ...over }) as SessionInfo;
+const node = { id: 'n1', name: 'laptop' } as NodeInfo;
+const ev = (kind: string, data: Record<string, unknown>, over: Partial<FleetEvent> = {}) =>
+  ({ id: 1, at: '2026-12-14T10:00:00.000Z', kind, sessionId: 's1', nodeId: 'n1', accountId: 'a1', actor: null, data, ...over }) as unknown as FleetEvent;
+
+function fakeHub() {
+  const audits: Array<[Actor, string, Record<string, unknown>]> = [];
+  const hub = {
+    bus: new EventEmitter(),
+    sessions: new Map([['s1', session()]]),
+    nodes: new Map([['n1', node]]),
+    humanIsActive: () => false,
+    db: { setting: () => null },
+    audit: (a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push([a, action, data]); },
+  } as unknown as Hub;
+  return { hub, audits };
+}
+
+const ctx = (actor: Actor, o: { params?: string[]; body?: Record<string, unknown>; query?: string } = {}) =>
+  ({ actor, params: o.params ?? [], body: o.body ?? {}, url: new URL(`http://x/${o.query ?? ''}`), res: { on() {} } }) as unknown as Ctx;
+
+
+test('memory routes: the credential decides the author, Lysica cannot overwrite or forget the owner, writes are audited', async () => {
+  const { hub, audits } = fakeHub();
+  const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 180, tickMs: 60_000 });
+  const router = apiRouter(hub, undefined, { feed });
+  const remember = router.match('POST', '/api/memory/facts')!.route;
+  const owner = await remember.h(ctx('human', { body: { subject: 'owner', text: 'Prefers short answers', kind: 'preference', author: 'lysica' } })) as { fact: { id: number; author: string } };
+  assert.equal(owner.fact.author, 'owner', 'the body cannot claim an author');
+  await assert.rejects(async () => remember.h(ctx('supervisor', { body: { subject: 'owner', text: 'Prefers long answers', replaces: owner.fact.id } })),
+    (e: unknown) => e instanceof HttpError && e.status === 409);
+  const forget = router.match('POST', '/api/memory/facts/1/forget')!.route;
+  await assert.rejects(async () => forget.h(ctx('supervisor', { params: [String(owner.fact.id)] })), (e: unknown) => e instanceof HttpError && e.status === 409);
+  const mine = await remember.h(ctx('supervisor', { body: { subject: 'fleet', text: 'The e2e suite takes three minutes' } })) as { fact: { id: number; author: string } };
+  assert.equal(mine.fact.author, 'lysica');
+  await forget.h(ctx('supervisor', { params: [String(mine.fact.id)] }));
+  await assert.rejects(async () => remember.h(ctx('human', { body: { subject: 'x', text: 'token=abcdefghijkl' } })), (e: unknown) => e instanceof HttpError && e.status === 400);
+  await assert.rejects(async () => remember.h(ctx('human', { body: { subject: 'x', text: 'hello there', kind: 'gossip' } })), (e: unknown) => e instanceof HttpError && e.status === 400);
+  assert.deepEqual(audits.map(([a, action]) => `${a} ${action}`), ['human memory.remember', 'supervisor memory.remember', 'supervisor memory.forget']);
+  const facts = await router.match('GET', '/api/memory/facts')!.route.h(ctx('supervisor')) as { facts: Array<{ id: number }> };
+  assert.deepEqual(facts.facts.map((f) => f.id), [owner.fact.id]);
+});
+
+test('memory routes: off answers 503 except stats; search needs q', async () => {
+  const { hub } = fakeHub();
+  const off = apiRouter(hub);
+  await assert.rejects(async () => off.match('GET', '/api/memory/search')!.route.h(ctx('human', { query: '?q=x' })), (e: unknown) => e instanceof HttpError && e.status === 503);
+  assert.deepEqual(await off.match('GET', '/api/memory/stats')!.route.h(ctx('human')), { enabled: false });
+  const on = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 60_000 }) });
+  await assert.rejects(async () => on.match('GET', '/api/memory/search')!.route.h(ctx('human')), (e: unknown) => e instanceof HttpError && e.status === 400);
+});

@@ -71,3 +71,21 @@ test('the client sends the bearer token and turns an error status into "<status>
     assert.equal(auth, 'Bearer tok');
   } finally { srv.close(); }
 });
+
+test('memory tools: each calls its /api/memory route as the supervisor, with the query in the URL', async () => {
+  const { registerMemoryTools } = await import('./index.ts');
+  const { tools, server } = fakeServer();
+  const calls: Array<[string, string, unknown]> = [];
+  registerMemoryTools(server as never, stubClient(calls, () => ({ status: 200, data: { ok: true } })));
+  assert.deepEqual([...tools.keys()], ['memory_search', 'memory_facts', 'memory_remember', 'memory_forget']);
+  await tools.get('memory_search')!({ query: 'release pipeline', limit: 5, only: 'episodes' });
+  await tools.get('memory_facts')!({ kind: 'project' });
+  await tools.get('memory_remember')!({ subject: 'fleet', text: 'e2e takes three minutes', replaces: 4 });
+  await tools.get('memory_forget')!({ id: 7 });
+  assert.deepEqual(calls, [
+    ['GET', '/api/memory/search?q=release+pipeline&limit=5&only=episodes', undefined],
+    ['GET', '/api/memory/facts?kind=project', undefined],
+    ['POST', '/api/memory/facts', { subject: 'fleet', text: 'e2e takes three minutes', kind: undefined, replaces: 4 }],
+    ['POST', '/api/memory/facts/7/forget', {}],
+  ]);
+});

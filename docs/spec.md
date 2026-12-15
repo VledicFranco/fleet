@@ -35,6 +35,8 @@ README) or `localhost`.
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
+  - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default off; `gemini` turns it on, and needs `GEMINI_API_KEY`): search by meaning as well as words; it sends prompts and replies to Gemini's embedding model, so it is the owner's choice. `FLEET_MEMORY_DIMS` (default 256): the vectors' size. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default 0.55): the cosine floor for a match by meaning.
+  - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
@@ -111,6 +113,11 @@ GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first)
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
+GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}
+GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}
+POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
+POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
+GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
 ```
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
@@ -125,6 +132,13 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Lysica drives every worker** (`POST /api/lysica/drive`, owner only, stored in the hub's `settings` table as
   `supervisor.driveAll`): while on, a supervisor acts on every `worker` session as if it had the drive grant. It never
   reaches a `supervisor`, `login` or `probe` session, and the owner typing still wins (409).
+- **Provenance gate, shadow mode** (RFC 002 §2, `packages/hub/src/rules/supervisor-gate.ts`): when a supervisor write
+  passes arbitration, the hub reads how far the supervisor's current turn can be trusted from its own hook events (from
+  the prompt it took, the lowest integrity of every tool result since: a worker's screen or reply, memory search, web
+  and Gemini search are `untrusted`, the kept facts `model`, acting tools nothing; an unknown tool or a turn whose start
+  is out of sight is `untrusted`; with several supervisor sessions, the least trusted). If @fleet/harness's rule would
+  hold or refuse the write (it holds one made from an `untrusted` turn), the hub audits `gate.shadow` `{action, taint,
+  would, why}` and the write still goes ahead. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 
 ## Lysica (ADR-005, ADR-006)
 
@@ -181,6 +195,29 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   localhost: from another computer over plain http the page shows the mic disabled and says why.
 - **Her art** is static, built by `scripts/lysica/build.py` into `packages/web/assets/lysica/` (with `manifest.json`)
   and served under `/lysica/`. Her mood and her stickers are picked by code (`packages/web/src/lysica/mood.ts`).
+
+## Memory (RFC 002 §3)
+- **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
+  session took (`hook.UserPromptSubmit`, labelled `principal`) and its replies (`hook.Stop`, labelled `model`), cut into
+  ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
+  `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
+  sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
+  deletes its episodes; episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
+- **Facts**: `Fact` is `{id, kind: preference|project|person|procedure|decision|note, subject, text, author: owner|lysica,
+  integrity: principal|model, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source}`. The credential
+  decides the author (the owner's cookie or token → `owner`, the API token → `lysica`). A fact is never edited: `replaces`
+  closes the old one (kept, as what Fleet used to believe), forget closes it and erases its words. Lysica cannot replace
+  or forget the owner's facts (409). Refusals answer 400 with a closed reason (`too_short`, `too_long`, `secret`, `cap`
+  (500 standing), `daily_cap` (60 a day), `bad_kind`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited
+  (`audit.memory.remember`, `audit.memory.forget`); `FLEET_MEMORY=off` makes every route but stats answer 503.
+- **Search**: words (FTS5 BM25, accents and case folded, a hit must hold half the query's words) and, with
+  `FLEET_MEMORY_EMBED=gemini`, meaning (cosine over `gemini-embedding-001` vectors at `FLEET_MEMORY_DIMS`, at or above the
+  similarity floor), fused by reciprocal rank (k = 60). At most 8 hits (25 when asked), 3 from one session, 9,000
+  characters. `Hit` is `{source: episode|fact, id, at, kind, title, context, text, integrity, sessionId, score, by:
+  ['words'|'meaning']}`. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
+  has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`).
+- **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
+  call these routes as the supervisor.
 
 ## Browser WebSocket `/ws`
 

@@ -1,0 +1,128 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MemoryStore, FACT_LIMITS } from './store.ts';
+import { search } from './search.ts';
+import { createIndexer } from './indexer.ts';
+import { MemoryRefused, type Embedder, type NewEpisode } from './types.ts';
+import { fold } from './text.ts';
+
+/** A stand-in embedder: each word hashed into one of 32 slots, so texts sharing words point the same way. */
+function bagEmbedder(o: { fail?: boolean; slow?: number } = {}): Embedder & { calls: number } {
+  const e = {
+    model: 'bag', dims: 32, calls: 0,
+    async embed(texts: string[]) {
+      e.calls++;
+      if (o.slow) await new Promise((r) => setTimeout(r, o.slow));
+      if (o.fail) throw new Error('down');
+      return texts.map((t) => {
+        const v = new Float32Array(32);
+        for (const w of fold(t).match(/\p{L}{3,}/gu) ?? []) v[[...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 32, 7)] += 1;
+        return v;
+      });
+    },
+  };
+  return e;
+}
+
+const ep = (over: Partial<NewEpisode>): NewEpisode => ({
+  at: '2026-12-14T10:00:00.000Z', kind: 'reply', sessionId: 's1', nodeId: 'n1', title: 'build', where: 'laptop', text: 'x', integrity: 'model', ...over,
+});
+
+test('episodes: fragments stored once, secrets redacted, searchable by words at once, dropped with their session', async () => {
+  const m = new MemoryStore(':memory:');
+  assert.equal(m.addEpisode(ep({ text: 'The release pipeline failed on the lint step. token=abcdef123456' })), 1);
+  assert.equal(m.addEpisode(ep({ text: 'The release pipeline failed on the lint step. token=abcdef123456' })), 0, 'the same fragment is stored once');
+  assert.match(m.episode(1)!.text, /\[redacted\]/);
+  const r = await search(m, null, 'why did the release pipeline fail?');
+  assert.equal(r.mode, 'words');
+  assert.equal(r.hits[0]?.source, 'episode');
+  assert.deepEqual(r.hits[0]?.by, ['words']);
+  assert.equal(m.dropSession('s1'), 1);
+  assert.equal((await search(m, null, 'release pipeline')).hits.length, 0, 'the FTS index followed the delete');
+});
+
+test('words: a hit needs at least half the words; accents fold; facts and episodes both answer', async () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(ep({ text: 'Migramos la canción al nuevo servidor' }));
+  m.addEpisode(ep({ sessionId: 's2', text: 'servidor de pruebas sin cambios' }));
+  m.remember({ kind: 'project', subject: 'música', text: 'La canción se publica los viernes', author: 'owner' });
+  assert.ok((await search(m, null, 'cancion viernes')).hits.some((h) => h.source === 'fact'));
+  const r = await search(m, null, 'cancion servidor nuevo');
+  assert.ok(!r.hits.some((h) => h.source === 'fact'), 'the fact holds one word of three');
+  assert.ok(r.hits.some((h) => h.source === 'episode' && h.text.includes('Migramos')));
+  assert.ok(!r.hits.some((h) => h.text.includes('pruebas')), 'one word of three is not enough');
+});
+
+test('facts: remember, idempotent, replace keeps history, forget erases, caps and the integrity rule', () => {
+  const m = new MemoryStore(':memory:');
+  const a = m.remember({ kind: 'preference', subject: 'Owner', text: 'Prefers short answers', author: 'owner' }, '2026-12-14T09:00:00.000Z');
+  assert.equal(a.fact.subject, 'owner');
+  assert.equal(a.fact.integrity, 'principal');
+  assert.equal(m.remember({ kind: 'preference', subject: 'owner', text: 'Prefers  short answers', author: 'lysica' }).existing, true);
+  assert.throws(() => m.remember({ kind: 'preference', subject: 'owner', text: 'Prefers long answers', author: 'lysica', replaces: a.fact.id }),
+    (e: unknown) => e instanceof MemoryRefused && e.reason === 'outranked', 'Lysica cannot overwrite the owner');
+  const b = m.remember({ kind: 'preference', subject: 'owner', text: 'Prefers answers under five lines', author: 'owner', replaces: a.fact.id });
+  assert.equal(b.replaced?.closed, 'replaced');
+  assert.equal(m.fact(a.fact.id)!.text, 'Prefers short answers', 'a replaced fact keeps what Fleet believed');
+  assert.deepEqual(m.facts().map((f) => f.id), [b.fact.id]);
+  const mine = m.remember({ kind: 'note', subject: 'fleet', text: 'The e2e suite takes three minutes', author: 'lysica' });
+  assert.throws(() => m.forget(b.fact.id, 'lysica'), (e: unknown) => e instanceof MemoryRefused && e.reason === 'outranked');
+  const gone = m.forget(mine.fact.id, 'lysica');
+  assert.equal(gone.closed, 'forgotten');
+  assert.equal(gone.text, '', 'a forgotten fact is erased');
+  assert.throws(() => m.forget(mine.fact.id, 'owner'), (e: unknown) => e instanceof MemoryRefused && e.reason === 'closed');
+  assert.throws(() => m.remember({ kind: 'note', subject: 'x', text: 'my api_key=' + 'sk-' + '12345678901234567890xyz', author: 'owner' }),
+    (e: unknown) => e instanceof MemoryRefused && e.reason === 'secret');
+  assert.throws(() => m.remember({ kind: 'note', subject: 'x', text: 'no', author: 'owner' }), (e: unknown) => e instanceof MemoryRefused && e.reason === 'too_short');
+  assert.throws(() => m.remember({ kind: 'nope' as never, subject: 'x', text: 'hello there', author: 'owner' }), (e: unknown) => e instanceof MemoryRefused && e.reason === 'bad_kind');
+});
+
+test('facts: the daily cap holds', () => {
+  const m = new MemoryStore(':memory:');
+  for (let i = 0; i < FACT_LIMITS.maxNewPerDay; i++) m.remember({ kind: 'note', subject: 's', text: `fact number ${i}`, author: 'lysica' }, '2026-12-14T10:00:00.000Z');
+  assert.throws(() => m.remember({ kind: 'note', subject: 's', text: 'one too many', author: 'lysica' }, '2026-12-14T11:00:00.000Z'),
+    (e: unknown) => e instanceof MemoryRefused && e.reason === 'daily_cap');
+  assert.ok(m.remember({ kind: 'note', subject: 's', text: 'the next day', author: 'lysica' }, '2026-12-15T08:00:00.000Z').fact.id);
+});
+
+test('indexer + hybrid: vectors fill in, meaning finds what words miss, a failure backs off, a slow query goes by words', async () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(ep({ text: 'deploy staging kubernetes cluster rollout' }));
+  m.remember({ kind: 'project', subject: 'infra', text: 'kubernetes cluster rollout happens on fridays', author: 'owner' });
+  const emb = bagEmbedder();
+  const ix = createIndexer({ store: m, embedder: emb });
+  assert.deepEqual(await ix.tick(), { embedded: 2, failed: 0, busy: false });
+  assert.equal(m.stats().vectors, 2);
+  assert.equal(m.stats().embedder, 'bag@32');
+  const r = await search(m, emb, 'rollout kubernetes', { minSimilarity: 0.3 });
+  assert.equal(r.mode, 'hybrid');
+  assert.ok(r.hits.length >= 2);
+  assert.ok(r.hits.some((h) => h.by.includes('meaning')));
+
+  const m2 = new MemoryStore(':memory:');
+  m2.addEpisode(ep({ text: 'something to embed' }));
+  const down = createIndexer({ store: m2, embedder: bagEmbedder({ fail: true }), now: () => Date.parse('2026-12-14T10:00:00Z') });
+  assert.deepEqual(await down.tick(), { embedded: 0, failed: 1, busy: false });
+  assert.deepEqual(await down.tick(), { embedded: 0, failed: 0, busy: false }, 'backed off: not claimed again at once');
+  assert.equal((await search(m2, bagEmbedder({ slow: 200 }), 'something embed', { embedTimeoutMs: 20 })).mode, 'words');
+});
+
+test('a new embedder model clears old vectors so spaces never mix', async () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(ep({ text: 'alpha beta gamma' }));
+  await createIndexer({ store: m, embedder: bagEmbedder() }).tick();
+  assert.equal(m.stats().vectors, 1);
+  const other = { ...bagEmbedder(), model: 'bag-2' };
+  createIndexer({ store: m, embedder: other });
+  assert.equal(m.stats().vectors, 0);
+  assert.equal(m.stats().pending, 1);
+});
+
+test('search caps: three hits from one session at most', async () => {
+  const m = new MemoryStore(':memory:');
+  for (let i = 0; i < 6; i++) m.addEpisode(ep({ at: `2026-12-14T10:0${i}:00.000Z`, text: `the flaky test failed again run ${i}` }));
+  m.addEpisode(ep({ sessionId: 's9', text: 'flaky test fixed by retrying' }));
+  const r = await search(m, null, 'flaky test');
+  assert.equal(r.hits.filter((h) => h.sessionId === 's1').length, 3);
+  assert.ok(r.hits.some((h) => h.sessionId === 's9'));
+});

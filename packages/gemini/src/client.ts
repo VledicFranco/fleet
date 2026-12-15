@@ -1,6 +1,6 @@
 // The Gemini client: one REST call shape (`models/<model>:generateContent`, key in `x-goog-api-key`) behind an injected
-// fetch, for the five things Lysica asks of Gemini: paint or edit an image, look at images, answer (optionally grounded
-// in Google Search), speak a line and transcribe a recording. The key never leaves this object and never appears in an
+// fetch, for what Lysica asks of Gemini: paint or edit an image, look at images, answer (optionally grounded in Google
+// Search), speak a line, transcribe a recording, and embed texts for Fleet's memory search (`batchEmbedContents`). The key never leaves this object and never appears in an
 // error. Ported from Mili's adapters (mallow: mili-turn/adapters/gemini.ts and speech.ts).
 import { editPrompt, transcribePrompt } from './prompts.ts';
 import { asWav } from './wav.ts';
@@ -9,9 +9,9 @@ export interface Media { mimeType: string; data: Buffer }
 export type AspectRatio = '1:1' | '3:4' | '4:3' | '9:16' | '16:9' | '4:5' | '5:4' | '2:3' | '3:2' | '21:9';
 export const ASPECT_RATIOS: readonly AspectRatio[] = ['1:1', '3:4', '4:3', '9:16', '16:9', '4:5', '5:4', '2:3', '3:2', '21:9'];
 export type ImageSize = '1K' | '2K' | '4K';
-export interface GeminiModels { image: string; text: string; tts: string }
+export interface GeminiModels { image: string; text: string; tts: string; embed: string }
 /** The models this key was verified against on 2026-12-12 (`GET /v1beta/models`). */
-export const DEFAULT_MODELS: GeminiModels = { image: 'gemini-3-pro-image', text: 'gemini-3.8-flash', tts: 'gemini-3.8-flash-tts' };
+export const DEFAULT_MODELS: GeminiModels = { image: 'gemini-3-pro-image', text: 'gemini-3.8-flash', tts: 'gemini-3.8-flash-tts', embed: 'gemini-embedding-001' };
 export const DEFAULT_VOICE = 'Leda';
 
 export interface GeminiConfig {
@@ -33,6 +33,8 @@ export interface Gemini {
   ask(req: { question: string; search?: boolean; images?: Media[] }): Promise<{ text: string; sources: Source[] }>;
   speak(req: { text: string; voice?: string }): Promise<Media>;
   transcribe(req: { audio: Media; names?: string[] }): Promise<string>;
+  /** One vector per text, in order, `dims` numbers each (Gemini truncates its Matryoshka vector); a document or a query. */
+  embed(req: { texts: string[]; dims: number; task: 'document' | 'query' }): Promise<Float32Array[]>;
 }
 
 /** A refusal or failure from Gemini, with the HTTP status the hub should answer with. */
@@ -42,6 +44,7 @@ export class GeminiError extends Error {
 
 interface Part { text?: string; thought?: boolean; inlineData?: { mimeType: string; data: string } }
 interface Reply {
+  embeddings?: Array<{ values?: number[] }>;
   candidates?: Array<{ content?: { parts?: Part[] }; finishReason?: string; groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } }>;
   promptFeedback?: { blockReason?: string };
   error?: { message?: string };
@@ -56,10 +59,10 @@ export function createGemini(cfg: GeminiConfig): Gemini {
   const models: GeminiModels = { ...DEFAULT_MODELS, ...cfg.models };
   const timeoutMs = cfg.timeoutMs ?? 60_000;
 
-  async function call(model: string, body: unknown, deadline = timeoutMs): Promise<Reply> {
+  async function call(model: string, body: unknown, deadline = timeoutMs, method = 'generateContent'): Promise<Reply> {
     let res: Response;
     try {
-      res = await doFetch(`${base}/models/${encodeURIComponent(model)}:generateContent`, {
+      res = await doFetch(`${base}/models/${encodeURIComponent(model)}:${method}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey },
         body: JSON.stringify(body),
@@ -141,6 +144,20 @@ export function createGemini(cfg: GeminiConfig): Gemini {
         generationConfig: { temperature: 0 },
       });
       return textOf(r);
+    },
+    async embed(req) {
+      if (!req.texts.length) return [];
+      if (req.texts.length > 100) throw new GeminiError(400, 'embed takes at most 100 texts a call');
+      const model = `models/${models.embed}`;
+      const taskType = req.task === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT';
+      const r = await call(models.embed, {
+        requests: req.texts.map((text) => ({ model, content: { parts: [{ text }] }, taskType, outputDimensionality: req.dims })),
+      }, timeoutMs, 'batchEmbedContents');
+      const out = (r.embeddings ?? []).map((e) => Float32Array.from(e.values ?? []));
+      if (out.length !== req.texts.length || out.some((v) => v.length !== req.dims || !v.every(Number.isFinite))) {
+        throw new GeminiError(422, `Gemini returned ${out.length} embeddings for ${req.texts.length} texts, or of the wrong size`);
+      }
+      return out;
     },
   };
 }
