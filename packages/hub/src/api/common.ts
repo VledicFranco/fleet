@@ -77,10 +77,13 @@ export function mustCountReads(hub: Hub): void {
   if (!knownSupervisors(hub).length) throw new HttpError(503, 'kept facts wait until the hub knows the supervisor session (its computer is reconnecting)');
 }
 
-/** Records, on every supervisor session the hub vouches for, that kept facts this trusted were served to the supervisor. */
+/**
+ * Records, on every running supervisor session (the hub cannot tell which one asked), that kept facts this trusted were
+ * served to the supervisor; refuses first unless at least one of them is a session the hub vouches for.
+ */
 export function recordMemoryRead(hub: Hub, floor: Integrity): void {
   mustCountReads(hub);
-  for (const x of knownSupervisors(hub)) hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
+  for (const x of hub.sessions.values()) if (x.role === 'supervisor' && x.state !== 'exited') hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
 }
 
 /** How many of a supervisor session's latest events the gate reads to find where its conversation started. */

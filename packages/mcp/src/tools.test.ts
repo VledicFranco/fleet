@@ -91,7 +91,8 @@ test('memory tools: each calls its /api/memory route as the supervisor, with the
 });
 
 test('tools the provenance gate counts as acting only never answer with text a worker controls', async () => {
-  // Keep in step with ACTS_ONLY in packages/hub/src/rules/supervisor-gate.ts (RFC 002 §2a).
+  // The fleet tools of ACTS_ONLY in packages/hub/src/rules/supervisor-gate.ts (RFC 002 §2a); keep in step. Its memory
+  // and picture tools answer with ids, erased words or Lysica's own prompt (packages/hub/src/api/memory.ts, lysica/media.ts).
   const canary = 'PLANTED-WORKER-TEXT';
   const worker = session({ lastPrompt: canary, lastMessage: canary, pendingPermission: { tool: canary, detail: canary } as never, limitHit: canary as never, gate: canary as never });
   const account = { id: 'a1', name: 'main', nodeId: 'n1', status: 'depleted', depletedReason: canary, usage: null, depletedUntil: null };
@@ -100,6 +101,7 @@ test('tools the provenance gate counts as acting only never answer with text a w
   const args = { session: 'builder', account: 'main', node: 'alpha', cwd: '/w', prompt: 'go', keys: ['enter'], answer: 'yes', decision: 'yes' };
   for (const name of ['fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff', 'fleet_probe_usage', 'fleet_kill']) {
     const out = await tools.get(name)!(args);
+    assert.ok(!out.isError, `${name} must run for the check to mean anything: ${out.content[0]?.text}`);
     assert.ok(!JSON.stringify(out).includes(canary), `${name} answered with worker text: ${out.content[0]?.text}`);
   }
 });

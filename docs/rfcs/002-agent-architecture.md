@@ -53,12 +53,14 @@ her turn, because Claude Code keeps what she read in context across prompts, res
 `principal` where Claude Code started it fresh (`startup`, `clear`) and each tool result lowers it for good (a worker's
 screen or reply, `fleet_status`, memory and web search: `untrusted`; kept facts: the least trusted the hub served,
 recorded when served, and refused while the hub cannot vouch for her session; fleet tools that only act, which answer
-with ids, states and usage numbers only: nothing; anything else:
+with ids, states, usage numbers and Claude Code's reset times only: nothing; anything else:
 `untrusted`). `decideEffect` with `SUPERVISOR_EFFECTS` (perform from `model` or above, hold below) judges the session
 writes, spawn and the memory writes. Known gaps, before A-2: account probe and refresh, and Lysica's Gemini routes
 (pictures, look, ask), which send text she chose to Google (the `external` rule), are not judged yet; the `/clear`
 reset rests on `SessionStart` carrying `source: clear`, documented by Claude Code but not yet captured in a spike or
-taught to fake-claude. The gate defends against text steering Lysica, not against a hostile process on the same
+taught to fake-claude; a node sends its inventory before its queued events, so a `/clear` queued while the link
+was down can land after a read served in between, hiding that read (narrow: the request must fall inside the flush;
+flushing before the inventory closes it, a node↔hub change to make with its e2e). The gate defends against text steering Lysica, not against a hostile process on the same
 computer: a worker's shell runs as the same user and could read her hook secret and API token from her settings and
 forge a fresh start, or act as her outright (true before this RFC; separating them is OS-level work, out of scope). A fact she keeps is
 stored no more trusted than her conversation, so planted text cannot launder itself into a trusted fact and come back

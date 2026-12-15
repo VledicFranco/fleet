@@ -49,8 +49,11 @@
 - Supervisor writes now read up to 1,000 of each supervisor session's events before going ahead (milliseconds).
 - Reviewed before merge (Law 2): the first review found the per-turn reset and fact laundering (both high), the action
   name of kill, spawn outside the gate, shared caps and reply labels (medium); the second found forgetting a fact untainting a conversation and two tools
-  answering with worker text (high), and a gate failure blocking a memory write (medium); all fixed with tests in the
-  same branch.
+  answering with worker text (high), and a gate failure blocking a memory write (medium); the third found reads served uncounted after a hub restart and a
+  usage probe answering with a worker's line (medium); the fourth, untested replaces paths (medium). All fixed with
+  tests in the same branch.
+- Lysica's `memory_facts` answers 503 for the moments her computer is reconnecting to the hub (a read is never served
+  without being counted).
 
 **Wrong if:** `gate.shadow` ever changes whether a write happens; a supervisor prompt after a `fleet_read_screen` result
 and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps after reading untrusted text is stored
