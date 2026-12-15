@@ -32,7 +32,7 @@ export function LysicaView() {
   usePreload(manifest);
   useTick(1000);
   const [hist, setHist] = useState<History | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<string[]>([]);
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');

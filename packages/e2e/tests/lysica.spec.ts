@@ -124,7 +124,14 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
   let failed = 0;
   await page.route('**/api/sessions/*/events*', async (route) => {
     if (failed++ === 0) await route.fulfill({ status: 503, body: '{"error":"hub busy"}', contentType: 'application/json' });
-    else await route.continue();
+    else {
+      // The real history, plus a reply that exists only in this answer: seeing it proves the retry's events reached the page.
+      const res = await route.fetch();
+      const body = (await res.json()) as { events: Record<string, unknown>[] };
+      const sessionId = /sessions\/([^/]+)\/events/.exec(route.request().url())![1];
+      body.events.unshift({ id: 1, kind: 'hook.Stop', at: '2026-01-01T00:00:00Z', sessionId, data: { lastMessage: 'only-in-history marker' } });
+      await route.fulfill({ response: res, json: body });
+    }
   });
   await page.goto(`${fleet.url}/#/lysica`);
   const note = page.getByTestId('lys-empty');
@@ -137,7 +144,7 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
   // Loaded, not just loading (words already on the page hide the note while it loads).
   await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await expect(note).toHaveCount(0);
-  await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: thank you Lysica' }).first()).toBeVisible();
+  await expect(page.getByTestId('lys-her').filter({ hasText: 'only-in-history marker' })).toBeVisible();
 });
 
 test('the owner talks with their voice: the microphone is transcribed by Gemini and sent to her', async ({ page }) => {

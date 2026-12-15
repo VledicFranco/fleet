@@ -212,3 +212,21 @@ test('"Try again" never reads out an old reply: her voice starts from the load t
   assert.deepEqual(speechStep(null, null, null, 9), { next: null, speak: false });
   assert.deepEqual(speechStep({ key: 'l:0', id: 5 }, 'l:0', 5, 6), { next: { key: 'l:0', id: 6 }, speak: true });
 });
+
+test('her computer drops off and she comes back: a reply from the gap is not read out, the next one is', () => {
+  const renders: { key: string | null; load: History['load']; historyLast: number; lastId: number }[] = [
+    { key: 'a:1', load: 'loaded', historyLast: 40, lastId: 40 },
+    { key: null, load: 'loading', historyLast: 0, lastId: 41 },   // her session gone from the page; she replied meanwhile
+    { key: 'a:2', load: 'loading', historyLast: 0, lastId: 41 },  // back: a new load (a new number, not the retry count)
+    { key: 'a:2', load: 'loaded', historyLast: 41, lastId: 41 },
+    { key: 'a:2', load: 'loaded', historyLast: 41, lastId: 42 },
+  ];
+  let spoken: Spoken | null = null;
+  const said: number[] = [];
+  for (const r of renders) {
+    const step = speechStep(spoken, r.key, speechBaseline(r.load, r.historyLast, r.lastId), r.lastId);
+    spoken = step.next;
+    if (step.speak) said.push(r.lastId);
+  }
+  assert.deepEqual(said, [42]);
+});
