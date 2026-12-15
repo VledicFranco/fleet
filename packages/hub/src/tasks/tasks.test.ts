@@ -20,12 +20,17 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
   let spawned = 0;
   let checks = 0;
   const humans = new Set<string>();
-  const suggestions: Array<{ sessionId: string; text: string }> = [];
+  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string }> = [];
   const bus = new EventEmitter();
   const hub = {
     bus, sessions, nodes, reported,
     humanIsActive: (id: string) => humans.has(id),
-    db: { setting: () => null, addSuggestion: (sessionId: string, text: string) => { suggestions.push({ sessionId, text }); return { sessionId, text }; } },
+    db: {
+      setting: () => null,
+      addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
+      suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
+      resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id); if (x) x.status = status; return x ?? null; },
+    },
     suggestionChanged: () => {},
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }]]),
     pickAccount: () => ({ id: 'a1' }),
@@ -269,4 +274,45 @@ test('resolving a folder: an away or old computer keeps the path as given; a rea
   assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
   assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
   await assert.rejects(w.runner.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
+});
+
+test('the retry waiting with the owner survives a check that could not run; accepting lets the task run on, dismissing ends it', async () => {
+  let n = 0;
+  const w = world({ check: () => (++n === 3 ? new Error('node rpc session.check timed out') : missing) });
+  const t = (await w.runner.create({ ...brief, maxAttempts: 5 }, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  await w.stop('w1'); // check 1 fails: suggestion
+  w.sessions.get('w1')!.state = 'idle';
+  for (let i = 0; i < 40; i++) { w.advance(5_000); await w.runner.tick(); } // check 3 times out on the way
+  assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts], [1, 2], 'one suggestion, one charge, despite the hiccup');
+  w.suggestions[0].status = 'accepted';
+  w.advance(5_000); await w.runner.tick();
+  assert.equal(w.store.get(t.id)!.suggestionId, null, 'accepted: the marker goes');
+  await w.stop('w1'); // the accepted retry's turn ends without the file: an ordinary retry, a new suggestion
+  assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts], [2, 3]);
+  w.suggestions[1].status = 'dismissed';
+  w.advance(5_000); await w.runner.tick();
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'retry_dismissed']);
+});
+
+test('a task losing its worker dismisses its pending suggestion; a verifying task whose worker is gone lapses', async () => {
+  const w = world({ check: () => missing });
+  const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'observe';
+  await w.stop('w1');
+  w.sessions.delete('w1'); // forgotten by its computer
+  w.advance(3 * 60_000);
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(t.id)!.status, w.suggestions[0].status], ['queued', 'dismissed']);
+  const v = world({ check: () => new Error('no session w1') });
+  const u = (await v.runner.create(brief, 'owner')).task;
+  await v.runner.tick();
+  await v.stop('w1');
+  assert.equal(v.store.get(u.id)!.status, 'verifying');
+  v.sessions.delete('w1');
+  v.advance(3 * 60_000);
+  await v.runner.tick();
+  assert.equal(v.store.get(u.id)!.status, 'queued', 'lapsed to a new worker, not re-checked until the deadline');
 });

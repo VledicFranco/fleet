@@ -143,7 +143,7 @@ export const TASK_STATUSES = ['queued', 'working', 'verifying', 'suspended', 'so
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 /** Why a task ended without being solved: a closed list (the harness's residual reasons, in Fleet's words). */
-export const TASK_RESIDUALS = ['check_failed', 'check_unavailable', 'worker_exited', 'spawn_failed', 'deadline', 'owner_rejected', 'no_account'] as const;
+export const TASK_RESIDUALS = ['check_failed', 'check_unavailable', 'worker_exited', 'spawn_failed', 'deadline', 'owner_rejected', 'retry_dismissed', 'no_account'] as const;
 export type TaskResidual = (typeof TASK_RESIDUALS)[number];
 
 /** A task: a brief the hub hands a worker, with a lease while it works and an outcome only a check can make solved. */
@@ -174,6 +174,8 @@ export const TaskInfo = z.object({
   startedAt: z.string().nullable(),
   /** The hub's last decision on the task (claim, check, retry): a worker idle long after it is checked again. */
   checkedAt: z.string().nullable(),
+  /** The suggestion holding the task's retry while the owner decides (a retry Lysica may not send to an observed worker). */
+  suggestionId: z.number().nullable(),
   finishedAt: z.string().nullable(),
 });
 export type TaskInfo = z.infer<typeof TaskInfo>;

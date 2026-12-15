@@ -8,7 +8,7 @@ const STATUS: Record<string, string> = {
 const REASON: Record<string, string> = {
   folder_busy: 'another worker is in that folder', no_account: 'no account with headroom', spawn_failed: 'the worker could not start',
   check_failed: 'the check kept failing', check_unavailable: 'that computer cannot check files yet (update it)',
-  worker_exited: 'the worker went away', deadline: 'ran out of time', owner_rejected: 'you rejected it', canceled: 'canceled',
+  worker_exited: 'the worker went away', deadline: 'ran out of time', owner_rejected: 'you rejected it', retry_dismissed: 'you dismissed its retry', canceled: 'canceled',
 };
 
 export const taskStatusText = (s: string): string => STATUS[s] ?? s;

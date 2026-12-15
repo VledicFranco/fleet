@@ -81,7 +81,9 @@ export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineA
   if (t.status === 'queued') return view.nodeReady ? 'claim' : 'wait';
   if (!view.nodeReady) return 'hold';
   const quiet = now - Date.parse(t.checkedAt ?? t.updatedAt) >= TASK_LIMITS.recheckMs; // renewing a lease is not a decision
-  if (quiet && (t.status === 'verifying' || (view.session?.state === 'idle' && t.status === 'working'))) return 'recheck';
+  // A re-check needs the worker's session; a verifying task whose worker is gone lapses like any other.
+  const live = view.session !== null && view.session.state !== 'exited';
+  if (quiet && live && (t.status === 'verifying' || (view.session?.state === 'idle' && t.status === 'working'))) return 'recheck';
   if (view.session && view.session.state !== 'exited') return 'renew';
   return t.leaseUntil && Date.parse(t.leaseUntil) > now ? 'wait' : 'lapse';
 }

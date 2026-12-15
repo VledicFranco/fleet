@@ -271,11 +271,14 @@ in `store/tasks.ts` (the hub's SQLite file).
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
   typing makes it wait). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
   check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
-  suggestion, that re-check only reads the file (a pass solves the task; a failure spends nothing and adds nothing). An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
+  suggestion (`suggestionId`), that re-check only reads the file (a pass solves the task; a failure spends nothing and
+  adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends
+  the task `retry_dismissed`. A task that ends or loses its worker dismisses its pending suggestion. A verifying task
+  whose worker is gone lapses instead of being re-checked. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
   offers Confirm and Reject). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`; noted while a task waits: `no_account`, `folder_busy`.
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),

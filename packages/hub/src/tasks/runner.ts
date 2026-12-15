@@ -21,8 +21,6 @@ export interface TaskInput {
 export interface TaskRunnerOptions { tickMs?: number; now?: () => number; log?: (line: string) => void }
 
 const RUNNING: readonly TaskStatus[] = ['working', 'verifying'];
-/** A task's reason while its retry waits with the owner as a suggestion. */
-const SUGGESTED = 'retry suggested to the owner: ';
 
 const text = (v: unknown, name: string, max: number): string => {
   if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} is required`);
@@ -153,22 +151,29 @@ export class TaskRunner {
   }
 
   /**
-   * One pass over the active tasks. A call during a pass is not lost: it waits for that pass and one more after it (so
-   * what changed meanwhile is seen), and resolves when that is done.
+   * One pass over the active tasks; it never rejects. A call while a pass runs joins it and asks for another pass (at
+   * most three in a row); one still owed after that, or asked for as the pass ends, starts right after it.
    */
   tick(): Promise<void> {
     if (this.pass) { this.again = true; return this.pass; }
     // Assigned before any of the pass runs: a pass with nothing to do finishes at once, and must not leave the guard set.
     const run = async () => {
       let passes = 0;
-      do {
-        this.again = false;
-        for (const { id } of this.store.list({ active: true, limit: 200 })) {
-          try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
-        }
-      } while (this.again && ++passes < 3); // a busier hub catches up on the next timer tick; no waiter starves
+      try {
+        do {
+          this.again = false;
+          for (const { id } of this.store.list({ active: true, limit: 200 })) {
+            try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
+          }
+        } while (this.again && ++passes < 3); // no waiter starves
+      } catch (e) {
+        this.log(`tasks: ${e instanceof Error ? e.message : e}`); // the store went away (shutting down)
+      }
     };
-    this.pass = Promise.resolve().then(run).finally(() => { this.pass = null; });
+    this.pass = Promise.resolve().then(run).finally(() => {
+      this.pass = null;
+      if (this.again && this.timer) { this.again = false; void this.tick(); }
+    });
     return this.pass;
   }
 
@@ -178,6 +183,7 @@ export class TaskRunner {
     const session = t.sessionId ? this.hub.sessions.get(t.sessionId) ?? null : null;
     const node = this.hub.nodes.get(t.nodeId);
     const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId));
+    if (t.suggestionId !== null && this.retryDecided(t)) return;
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
       case 'deadline': this.finish(t, 'residual', { reason: 'deadline' }); return;
       case 'claim': await this.claim(t); return;
@@ -263,7 +269,7 @@ export class TaskRunner {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { reason: 'check could not run' }, this.iso());
         return;
       }
-      if (recheck && !verdict.pass && verifying.reason?.startsWith(SUGGESTED)) {
+      if (recheck && !verdict.pass && this.retryPending(verifying)) {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', checkedAt: this.iso() }, this.iso());
         return;
       }
@@ -278,8 +284,8 @@ export class TaskRunner {
     if (m.to === 'solved') { this.finish(t, 'solved', { reason: m.reason, verified: true }); return; }
     if (m.to === 'residual') { this.finish(t, 'residual', { reason: m.reason }); return; }
     if (fresh) {
-      const q = this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { status: 'queued', sessionId: null, leaseUntil: null, reason: m.reason }, this.iso());
-      if (q) this.announce(q, 'task.requeued');
+      const q = this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { status: 'queued', sessionId: null, leaseUntil: null, reason: m.reason, suggestionId: null }, this.iso());
+      if (q) { this.dropSuggestion(t); this.announce(q, 'task.requeued'); }
       return;
     }
     this.sendBack(t, m.reason);
@@ -298,22 +304,48 @@ export class TaskRunner {
       this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}`, checkedAt: this.iso() }, this.iso());
       return;
     }
-    const reason = a.verdict === 'suggest' ? `${SUGGESTED}${why}` : why;
-    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
+    const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
     if (!again) return;
     this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
-      this.hub.suggestionChanged(this.hub.db.addSuggestion(s.id, prompt));
+      const sug = this.hub.db.addSuggestion(s.id, prompt);
+      this.hub.suggestionChanged(sug);
+      this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
       return;
     }
     void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt })
       .catch((e: unknown) => this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`));
   }
 
+  /** Whether the task's retry still waits with the owner as a pending suggestion. */
+  private retryPending(t: TaskInfo): boolean {
+    return t.suggestionId !== null && this.hub.db.suggestion(t.suggestionId)?.status === 'pending';
+  }
+
+  /**
+   * The owner answered the suggestion holding the task's retry. Accepted: the marker goes and the task runs as usual
+   * (the worker's next stop is checked). Dismissed: the owner declined the retry, and the task ends `retry_dismissed`.
+   * True when the task ended.
+   */
+  private retryDecided(t: TaskInfo): boolean {
+    if (t.suggestionId === null || this.retryPending(t)) return false;
+    const status = this.hub.db.suggestion(t.suggestionId)?.status;
+    if (status === 'dismissed') return this.finish(t, 'residual', { reason: 'retry_dismissed' }) !== null;
+    this.store.update(t.id, { attempts: t.attempts }, { suggestionId: null }, this.iso());
+    return false;
+  }
+
+  /** A task leaving its worker takes its pending retry suggestion with it: accepting it later would prompt a dead session. */
+  private dropSuggestion(t: TaskInfo): void {
+    if (!this.retryPending(t)) return;
+    const s = this.hub.db.resolveSuggestion(t.suggestionId!, 'dismissed');
+    if (s) this.hub.suggestionChanged(s);
+  }
+
   private finish(t: TaskInfo, status: 'solved' | 'residual' | 'canceled', p: { reason: string; verified?: boolean }): TaskInfo | null {
     const done = this.store.update(t.id, { attempts: t.attempts, from: ACTIVE_TASKS }, { status, reason: p.reason, verified: p.verified ?? false, leaseUntil: null, finishedAt: this.iso() }, this.iso());
-    if (done) this.announce(done, `task.${status}`);
+    if (done) { this.dropSuggestion(t); this.announce(done, `task.${status}`); }
     return done;
   }
 
