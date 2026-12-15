@@ -8,13 +8,16 @@ import { migrate, type VectorTable } from './schema.ts';
 import { contextLine, digest, fragments, redact, visible } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
-  FACT_KINDS, MemoryRefused, atLeast, integrityOf,
+  FACT_KINDS, MemoryRefused, atLeast, integrityOf, lower, INTEGRITY,
   type Episode, type EpisodeKind, type Fact, type FactKind, type Integrity, type NewEpisode, type NewFact,
 } from './types.ts';
 
 type Row = Record<string, unknown>;
 
-/** Caps on facts, so a runaway or poisoned writer cannot flood what Lysica reads (CreditComex ADR-044's lesson). */
+/**
+ * Caps on facts, per author, so a runaway or poisoned writer cannot flood what Lysica reads (CreditComex ADR-044's
+ * lesson), nor use up the owner's room: Lysica's facts count against her caps only.
+ */
 export const FACT_LIMITS = { minChars: 3, maxChars: 600, maxSubject: 80, maxOpen: 500, maxNewPerDay: 60 } as const;
 /** An embedding claim lapses after 2 minutes; a row is tried 5 times, backing off 2^n minutes up to a day. */
 export const EMBED_CLAIM_MS = 120_000;
@@ -95,7 +98,7 @@ export class MemoryStore {
       throw new MemoryRefused('too_long', `a fact is at most ${FACT_LIMITS.maxChars} characters and its subject ${FACT_LIMITS.maxSubject}`);
     }
     if (redact(`${subject} ${text}`).redacted) throw new MemoryRefused('secret', 'memory never holds a credential, token or password');
-    const integrity = integrityOf(f.author);
+    const integrity = f.taint ? lower(integrityOf(f.author), f.taint) : integrityOf(f.author);
     const same = this.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL AND subject = ? AND text = ?').get(subject, text) as Row | undefined;
     if (same) return { fact: factOf(same), replaced: null, existing: true };
 
@@ -106,9 +109,9 @@ export class MemoryStore {
       if (old.closed) throw new MemoryRefused('closed', `fact ${old.id} was already ${old.closed}`);
       if (!atLeast(integrity, old.integrity)) throw new MemoryRefused('outranked', `fact ${old.id} was written by the owner; only the owner replaces it`);
     }
-    const open = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_to IS NULL').get() as Row).n);
+    const open = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_to IS NULL AND author = ?').get(f.author) as Row).n);
     if (!old && open >= FACT_LIMITS.maxOpen) throw new MemoryRefused('cap', `memory holds ${FACT_LIMITS.maxOpen} standing facts: replace or forget one first`);
-    const today = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_from >= ?').get(now.slice(0, 10)) as Row).n);
+    const today = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_from >= ? AND author = ?').get(now.slice(0, 10), f.author) as Row).n);
     if (today >= FACT_LIMITS.maxNewPerDay) throw new MemoryRefused('daily_cap', `at most ${FACT_LIMITS.maxNewPerDay} facts a day`);
 
     this.db.exec('BEGIN IMMEDIATE');
@@ -125,16 +128,23 @@ export class MemoryStore {
   }
 
   /**
-   * Forgets a standing fact: it is closed and its words are erased at once (a forgotten thing is gone, unlike a
-   * replaced one, which keeps what Fleet used to believe). Lysica forgets only what she wrote.
+   * Forgets a standing fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
+   * unlike a replaced one, which keeps what Fleet used to believe; the facts it replaced keep theirs). Lysica forgets
+   * only what she wrote.
    */
   forget(id: number, by: Fact['author'], now = new Date().toISOString()): Fact {
     const f = this.fact(id);
     if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
     if (f.closed) throw new MemoryRefused('closed', `fact ${id} was already ${f.closed}`);
     if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
-    this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'forgotten', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
+    this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
     return this.fact(id)!;
+  }
+
+  /** The integrity of the least trusted standing fact (`principal` when there is none): what reading them all is worth. */
+  factsFloor(): Fact['integrity'] {
+    const rows = this.db.prepare('SELECT DISTINCT integrity FROM facts WHERE valid_to IS NULL').all() as Row[];
+    return rows.map((r) => r.integrity as Fact['integrity']).reduce((low, i) => (INTEGRITY.indexOf(i) < INTEGRITY.indexOf(low) ? i : low), 'principal' as Fact['integrity']);
   }
 
   fact(id: number): Fact | null {

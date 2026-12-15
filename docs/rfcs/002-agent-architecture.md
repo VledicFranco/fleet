@@ -48,11 +48,16 @@ CreditComex's harness library (ADR-206 there) is ported as `@fleet/harness` (lev
 invariant suite playing 2,000 generated requests per run). Fleet does not run Lysica *inside* its kernel (her loop is
 Claude Code's), so it takes the parts CreditComex's own measurement put first: the rules.
 
-**2a. Provenance gate (built, shadow).** `hub/src/rules/supervisor-gate.ts`: a supervisor turn starts at the prompt it
-took (`principal`); each tool result lowers it to that tool's integrity (a worker's screen or reply, memory search,
-web and Gemini search: `untrusted`; kept facts: `model`; acting tools: nothing); `decideEffect` with
-`SUPERVISOR_EFFECTS` (perform from `model` or above, hold below) gives the verdict. Today it only audits
-(`gate.shadow`), so the owner sees how often Lysica acts on what a worker or a web page said before anything changes.
+**2a. Provenance gate (built, shadow).** `hub/src/rules/supervisor-gate.ts`: the unit is Lysica's *conversation*, not
+her turn, because Claude Code keeps what she read in context across prompts, resumes and compactions: it starts
+`principal` where Claude Code started it fresh (`startup`, `clear`) and each tool result lowers it for good (a worker's
+screen or reply, `fleet_status`, memory and web search: `untrusted`; the kept facts: their least trusted fact's; fleet
+tools that only act: nothing; anything else: `untrusted`). `decideEffect` with `SUPERVISOR_EFFECTS` (perform from
+`model` or above, hold below) judges every supervisor write, spawn and memory writes included. A fact she keeps is
+stored no more trusted than her conversation, so planted text cannot launder itself into a trusted fact and come back
+in the next conversation. Today it only audits (`gate.shadow`). Expect it to fire on most of her writes: an always-awake
+conversation that has looked at one worker screen stays untrusted until `/clear`; that count is the measurement A-2
+and A-3 need, not a bug.
 
 **2b. Enforce (next, owner's decision: A-2).** A held write becomes what Fleet already has for observe-only sessions:
 a suggestion the owner accepts with one click (the intent, with its digest as id, performed once). Expect a high hold
@@ -79,8 +84,10 @@ instead of at an empty account.
 - **Vectors** come from Gemini's `gemini-embedding-001` at 256 dimensions **only when the owner turns it on**
   (`FLEET_MEMORY_EMBED=gemini`): it sends session text to Google, which ADR-005's grant did not cover. A local model
   (EmbeddingGemma or `gte-small` through transformers.js) is the private alternative behind the same port (A-6).
-- **Rules from CreditComex and Mili:** caps (500 standing facts, 60 a day), a secret filter, the author decided by the
-  credential, Lysica unable to replace or forget what the owner wrote (the harness rule: a fact is lowered or retracted
+- **Rules from CreditComex and Mili:** caps per author (500 standing facts, 60 a day, so Lysica cannot use up the
+  owner's room), a secret filter, the author decided by the credential, a fact stored no more trusted than the
+  conversation that wrote it, episodes labelled (Lysica's prompts `principal`, workers' `model`, every reply
+  `untrusted`), Lysica unable to replace or forget what the owner wrote (the harness rule: a fact is lowered or retracted
   only by evidence at least as trusted), every write audited, hits labelled by integrity and called data in her charter.
 - **Deliberately not built:** a knowledge graph (Mem0's graph variant adds ~2 %; Zep's gains come from bi-temporal
   facts, which replace-and-keep gives in the simple form), a second model writing memory unsupervised (Mili rejected it

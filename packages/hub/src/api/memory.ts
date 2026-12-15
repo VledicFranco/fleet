@@ -1,12 +1,13 @@
 // Memory's routes (RFC 002 §3, docs/spec.md «Memory»): search what any session was told or answered and the facts
 // worth keeping, list facts, remember one (or replace one), forget one, and the store's counts. The owner and the
 // supervisor both call them; who wrote a fact is decided by the credential (the owner's cookie or token → `owner`,
-// the supervisor's API token → `lysica`), never by the request, and every write is audited (`audit.memory.*`).
+// the supervisor's API token → `lysica`), never by the request, and every write is audited (`audit.memory.*`). A fact
+// Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate.
 import { FACT_KINDS, MemoryRefused, search, type FactKind } from '@fleet/memory';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
-import { str } from './common.ts';
+import { shadowGate, str, supervisorTaint } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 const author = (c: Ctx) => (c.actor === 'human' ? 'owner' as const : 'lysica' as const);
@@ -65,15 +66,20 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const m = need(memory);
     const kind = kindOf(c.body.kind) ?? 'note';
     const replaces = c.body.replaces === undefined || c.body.replaces === null ? null : idOf(c.body.replaces, 'replaces');
-    const out = refused(() => m.store.remember({ kind, subject: str(c.body.subject, 'subject'), text: str(c.body.text, 'text'), author: author(c), replaces, source: c.actor === 'human' ? 'page' : 'lysica' }));
-    if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, subject: out.fact.subject, replaces: out.replaced?.id ?? null });
+    const subject = str(c.body.subject, 'subject');
+    const text = str(c.body.text, 'text');
+    const taint = c.actor === 'supervisor' ? supervisorTaint(hub) : undefined;
+    if (c.actor === 'supervisor') shadowGate(hub, 'memory.remember', { sessionId: null });
+    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, source: c.actor === 'human' ? 'page' : 'lysica' }));
+    if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     return out;
   });
 
   r.route('POST', '/api/memory/facts/:id/forget', (c) => {
     const m = need(memory);
+    if (c.actor === 'supervisor') shadowGate(hub, 'memory.forget', { sessionId: null });
     const fact = refused(() => m.store.forget(idOf(c.params[0], 'id'), author(c)));
-    hub.audit(c.actor, 'memory.forget', {}, { fact: fact.id, subject: fact.subject });
+    hub.audit(c.actor, 'memory.forget', {}, { fact: fact.id });
     return { fact };
   });
 

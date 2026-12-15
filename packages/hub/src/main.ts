@@ -33,17 +33,28 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const auth = new Auth(secrets);
 const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
+/** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */
+function numberEnv(name: string, min: number, max: number, whole = false): number | undefined {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  if (Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n))) return n;
+  console.error(`[fleet-hub] ${name}=${raw} is not ${whole ? 'a whole number' : 'a number'} from ${min} to ${max}: using the default`);
+  return undefined;
+}
+if (env.FLEET_MEMORY_EMBED === 'gemini' && !gemini) console.error('[fleet-hub] FLEET_MEMORY_EMBED=gemini needs GEMINI_API_KEY: memory searches by words only');
 // Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words; by meaning too only when the owner
 // turned on Gemini embeddings (FLEET_MEMORY_EMBED=gemini sends session text to Google).
 const memoryOn = env.FLEET_MEMORY !== 'off';
 const embedOn = memoryOn && env.FLEET_MEMORY_EMBED === 'gemini' && gemini !== null;
 const memory = memoryOn
-  ? new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedOn ? geminiEmbedder(gemini!, Number(env.FLEET_MEMORY_DIMS ?? 256)) : null, {
-    retentionDays: Number(env.FLEET_MEMORY_DAYS ?? 180),
+  ? new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedOn ? geminiEmbedder(gemini!, numberEnv('FLEET_MEMORY_DIMS', 1, 3072, true) ?? 256) : null, {
+    retentionDays: numberEnv('FLEET_MEMORY_DAYS', 1, 36_500) ?? 180,
     tickMs: 10_000,
   })
   : null;
-const minSimilarity = env.FLEET_MEMORY_MIN_SIMILARITY ? Number(env.FLEET_MEMORY_MIN_SIMILARITY) : undefined;
+if (memory) hub.factsFloor = () => memory.store.factsFloor();
+const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity });
 
 let stopping = false;

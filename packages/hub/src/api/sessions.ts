@@ -6,7 +6,7 @@ import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { waitPredicate, waitTimeout } from '../rules/index.ts';
-import { guard, mustSession, refs, str } from './common.ts';
+import { guard, mustSession, refs, shadowGate, str } from './common.ts';
 import type { Router } from './router.ts';
 
 export function sessionRoutes(r: Router, hub: Hub): void {
@@ -19,6 +19,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
     if (!accountId) throw new HttpError(409, 'no ready account with headroom on this node');
     const acc = hub.accounts.get(accountId);
     if (!acc || acc.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
+    if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const s = await hub.rpc(nodeId, 'session.spawn', {
       accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
       permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
@@ -30,13 +31,13 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
   r.route('DELETE', '/api/sessions/:id', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    guard(hub, c, s, 'act');
+    guard(hub, c, s, 'act', 'kill');
     hub.audit(c.actor, 'kill', refs(s));
     return hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
   });
   r.route('POST', '/api/sessions/:id/forget', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    guard(hub, c, s, 'act');
+    guard(hub, c, s, 'act', 'forget');
     // Audited once the node removed it: a node refuses to forget a running session.
     const r = await hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id });
     hub.audit(c.actor, 'forget', refs(s));
@@ -54,7 +55,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
-    if (guard(hub, c, s, 'prompt') === 'suggest') {
+    if (guard(hub, c, s, 'prompt', 'prompt') === 'suggest') {
       const sug = hub.db.addSuggestion(s.id, text);
       hub.suggestionChanged(sug);
       hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
@@ -68,7 +69,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    guard(hub, c, s, 'act');
+    guard(hub, c, s, 'act', 'keys');
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
     if (c.actor === 'human') hub.markHuman(s.id);
     hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? c.body.keys : '[raw]' });
@@ -76,13 +77,13 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   });
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    guard(hub, c, s, 'act');
+    guard(hub, c, s, 'act', 'interrupt');
     hub.audit(c.actor, 'interrupt', refs(s));
     return hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id });
   });
   r.route('POST', '/api/sessions/:id/answer', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    guard(hub, c, s, 'act');
+    guard(hub, c, s, 'act', 'answer');
     const choice = Number(c.body.choice);
     hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ?? null });
     return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
@@ -101,7 +102,7 @@ export function sessionRoutes(r: Router, hub: Hub): void {
   });
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    if (c.actor === 'supervisor') guard(hub, c, s, 'act');
+    if (c.actor === 'supervisor') guard(hub, c, s, 'act', 'handoff');
     return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {

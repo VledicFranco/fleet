@@ -6,6 +6,8 @@
 export const INTEGRITY = ['untrusted', 'model', 'principal', 'record'] as const;
 export type Integrity = (typeof INTEGRITY)[number];
 export const atLeast = (a: Integrity, b: Integrity): boolean => INTEGRITY.indexOf(a) >= INTEGRITY.indexOf(b);
+/** The less trusted of two. */
+export const lower = (a: Integrity, b: Integrity): Integrity => (atLeast(a, b) ? b : a);
 
 /** What an episode is: a prompt a session took, a session's reply, a supervisor suggestion, a note. */
 export const EPISODE_KINDS = ['prompt', 'reply', 'suggestion', 'note'] as const;
@@ -70,6 +72,11 @@ export interface NewFact {
   source?: string | null;
   /** The id of a standing fact this one replaces. */
   replaces?: number | null;
+  /**
+   * How far what drove the writer can be trusted (a supervisor's conversation, RFC 002 §2): the fact is stored at the
+   * lower of this and its author's integrity, so a fact written after reading untrusted text stays untrusted.
+   */
+  taint?: Integrity;
 }
 
 export interface Hit {

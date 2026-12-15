@@ -126,3 +126,21 @@ test('search caps: three hits from one session at most', async () => {
   assert.equal(r.hits.filter((h) => h.sessionId === 's1').length, 3);
   assert.ok(r.hits.some((h) => h.sessionId === 's9'));
 });
+
+test('facts: a writer\'s taint lowers what is stored, caps are per author, forget erases the subject, the floor follows the least trusted', () => {
+  const m = new MemoryStore(':memory:');
+  assert.equal(m.factsFloor(), 'principal', 'no facts: nothing to distrust');
+  const owned = m.remember({ kind: 'note', subject: 'owner', text: 'Owner wrote this one', author: 'owner' }).fact;
+  assert.equal(m.factsFloor(), 'principal');
+  const tainted = m.remember({ kind: 'note', subject: 'repo', text: 'written after reading a screen', author: 'lysica', taint: 'untrusted' }).fact;
+  assert.equal(tainted.integrity, 'untrusted');
+  assert.equal(m.remember({ kind: 'note', subject: 'x', text: 'owner, never above principal', author: 'owner', taint: 'record' }).fact.integrity, 'principal');
+  assert.equal(m.factsFloor(), 'untrusted');
+  for (let i = 0; i < FACT_LIMITS.maxNewPerDay - 1; i++) m.remember({ kind: 'note', subject: 's', text: `lysica fact ${i}`, author: 'lysica' }, '2026-12-14T10:00:00.000Z');
+  assert.throws(() => m.remember({ kind: 'note', subject: 's', text: 'one too many', author: 'lysica' }, '2026-12-14T11:00:00.000Z'),
+    (e: unknown) => e instanceof MemoryRefused && e.reason === 'daily_cap');
+  assert.ok(m.remember({ kind: 'note', subject: 's', text: 'the owner still has room', author: 'owner' }, '2026-12-14T11:00:00.000Z').fact.id);
+  const gone = m.forget(tainted.id, 'lysica');
+  assert.deepEqual([gone.subject, gone.text], ['', '']);
+  assert.notEqual(m.fact(owned.id)!.subject, '');
+});

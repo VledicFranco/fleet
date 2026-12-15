@@ -13,8 +13,9 @@ const ev = (kind: string, data: Record<string, unknown>, over: Partial<FleetEven
 
 test('episodeOfEvent: prompts and replies of workers and the supervisor; never probes, logins or other events', () => {
   assert.deepEqual(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'fix the lint' }), session(), node),
-    { at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', title: 'builder', where: 'laptop · /w/app', kind: 'prompt', text: 'fix the lint', integrity: 'principal' });
-  assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'done: lint fixed' }), session({ role: 'supervisor' }), node)?.integrity, 'model');
+    { at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', title: 'builder', where: 'laptop · /w/app', kind: 'prompt', text: 'fix the lint', integrity: 'model' });
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'status?' }), session({ role: 'supervisor' }), node)?.integrity, 'principal', 'a prompt to Lysica is the owner\'s');
+  assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'done: lint fixed' }), session(), node)?.integrity, 'untrusted', 'a reply is untrusted');
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'probe' }), node), null);
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'login' }), node), null);
   assert.equal(episodeOfEvent(ev('hook.PreToolUse', { tool: 'Bash' }), session(), node), null);

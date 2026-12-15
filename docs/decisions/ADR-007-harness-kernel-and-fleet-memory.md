@@ -27,9 +27,11 @@
    `memory_search`, `memory_facts`, `memory_remember`, `memory_forget`.
 3. **Meaning search is opt-in:** `FLEET_MEMORY_EMBED=gemini` sends prompts and replies to Gemini's embedding model on the
    owner's key; the default is words only, because ADR-005's grant covered pictures, voice and search, not session text.
-4. **The provenance gate runs in shadow mode:** a supervisor write that passes arbitration is judged by the harness's
-   `decideEffect` against the turn's integrity (read off its hook events); one the rule would hold is audited as
-   `gate.shadow` and still goes ahead. Enforcing it is RFC 002 A-2, the owner's call after seeing the counts.
+4. **The provenance gate runs in shadow mode:** a supervisor write that passes arbitration (spawn and memory writes
+   included) is judged by the harness's `decideEffect` against the integrity of her *conversation* since Claude Code
+   last started it fresh (prompts do not reset it: the context keeps what was read); one the rule would hold is audited
+   as `gate.shadow` and still goes ahead. A fact she keeps is stored no more trusted than that conversation. Enforcing
+   it is RFC 002 A-2, the owner's call after seeing the counts.
 
 ## Alternatives rejected
 - **Copy Credi's turn:** a Messages-API loop; Fleet's loop is Claude Code (P-3, P-4).
@@ -44,8 +46,12 @@
 - The hub writes `<data>/memory.db`; every prompt and reply of worker and supervisor sessions is kept for 180 days
   unless the session is forgotten or `FLEET_MEMORY=off`.
 - `audit.memory.remember`, `audit.memory.forget` and `audit.gate.shadow` appear in the audit log.
-- Supervisor writes now read up to 200 of each supervisor session's events before going ahead (milliseconds).
+- Supervisor writes now read up to 1,000 of each supervisor session's events before going ahead (milliseconds).
+- Reviewed before merge (Law 2): the first review found the per-turn reset and fact laundering (both high), the action
+  name of kill, spawn outside the gate, shared caps and reply labels (medium); all fixed with tests in the same branch.
 
-**Wrong if:** `gate.shadow` ever changes whether a write happens; a fact holds a token-shaped string; Lysica replaces or
+**Wrong if:** `gate.shadow` ever changes whether a write happens; a supervisor prompt after a `fleet_read_screen` result
+and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps after reading untrusted text is stored
+above `untrusted`; a fact holds a token-shaped string; Lysica replaces or
 forgets a fact the owner wrote; session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
 Fleet stop matching the source's 206.

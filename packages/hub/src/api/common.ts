@@ -1,11 +1,11 @@
 // What every route file needs: look up a session or an account (404 when there is none), a required string field
-// (400), the references an audit entry carries, and arbitration of supervisor writes (rules/arbitration.ts) turned
-// into the API's answer.
+// (400), the references an audit entry carries, arbitration of supervisor writes (rules/arbitration.ts) turned into
+// the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts, RFC 002 §2).
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { arbitrate, supervisorVerdict, turnTaint } from '../rules/index.ts';
-import { INTEGRITY, type Integrity } from '@fleet/harness';
+import type { Integrity } from '@fleet/harness';
+import { arbitrate, conversationTaint, lowest, supervisorVerdict } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
 
 export function mustSession(hub: Hub, id: string): SessionInfo {
@@ -30,25 +30,42 @@ export function str(v: unknown, name: string): string {
 /** The owner's setting: the supervisor (Lysica) drives every worker session without a per-session grant (ADR-005). */
 export const DRIVE_ALL = 'supervisor.driveAll';
 
-/** Arbitration for supervisor writes (RFC §4.2/§4.5). Returns 'suggest' when the prompt should become a suggestion. */
-export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act'): 'ok' | 'suggest' {
+/**
+ * Arbitration for supervisor writes (RFC §4.2/§4.5). Returns 'suggest' when the prompt should become a suggestion.
+ * `action` names the write (`prompt`, `kill`, …) for the provenance gate's audit.
+ */
+export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', action: string): 'ok' | 'suggest' {
   const a = arbitrate(c.actor, s, hub.humanIsActive(s.id), op, hub.db.setting(DRIVE_ALL) === 'true');
   if (a.verdict === 'refuse') throw new HttpError(a.status, a.reason);
-  if (c.actor === 'supervisor') shadowGate(hub, c, s);
+  if (c.actor === 'supervisor') shadowGate(hub, action, refs(s));
   return a.verdict;
 }
 
 /**
- * The provenance gate in shadow mode (RFC 002 §2): the hub cannot tell supervisors apart (one API token), so the turn
- * is the least trusted of every running supervisor session's; a write the rule would hold or refuse is audited as
- * `gate.shadow` and still goes ahead. Measuring that rate comes before enforcing it.
+ * How far the supervisor's conversation can be trusted now (RFC 002 §2): the hub cannot tell supervisors apart (one API
+ * token), so it is the least trusted of every running supervisor session's; with none running, `untrusted`.
  */
-function shadowGate(hub: Hub, c: Ctx, target: SessionInfo): void {
-  if ((hub.cfg.supervisorGate ?? 'shadow') === 'off') return;
+export function supervisorTaint(hub: Hub): Integrity {
   const supervisors = [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited');
-  const taints = supervisors.map((x) => turnTaint(hub.db.sessionEvents(x.id, 200)));
-  const taint: Integrity = taints.reduce<Integrity>((low, t) => (INTEGRITY.indexOf(t) < INTEGRITY.indexOf(low) ? t : low), 'principal');
-  const action = c.url.pathname.split('/').pop() ?? 'act';
-  const v = supervisorVerdict(action, supervisors.length ? taint : 'untrusted');
-  if (v.decision !== 'perform') hub.audit('supervisor', 'gate.shadow', refs(target), { action, taint: supervisors.length ? taint : null, would: v.decision, why: v.why });
+  if (!supervisors.length) return 'untrusted';
+  const floor = hub.factsFloor();
+  return lowest(supervisors.map((x) => conversationTaint(hub.db.sessionEvents(x.id, GATE_WINDOW), floor)));
+}
+
+/** How many of a supervisor session's latest events the gate reads to find where its conversation started. */
+export const GATE_WINDOW = 1000;
+
+/**
+ * The provenance gate in shadow mode: a supervisor write the rule would hold or refuse is audited as `gate.shadow`
+ * and still goes ahead. It never throws: a failure here is logged and changes nothing (ADR-007's «Wrong if»).
+ */
+export function shadowGate(hub: Hub, action: string, at: { sessionId: string | null; nodeId?: string | null; accountId?: string | null }): void {
+  try {
+    if ((hub.cfg.supervisorGate ?? 'shadow') === 'off') return;
+    const taint = supervisorTaint(hub);
+    const v = supervisorVerdict(action, taint);
+    if (v.decision !== 'perform') hub.audit('supervisor', 'gate.shadow', at, { action, taint, would: v.decision, why: v.why });
+  } catch (e) {
+    console.error('[fleet-hub] the provenance gate failed (the write goes ahead):', e instanceof Error ? e.message : e);
+  }
 }

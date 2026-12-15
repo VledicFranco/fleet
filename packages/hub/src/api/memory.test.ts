@@ -21,7 +21,9 @@ function fakeHub() {
     sessions: new Map([['s1', session()]]),
     nodes: new Map([['n1', node]]),
     humanIsActive: () => false,
-    db: { setting: () => null },
+    cfg: { supervisorGate: 'shadow' },
+    factsFloor: () => 'principal',
+    db: { setting: () => null, sessionEvents: () => [] },
     audit: (a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push([a, action, data]); },
   } as unknown as Hub;
   return { hub, audits };
@@ -47,7 +49,7 @@ test('memory routes: the credential decides the author, Lysica cannot overwrite 
   await forget.h(ctx('supervisor', { params: [String(mine.fact.id)] }));
   await assert.rejects(async () => remember.h(ctx('human', { body: { subject: 'x', text: 'token=abcdefghijkl' } })), (e: unknown) => e instanceof HttpError && e.status === 400);
   await assert.rejects(async () => remember.h(ctx('human', { body: { subject: 'x', text: 'hello there', kind: 'gossip' } })), (e: unknown) => e instanceof HttpError && e.status === 400);
-  assert.deepEqual(audits.map(([a, action]) => `${a} ${action}`), ['human memory.remember', 'supervisor memory.remember', 'supervisor memory.forget']);
+  assert.deepEqual(audits.filter(([, action]) => action.startsWith('memory.')).map(([a, action]) => `${a} ${action}`), ['human memory.remember', 'supervisor memory.remember', 'supervisor memory.forget']);
   const facts = await router.match('GET', '/api/memory/facts')!.route.h(ctx('supervisor')) as { facts: Array<{ id: number }> };
   assert.deepEqual(facts.facts.map((f) => f.id), [owner.fact.id]);
 });
