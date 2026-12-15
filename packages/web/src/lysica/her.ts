@@ -2,7 +2,7 @@
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (her status line, on her
 // page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
 // and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-006). Pure.
-import type { NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
+import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import type { KeeperStatus } from '../data/index.ts';
 import { isNight } from './mood.ts';
 
@@ -71,11 +71,27 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
 /** Whether her earlier conversation has arrived on her page. */
 export type HistoryLoad = 'loading' | 'loaded' | 'failed';
 
-/** The note an empty thread shows, or none: while her history loads it says so (never a confident "empty"); if it
- *  failed it says that; once loaded and still empty, her state's line (emptyLead) with a tip. */
-export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState): { lead: string; rest: string; tip: boolean } | null {
+/** Her earlier conversation as loaded for one session: tagged with that session, so it is never shown for another. */
+export interface History { sid: string; load: HistoryLoad; events: FleetEvent[] }
+
+/** What her page shows for session `sid`: only history loaded for that very session (none, loading, for another). */
+export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[] } {
+  return h?.sid === sid ? { load: h.load, events: h.events } : { load: 'loading', events: [] };
+}
+
+/** A history request's result, applied only if it was made for the session still shown: one for a session she moved
+ *  off (start afresh, a new session) lands nowhere. */
+export function settleHistory(h: History | null, sid: string, result: { events: FleetEvent[] } | { failed: true }): History | null {
+  if (h?.sid !== sid) return h;
+  return 'events' in result ? { sid, load: 'loaded', events: result.events } : { sid, load: 'failed', events: [] };
+}
+
+/** The note a thread shows, or none: while her history loads and nothing is there yet it says so (never a confident
+ *  "empty"); a failed load is said even above words that came since (earlier ones are missing), with a retry; once
+ *  loaded and still empty, her state's line (emptyLead) with a tip only when she is idle. */
+export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState): { lead: string; rest: string; tip: boolean; retry: boolean } | null {
+  if (history === 'failed') return { lead: 'Her earlier conversation did not load.', rest: 'She still hears you.', tip: false, retry: true };
   if (!empty) return null;
-  if (history === 'loading') return { lead: 'Loading her conversation…', rest: '', tip: false };
-  if (history === 'failed') return { lead: 'Her conversation did not load.', rest: 'Reload the page to try again; she still hears you.', tip: false };
-  return { ...emptyLead(state), tip: state === 'idle' };
+  if (history === 'loading') return { lead: 'Loading her conversation…', rest: '', tip: false, retry: false };
+  return { ...emptyLead(state), tip: state === 'idle', retry: false };
 }

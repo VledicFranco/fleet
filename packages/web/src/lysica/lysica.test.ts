@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { emptyLead, herSession, herStatus, threadNote } from './her.ts';
+import { emptyLead, herSession, herStatus, historyView, settleHistory, threadNote, type History } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -158,8 +158,23 @@ test('an empty conversation says what she is doing: listening only when she is',
 
 test('an empty thread is called empty only once her history has loaded; loading and failure say so', () => {
   assert.equal(threadNote('loading', true, 'idle')?.lead, 'Loading her conversation…');
-  assert.equal(threadNote('failed', true, 'idle')?.lead, 'Her conversation did not load.');
-  assert.deepEqual(threadNote('loaded', true, 'idle'), { ...emptyLead('idle'), tip: true });
+  assert.equal(threadNote('failed', true, 'idle')?.retry, true);
+  assert.equal(threadNote('failed', false, 'idle')?.lead, 'Her earlier conversation did not load.', 'said even above words that came since');
+  assert.deepEqual(threadNote('loaded', true, 'idle'), { ...emptyLead('idle'), tip: true, retry: false });
   assert.equal(threadNote('loaded', true, 'gate')?.tip, false, 'no "try asking" while she is held');
-  for (const h of ['loading', 'loaded', 'failed'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');
+  for (const h of ['loading', 'loaded'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');
+});
+
+test('her history is shown only for the session it was loaded for; a result for a session she moved off lands nowhere', () => {
+  const ev = { id: 1, kind: 'hook.Stop', data: {}, at: '2026-12-14T00:00:00Z', sessionId: 'a' } as FleetEvent;
+  const loadingB: History = { sid: 'b', load: 'loading', events: [] };
+  // A's slow answer arrives after she moved to b: ignored.
+  assert.equal(settleHistory(loadingB, 'a', { events: [ev] }), loadingB);
+  assert.deepEqual(settleHistory(loadingB, 'b', { events: [ev] }), { sid: 'b', load: 'loaded', events: [ev] });
+  assert.deepEqual(settleHistory(loadingB, 'b', { failed: true }), { sid: 'b', load: 'failed', events: [] });
+  // A's loaded history is never shown for b, not even for the render before b's request starts.
+  const loadedA: History = { sid: 'a', load: 'loaded', events: [ev] };
+  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [] });
+  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev] });
+  assert.deepEqual(historyView(null, 'a'), { load: 'loading', events: [] });
 });

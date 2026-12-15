@@ -53,9 +53,9 @@ function rows(items: ThreadItem[]): Row[] {
   return out;
 }
 
-export function Thread({ items, pending, session, history, manifest, onAnswer }: {
+export function Thread({ items, pending, session, history, manifest, onAnswer, onRetry }: {
   /** `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). */
-  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onAnswer: (choice: number) => void;
+  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onAnswer: (choice: number) => void; onRetry: () => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
@@ -74,16 +74,18 @@ export function Thread({ items, pending, session, history, manifest, onAnswer }:
     return out;
   }, [items, available]);
   const busy = session.state === 'busy' || session.state === 'spawning';
-  const note = threadNote(history, list.length + pending.length === 0, session.state);
+  const isEmpty = list.length + pending.length === 0;
+  const note = threadNote(history, isEmpty, session.state);
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session.state]);
 
   return (
     <div className="lys-thread" data-testid="lys-thread">
       {note && (
-        <div className="lys-empty" data-testid="lys-empty">
-          <Portrait manifest={manifest} size={64} mood="happy" />
+        <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-note'} data-testid="lys-empty">
+          {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
           <p><b>{note.lead}</b> {note.rest}</p>
+          {note.retry && <button className="btn btn-small" onClick={onRetry} data-testid="lys-history-retry">Try again</button>}
           {note.tip && <p className="muted small">Try: “Start a worker in my notes repo that summarizes this week's commits”, or hold the moon button and just talk.</p>}
         </div>
       )}

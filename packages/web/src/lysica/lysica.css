@@ -316,3 +316,6 @@ body[data-route='session'] .lys-orb { bottom: 86px; }
   .lys-card-ask { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .lys-card *, .lys-spinner { animation: none !important; transition: none !important; } }
+
+/* A note above words already there (her earlier conversation did not load): a slim line, not the empty card. */
+.lys-note { margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; gap: 10px; align-items: center; }

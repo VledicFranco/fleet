@@ -4,13 +4,13 @@
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-006): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herStatus, markSeen } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -31,9 +31,8 @@ export function LysicaView() {
   const manifest = useManifest();
   usePreload(manifest);
   useTick(1000);
-  const [history, setHistory] = useState<FleetEvent[]>([]);
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const [hist, setHist] = useState<History | null>(null);
+  const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<string[]>([]);
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
@@ -44,20 +43,20 @@ export function LysicaView() {
   const { s, status, setStatus } = useLysica();
   const sid = s?.id ?? null;
   useEffect(() => {
-    setHistory([]);
-    setLoadedFor(null);
-    setFailedFor(null);
     if (!sid) return;
-    // A request for a session she has moved off is dropped: it must not land over the new one's history.
+    setHist({ sid, load: 'loading', events: [] });
+    // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
+    // never answers fails after 15 s.
     const ctl = new AbortController();
-    void lysicaApi.events(sid, 400, ctl.signal)
-      .then((h) => { if (!ctl.signal.aborted) { setHistory(h); setLoadedFor(sid); } })
-      .catch(() => { if (!ctl.signal.aborted) setFailedFor(sid); });
+    void lysicaApi.events(sid, 400, AbortSignal.any([ctl.signal, AbortSignal.timeout(15_000)]))
+      .then((events) => { if (!ctl.signal.aborted) setHist((h) => settleHistory(h, sid, { events })); })
+      .catch(() => { if (!ctl.signal.aborted) setHist((h) => settleHistory(h, sid, { failed: true })); });
     return () => ctl.abort();
-  }, [sid]);
+  }, [sid, retry]);
+  const shown = historyView(hist, sid ?? '');
   useEffect(() => () => { speaker.stop(); recorder.cancel(); }, []);
 
-  const items = useMemo(() => threadFrom([...history, ...fleet.events.filter((e) => e.sessionId === sid)]), [history, fleet.events, sid]);
+  const items = useMemo(() => threadFrom([...shown.events, ...fleet.events.filter((e) => e.sessionId === sid)]), [shown.events, fleet.events, sid]);
   // A message shows as "sending…" until her session says it received it.
   useEffect(() => {
     if (!pending.length) return;
@@ -71,7 +70,7 @@ export function LysicaView() {
   useEffect(() => { markSeen(lastId); }, [lastId]);
   useEffect(() => {
     // Once her history settled (loaded, or failed: she still speaks what comes next).
-    if (!sid || (loadedFor !== sid && failedFor !== sid)) return;
+    if (!sid || shown.load === 'loading') return;
     if (spoken.current?.sid !== sid) { spoken.current = { sid, id: lastId }; return; }
     if (lastId <= spoken.current.id) return;
     spoken.current = { sid, id: lastId };
@@ -80,7 +79,7 @@ export function LysicaView() {
       if (/\b(done|finished|shipped|listo|terminad)/i.test(reply.text)) burst();
       if (voiceOn && status?.gemini) void speaker.say(speechChunks(speechText(reply.text)));
     }
-  }, [lastId, loadedFor, failedFor, sid]);
+  }, [lastId, shown.load, sid]);
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;
@@ -177,7 +176,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread items={items} pending={pending} session={s} history={failedFor === s.id ? 'failed' : loadedFor === s.id ? 'loaded' : 'loading'} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
+            {tab === 'chat' && <Thread items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
             {tab === 'chat' && (
