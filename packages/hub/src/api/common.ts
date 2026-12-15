@@ -61,11 +61,26 @@ export function safeSupervisorTaint(hub: Hub): Integrity {
   }
 }
 
-/** Records, on every running supervisor session, that kept facts this trusted were served to the supervisor. */
+/**
+ * The running supervisor sessions the hub can vouch for: on a node that is online and has reported its inventory, so
+ * every hook that session sent before now has arrived (a node queues hooks while its link is down).
+ */
+function knownSupervisors(hub: Hub): SessionInfo[] {
+  return [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited' && hub.nodes.get(x.nodeId)?.online && hub.reported.has(x.nodeId));
+}
+
+/**
+ * Before kept facts are served to the supervisor: refuses (503) when the hub cannot vouch for a supervisor session to
+ * count the read on, so a read is never served uncounted (after a hub restart, or while her node's link is down).
+ */
+export function mustCountReads(hub: Hub): void {
+  if (!knownSupervisors(hub).length) throw new HttpError(503, 'kept facts wait until the hub knows the supervisor session (its computer is reconnecting)');
+}
+
+/** Records, on every supervisor session the hub vouches for, that kept facts this trusted were served to the supervisor. */
 export function recordMemoryRead(hub: Hub, floor: Integrity): void {
-  for (const x of hub.sessions.values()) {
-    if (x.role === 'supervisor' && x.state !== 'exited') hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
-  }
+  mustCountReads(hub);
+  for (const x of knownSupervisors(hub)) hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
 }
 
 /** How many of a supervisor session's latest events the gate reads to find where its conversation started. */

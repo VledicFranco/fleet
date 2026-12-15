@@ -18,8 +18,9 @@ function fakeHub() {
   const audits: Array<[Actor, string, Record<string, unknown>]> = [];
   const hub = {
     bus: new EventEmitter(),
-    sessions: new Map([['s1', session()]]),
-    nodes: new Map([['n1', node]]),
+    sessions: new Map([['s1', session()], ['l1', session({ id: 'l1', role: 'supervisor' })]]),
+    nodes: new Map([['n1', { ...node, online: true }]]),
+    reported: new Set(['n1']),
     humanIsActive: () => false,
     cfg: { supervisorGate: 'shadow' },
     event: () => undefined,

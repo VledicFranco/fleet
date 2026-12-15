@@ -8,7 +8,7 @@ import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import { lowest } from '../rules/index.ts';
-import { recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
+import { mustCountReads, recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 const author = (c: Ctx) => (c.actor === 'human' ? 'owner' as const : 'lysica' as const);
@@ -72,10 +72,17 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const subject = str(c.body.subject, 'subject');
     const text = str(c.body.text, 'text');
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
+    if (c.actor === 'supervisor' && replaces !== null) mustCountReads(hub); // the answer carries the old fact's words
     const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, source: c.actor === 'human' ? 'page' : 'lysica' }));
     if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, 'memory.remember', { sessionId: null }, taint);
-    if (c.actor === 'supervisor' && out.replaced) recordMemoryRead(hub, out.replaced.integrity); // its words come back
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
+    if (c.actor === 'supervisor' && out.replaced) {
+      try { recordMemoryRead(hub, out.replaced.integrity); } catch (e) {
+        // The write happened and is audited; answer without the old fact's words rather than serve them uncounted.
+        console.error('[fleet-hub] could not count the replaced fact as read:', e instanceof Error ? e.message : e);
+        return { ...out, replaced: { ...out.replaced, subject: '', text: '' } };
+      }
+    }
     return out;
   });
 

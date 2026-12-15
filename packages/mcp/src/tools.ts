@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { SessionInfo, FleetState } from '@fleet/protocol';
+import type { AccountInfo, SessionInfo, FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -104,7 +104,8 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
 
   tool('fleet_probe_usage', "Refresh an account's usage via Claude Code's /usage panel (no tokens spent).", { account: z.string() }, async (a) => {
     const acc = await c.resolveAccount(a.account);
-    return (await c.call('POST', `/api/accounts/${acc.id}/probe`)).data;
+    const { id, name, status, usage, depletedUntil } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
+    return { id, name, status, usage, depletedUntil }; // never depletedReason: it is a line from a worker's screen
   });
 
   tool('fleet_kill', 'Stop a session.', { session: z.string() }, async (a) => {

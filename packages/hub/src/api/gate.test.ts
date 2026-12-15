@@ -10,14 +10,15 @@ import type { Ctx } from './router.ts';
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
 
 /** A hub with one worker the supervisor drives and one supervisor session whose conversation is `events`. */
-function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEvents?: boolean } = {}) {
+function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEvents?: boolean; unreported?: boolean } = {}) {
   const audits: Array<{ actor: Actor; action: string; refs: Record<string, unknown>; data: Record<string, unknown> }> = [];
   const worker = { id: 'w1', nodeId: 'n1', accountId: 'a1', role: 'worker', grant: 'drive', state: 'idle', name: 'builder' } as SessionInfo;
   const lysica = { id: 'l1', nodeId: 'n1', accountId: 'a1', role: 'supervisor', grant: 'observe', state: 'idle', name: 'Lysica' } as SessionInfo;
   const hub = {
     cfg: { supervisorGate: over.gate ?? 'shadow', allowedPermissionModes: ['default'] },
     sessions: new Map([[worker.id, worker], [lysica.id, lysica]]),
-    nodes: new Map([['n1', { id: 'n1', name: 'laptop' }]]),
+    nodes: new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]),
+    reported: new Set(over.unreported ? [] : ['n1']),
     accounts: new Map([['a1', { id: 'a1', name: 'main', nodeId: 'n1' }]]),
     humanIsActive: () => false,
     db: {
@@ -96,4 +97,14 @@ test('a failure while reading the conversation never blocks a memory write; it c
   const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 30, tickMs: 60_000 });
   const out = await apiRouter(hub, undefined, { feed }).match('POST', '/api/memory/facts')!.route.h(ctx('supervisor', '/api/memory/facts', [], { subject: 'db', text: 'the gate is down' })) as { fact: { integrity: string } };
   assert.equal(out.fact.integrity, 'untrusted');
+});
+
+test('kept facts are never served to the supervisor uncounted: while the hub cannot vouch for her session, it refuses', async () => {
+  const { hub } = gateHub([ev('hook.SessionStart', { source: 'startup' })], { unreported: true });
+  const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 30, tickMs: 60_000 });
+  feed.store.remember({ kind: 'note', subject: 'planted', text: 'kept from an untrusted conversation', author: 'lysica', taint: 'untrusted' });
+  const r = apiRouter(hub, undefined, { feed });
+  await assert.rejects(async () => r.match('GET', '/api/memory/facts')!.route.h(ctx('supervisor', '/api/memory/facts', [])), (e: { status?: number }) => e.status === 503);
+  const owner = await r.match('GET', '/api/memory/facts')!.route.h(ctx('human', '/api/memory/facts', [])) as { facts: unknown[] };
+  assert.equal(owner.facts.length, 1, 'the owner reads them regardless');
 });

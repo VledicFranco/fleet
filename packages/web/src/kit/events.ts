@@ -22,6 +22,7 @@ const EVENT_TEXT: Record<string, string> = {
   'rotation.unavailable': 'No other account has headroom',
   'audit.spawn': 'Started a session',
   'audit.kill': 'Stopped a session',
+  'memory.read': 'Lysica read the kept facts',
   'audit.forget': 'Removed a session',
   'audit.prompt': 'Sent a prompt',
   'audit.keys': 'Sent keys',
