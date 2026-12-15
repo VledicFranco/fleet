@@ -31,12 +31,18 @@ const DEALS = region('lookup', 'crm.deals');
 
 test('a run a harness starts from a fiber it detached is stopped when the harness ends, and changes nothing after its try was put back', async () => {
   const w = world();
+  // The leaver returns once the writer's run has started (a latch, not a sleep: under load a 5 ms sleep can end before
+  // the detached fiber is scheduled, and the kernel then rightly refuses the writer as started after the run ended).
+  let started: () => void = () => {};
+  const writerStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
   const writer = harness({
     id: 'writer',
     summary: 'adds a note after a while',
     regions: [DEALS],
     uses: { notes: NOTES },
-    run: () => Effect.andThen(Effect.sleep(30), Effect.succeed({ claim: solved(), intents: [propose(NOTES, 'add', { deal: 'd1', text: 'made-up note' }, { why: 'asked' })] })),
+    run: () => Effect.andThen(Effect.andThen(Effect.sync(() => started()), Effect.sleep(30)), Effect.succeed({ claim: solved(), intents: [propose(NOTES, 'add', { deal: 'd1', text: 'made-up note' }, { why: 'asked' })] })),
   });
   const leaver = harness({
     id: 'leaver',
@@ -46,7 +52,7 @@ test('a run a harness starts from a fiber it detached is stopped when the harnes
     run: (_input, _caps, ctx) =>
       Effect.gen(function* () {
         yield* Effect.forkDetach(ctx.run(writer, { text: 'add a note', region: DEALS }));
-        yield* Effect.sleep(5);
+        yield* Effect.promise(() => writerStarted);
         return { claim: residual('failed') };
       }),
   });
