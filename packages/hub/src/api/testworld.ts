@@ -1,6 +1,6 @@
 // Test support for the api folder's tests (handover.test.ts, waits.test.ts): a real hub and API server on a temp data
-// dir, a stand-in node, and the owner's login. Nothing in the hub imports it, and api/index.ts must never export it:
-// G-FCA knows test support only by name (*.test.ts, tests/, fixtures/), so review holds this, not the gate.
+// dir, a stand-in node, and the owner's login. No source file may import or re-export it: G-FCA knows test support
+// only as *.test.* or *.spec.*, or a package's top-level tests/ or fixtures/, so review holds this, not the gate.
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
