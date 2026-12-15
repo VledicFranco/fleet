@@ -53,8 +53,9 @@ function rows(items: ThreadItem[]): Row[] {
   return out;
 }
 
-export function Thread({ items, pending, session, manifest, onAnswer }: {
-  items: ThreadItem[]; pending: string[]; session: SessionInfo | null; manifest: LysicaManifest | null; onAnswer: (choice: number) => void;
+export function Thread({ items, pending, session, loaded, manifest, onAnswer }: {
+  /** `loaded`: her history has arrived (before that an empty thread is not an empty conversation). */
+  items: ThreadItem[]; pending: string[]; session: SessionInfo; loaded: boolean; manifest: LysicaManifest | null; onAnswer: (choice: number) => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
@@ -72,14 +73,14 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
     }
     return out;
   }, [items, available]);
-  const busy = session?.state === 'busy' || session?.state === 'spawning';
-  const empty = emptyLead(session?.state ?? 'spawning');
+  const busy = session.state === 'busy' || session.state === 'spawning';
+  const empty = emptyLead(session.state);
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session?.state]);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session.state]);
 
   return (
     <div className="lys-thread" data-testid="lys-thread">
-      {list.length === 0 && pending.length === 0 && (
+      {loaded && list.length === 0 && pending.length === 0 && (
         <div className="lys-empty">
           <Portrait manifest={manifest} size={64} mood="happy" />
           <p><b>{empty.lead}</b> {empty.rest}</p>
@@ -102,7 +103,7 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
           <div key={r.id} className="lys-msg her" data-testid="lys-her">
             <Portrait manifest={manifest} size={34} />
             <div className="lys-col">
-              <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <a href={`#/session/${encodeURIComponent(session?.id ?? '')}`}>her terminal</a>.</p>}</div>
+              <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}</div>
               {stickers.has(r.id) && <Sticker manifest={manifest} id={stickers.get(r.id)!} lively />}
               <time>{clockTime(r.at)}</time>
             </div>
@@ -114,7 +115,7 @@ export function Thread({ items, pending, session, manifest, onAnswer }: {
       {pending.map((p, i) => (
         <div key={`p${i}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p} manifest={manifest} /></div><time>sending…</time></div>
       ))}
-      {session?.state === 'awaiting-permission' && (
+      {session.state === 'awaiting-permission' && (
         <div className="lys-ask" data-testid="lys-permission">
           <div><b>Lysica wants permission</b>{session.pendingPermission ? <> for <code>{session.pendingPermission.tool}</code> {session.pendingPermission.summary}</> : null}</div>
           <div className="row gap">

@@ -168,7 +168,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread items={items} pending={pending} session={s} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
+            {tab === 'chat' && <Thread items={items} pending={pending} session={s} loaded={loadedFor === s.id} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
             {tab === 'chat' && (

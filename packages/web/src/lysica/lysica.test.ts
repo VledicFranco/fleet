@@ -148,5 +148,10 @@ test('an empty conversation says what she is doing: listening only when she is',
     'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account is out of usage.',
     spawning: 'She is waking.', exited: 'She is waking.',
   };
-  for (const [state, lead] of Object.entries(leads)) assert.equal(emptyLead(state as SessionInfo['state']).lead, lead, state);
+  for (const [state, lead] of Object.entries(leads)) {
+    const e = emptyLead(state as SessionInfo['state']);
+    assert.equal(e.lead, lead, state);
+    // Says no direction: what it refers to sits above it for one state and below for another.
+    assert.doesNotMatch(e.rest, /\b(above|below)\b/, state);
+  }
 });
