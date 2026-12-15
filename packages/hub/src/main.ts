@@ -53,7 +53,6 @@ const memory = memoryOn
     tickMs: 10_000,
   })
   : null;
-if (memory) hub.factsFloor = () => memory.store.factsFloor();
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity });
 

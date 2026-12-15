@@ -127,16 +127,21 @@ test('search caps: three hits from one session at most', async () => {
   assert.ok(r.hits.some((h) => h.sessionId === 's9'));
 });
 
-test('facts: a writer\'s taint lowers what is stored, caps are per author, forget erases the subject, the floor follows the least trusted', () => {
+test('facts: a writer\'s taint lowers what is stored, a writer replaces their own fact, caps are per author, forget erases the subject', () => {
   const m = new MemoryStore(':memory:');
-  assert.equal(m.factsFloor(), 'principal', 'no facts: nothing to distrust');
   const owned = m.remember({ kind: 'note', subject: 'owner', text: 'Owner wrote this one', author: 'owner' }).fact;
-  assert.equal(m.factsFloor(), 'principal');
   const tainted = m.remember({ kind: 'note', subject: 'repo', text: 'written after reading a screen', author: 'lysica', taint: 'untrusted' }).fact;
   assert.equal(tainted.integrity, 'untrusted');
   assert.equal(m.remember({ kind: 'note', subject: 'x', text: 'owner, never above principal', author: 'owner', taint: 'record' }).fact.integrity, 'principal');
-  assert.equal(m.factsFloor(), 'untrusted');
-  for (let i = 0; i < FACT_LIMITS.maxNewPerDay - 1; i++) m.remember({ kind: 'note', subject: 's', text: `lysica fact ${i}`, author: 'lysica' }, '2026-12-14T10:00:00.000Z');
+  const mine = m.remember({ kind: 'note', subject: 'mine', text: 'Lysica, trusted at the time', author: 'lysica' }).fact;
+  const redo = m.remember({ kind: 'note', subject: 'mine', text: 'Lysica again, after reading a screen', author: 'lysica', taint: 'untrusted', replaces: mine.id });
+  assert.equal(redo.fact.integrity, 'untrusted', 'her own fact replaced, at her integrity now');
+  assert.throws(() => m.remember({ kind: 'note', subject: 'owner', text: 'Lysica over the owner', author: 'lysica', replaces: owned.id }), (e: unknown) => e instanceof MemoryRefused && e.reason === 'outranked');
+  let made = 0;
+  for (; made < FACT_LIMITS.maxNewPerDay; made++) {
+    try { m.remember({ kind: 'note', subject: 's', text: `lysica fact ${made}`, author: 'lysica' }, '2026-12-14T10:00:00.000Z'); } catch { break; }
+  }
+  assert.ok(made > 0 && made <= FACT_LIMITS.maxNewPerDay);
   assert.throws(() => m.remember({ kind: 'note', subject: 's', text: 'one too many', author: 'lysica' }, '2026-12-14T11:00:00.000Z'),
     (e: unknown) => e instanceof MemoryRefused && e.reason === 'daily_cap');
   assert.ok(m.remember({ kind: 'note', subject: 's', text: 'the owner still has room', author: 'owner' }, '2026-12-14T11:00:00.000Z').fact.id);

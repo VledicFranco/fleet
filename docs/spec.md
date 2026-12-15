@@ -137,11 +137,14 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
   does not reset it), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
-  search, web and Gemini search: `untrusted`; `memory_facts`: the least trusted standing fact's; fleet tools that only
-  act: nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
+  search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
+  `{floor}` event on each running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
+  fact) serves them, so forgetting a fact later changes nothing; fleet tools that only act, whose answers carry ids and
+  states only (`fleet_spawn` and `fleet_handoff` included): nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
-  `gate.shadow` `{action, taint, would, why}` and the write still goes ahead; a failure inside the gate is logged and
+  `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
+  accepts them); a failure inside the gate is logged and
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 
 ## Lysica (ADR-005, ADR-006)
@@ -212,7 +215,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   integrity: untrusted|model|principal, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source}`. The credential
   decides the author (the owner's cookie or token → `owner`, `principal`; the API token → `lysica`, stored no more trusted
   than her conversation per the gate, so a fact kept after reading untrusted text is `untrusted`). A fact is never
-  edited: `replaces` closes the old one (kept, as what Fleet used to believe), forget closes it and erases its subject and
+  edited: `replaces` closes the old one (a writer may replace their own fact; another's only from at least its
+  integrity, else 409 `outranked`) (kept, as what Fleet used to believe), forget closes it and erases its subject and
   words (the facts it replaced keep theirs). Lysica cannot replace
   or forget the owner's facts (409). Refusals answer 400 with a closed reason (`too_short`, `too_long`, `secret`, `cap`
   (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited

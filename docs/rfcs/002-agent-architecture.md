@@ -51,9 +51,13 @@ Claude Code's), so it takes the parts CreditComex's own measurement put first: t
 **2a. Provenance gate (built, shadow).** `hub/src/rules/supervisor-gate.ts`: the unit is Lysica's *conversation*, not
 her turn, because Claude Code keeps what she read in context across prompts, resumes and compactions: it starts
 `principal` where Claude Code started it fresh (`startup`, `clear`) and each tool result lowers it for good (a worker's
-screen or reply, `fleet_status`, memory and web search: `untrusted`; the kept facts: their least trusted fact's; fleet
-tools that only act: nothing; anything else: `untrusted`). `decideEffect` with `SUPERVISOR_EFFECTS` (perform from
-`model` or above, hold below) judges every supervisor write, spawn and memory writes included. A fact she keeps is
+screen or reply, `fleet_status`, memory and web search: `untrusted`; kept facts: the least trusted the hub served,
+recorded when served; fleet tools that only act, which answer with ids and states only: nothing; anything else:
+`untrusted`). `decideEffect` with `SUPERVISOR_EFFECTS` (perform from `model` or above, hold below) judges the session
+writes, spawn and the memory writes. Known gaps, before A-2: account probe and refresh, and Lysica's Gemini routes
+(pictures, look, ask), which send text she chose to Google (the `external` rule), are not judged yet; the `/clear`
+reset rests on `SessionStart` carrying `source: clear`, documented by Claude Code but not yet captured in a spike or
+taught to fake-claude. A fact she keeps is
 stored no more trusted than her conversation, so planted text cannot launder itself into a trusted fact and come back
 in the next conversation. Today it only audits (`gate.shadow`). Expect it to fire on most of her writes: an always-awake
 conversation that has looked at one worker screen stays untrusted until `/clear`; that count is the measurement A-2

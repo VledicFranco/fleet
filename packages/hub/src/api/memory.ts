@@ -7,7 +7,8 @@ import { FACT_KINDS, MemoryRefused, search, type FactKind } from '@fleet/memory'
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
-import { shadowGate, str, supervisorTaint } from './common.ts';
+import { lowest } from '../rules/index.ts';
+import { recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 const author = (c: Ctx) => (c.actor === 'human' ? 'owner' as const : 'lysica' as const);
@@ -37,6 +38,7 @@ function refused<T>(f: () => T): T {
   }
 }
 
+
 export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, minSimilarity?: number): void {
   r.route('GET', '/api/memory/search', async (c) => {
     const m = need(memory);
@@ -57,9 +59,10 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
   r.route('GET', '/api/memory/facts', (c) => {
     const m = need(memory);
     const kind = kindOf(c.url.searchParams.get('kind'));
-    return {
-      facts: m.store.facts({ kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: Number(c.url.searchParams.get('limit') ?? 100) || 100 }),
-    };
+    const facts = m.store.facts({ kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: Number(c.url.searchParams.get('limit') ?? 100) || 100 });
+    // What she read is counted when it is served, so forgetting a fact later cannot make her conversation trusted again.
+    if (c.actor === 'supervisor') recordMemoryRead(hub, lowest(facts.map((f) => f.integrity)));
+    return { facts };
   });
 
   r.route('POST', '/api/memory/facts', (c) => {
@@ -68,17 +71,19 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const replaces = c.body.replaces === undefined || c.body.replaces === null ? null : idOf(c.body.replaces, 'replaces');
     const subject = str(c.body.subject, 'subject');
     const text = str(c.body.text, 'text');
-    const taint = c.actor === 'supervisor' ? supervisorTaint(hub) : undefined;
-    if (c.actor === 'supervisor') shadowGate(hub, 'memory.remember', { sessionId: null });
+    const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, source: c.actor === 'human' ? 'page' : 'lysica' }));
+    if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, 'memory.remember', { sessionId: null }, taint);
+    if (c.actor === 'supervisor' && out.replaced) recordMemoryRead(hub, out.replaced.integrity); // its words come back
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     return out;
   });
 
   r.route('POST', '/api/memory/facts/:id/forget', (c) => {
     const m = need(memory);
-    if (c.actor === 'supervisor') shadowGate(hub, 'memory.forget', { sessionId: null });
+    const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     const fact = refused(() => m.store.forget(idOf(c.params[0], 'id'), author(c)));
+    if (c.actor === 'supervisor') shadowGate(hub, 'memory.forget', { sessionId: null }, taint);
     hub.audit(c.actor, 'memory.forget', {}, { fact: fact.id });
     return { fact };
   });

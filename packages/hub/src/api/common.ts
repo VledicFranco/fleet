@@ -5,7 +5,7 @@ import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
-import { arbitrate, conversationTaint, lowest, supervisorVerdict } from '../rules/index.ts';
+import { arbitrate, conversationTaint, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
 
 export function mustSession(hub: Hub, id: string): SessionInfo {
@@ -48,8 +48,24 @@ export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', ac
 export function supervisorTaint(hub: Hub): Integrity {
   const supervisors = [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited');
   if (!supervisors.length) return 'untrusted';
-  const floor = hub.factsFloor();
-  return lowest(supervisors.map((x) => conversationTaint(hub.db.sessionEvents(x.id, GATE_WINDOW), floor)));
+  return lowest(supervisors.map((x) => conversationTaint(hub.db.sessionEvents(x.id, GATE_WINDOW))));
+}
+
+/** `supervisorTaint` that never throws: a failure is logged and counts as `untrusted` (fail closed, write unblocked). */
+export function safeSupervisorTaint(hub: Hub): Integrity {
+  try {
+    return supervisorTaint(hub);
+  } catch (e) {
+    console.error('[fleet-hub] the provenance gate could not read the conversation (counted untrusted):', e instanceof Error ? e.message : e);
+    return 'untrusted';
+  }
+}
+
+/** Records, on every running supervisor session, that kept facts this trusted were served to the supervisor. */
+export function recordMemoryRead(hub: Hub, floor: Integrity): void {
+  for (const x of hub.sessions.values()) {
+    if (x.role === 'supervisor' && x.state !== 'exited') hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
+  }
 }
 
 /** How many of a supervisor session's latest events the gate reads to find where its conversation started. */
@@ -59,10 +75,10 @@ export const GATE_WINDOW = 1000;
  * The provenance gate in shadow mode: a supervisor write the rule would hold or refuse is audited as `gate.shadow`
  * and still goes ahead. It never throws: a failure here is logged and changes nothing (ADR-007's «Wrong if»).
  */
-export function shadowGate(hub: Hub, action: string, at: { sessionId: string | null; nodeId?: string | null; accountId?: string | null }): void {
+export function shadowGate(hub: Hub, action: string, at: { sessionId: string | null; nodeId?: string | null; accountId?: string | null }, known?: Integrity): void {
   try {
     if ((hub.cfg.supervisorGate ?? 'shadow') === 'off') return;
-    const taint = supervisorTaint(hub);
+    const taint = known ?? supervisorTaint(hub);
     const v = supervisorVerdict(action, taint);
     if (v.decision !== 'perform') hub.audit('supervisor', 'gate.shadow', at, { action, taint, would: v.decision, why: v.why });
   } catch (e) {

@@ -8,7 +8,7 @@ import { migrate, type VectorTable } from './schema.ts';
 import { contextLine, digest, fragments, redact, visible } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
-  FACT_KINDS, MemoryRefused, atLeast, integrityOf, lower, INTEGRITY,
+  FACT_KINDS, MemoryRefused, atLeast, integrityOf, lower,
   type Episode, type EpisodeKind, type Fact, type FactKind, type Integrity, type NewEpisode, type NewFact,
 } from './types.ts';
 
@@ -107,7 +107,8 @@ export class MemoryStore {
       old = this.fact(f.replaces);
       if (!old) throw new MemoryRefused('unknown_fact', `there is no fact ${f.replaces}`);
       if (old.closed) throw new MemoryRefused('closed', `fact ${old.id} was already ${old.closed}`);
-      if (!atLeast(integrity, old.integrity)) throw new MemoryRefused('outranked', `fact ${old.id} was written by the owner; only the owner replaces it`);
+      // A writer may always replace their own fact (stored at their integrity now); another's only from as high.
+      if (old.author !== f.author && !atLeast(integrity, old.integrity)) throw new MemoryRefused('outranked', `fact ${old.id} was written by the owner; only the owner replaces it`);
     }
     const open = Number((this.db.prepare('SELECT count(*) n FROM facts WHERE valid_to IS NULL AND author = ?').get(f.author) as Row).n);
     if (!old && open >= FACT_LIMITS.maxOpen) throw new MemoryRefused('cap', `memory holds ${FACT_LIMITS.maxOpen} standing facts: replace or forget one first`);
@@ -139,12 +140,6 @@ export class MemoryStore {
     if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
     this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
     return this.fact(id)!;
-  }
-
-  /** The integrity of the least trusted standing fact (`principal` when there is none): what reading them all is worth. */
-  factsFloor(): Fact['integrity'] {
-    const rows = this.db.prepare('SELECT DISTINCT integrity FROM facts WHERE valid_to IS NULL').all() as Row[];
-    return rows.map((r) => r.integrity as Fact['integrity']).reduce((low, i) => (INTEGRITY.indexOf(i) < INTEGRITY.indexOf(low) ? i : low), 'principal' as Fact['integrity']);
   }
 
   fact(id: number): Fact | null {

@@ -22,7 +22,7 @@ function fakeHub() {
     nodes: new Map([['n1', node]]),
     humanIsActive: () => false,
     cfg: { supervisorGate: 'shadow' },
-    factsFloor: () => 'principal',
+    event: () => undefined,
     db: { setting: () => null, sessionEvents: () => [] },
     audit: (a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push([a, action, data]); },
   } as unknown as Hub;

@@ -3,8 +3,9 @@
 // A conversation starts trusted (`principal`) when Claude Code starts it fresh (`SessionStart` from `startup` or
 // `clear`); every tool result it read since lowers it, for good, to the integrity of what that tool returns, because
 // Claude Code keeps what it read in context across prompts, resumes and compactions: a worker's screen or reply, a web
-// page, a search hit is `untrusted` (a repository can put words in a worker's mouth), the kept facts are as trusted as
-// the least trusted fact standing, and a fleet tool that only acts returns nothing that steers. A write from an
+// page, a search hit is `untrusted` (a repository can put words in a worker's mouth), kept facts are as trusted as the
+// least trusted fact the hub served (its `memory.read` event, recorded when served, so forgetting the fact later changes
+// nothing), and a fleet tool that only acts returns ids and states, nothing that steers. A write from an
 // `untrusted` conversation is held for the owner, CreditComex's measured rule (ADR-206 there). Unknown tools, other MCP
 // servers' tools and a conversation whose start is out of sight count as untrusted: the gate fails closed.
 import { decideEffect, meet, type EffectRules, type EffectVerdict, type Integrity } from '@fleet/harness';
@@ -19,13 +20,18 @@ const ACTS_ONLY = new Set([
 const BUILTIN_ACTS_ONLY = new Set(['TodoWrite']);
 const MCP_FLEET_TOOL = 'mcp__fleet__';
 
-/** The integrity of what a tool returns to the model; `factsFloor` is the least trusted standing fact's. */
-export function toolIntegrity(tool: string, factsFloor: Integrity = 'untrusted'): Integrity {
+/** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them. */
+const COUNTED_BY_HUB = new Set(['memory_facts']);
+/** The kind of event the hub records on each running supervisor session when it serves kept facts to the supervisor. */
+export const MEMORY_READ = 'memory.read';
+
+/** The integrity of what a tool returns to the model. */
+export function toolIntegrity(tool: string): Integrity {
   if (BUILTIN_ACTS_ONLY.has(tool)) return 'principal';
   if (!tool.startsWith(MCP_FLEET_TOOL)) return 'untrusted';
   const name = tool.slice(MCP_FLEET_TOOL.length);
   if (ACTS_ONLY.has(name)) return 'principal';
-  if (name === 'memory_facts') return factsFloor;
+  if (COUNTED_BY_HUB.has(name)) return 'principal';
   return 'untrusted';
 }
 
@@ -34,19 +40,23 @@ const FRESH = new Set(['startup', 'clear']);
 
 /**
  * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool result
- * since Claude Code last started it fresh. Prompts (the owner's, Lysica's, the hub's `continue`) do not reset it. With
- * no fresh start in sight, `untrusted`.
+ * and every `memory.read` since Claude Code last started it fresh. Prompts (the owner's, Lysica's, the hub's
+ * `continue`) do not reset it; nothing but a fresh start does. With no fresh start in sight, `untrusted`.
  */
-export function conversationTaint(events: readonly FleetEvent[], factsFloor: Integrity = 'untrusted'): Integrity {
+export function conversationTaint(events: readonly FleetEvent[]): Integrity {
   let taint: Integrity = 'principal';
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     const d = (e.data ?? {}) as Record<string, unknown>;
     if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
-    if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? ''), factsFloor));
+    if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
+    if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';
 }
+
+const KNOWN: readonly string[] = ['untrusted', 'model', 'principal', 'record'];
+const integrityOr = (v: unknown): Integrity => (typeof v === 'string' && KNOWN.includes(v) ? (v as Integrity) : 'untrusted');
 
 /** Fleet's rule for a supervisor's writes: allowed from a conversation at `model` or above, held for the owner below. */
 export const SUPERVISOR_EFFECTS: EffectRules = {

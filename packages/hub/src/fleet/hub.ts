@@ -42,11 +42,6 @@ export class Hub {
   relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
-  /**
-   * How far the least trusted standing fact in memory can be trusted (RFC 002 §2): what reading `memory_facts` lowers a
-   * supervisor's conversation to. main.ts points it at the memory store; with no memory, nothing is read, so `principal`.
-   */
-  factsFloor: () => 'untrusted' | 'model' | 'principal' | 'record' = () => 'principal';
   private readonly humanActive = new Map<string, number>();
   private readonly rotating = new Set<string>();
   readonly bus = new EventEmitter();

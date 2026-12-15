@@ -6,6 +6,15 @@ import type { SessionInfo, FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
+/**
+ * What a tool that acts answers with: ids and states only, never text a worker controls (its prompt, reply or
+ * permission question), so the provenance gate may count the tool as steering nothing (RFC 002 §2).
+ */
+function handle(s: SessionInfo, st?: FleetState) {
+  const { id, name, node, account, role, state, grant, cwd } = brief(s, st);
+  return { id, name, node, account, role, state, grant, cwd };
+}
+
 function brief(s: SessionInfo, st?: FleetState) {
   const acc = st?.accounts.find((a) => a.id === s.accountId);
   const node = st?.nodes.find((n) => n.id === s.nodeId);
@@ -41,7 +50,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     const nodeId = await c.resolveNode(a.node);
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;
     const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt });
-    return brief(r.data, await c.fleet());
+    return handle(r.data, await c.fleet());
   });
 
   tool('fleet_send_prompt', 'Send a prompt to a session. If the session is observe-only, it becomes a suggestion for the owner to approve.', { session: z.string(), text: z.string() }, async (a) => {
@@ -90,7 +99,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
   tool('fleet_handoff', 'Move a session to another account on the same node (e.g. when its account is depleted). Auto-picks the account with most headroom unless given.', { session: z.string(), account: z.string().optional() }, async (a) => {
     const s = await c.resolveSession(a.session);
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;
-    return brief((await c.call<SessionInfo>('POST', `/api/sessions/${s.id}/handoff`, { accountId })).data, await c.fleet());
+    return handle((await c.call<SessionInfo>('POST', `/api/sessions/${s.id}/handoff`, { accountId })).data, await c.fleet());
   });
 
   tool('fleet_probe_usage', "Refresh an account's usage via Claude Code's /usage panel (no tokens spent).", { account: z.string() }, async (a) => {

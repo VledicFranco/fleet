@@ -7,13 +7,12 @@ const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }
 const fresh = ev('hook.SessionStart', { source: 'startup' });
 const read = (tool: string) => ev('hook.PostToolUse', { tool });
 
-test('toolIntegrity: fleet tools that act steer nothing; kept facts are as trusted as the floor; the rest, other servers and the unknown are untrusted', () => {
+test('toolIntegrity: fleet tools that act steer nothing; kept facts count through the hub memory.read event; the rest, other servers and the unknown are untrusted', () => {
   assert.equal(toolIntegrity('mcp__fleet__fleet_send_prompt'), 'principal');
   assert.equal(toolIntegrity('TodoWrite'), 'principal');
-  assert.equal(toolIntegrity('mcp__fleet__memory_facts', 'model'), 'model');
-  assert.equal(toolIntegrity('mcp__fleet__memory_facts', 'untrusted'), 'untrusted');
+  assert.equal(toolIntegrity('mcp__fleet__memory_facts'), 'principal', 'counted by the hub when it served them');
   for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
-    assert.equal(toolIntegrity(t, 'principal'), 'untrusted', t);
+    assert.equal(toolIntegrity(t), 'untrusted', t);
   }
 });
 
@@ -25,8 +24,10 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'resume' })]), 'untrusted', 'a resume keeps the context');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'compact' })]), 'untrusted', 'so does a compaction');
   assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), ev('hook.UserPromptSubmit')]), 'principal', '/clear empties it');
-  assert.equal(conversationTaint([fresh, read('mcp__fleet__memory_facts')], 'model'), 'model');
-  assert.equal(conversationTaint([fresh, read('mcp__fleet__memory_facts')], 'untrusted'), 'untrusted', 'a fact kept from an untrusted conversation carries it on');
+  const served = (floor: string) => ev('memory.read', { floor });
+  assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
+  assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');
+  assert.equal(conversationTaint([fresh, served('nonsense')]), 'untrusted', 'an unreadable floor fails closed');
   assert.equal(conversationTaint([ev('hook.UserPromptSubmit')]), 'untrusted', 'no start in sight');
   assert.equal(conversationTaint([]), 'untrusted');
 });
