@@ -141,7 +141,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no supervisor session is on a computer that is online and has reported in, so a read is not served uncounted;
-  one narrow race remains, in RFC 002 §2a); fleet
+  two narrow gaps remain, in RFC 002 §2a); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
   `fleet_probe_usage` included): nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If

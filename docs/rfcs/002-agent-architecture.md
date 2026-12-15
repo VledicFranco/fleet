@@ -60,7 +60,9 @@ writes, spawn and the memory writes. Known gaps, before A-2: account probe and r
 reset rests on `SessionStart` carrying `source: clear`, documented by Claude Code but not yet captured in a spike or
 taught to fake-claude; a node sends its inventory before its queued events, so a `/clear` queued while the link
 was down can land after a read served in between, hiding that read (narrow: the request must fall inside the flush;
-flushing before the inventory closes it, a node↔hub change to make with its e2e). The gate defends against text steering Lysica, not against a hostile process on the same
+flushing before the inventory closes it, a node↔hub change to make with its e2e); and after a hub restart, with two
+supervisor sessions on two computers, a read by the one whose computer has not reported yet is counted only on the
+other (refusing while any computer that hosted a supervisor has not reported closes it). The gate defends against text steering Lysica, not against a hostile process on the same
 computer: a worker's shell runs as the same user and could read her hook secret and API token from her settings and
 forge a fresh start, or act as her outright (true before this RFC; separating them is OS-level work, out of scope). A fact she keeps is
 stored no more trusted than her conversation, so planted text cannot launder itself into a trusted fact and come back

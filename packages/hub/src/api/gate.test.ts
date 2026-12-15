@@ -10,14 +10,15 @@ import type { Ctx } from './router.ts';
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
 
 /** A hub with one worker the supervisor drives and one supervisor session whose conversation is `events`. */
-function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEvents?: boolean; unreported?: boolean; failReads?: boolean } = {}) {
+function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEvents?: boolean; unreported?: boolean; failReads?: boolean; second?: boolean } = {}) {
+  const recorded: FleetEvent[] = [];
   const audits: Array<{ actor: Actor; action: string; refs: Record<string, unknown>; data: Record<string, unknown> }> = [];
   const worker = { id: 'w1', nodeId: 'n1', accountId: 'a1', role: 'worker', grant: 'drive', state: 'idle', name: 'builder' } as SessionInfo;
   const lysica = { id: 'l1', nodeId: 'n1', accountId: 'a1', role: 'supervisor', grant: 'observe', state: 'idle', name: 'Lysica' } as SessionInfo;
   const hub = {
     cfg: { supervisorGate: over.gate ?? 'shadow', allowedPermissionModes: ['default'] },
-    sessions: new Map([[worker.id, worker], [lysica.id, lysica]]),
-    nodes: new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]),
+    sessions: new Map([[worker.id, worker], [lysica.id, lysica], ...(over.second ? [['l2', { ...lysica, id: 'l2', nodeId: 'n2' }] as const] : [])]),
+    nodes: new Map([['n1', { id: 'n1', name: 'laptop', online: true }], ['n2', { id: 'n2', name: 'desk', online: false }]]),
     reported: new Set(over.unreported ? [] : ['n1']),
     accounts: new Map([['a1', { id: 'a1', name: 'main', nodeId: 'n1' }]]),
     humanIsActive: () => false,
@@ -25,13 +26,13 @@ function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEven
       setting: () => null,
       sessionEvents: (id: string) => { if (over.failEvents) throw new Error('db down'); return id === 'l1' ? events : []; },
     },
-    event: (e: FleetEvent) => { if (over.failReads && e.kind === 'memory.read') throw new Error('db busy'); if (e.sessionId === 'l1') events.push(e); return e; },
+    event: (e: FleetEvent) => { if (over.failReads && e.kind === 'memory.read') throw new Error('db busy'); if (e.sessionId === 'l1') events.push(e); recorded.push(e); return e; },
     audit: (actor: Actor, action: string, refs: Record<string, unknown>, data: Record<string, unknown> = {}) => { audits.push({ actor, action, refs, data }); },
     rpc: async (_n: string, method: string) => (method === 'session.spawn' ? { ...worker, id: 'w2' } : { ok: true, accepted: true }),
     pickAccount: () => ({ id: 'a1' }),
     bus: { on() {}, off() {} },
   } as unknown as Hub;
-  return { hub, audits };
+  return { hub, audits, recorded };
 }
 
 const ctx = (actor: Actor, path: string, params: string[], body: Record<string, unknown> = {}) =>
@@ -115,19 +116,31 @@ test('a supervisor replace: refused before writing while uncountable, counted wh
     const feed = new MemoryFeed(g.hub, new MemoryStore(':memory:'), null, { retentionDays: 30, tickMs: 60_000 });
     const old = feed.store.remember({ kind: 'note', subject: 'deploys', text: 'Deploys go out on Fridays', author: 'lysica', taint: 'untrusted' }).fact;
     const replace = () => apiRouter(g.hub, undefined, { feed }).match('POST', '/api/memory/facts')!.route.h(ctx('supervisor', '/api/memory/facts', [], { subject: 'deploys', text: 'Deploys go out on Mondays', replaces: old.id }));
-    return { ...g, feed, old, replace, events: g.hub.db.sessionEvents('l1') };
+    return { ...g, feed, old, replace };
   };
   const blind = setup({ unreported: true });
   await assert.rejects(async () => blind.replace(), (e: { status?: number }) => e.status === 503);
   assert.equal(blind.feed.store.fact(blind.old.id)!.closed, null, 'nothing was written');
+  assert.deepEqual([blind.audits.length, blind.recorded.length], [0, 0], 'nor audited nor counted');
 
   const ok = setup({});
   await ok.replace();
-  assert.deepEqual(ok.events.filter((e) => e.kind === 'memory.read').map((e) => e.data), [{ floor: 'untrusted' }]);
+  assert.deepEqual(ok.recorded.filter((e) => e.kind === 'memory.read').map((e) => e.data), [{ floor: 'untrusted' }]);
 
   const failing = setup({ failReads: true });
   const out = await failing.replace() as { fact: { text: string }; replaced: { subject: string; text: string } };
   assert.deepEqual([out.replaced.subject, out.replaced.text], ['', ''], 'the old words are withheld');
   assert.equal(out.fact.text, 'Deploys go out on Mondays', 'the write happened');
   assert.ok(failing.audits.some((a) => a.action === 'memory.remember'), 'and is audited');
+});
+
+test('a read is counted on every running supervisor, the unvouched too, once at least one is vouched for', async () => {
+  const both = gateHub([ev('hook.SessionStart', { source: 'startup' })], { second: true });
+  const feed = new MemoryFeed(both.hub, new MemoryStore(':memory:'), null, { retentionDays: 30, tickMs: 60_000 });
+  await apiRouter(both.hub, undefined, { feed }).match('GET', '/api/memory/facts')!.route.h(ctx('supervisor', '/api/memory/facts', []));
+  assert.deepEqual(both.recorded.filter((e) => e.kind === 'memory.read').map((e) => e.sessionId).sort(), ['l1', 'l2']);
+  const onlyUnvouched = gateHub([], { second: true });
+  onlyUnvouched.hub.sessions.delete('l1');
+  const r = apiRouter(onlyUnvouched.hub, undefined, { feed: new MemoryFeed(onlyUnvouched.hub, new MemoryStore(':memory:'), null, { retentionDays: 30, tickMs: 60_000 }) });
+  await assert.rejects(async () => r.match('GET', '/api/memory/facts')!.route.h(ctx('supervisor', '/api/memory/facts', [])), (e: { status?: number }) => e.status === 503);
 });
