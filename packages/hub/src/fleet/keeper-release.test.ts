@@ -99,10 +99,9 @@ test('while she restarts for her charter a prompt to her is refused with a reaso
   assert.match(String(t.hub.submitRefusal(her())), /restarting to take her current charter/);
   assert.equal(t.hub.submitRefusal({ ...her(), id: 'worker' }), null, 'other sessions are not held');
   t.hub.sessions.set('her', { ...her(), state: 'exited' });
-  await t.keeper.settle(); // revived (the stub answers idle)
-  assert.match(String(t.hub.submitRefusal(her())), /restarting/, 'revived but not seen idle with it yet');
-  await t.keeper.settle();
-  assert.equal(t.hub.submitRefusal(her()), null);
+  assert.match(String(t.hub.submitRefusal(her())), /restarting/, 'down: refused');
+  await t.keeper.settle(); // revived with the current launch (the stub answers idle)
+  assert.equal(t.hub.submitRefusal(her()), null, 'idle with the current launch: taken at once, before the keeper\'s next step');
 });
 
 test('a handoff records her launch only once it succeeded: a refused one leaves her due for the restart', async () => {

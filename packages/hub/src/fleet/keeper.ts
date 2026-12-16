@@ -91,7 +91,12 @@ export class LysicaKeeper {
     // ...recorded as what she runs with once the handoff succeeded (a refused one leaves her as she was).
     hub.relaunched = (s) => { if (isLysica(s)) this.recordLaunch(s.id); };
     // A prompt to her while she restarts for her charter would be lost: the owner is told to send it again.
-    hub.submitRefusal = (s) => (this.refreshing?.id === s.id ? REFRESHING : null);
+    // Read live, not at the keeper's next step: once she is idle with the current launch she takes prompts again.
+    hub.submitRefusal = (s) => {
+      if (this.refreshing?.id !== s.id) return null;
+      if ((s.state === 'idle' && this.launchedNow(s.id)) || Date.now() - this.refreshing.at > REFRESH_MAX_MS) { this.refreshing = null; return null; }
+      return REFRESHING;
+    };
     // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
     hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)) });
   }
