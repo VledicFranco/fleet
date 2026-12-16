@@ -14,12 +14,20 @@ import { login } from '../src/ui.ts';
 let fleet: Fleet;
 let repo: TestRepo;
 let main = '';
+/** Lysica, the fleet's one supervisor (ADR-008): the hub keeps her awake; the release must carry her MCP server along. */
+let lysica: SessionInfo;
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   repo = TestRepo.snapshot();
   main = repo.sha('main');
-  fleet = await Fleet.start({ nodes: ['alpha'], keeper: { repo: repo.dir, watchMs: 2000, releaseBranch: 'main' } });
+  fleet = await Fleet.start({ nodes: ['alpha'], keeper: { repo: repo.dir, watchMs: 2000, releaseBranch: 'main' }, hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
   await fleet.loggedInAccount('alpha', 'acct');
+  // The keeper starts her by itself; the owner lets her into her base camp once (Claude Code's folder question).
+  const her = async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session;
+  await expect.poll(async () => (await her())?.state, { timeout: 30_000 }).toBe('gate');
+  await fleet.ok('POST', `/api/sessions/${(await her())!.id}/trust`);
+  await expect.poll(async () => (await her())?.state, { timeout: 30_000 }).toBe('idle');
+  lysica = (await her())!;
 });
 test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
 
@@ -52,7 +60,6 @@ test('a release reaches the hub and the node with no request dropped and no sess
   const s = await fleet.readyWorker('alpha', 'steady');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'before the release' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: before the release');
-  const sup = await fleet.ok<SessionInfo>('POST', '/api/supervisor', { nodeId: await fleet.nodeId('alpha') });
   await login(page, fleet);
   await expect(page.getByTestId('hub-release')).toHaveText('source');
   await expect(page.getByTestId('ws-status')).toHaveText(/live/);
@@ -84,8 +91,11 @@ test('a release reaches the hub and the node with no request dropped and no sess
   expect((await fleet.session('steady')).id).toBe(s.id);
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the release' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the release');
-  // The supervisor's fleet MCP server runs from the release now, not from the code it was started with.
-  const mcp = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', sup.id, 'mcp.json'), 'utf8');
+  // Lysica's fleet MCP server runs from the release now, not from the code she was started with, and she is still the
+  // same conversation.
+  await expect.poll(async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.state, { timeout: 20_000 }).toBe('idle');
+  expect((await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.id).toBe(lysica.id);
+  const mcp = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', lysica.id, 'mcp.json'), 'utf8');
   expect(mcp).toContain(path.join(fleet.dir, 'keeper', 'releases', main));
 
   // The page reconnected by itself (no second login) and shows what runs.
