@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { HubInfo, SessionInfo } from '@fleet/protocol';
-import { Fleet } from '../src/harness.ts';
+import { Fleet, humanWindowPassed } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
 import { login } from '../src/ui.ts';
 
@@ -95,7 +95,12 @@ test('a release reaches the hub and the node with no request dropped and no sess
   // same conversation.
   await expect.poll(async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.state, { timeout: 20_000 }).toBe('idle');
   expect((await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.id).toBe(lysica.id);
-  // The release changed no charter: the node resumed her as she was, and the hub has no reason to restart her.
+  // The release changed no charter: the node resumed her as she was, and the hub has no reason to restart her. A
+  // refresh would come only after the typing window that follows a hub taking the port, then her quiet time (the
+  // same window) and a keeper step: wait those out before saying none came.
+  await humanWindowPassed();
+  await humanWindowPassed();
+  await sleep(6000);
   expect((await fleet.state()).events.filter((e) => e.kind === 'audit.lysica.refresh')).toEqual([]);
   const mcp = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', lysica.id, 'mcp.json'), 'utf8');
   expect(mcp).toContain(path.join(fleet.dir, 'keeper', 'releases', main));

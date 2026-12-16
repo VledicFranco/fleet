@@ -9,7 +9,7 @@ import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean; refreshQuietMs?: number } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; refreshQuietMs?: number } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -44,7 +44,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
-      if (method === 'session.kill' && opts.failKill) throw new Error('rpc timeout');
+      if (method === 'session.kill' && opts.failKill) throw opts.failKill instanceof Error ? opts.failKill : new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
       if (opts.fail) throw new Error(opts.fail);

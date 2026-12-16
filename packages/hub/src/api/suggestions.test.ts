@@ -10,7 +10,7 @@ import { Db } from '../store/index.ts';
 import { apiRouter } from './server.ts';
 import type { Ctx } from './router.ts';
 
-function setup(submit: () => Promise<{ accepted: boolean }>) {
+function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | null = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-sugr-'));
   const db = new Db(dir);
   const seen: string[] = [];
@@ -18,7 +18,7 @@ function setup(submit: () => Promise<{ accepted: boolean }>) {
   const hub = {
     db, cfg: { supervisorGate: 'shadow' },
     sessions: new Map([['s1', { id: 's1', nodeId: 'n1', role: 'worker', grant: 'observe', state: 'idle' } as SessionInfo]]),
-    markHuman: () => {}, submitRefusal: () => null, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
+    markHuman: () => {}, submitRefusal: () => refusal, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
     audit: (_a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ action, ...data }); },
     rpc: async () => { seen.push(`rpc while ${db.suggestion(1)!.status}`); return submit(); },
   } as unknown as Hub;
@@ -85,4 +85,14 @@ test('a suggestion typed but not taken by Claude is audited as such; a timeout a
     await assert.rejects(async () => late.accept(s.id));
     assert.deepEqual([late.audits.at(-1)!.action, late.audits.at(-1)!.withdrawn], ['suggestion.unknown', true]);
   } finally { late.done(); }
+});
+
+test('accepting while the session must not be typed into (Lysica restarting): 409 with the reason, and the suggestion stays pending', async () => {
+  const w = setup(async () => ({ accepted: true }), 'Lysica is restarting to take her current charter; send it again in a moment');
+  try {
+    const s = w.db.addSuggestion('s1', 'run the tests');
+    await assert.rejects(async () => w.accept(s.id), (e: unknown) => e instanceof HttpError && e.status === 409 && /restarting/.test(e.message));
+    assert.equal(w.db.suggestion(s.id)!.status, 'pending');
+    assert.deepEqual([w.seen, w.audits], [[], []], 'nothing sent, nothing audited');
+  } finally { w.done(); }
 });

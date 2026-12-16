@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import type { SessionInfo } from '@fleet/protocol';
 import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { HttpError } from '../errors.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -412,7 +413,12 @@ export class LysicaKeeper {
     this.acting = 'stop';
     try {
       await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
-    } catch (e) { this.refreshing = null; throw e; }
+    } catch (e) {
+      // Refused before the node acted: she runs on as she was. Otherwise (a timeout, a link lost) she may be going down,
+      // so prompts stay held until she is back or the 3-minute cap.
+      if (e instanceof HttpError && e.unsent) this.refreshing = null;
+      throw e;
+    }
     hub.audit('system', 'lysica.refresh', refs(s), { reason: 'she runs with an older charter or MCP server' });
   }
 

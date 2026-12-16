@@ -2,6 +2,7 @@
 // her with the charter it saved has her restarted between turns, with the current one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { HttpError } from '../errors.ts';
 import { LYSICA_LAUNCHED } from './keeper.ts';
 import { exitedLysica, stub } from './keeper.testkit.ts';
 
@@ -131,4 +132,15 @@ test('her computer said it is updating but is still linked: the offline grace ap
   r.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
   await r.keeper.settle();
   assert.equal(r.calls.length, 0, 'it said it restarts into a release: waited for');
+});
+
+test('a stop for the charter whose outcome is unknown keeps prompts held; one the node refused releases them at once', async () => {
+  const unknown = stub({ failKill: new HttpError(504, 'node rpc session.kill timed out') });
+  staleHer(unknown);
+  await unknown.keeper.settle();
+  assert.match(String(unknown.hub.submitRefusal(unknown.hub.sessions.get('her')!)), /restarting/, 'she may be going down');
+  const refused = stub({ failKill: new HttpError(409, 'no', true) });
+  staleHer(refused);
+  await refused.keeper.settle();
+  assert.equal(refused.hub.submitRefusal(refused.hub.sessions.get('her')!), null, 'the node did nothing: she runs on');
 });
