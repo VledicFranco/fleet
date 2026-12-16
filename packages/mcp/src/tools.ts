@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { AccountInfo, SessionInfo, FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -25,13 +25,29 @@ function brief(s: SessionInfo, st?: FleetState) {
   };
 }
 
+/**
+ * fleet_release's wait: longer than the hub waits for its keeper, so a release that goes ahead is never reported to
+ * Lysica as failed, and under 300 s, where Node's fetch gives up on a response's headers whatever the signal says.
+ */
+export const RELEASE_CALL_MS = RELEASE_ANSWER_MS + 20_000;
+
+/**
+ * fleet_wait's longest wait in one call: the hub's wait plus WAIT_CALL_SLACK_MS stays under 300 s, where Node's fetch
+ * gives up on a response's headers whatever the signal says (a longer wait would be reported "hub unreachable"). A
+ * longer wait answers timedOut, and the supervisor calls again.
+ */
+export const WAIT_MAX_SEC = 270;
+/** How much longer than the hub's wait fleet_wait's call waits for the answer. */
+export const WAIT_CALL_SLACK_MS = 15_000;
+
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
   tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
     const st = await c.fleet();
     return {
-      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots })),
+      release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
+      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
       pendingSuggestions: st.suggestions.length,
@@ -59,12 +75,13 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return r.status === 202 ? { suggested: true, suggestionId: r.data.suggestion?.id, note: 'observe-only session: queued as a suggestion for the owner' } : { accepted: r.data.accepted };
   });
 
-  tool('fleet_wait', 'Wait for a session to settle (idle / needs permission / limited / exited), or for a specific condition.', {
+  tool('fleet_wait', `Wait for a session to settle (idle / needs permission / limited / exited), or for a specific condition. At most ${WAIT_MAX_SEC} s per call (default 120): timedOut true means call again to wait longer.`, {
     session: z.string(), until: z.enum(['idle', 'permission', 'change', 'exited']).optional(), timeoutSec: z.number().optional(),
   }, async (a) => {
     const s = await c.resolveSession(a.session);
-    const timeoutMs = (a.timeoutSec ?? 120) * 1000;
-    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs }, Math.min(timeoutMs, 10 * 60_000) + 15_000);
+    const sec = Math.min(Math.max(Number.isFinite(a.timeoutSec) ? a.timeoutSec! : 120, 0), WAIT_MAX_SEC);
+    const timeoutMs = Math.round(sec * 1000);
+    const r = await c.call<{ session: SessionInfo; timedOut: boolean }>('POST', `/api/sessions/${s.id}/wait`, { until: a.until ?? 'idle', timeoutMs }, timeoutMs + WAIT_CALL_SLACK_MS);
     return { timedOut: r.data.timedOut, ...brief(r.data.session, await c.fleet()) };
   });
 
@@ -106,6 +123,16 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     const acc = await c.resolveAccount(a.account);
     const { id, name, status, usage, depletedUntil } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
     return { id, name, status, usage, depletedUntil }; // never depletedReason: it is a line from a worker's screen
+  });
+
+  tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main). You may release only when the owner has switched it on (403 otherwise), and only the branch's current tip. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. Returns at once: follow it in fleet_status (release) and the events.", {
+    ref: z.string().optional().describe('branch, tag or commit; default: the release branch'),
+  }, async (a) => {
+    const ref = a.ref ?? (await c.fleet()).hub?.branch ?? 'origin/main';
+    const r = await c.call<{ release: string; current: boolean }>('POST', '/api/release', { ref }, RELEASE_CALL_MS);
+    return r.data.current
+      ? { release: r.data.release, note: 'the hub already runs it; the computers still on another release are being updated' }
+      : { release: r.data.release, note: 'release started: building, then the new hub is canaried; the computers follow once it is committed' };
   });
 
   tool('fleet_kill', 'Stop a session.', { session: z.string() }, async (a) => {

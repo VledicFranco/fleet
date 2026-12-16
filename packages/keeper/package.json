@@ -1,0 +1,19 @@
+{
+  "name": "@fleet/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "fleet-keeper: runs the hub or a node from a release, switches to a new release with a canary, and rolls back.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fleet-keeper": "./bin/fleet-keeper.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*"
+  }
+}

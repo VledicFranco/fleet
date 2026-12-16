@@ -37,6 +37,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_handoff: ['Moved to another account', 'swap'],
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
+  fleet_release: ['Released Fleet', 'fleet'],
   gemini_design_image: ['Painted a picture', 'paint'],
   gemini_edit_image: ['Retouched a picture', 'paint'],
   gemini_look: ['Looked closely', 'look'],

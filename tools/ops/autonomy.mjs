@@ -35,10 +35,15 @@ export const OWNER_ONLY = [
   { re: /^packages\/(claude|terminal)\/src\/index\.ts$/i, why: 'the door that re-exports the code that holds P-3 and process cleanup (a local export there shadows it)' },
   { re: /^packages\/node\/src\/accounts\/index\.ts$/i, why: 'the door that re-exports account adoption' },
   { re: /^packages\/e2e\/src\/ui\.ts$/i, why: 'the browser helpers every held e2e spec relies on' },
+  { re: /^packages\/e2e\/src\/repo\.ts$/i, why: 'the test repository the held release spec builds its releases from' },
   { re: /^tsconfig\.json$/i, why: 'what the typecheck checks' },
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
   { re: /^packages\/e2e\/(playwright\.config\.ts|src\/harness\.ts)$/i, why: 'what the e2e suite runs and how it isolates itself from the owner\'s data' },
+  { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
+  { re: /^packages\/(hub|node)\/src\/keeper\//i, why: 'the keeper channel: the release requests and the sockets the keeper hands over (ADR-006)' },
+  { re: /^packages\/hub\/src\/fleet\/releases\.ts$/i, why: 'who may release (the owner\'s switch for the supervisor) and the rollout to the nodes (ADR-006)' },
+  { re: /^packages\/protocol\/src\/keeper\.ts$/i, why: 'the keeper channel: the release id and ref rules that keep release paths inside the keeper\'s folder and options away from git (ADR-006)' },
 ];
 
 /** In the lane, but a reviewer checks them as rules: the classifier names them (it does not refuse them). */
@@ -47,6 +52,8 @@ export const ATTENTION = [
   { re: /^packages\/fake-claude\//i, why: 'the hygiene suite relies on its leftover-process switches' },
   { re: /^packages\/mcp\/src\/client\.ts$/i, why: 'what each supervisor tool sends to the hub' },
   { re: /^packages\/node\/src\/session\/managed-session\.ts$/i, why: 'it writes the MCP config (with the API token) and passes allowedTools to claude' },
+  { re: /^packages\/node\/src\/daemon\/(extras|update)\.ts$/i, why: 'the supervisor\'s MCP server (with the API token), and when a node stops its sessions to update' },
+  { re: /^packages\/node\/src\/session\/signals\.ts$/i, why: 'when a node may restart under a session (turns, typing) and whether a node release passes its canary' },
 ];
 
 /** Existing tests that hold the rules: a new test may be added beside them, these change only with the owner. */
@@ -59,6 +66,12 @@ export const HELD_TESTS = [
   'packages/hub/src/api/routes.test.ts',
   'packages/claude/src/launch.test.ts',
   'packages/claude/src/classify.test.ts',
+  'packages/e2e/tests/release.spec.ts',
+  'packages/hub/src/fleet/fleet.test.ts',
+  'packages/hub/src/api/handover.test.ts',
+  'packages/keeper/src/releases/procs.test.ts',
+  'packages/node/src/session/signals.test.ts',
+  'packages/node/src/daemon/update.test.ts',
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;

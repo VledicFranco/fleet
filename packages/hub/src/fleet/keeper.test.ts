@@ -1,4 +1,4 @@
-// The keeper with a stub hub (ADR-006): it starts her when none runs, revives her own session rather than starting a
+// The keeper with a stub hub (ADR-008): it starts her when none runs, revives her own session rather than starting a
 // second, answers the folder question only for a session it started after the owner let her into that camp (never for
 // one the owner is answering), backs off after a failure and says why, and waits while computers report in. The stub
 // hub holds Maps like the real one: the review found the plan read Map.values() iterators twice and saw no accounts.
@@ -461,4 +461,14 @@ test('someone who starts typing into a superseded session during the step\'s sto
   await t.keeper.settle();
   assert.ok(!JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'), 'x, typed into, is not retired');
   assert.ok(!t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'x'));
+});
+
+test('a hub handing over to a newer release (ADR-006) leaves Lysica to the hub that has the port', async () => {
+  const t = stub();
+  (t.hub as unknown as { handingOver: boolean }).handingOver = true;
+  await t.keeper.wakeNow();
+  assert.equal(t.calls.length, 0, 'a hub on standby starts no Lysica: the active hub, on the same database, may be starting her');
+  (t.hub as unknown as { handingOver: boolean }).handingOver = false;
+  await t.keeper.wakeNow();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.spawn']);
 });

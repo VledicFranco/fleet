@@ -1,10 +1,10 @@
-// The browser's port to Lysica (ADR-005, ADR-006): her status and the hub keeper's, waking her now, the owner's drive switch, talking to her (her
+// The browser's port to Lysica (ADR-005, ADR-008): her status and the hub keeper's, waking her now, the owner's drive switch, talking to her (her
 // session's prompt and events routes), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and her art manifest (static files the hub serves under /lysica/). Views never fetch; they call these.
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { ApiError, get, post } from './api.ts';
 
-/** What the hub's keeper is doing about her (ADR-006): awake, waking her now, or waiting for something (reason). */
+/** What the hub's keeper is doing about her (ADR-008): awake, waking her now, or waiting for something (reason). */
 export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting' | 'asleep'; reason: string | null; lastError: string | null; nextTryAt: string | null }
 export interface LysicaStatus { name: string; session: SessionInfo | null; driveAll: boolean; gemini: boolean; voice: string; keeper: KeeperStatus;
   /** The owner put her to sleep and has not woken her. */

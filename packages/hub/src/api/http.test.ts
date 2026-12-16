@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { serveStatic } from './http.ts';
+import { closeServer, countResponses, serveStatic } from './http.ts';
 
 async function withDist(fn: (base: string) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-web-'));
@@ -66,3 +66,108 @@ test('an unknown path or one that climbs out of the folder gets the page', async
     }
   });
 });
+
+test('a stopping hub lets a response being sent finish, closes idle connections at once, and cuts only past its grace', async () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const server = http.createServer((req, res) => {
+    // A slow download: ten chunks, 60 ms apart (or 400 ms apart for /slowest).
+    const gap = req.url === '/slowest' ? 400 : 60;
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    let n = 0;
+    const t = setInterval(() => { res.write(`chunk ${n}\n`); if (++n === 10) { clearInterval(t); res.end(); } }, gap);
+    res.on('close', () => clearInterval(t));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  const agent = new http.Agent({ keepAlive: true });
+  const fetchAll = (p: string) => new Promise<{ body: string; complete: boolean }>((resolve) => {
+    http.get({ host: '127.0.0.1', port, path: p, agent }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ body, complete: res.complete }));
+      res.on('aborted', () => resolve({ body, complete: false }));
+      res.on('error', () => resolve({ body, complete: false }));
+    }).on('error', () => resolve({ body: '', complete: false }));
+  });
+  try {
+    await fetchAll('/warm'); // leaves an idle kept-alive connection behind
+    const slow = fetchAll('/slow');
+    await sleep(100);
+    const t0 = Date.now();
+    await closeServer(server, 3000);
+    const took = Date.now() - t0;
+    const got = await slow;
+    assert.equal(got.complete, true, 'the download that had started finished');
+    assert.equal(got.body.split('\n').filter(Boolean).length, 10);
+    assert.ok(took < 2000, `closed once it ended, not at the grace (${took} ms): the idle connection did not hold it`);
+  } finally { agent.destroy(); }
+  // Past its grace, what is left is cut.
+  const server2 = http.createServer((_req, res) => { res.writeHead(200); const t = setInterval(() => res.write('x'), 400); res.on('close', () => clearInterval(t)); });
+  await new Promise<void>((r) => server2.listen(0, '127.0.0.1', r));
+  const port2 = (server2.address() as AddressInfo).port;
+  const hung = new Promise<boolean>((resolve) => { http.get({ host: '127.0.0.1', port: port2, path: '/', agent: false }, (res) => { res.on('data', () => undefined); res.on('end', () => resolve(res.complete)); res.on('error', () => resolve(false)); res.on('aborted', () => resolve(false)); }).on('error', () => resolve(false)); });
+  await sleep(100);
+  const t1 = Date.now();
+  await closeServer(server2, 500);
+  assert.ok(Date.now() - t1 < 1500, 'resolved at its grace');
+  assert.equal(await hung, false, 'cut');
+});
+
+test('a request arriving on an open connection while the hub stops is answered, and told to close the connection', async () => {
+  const net = await import('node:net');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/slow') { res.writeHead(200, { 'content-length': '4' }); setTimeout(() => res.end('slow'), 300); return; }
+    res.writeHead(200, { 'content-length': '5' }); res.end('after');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const socket = net.connect((server.address() as AddressInfo).port, '127.0.0.1');
+  let raw = '';
+  socket.on('data', (c) => { raw += c; });
+  const ended = new Promise<void>((r) => socket.on('close', () => r()));
+  socket.write('GET /slow HTTP/1.1\r\nhost: x\r\n\r\n');
+  await new Promise((r) => setTimeout(r, 100));
+  const closed = closeServer(server, 3000);
+  socket.write('GET /after HTTP/1.1\r\nhost: x\r\n\r\n'); // pipelined on the same connection, after the stop began
+  await Promise.all([closed, ended]);
+  const [first, second] = raw.split(/(?=HTTP\/1\.1 )/);
+  assert.match(first ?? '', /200 OK[\s\S]*\r\n\r\nslow$/);
+  assert.match(second ?? '', /^HTTP\/1\.1 200 OK/, raw);
+  assert.match(second ?? '', /\r\nconnection: close\r\n/i, 'the client learns not to send more on it');
+  assert.match(second ?? '', /\r\n\r\nafter$/);
+});
+
+test('a download on a connection handed in by the keeper (which Node does not track) is waited for too', async () => {
+  const net = await import('node:net');
+  // As the hub under fleet-keeper: it listens on a private port, and the public port's connections are handed in.
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    let n = 0;
+    const t = setInterval(() => { res.write(`chunk ${n}\n`); if (++n === 8) { clearInterval(t); res.end(); } }, 60);
+    res.on('close', () => clearInterval(t));
+  });
+  countResponses(server);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  // (The keeper pauses each connection and sends it over IPC, where it arrives flowing; here it is handed straight over.)
+  const front = net.createServer((socket) => server.emit('connection', socket));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const got = new Promise<{ body: string; complete: boolean }>((resolve) => {
+      http.get({ host: '127.0.0.1', port: (front.address() as AddressInfo).port, path: '/', agent: false }, (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ body, complete: res.complete }));
+        res.on('aborted', () => resolve({ body, complete: false }));
+        res.on('error', () => resolve({ body, complete: false }));
+      }).on('error', () => resolve({ body: '', complete: false }));
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const t0 = Date.now();
+    await closeServer(server, 3000);
+    const took = Date.now() - t0;
+    const { body, complete } = await got;
+    assert.equal(complete, true, `the handed-in download finished before the stop was done (${took} ms)`);
+    assert.equal(body.split('\n').filter(Boolean).length, 8);
+    assert.ok(took > 150 && took < 2000, `waited for it, not for the grace (${took} ms)`);
+  } finally { front.close(); }
+});
+

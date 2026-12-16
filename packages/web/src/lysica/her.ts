@@ -1,7 +1,7 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (her status line, on her
 // page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
-// and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-006). Pure.
+// and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-008). Pure.
 import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import type { KeeperStatus } from '../data/index.ts';
 import { isNight } from './mood.ts';

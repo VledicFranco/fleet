@@ -1,4 +1,4 @@
-// The keeper of Lysica (ADR-006): she is the fleet's one supervisor and is always awake. Whenever nodes, accounts or
+// The keeper of Lysica (ADR-008): she is the fleet's one supervisor and is always awake. Whenever nodes, accounts or
 // sessions change (and every few seconds, for timers), it asks lysica/keep.ts what to do and does it: revive her
 // session, move it to an account with headroom, start her, retire a duplicate, or answer the folder question for a
 // folder the owner already let her into. Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
@@ -191,6 +191,9 @@ export class LysicaKeeper {
 
   private async step(force = false): Promise<void> {
     if (!this.o.enabled && !force) return;
+    // A hub handing its nodes over to a newer release (ADR-006) leaves Lysica to that hub: it shares the database, and
+    // two keepers acting at once could each start her.
+    if (this.hub.handingOver) return;
     if (this.inflight) { this.again = true; return this.inflight; }
     if (!force && Date.now() < this.nextTryAt) return;
     const run = this.run();
@@ -352,7 +355,7 @@ export class LysicaKeeper {
 
   /**
    * She is running. The back-off and the start count are forgotten only once she has stayed up a minute: a Lysica that
-   * exits right after each start must not reset them every time she briefly comes up (review of ADR-006, M1).
+   * exits right after each start must not reset them every time she briefly comes up (review of ADR-008, M1).
    */
   private ok(): void {
     this.reason = null;

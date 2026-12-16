@@ -155,6 +155,8 @@ export class TaskRunner {
    * most three in a row); one still owed after that, or asked for as the pass ends, starts right after it.
    */
   tick(): Promise<void> {
+    // A hub handing over to a newer release (ADR-006) leaves its tasks to that hub, which shares the database.
+    if (this.hub.handingOver) return Promise.resolve();
     if (this.pass) { this.again = true; return this.pass; }
     // Assigned before any of the pass runs: a pass with nothing to do finishes at once, and must not leave the guard set.
     const run = async () => {

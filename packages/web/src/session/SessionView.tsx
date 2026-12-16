@@ -101,7 +101,7 @@ export function SessionView({ id }: { id: string }) {
   );
 }
 
-/** Her Stop: while the hub keeps her awake (ADR-006) it restarts her, conversation kept; otherwise a plain stop. */
+/** Her Stop: while the hub keeps her awake (ADR-008) it restarts her, conversation kept; otherwise a plain stop. */
 function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
   const { status } = useLysica();
   // While the keeper keeps her (on, not asleep), stopping her always brings her back: at once, or after its back-off if

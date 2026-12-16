@@ -1,4 +1,4 @@
-// What keeps Lysica awake (ADR-006), decision by decision: nothing while one is running, retire the older of two, answer
+// What keeps Lysica awake (ADR-008), decision by decision: nothing while one is running, retire the older of two, answer
 // the folder question only for a folder the owner let her into, wait while computers report in or while her computer is
 // briefly offline, revive her own session (keeping her conversation) before starting a new one, move it when her
 // account has no headroom, and start her where she lived last.

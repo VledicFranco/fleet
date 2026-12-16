@@ -1,4 +1,4 @@
-// What an observe-only supervisor (Lysica, ADR-006) leaves for the owner: a prompt for a worker that waits for the
+// What an observe-only supervisor (Lysica, ADR-008) leaves for the owner: a prompt for a worker that waits for the
 // owner to accept it (it is then typed as the owner) or dismiss it. Owner only.
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';

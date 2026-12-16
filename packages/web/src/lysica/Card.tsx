@@ -1,4 +1,4 @@
-// Lysica on the fleet page (ADR-006): the commander at the head of her fleet, always there. Her face and what she is
+// Lysica on the fleet page (ADR-008): the commander at the head of her fleet, always there. Her face and what she is
 // doing, her last words, and one line to give her an order without leaving the page (it opens her page, where the
 // reply arrives). While she is not running it says what the hub's keeper is doing, with "Try now" when it is stuck; at
 // her folder question, "Let her in" is one click (UX.md: trust is one click).

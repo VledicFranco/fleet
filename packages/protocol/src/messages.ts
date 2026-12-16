@@ -14,6 +14,9 @@ export const NodeHello = z.object({
   version: z.string(),
   claudeVersion: z.string().nullable(),
   roots: z.array(z.string()),
+  /** ADR-006: the release this daemon runs (null: a source checkout) and whether fleet-keeper runs it. Older nodes omit both. */
+  release: z.string().nullable().optional(),
+  keeper: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
@@ -47,7 +50,7 @@ export const SpawnParams = z.object({
 export type SpawnParams = z.infer<typeof SpawnParams>;
 
 /**
- * What a session is restarted with when the hub has newer values than its first start (ADR-006): the charter, the
+ * What a session is restarted with when the hub has newer values than its first start (ADR-008): the charter, the
  * `fleet` MCP server (hub URL and API token) and the model (null: Claude's default). Omitted fields keep what it had.
  */
 export const Relaunch = {
@@ -70,7 +73,7 @@ export const RpcMethods = {
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
   /** Move a session to another account on its node, resuming its conversation; the Relaunch fields as for revive. */
   'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }).extend(Relaunch),
-  /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-006). */
+  /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-008). */
   'session.revive': z.object({ sessionId: z.string() }).extend(Relaunch),
   'session.update': z.object({ sessionId: z.string(), autoRotate: z.boolean().optional(), grant: z.enum(['observe', 'drive']).optional() }),
   'account.create': z.object({ name: z.string().min(1).max(64), adoptConfigDir: z.string().optional() }),
@@ -86,6 +89,11 @@ export const RpcMethods = {
    * With `since` (an ISO time on the node's clock), was it changed at or after it? Read-only.
    */
   'session.check': z.object({ sessionId: z.string(), path: z.string().min(1).max(500), contains: z.string().min(1).max(200).optional(), since: z.string().optional() }),
+  /**
+   * ADR-006: restart into `release` once no session is mid-turn or typed in for `humanActiveMs` (waiting at most
+   * `drainMs`) and the keeper says yes; the keeper then canaries it and rolls it back on failure.
+   */
+  'node.update': z.object({ release: z.string().regex(/^[0-9a-f]{40}$/), drainMs: z.number().int().positive().optional(), humanActiveMs: z.number().int().nonnegative().optional() }),
 } as const;
 export type RpcMethod = keyof typeof RpcMethods;
 export type RpcParams<M extends RpcMethod> = z.infer<(typeof RpcMethods)[M]>;
@@ -113,12 +121,15 @@ export interface RpcResults {
   'workdirs.list': { dirs: string[]; items: WorkdirItem[] };
   'workdirs.resolve': { cwd: string };
   'session.check': { exists: boolean; bytes: number | null; contains: boolean | null; fresh: boolean | null; refused: string | null };
+  /** started: the update is under way (its progress comes as node.update.* events); false: why not (already on it). */
+  'node.update': { started: boolean; reason?: string };
 }
 
 export interface TermSnapshot { sessionId: string; seq: number; cols: number; rows: number; data: string }
 
 export const HubToNode = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('welcome'), hubVersion: z.string() }),
+  // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
+  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),
@@ -134,12 +145,31 @@ export const BrowserToHub = z.discriminatedUnion('t', [
 ]);
 export type BrowserToHub = z.infer<typeof BrowserToHub>;
 
+/** One node's part in a rollout (ADR-006). */
+export interface RolloutNode { nodeId: string; name: string; state: 'pending' | 'updating' | 'done' | 'failed' | 'skipped'; detail?: string }
+
+/** Moving every node to the hub's release, one at a time, the node with the least to lose first. */
+export interface Rollout { release: string; state: 'running' | 'done' | 'failed'; startedAt: string; nodes: RolloutNode[] }
+
+/**
+ * What the hub runs (ADR-006): its release (null: a source checkout), whether fleet-keeper runs it, whether a release is
+ * under way, the release branch (what a release defaults to, and all the supervisor may release), whether the owner lets
+ * the supervisor release at all (off by default), and the last rollout.
+ */
+export interface HubInfo {
+  release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null;
+  /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload (never when either is unknown). */
+  web?: string | null;
+}
+
 export interface FleetState {
   nodes: NodeInfo[];
   accounts: AccountInfo[];
   sessions: SessionInfo[];
   events: FleetEvent[];
   suggestions: Suggestion[];
+  /** Absent from hubs that predate releases. */
+  hub?: HubInfo;
 }
 
 export type HubToBrowser =
@@ -151,6 +181,7 @@ export type HubToBrowser =
   | { t: 'session.removed'; sessionId: string }
   | { t: 'event'; event: FleetEvent }
   | { t: 'suggestion'; suggestion: Suggestion }
+  | { t: 'hub'; hub: HubInfo }
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
   | { t: 'error'; message: string };

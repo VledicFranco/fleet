@@ -22,6 +22,9 @@ async function freePort(): Promise<number> {
 
 export interface NodeHandle { name: string; proc: ChildProcess | null; dataDir: string; root: string; log: string; env: Record<string, string> }
 
+/** Run the hub and every node under fleet-keeper (ADR-006), building releases from `repo`. */
+export interface KeeperOptions { repo: string; watchMs?: number; releaseBranch?: string }
+
 /** How long the hub treats the owner as typing after their last input here (production: 10 s). */
 export const HUMAN_ACTIVE_MS = 1500;
 /** Waits until a supervisor may act again after the owner's last input (the hub answers 409 before that). */
@@ -41,15 +44,31 @@ export class Fleet {
   hubEnv: Record<string, string> = {};
   readonly nodes = new Map<string, NodeHandle>();
   port = 0;
+  keeper: KeeperOptions | null = null;
 
   private constructor(readonly dir: string, readonly claudeBin: string) {}
 
+  /** The keeper's environment: its data (state and releases) inside this fleet's temp dir. */
+  private keeperEnv(): Record<string, string> {
+    if (!this.keeper) return {};
+    return {
+      FLEET_KEEPER_DATA: path.join(this.dir, 'keeper'), FLEET_KEEPER_REPO: this.keeper.repo,
+      FLEET_KEEPER_WATCH_MS: String(this.keeper.watchMs ?? 2000), FLEET_RELEASE_BRANCH: this.keeper.releaseBranch ?? 'main',
+    };
+  }
+
+  /** The bin to start: the process itself, or fleet-keeper running it. */
+  private bin(role: 'hub' | 'node'): string[] {
+    return this.keeper ? ['packages/keeper/bin/fleet-keeper.mjs', role] : [`packages/${role}/bin/fleet-${role}.mjs`];
+  }
+
   get url(): string { return `http://127.0.0.1:${this.port}`; }
 
-  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string> } = { nodes: ['alpha'] }): Promise<Fleet> {
+  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string>; keeper?: KeeperOptions } = { nodes: ['alpha'] }): Promise<Fleet> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-'));
     const f = new Fleet(fs.realpathSync(dir), opts.claudeBin ?? FAKE_CLAUDE);
     f.hubEnv = opts.hubEnv ?? {};
+    f.keeper = opts.keeper ?? null;
     f.port = await freePort();
     await f.startHub();
     for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
@@ -59,16 +78,16 @@ export class Fleet {
 
   async startHub(): Promise<void> {
     const log = path.join(this.dir, 'hub.log');
-    this.hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
+    this.hub = spawn(process.execPath, this.bin('hub'), {
       cwd: FLEET_ROOT,
       // A real GEMINI_API_KEY in the shell never reaches a test hub: a spec that needs Gemini hands in a fake one.
       env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS),
-        // Lysica is kept awake on a real hub (ADR-006); a spec about her turns the keeper on, every other spec counts
+        // Lysica is kept awake on a real hub (ADR-008); a spec about her turns the keeper on, every other spec counts
         // only the sessions it starts.
-        FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', ...this.hubEnv },
+        FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', ...this.keeperEnv(), ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       try { const r = await fetch(`${this.url}/api/me`); if (r.status === 401) return; } catch { /* not yet */ }
       await sleep(100);
     }
@@ -87,7 +106,7 @@ export class Fleet {
     const env: Record<string, string> = {
       ...withoutGemini(process.env),
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
-      FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...(existing?.env ?? {}), ...extraEnv,
+      FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...this.keeperEnv(), ...(existing?.env ?? {}), ...extraEnv,
     };
     // Fake mode: the nodes get a home of their own, so nothing a test does can reach the owner's real ~/.claude
     // (a `~` in an adopted config dir resolves inside the temp dir). The live suite keeps the real home: it adopts
@@ -104,7 +123,7 @@ export class Fleet {
     const { env, dataDir, root } = this.nodeEnv(name, extraEnv, token);
     fs.mkdirSync(path.join(root, 'proj'), { recursive: true });
     const log = path.join(this.dir, `node-${name}.log`);
-    const proc = spawn(process.execPath, ['packages/node/bin/fleet-node.mjs'], { cwd: FLEET_ROOT, env, stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] });
+    const proc = spawn(process.execPath, this.bin('node'), { cwd: FLEET_ROOT, env, stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')] });
     const h: NodeHandle = { name, proc, dataDir, root, log, env: { ...(existing?.env ?? {}), ...extraEnv } };
     this.nodes.set(name, h);
     return h;
@@ -213,7 +232,8 @@ export class Fleet {
 async function stopProc(p: ChildProcess | null, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
   if (!p || p.exitCode !== null) return;
   await new Promise<void>((resolve) => {
-    const t = setTimeout(() => { p.kill('SIGKILL'); resolve(); }, 10_000);
+    // A keeper waits for what it runs (a node takes up to 20 s to stop its sessions).
+    const t = setTimeout(() => { p.kill('SIGKILL'); resolve(); }, 30_000);
     p.once('exit', () => { clearTimeout(t); resolve(); });
     p.kill(signal);
   });

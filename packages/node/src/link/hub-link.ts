@@ -1,5 +1,6 @@
-// Outbound WebSocket to the hub (nodes dial out: NAT-friendly, no inbound ports). Reconnects with backoff.
-// A ping/pong heartbeat notices a link that died silently (sleep, network change, a hub that hangs) and redials.
+// Outbound WebSocket to the hub (nodes dial out: NAT-friendly, no inbound ports). Reconnects with backoff, or at once
+// when the hub hands its links to a new release (1012, ADR-006). A ping/pong heartbeat notices a link that died
+// silently (sleep, network change, a hub that hangs) and redials.
 import WebSocket from 'ws';
 import type { HubToNode, NodeToHub } from '@fleet/protocol';
 import { HubToNode as HubToNodeSchema } from '@fleet/protocol';
@@ -11,6 +12,18 @@ export interface HubLinkHandlers {
 }
 
 const MAX_BACKOFF = 10_000;
+/** 1012 (service restart): another hub took the port and is waiting for this node now. */
+const HANDED_OVER = 1012;
+
+/**
+ * When to redial after a close with `code`, and the backoff after that: at once (50 ms) when handed over to a new hub,
+ * without growing the backoff; the longest wait after 4409 (another daemon has this node id); else the backoff, doubled.
+ */
+export function redial(code: number, backoff: number): { delay: number; backoff: number } {
+  if (code === HANDED_OVER) return { delay: 50, backoff };
+  const delay = code === 4409 ? MAX_BACKOFF : backoff;
+  return { delay, backoff: Math.min(delay * 2, MAX_BACKOFF) };
+}
 
 export class HubLink {
   private ws: WebSocket | null = null;
@@ -52,11 +65,11 @@ export class HubLink {
       if (code >= 4000) console.error(`[fleet-node] hub closed the link: ${reason.toString() || 'no reason'} (${code})`);
       // 4409: the hub took a newer connection with this node id. If this process is still alive, another daemon
       // runs with a copy of this data dir; redialling at once would make the two knock each other off forever.
-      if (code === 4409) this.backoff = MAX_BACKOFF;
       if (was) this.h.onClose();
       if (!this.closed) {
-        this.timer = setTimeout(() => this.connect(), this.backoff);
-        this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF);
+        const next = redial(code, this.backoff);
+        this.timer = setTimeout(() => this.connect(), next.delay);
+        this.backoff = next.backoff;
       }
     });
   }

@@ -1,7 +1,7 @@
 // The app shell: login, the top bar, routing between the fleet, session and audit views, keyboard shortcuts and
 // the global dialogs. It owns the hub socket's life (start on login, stop on logout).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, post, wsManager, ui, useUi } from '../data/index.ts';
+import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, post, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -88,7 +88,7 @@ function useFleetMoments(): void {
       if (e.kind === 'rotation.complete') { burst(); ui.toast('ok', `${sessionName(e.sessionId)} switched accounts and kept going`, typeof e.data.to === 'string' ? `Now on ${accountName(e.data.to)}` : undefined); }
       else if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') ui.toast('warn', `${sessionName(e.sessionId)} is out of usage`, 'No other account on that computer has headroom.');
       else if (e.kind === 'account.depleted') ui.toast('warn', `${accountName(e.accountId)} ran out of usage`);
-      else if (e.kind === 'node.disconnected') ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
+      else if (e.kind === 'node.disconnected' && e.data.update !== true) ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
     }
     lastEvent.current = Math.max(lastEvent.current, maxId);
     for (const a of fleet.accounts) {
@@ -133,6 +133,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <a href="#/audit" className={route.name === 'audit' ? 'active' : ''} data-testid="nav-audit">Audit</a>
         </nav>
         <DriveWarning />
+        <NewRelease />
         <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
         <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>
         <button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
@@ -153,6 +154,22 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   );
 }
 
+/**
+ * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
+ * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose a half-typed prompt
+ * (the composers keep their text only in the page).
+ */
+function NewRelease() {
+  const fleet = useFleet();
+  if (!staleBuild(PAGE_BUILD, fleet.hub?.web)) return null;
+  return (
+    <span className="new-release" role="status" data-testid="new-release" title="Fleet was updated since this page loaded. Reload to use the new version.">
+      <Icon name="sparkles" /> Fleet was updated
+      <button onClick={() => reloadIntoHub()} data-testid="new-release-reload">Reload</button>
+    </span>
+  );
+}
+
 function Shortcuts() {
   const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['Y', 'Lysica'], ['Space', 'Hold to talk to Lysica (on her page)'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
   return (
@@ -169,8 +186,8 @@ function Unreachable({ onRetry }: { onRetry: () => void }) {
       <div className="card login" data-testid="hub-unreachable">
         <Logo size={44} />
         <h1>Can't reach the hub</h1>
-        <p className="muted">The computer running Fleet's hub isn't answering from here. Check that it's on and on your
-          network (Tailscale); this page reconnects by itself as soon as it answers.</p>
+        <p className="muted">The computer running Fleet's hub isn't answering from here. It may be restarting; if not,
+          check that it's on and on your network (Tailscale). This page reconnects by itself as soon as it answers.</p>
         <button className="btn btn-primary btn-big" type="button" onClick={onRetry} data-testid="hub-retry">Try again</button>
       </div>
     </div>

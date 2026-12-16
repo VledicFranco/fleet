@@ -1,5 +1,5 @@
-// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB) and
-// serving the built web UI's static files.
+// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB),
+// serving the built web UI's static files, and stopping the server without cutting a response being sent.
 import type http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,4 +39,40 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300' });
   // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}
+
+const sending = new WeakMap<http.Server, Set<http.ServerResponse>>();
+
+/**
+ * Keeps count of the responses `server` is sending, for closeServer: also those on connections handed in with
+ * `server.emit('connection')` (the keeper's, ADR-006), which Node does not track, so its close() would not wait for them.
+ */
+export function countResponses(server: http.Server): void {
+  const set = new Set<http.ServerResponse>();
+  sending.set(server, set);
+  server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => {
+    set.add(res);
+    res.on('close', () => set.delete(res));
+  });
+}
+
+/**
+ * Stops `server` without cutting a response already being sent (app.js to a phone on a slow link, when the keeper
+ * stops a hub): no new connections; a request still arriving on an open one is answered with `connection: close`;
+ * idle connections are closed now, and busy ones as soon as their response ends (Node itself closes idle ones only
+ * once, at close()). Done once every response counted by countResponses has ended (and Node's own connections are
+ * closed), or after `graceMs`, when what is left is cut. A handed-in connection left idle ends with the process.
+ */
+export function closeServer(server: http.Server, graceMs: number): Promise<void> {
+  server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => { res.setHeader('connection', 'close'); });
+  const busy = sending.get(server);
+  return new Promise((resolve) => {
+    let closed = false;
+    const check = () => { if (closed && !busy?.size) done(); };
+    const sweeper = setInterval(() => { server.closeIdleConnections(); check(); }, 50);
+    const done = () => { clearInterval(sweeper); clearTimeout(t); resolve(); };
+    const t = setTimeout(() => { server.closeAllConnections(); for (const res of busy ?? []) res.destroy(); done(); }, graceMs);
+    server.close(() => { closed = true; check(); });
+    server.closeIdleConnections();
+  });
 }

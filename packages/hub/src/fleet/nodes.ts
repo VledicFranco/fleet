@@ -1,8 +1,10 @@
 // The hub's side of the node links (/ws/node): the hello handshake (4400 without one, 4401 if it never comes), one
 // link per node id (a newer one replaces the older with 4409, and a replaced link reports nothing more), RPCs (ids unique
-// across hub restarts, each with a deadline), and what a node sends up, handed to the hub as it arrives. A node's waiting RPCs
-// belong to the node, not to one link: the node answers on whichever link is current, so an answer settles its call
-// across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline.
+// across hub restarts, each with a deadline), and what a node sends up, handed to the hub as it arrives. A node's waiting
+// RPCs belong to the node, not to one link: the node answers on whichever link is current, so an answer settles its call
+// across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline. Handing over to a
+// new hub (ADR-006), each link closes with 1012 once its node's RPCs have their answers (a few seconds at most). Right
+// after the public port is routed to this hub, an RPC to a node that is still redialling waits for it a few seconds first.
 import type { WebSocket } from 'ws';
 import type { HubToNode, NodeToHub as NodeToHubMsg, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { NodeToHub } from '@fleet/protocol';
@@ -35,8 +37,16 @@ export class NodeLinks {
    *  centuries; the protocol's id is a number). A clock set back before a restart could overlap the old range; accepted:
    *  it also needs an old call still running at that very id. */
   private nextId = Date.now() * 1000;
+  /** Until then, an RPC to a node with no link waits for its hello. */
+  private graceUntil = 0;
+  private readonly helloWaiters = new Map<string, Set<() => void>>();
+  /** Bumped by each hand-over and each return to service: a hand-over still draining stops when it changes. */
+  private handOvers = 0;
 
-  constructor(private readonly events: NodeLinkEvents, private readonly heartbeatMs: number, private readonly nameOf: (nodeId: string) => string) {}
+  /** Handing its nodes over to a new hub: a link that says hello now is sent on there (1012). */
+  private handingOver = false;
+
+  constructor(private readonly events: NodeLinkEvents, private readonly heartbeatMs: number, private readonly nameOf: (nodeId: string) => string, private readonly release: string | null = null) {}
 
   accept(ws: WebSocket): void {
     guardSocket(ws, 'node', this.heartbeatMs);
@@ -56,12 +66,16 @@ export class NodeLinks {
       if (!conn) {
         if (msg.t !== 'hello') { ws.close(4400, 'expected hello'); return; }
         clearTimeout(helloTimer);
+        // Opened before the hand-over, it says hello after: no link to this hub, which no longer serves.
+        if (this.handingOver) { ws.close(1012, 'hub replaced by a new release'); return; }
         const old = this.conns.get(msg.nodeId);
         if (old) old.ws.close(4409, 'replaced by a new connection');
         conn = { ws, nodeId: msg.nodeId };
         this.conns.set(msg.nodeId, conn);
         this.events.hello(msg);
-        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0' }));
+        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release }));
+        for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
+        this.helloWaiters.delete(msg.nodeId);
         return;
       }
       if (msg.t === 'rpc.result') {
@@ -95,7 +109,50 @@ export class NodeLinks {
     return true;
   }
 
-  rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
+  /** For the next `ms`, an RPC to a node that is not linked yet waits for it (it is redialling this hub). */
+  expectReconnects(ms: number): void {
+    this.handOvers++;
+    this.handingOver = false;
+    this.graceUntil = Date.now() + ms;
+  }
+
+  /**
+   * Hand every node over to the hub that replaced this one: each link closes with `code` as soon as no RPC on it waits
+   * for an answer, or after `maxMs`, so a call in flight finishes here instead of failing while the node completes it.
+   */
+  handOver(code: number, reason: string, maxMs: number): void {
+    const gen = ++this.handOvers;
+    this.handingOver = true;
+    const deadline = Date.now() + maxMs;
+    const tick = () => {
+      if (gen !== this.handOvers) return;
+      let waiting = false;
+      for (const c of this.conns.values()) {
+        if (c.ws.readyState !== 1) continue;
+        if ((this.pending.get(c.nodeId)?.size ?? 0) === 0 || Date.now() >= deadline) { try { c.ws.close(code, reason); } catch { /* gone */ } } else waiting = true;
+      }
+      if (waiting) setTimeout(tick, 50);
+    };
+    tick();
+  }
+
+  /** The ids of the nodes linked right now. */
+  linked(): string[] { return [...this.conns.values()].filter((c) => c.ws.readyState === 1).map((c) => c.nodeId); }
+
+  /** The linked nodes that answer a ping within `ms`: a computer that just went to sleep is still linked, but silent. */
+  responding(ms: number): Promise<string[]> {
+    const live = [...this.conns.values()].filter((c) => c.ws.readyState === 1);
+    return Promise.all(live.map((c) => new Promise<string | null>((resolve) => {
+      const on = () => { clearTimeout(t); resolve(c.nodeId); };
+      const t = setTimeout(() => { c.ws.off('pong', on); resolve(null); }, ms);
+      c.ws.once('pong', on);
+      try { c.ws.ping(); } catch { clearTimeout(t); c.ws.off('pong', on); resolve(null); }
+    }))).then((ids) => ids.filter((id): id is string => id !== null));
+  }
+
+  async rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
+    const wait = this.graceUntil - Date.now();
+    if (wait > 0 && this.conns.get(nodeId)?.ws.readyState !== 1) await this.helloOf(nodeId, wait);
     const conn = this.conns.get(nodeId);
     if (!conn || conn.ws.readyState !== 1) return Promise.reject(new HttpError(503, `node ${this.nameOf(nodeId)} is offline`, true));
     const id = this.nextId++;
@@ -109,8 +166,19 @@ export class NodeLinks {
     });
   }
 
-  /** Hub shutdown: tell every node, so it redials at once. */
-  closeAll(): void {
-    for (const c of this.conns.values()) { try { c.ws.close(1001, 'hub shutting down'); } catch { /* gone */ } }
+  /** Resolves when `nodeId` says hello, or after `ms`. */
+  private helloOf(nodeId: string, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const set = this.helloWaiters.get(nodeId) ?? new Set();
+      this.helloWaiters.set(nodeId, set);
+      const wake = () => { clearTimeout(t); set.delete(wake); resolve(); };
+      const t = setTimeout(wake, ms);
+      set.add(wake);
+    });
+  }
+
+  /** Hub shutdown (1001) or hand-over to a new hub (1012): tell every node, so it redials at once. */
+  closeAll(code: number, reason: string): void {
+    for (const c of this.conns.values()) { try { c.ws.close(code, reason); } catch { /* gone */ } }
   }
 }

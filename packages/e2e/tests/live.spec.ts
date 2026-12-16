@@ -81,7 +81,7 @@ test('live: /usage probe reads real account usage without tokens', async () => {
 
 test('live: a real Lysica (the supervisor) drives the worker through the fleet MCP tools', async ({ page }) => {
   await fleet.ok('POST', `/api/sessions/${worker.id}/grant`, { grant: 'drive' });
-  // The harness turns the keeper off; waking her by hand starts the same session the keeper would (ADR-006).
+  // The harness turns the keeper off; waking her by hand starts the same session the keeper would (ADR-008).
   const sup = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
   await login(page, fleet);
   await openSession(page, fleet, sup.id);

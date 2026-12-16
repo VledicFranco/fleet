@@ -346,3 +346,17 @@ test('a retry being delivered still counts as waiting; a stop right after the ow
   await w.stop('w1'); // before any tick
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason, w.suggestions.length], ['residual', 'retry_dismissed', 1]);
 });
+
+test('a hub handing over to a newer release (ADR-006) runs no task step; the hub with the port does', async () => {
+  const w = world({ check: () => found });
+  const h = w.hub as unknown as { handingOver: boolean };
+  h.handingOver = true;
+  const { task } = await w.runner.create(brief, 'supervisor');
+  await w.runner.tick();
+  // Filing resolved its folder (a request in flight is still answered); the steps are what a standby hub leaves alone.
+  assert.deepEqual(w.calls.map((c) => c.method), ['workdirs.resolve'], 'no worker started, nothing checked, from a hub on standby');
+  assert.equal(w.store.get(task.id)!.status, 'queued');
+  h.handingOver = false;
+  await w.runner.tick();
+  assert.equal(w.store.get(task.id)!.status, 'working');
+});

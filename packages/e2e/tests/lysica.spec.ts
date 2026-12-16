@@ -1,4 +1,4 @@
-// Lysica, the commander (ADR-005, ADR-006), end to end against fake-claude and a fake Gemini: the hub keeps her awake
+// Lysica, the commander (ADR-005, ADR-008), end to end against fake-claude and a fake Gemini: the hub keeps her awake
 // (it starts her by itself on the account with the most headroom, the owner lets her in once, and when her process
 // exits she comes back as the same session with her conversation), the fleet page leads with her card, talks to her by text and by voice
 // (the browser's fake microphone, transcribed by "Gemini", her reply spoken back), her studio tools work through the

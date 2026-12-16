@@ -8,7 +8,7 @@ import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
-import { hookOutcome, screenOutcome } from './signals.ts';
+import { exitCodeOf, hookOutcome, screenOutcome } from './signals.ts';
 
 /** The trust dialog's cursor (❯) is on the accept option. */
 const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this folder/;
@@ -50,6 +50,10 @@ export class ManagedSession {
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
   lastHumanInputAt = 0;
+  /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
+  stateChangedAt = Date.now();
+  /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */
+  handingOff = false;
   /**
    * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
    * target account asks again for a folder the owner already trusted on the source account.
@@ -63,7 +67,7 @@ export class ManagedSession {
 
   get id(): string { return this.info.id; }
 
-  /** The next start uses these (a revive with what the hub sends now: ADR-006). Not while running. */
+  /** The next start uses these (a revive with what the hub sends now: ADR-008). Not while running. */
   relaunchWith(extras: LaunchExtras): void {
     if (this.pty) throw new Error('session is running');
     this.extras = extras;
@@ -128,8 +132,9 @@ export class ManagedSession {
       if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
       this.knownTree = [];
       if (this.replacing) return;
-      this.set({ state: 'exited', exitCode: e.exitCode, pid: null, pendingPermission: null });
-      this.host.event(this, 'session.exited', { exitCode: e.exitCode, requested: this.stopping });
+      const exitCode = exitCodeOf(e);
+      this.set({ state: 'exited', exitCode, pid: null, pendingPermission: null });
+      this.host.event(this, 'session.exited', { exitCode, requested: this.stopping });
       this.host.exited(this);
     });
     this.host.event(this, 'session.started', { resume, pid: p.pid, accountId: this.info.accountId });
@@ -165,7 +170,10 @@ export class ManagedSession {
   set(patch: Partial<SessionInfo>): void {
     const prev = this.info.state;
     this.info = { ...this.info, ...patch, updatedAt: now() };
-    if (patch.state && patch.state !== prev) this.host.event(this, 'session.state', { from: prev, to: patch.state });
+    if (patch.state && patch.state !== prev) {
+      this.stateChangedAt = Date.now();
+      this.host.event(this, 'session.state', { from: prev, to: patch.state });
+    }
     this.host.changed(this);
     this.waiters.notify();
   }

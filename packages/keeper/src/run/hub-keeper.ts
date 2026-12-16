@@ -1,0 +1,303 @@
+// The hub's keeper (ADR-006). It owns the public port and hands every accepted connection, unread, to the active hub,
+// which it runs from a release. A release request from that hub builds the release and starts it beside the active
+// hub. The keeper probes it and routes the port to it; the old hub goes to standby and hands its peers over. Then the
+// keeper watches the new hub: if it dies or loses a node during the watch, the old hub takes the port back. Only after
+// the watch is the release committed and the old hub stopped. A hub that dies outside a release is restarted; one that
+// keeps dying goes back to the release before it.
+import http from 'node:http';
+import net from 'node:net';
+import type { Actor, FromKeeper, ToKeeper } from '@fleet/protocol';
+import type { Releases, StateFile } from '../releases/index.ts';
+import { afterCrashLoop, crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
+import { Child, describeExit } from './child.ts';
+
+export interface HubKeeperConfig {
+  host: string;
+  port: number;
+  /** How long a new hub must stay healthy, with the port routed to it, before its release is committed. */
+  watchMs: number;
+  /** The supervisor may release only this branch's current tip. */
+  releaseBranch: string;
+  env: NodeJS.ProcessEnv;
+  log(line: string): void;
+  /** After the watch, how long nodes may still take to reach the new hub (the old one finishes their RPCs first). */
+  reconnectMs?: number;
+  /** The same for a node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
+  restartingMs?: number;
+}
+
+const READY_MS = 30_000;
+const RECONNECT_MS = 10_000;
+const RESTARTING_MS = 150_000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
+
+export class HubKeeper {
+  private server: net.Server | null = null;
+  private active: Child | null = null;
+  /** A new hub in its watch, and the hub it replaces: their exits are the canary's to handle, not crashes to restart. */
+  private watching: Child | null = null;
+  private replacing: Child | null = null;
+  /** A new hub that failed its canary, serving only until the old release is back: never restarted if it dies. */
+  private fallback: Child | null = null;
+  private readonly children = new Set<Child>();
+  private releasing = false;
+  private stopping = false;
+  private exits: number[] = [];
+
+  constructor(private readonly cfg: HubKeeperConfig, private readonly releases: Releases, private readonly state: StateFile) {}
+
+  async start(): Promise<void> {
+    await this.listen();
+    const st = this.state.load();
+    for (const release of startChain(st.current, st.previous)) {
+      if (this.stopping) return;
+      if (release && !this.releases.ready(release)) { this.cfg.log(`release ${label(release)} is not on this computer; skipping it`); continue; }
+      try {
+        this.activate(await this.launch(release));
+        if (release !== st.current) this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
+        return;
+      } catch (e) {
+        if (this.stopping) return;
+        this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
+      }
+    }
+    throw new Error('no release of the hub would start');
+  }
+
+  /** The public port it listens on (the configured one, or the one the system chose for 0). */
+  get port(): number {
+    const a = this.server?.address();
+    return typeof a === 'object' && a ? a.port : this.cfg.port;
+  }
+
+  /** Stops every hub it runs. */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    this.server?.close();
+    this.releases.stop();
+    await Promise.all([...this.children].map((c) => c.stop()));
+  }
+
+  /** A second signal: no more waiting. */
+  async kill(): Promise<void> {
+    this.stopping = true;
+    this.releases.stop();
+    await Promise.all([...this.children].map((c) => c.kill()));
+  }
+
+  private listen(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const server = net.createServer({ pauseOnConnect: true }, (socket) => this.route(socket));
+      server.once('error', reject);
+      server.listen(this.cfg.port, this.cfg.host, () => {
+        server.off('error', reject);
+        server.on('error', (e) => this.cfg.log(`public port error: ${e.message}`));
+        this.server = server;
+        this.cfg.log(`listening on http://${this.cfg.host}:${this.cfg.port}`);
+        resolve();
+      });
+    });
+  }
+
+  /**
+   * A connection on the public port goes to the active hub. If that is a new hub that just died in its watch, the hub
+   * it replaced (still up, on standby until the rollback) serves it. With neither, it is closed and the client retries.
+   */
+  private route(socket: net.Socket): void {
+    socket.on('error', () => socket.destroy());
+    const to = [this.active, this.replacing].find((c) => c?.reachable);
+    if (!to?.send({ t: 'conn' }, socket)) socket.destroy();
+  }
+
+  /** Starts a hub from `release` and proves it serves: it says ready, and its private port answers the API and the page. */
+  private async launch(release: string | null): Promise<Child> {
+    // Once stop() has taken its list of hubs, a hub started now would outlive the keeper.
+    if (this.stopping) throw new Error('the keeper is stopping');
+    const child = new Child('hub', release, this.releases.root(release), this.cfg.env);
+    this.children.add(child);
+    child.onMessage((m) => this.onMessage(child, m));
+    void child.exited.then((e) => { this.children.delete(child); this.onExit(child, e.code === 0 ? 'it stopped' : describeExit(e)); });
+    try {
+      const ready = await child.waitFor('ready', READY_MS);
+      await probe(ready.port);
+      return child;
+    } catch (e) {
+      await child.stop(5000);
+      throw e;
+    }
+  }
+
+  private activate(child: Child): void {
+    this.active = child;
+    child.send({ t: 'active' });
+    this.cfg.log(`public port → ${child.name}`);
+  }
+
+  private onExit(child: Child, why: string): void {
+    if (child === this.fallback) {
+      this.cfg.log(`${child.name} exited (${why}) while it stood in for the release being started again`);
+      if (this.active === child) this.active = null;
+      return;
+    }
+    if (this.stopping || child !== this.active || child === this.watching || child === this.replacing) return;
+    this.cfg.log(`${child.name} exited (${why}); restarting it`);
+    this.active = null;
+    this.exits.push(Date.now());
+    void this.restart(child.release);
+  }
+
+  private async restart(release: string | null): Promise<void> {
+    for (let failures = 1; !this.stopping; failures++) {
+      const st = this.state.load();
+      if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
+        const back = afterCrashLoop(st.previous, (r) => this.releases.ready(r));
+        this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(back.run)}`);
+        this.state.save(back.save);
+        release = back.run;
+        this.exits = [];
+      }
+      await sleep(restartDelay(failures));
+      if (this.stopping) return;
+      try {
+        this.activate(await this.launch(release));
+        return;
+      } catch (e) {
+        this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
+        this.exits.push(Date.now());
+      }
+    }
+  }
+
+  private onMessage(child: Child, m: ToKeeper): void {
+    if (m.t === 'release') void this.onRelease(child, m.id, m.ref, m.actor);
+  }
+
+  private async onRelease(from: Child, id: number, ref: string, actor: Actor): Promise<void> {
+    const answer = (a: Answer) => from.send({ t: 'release.answer', id, ...a });
+    if (from !== this.active) return void answer({ ok: false, status: 409, error: 'this hub is no longer the active one' });
+    if (this.releasing) return void answer({ ok: false, status: 409, error: 'a release is already under way' });
+    this.releasing = true;
+    try {
+      let release: string;
+      try { release = await this.releases.resolve(ref); } catch (e) { return void answer({ ok: false, status: 400, error: msg(e) }); }
+      // The supervisor: only what the release branch says now, never an older commit (one from before a fix, or before
+      // the owner's switch existed).
+      if (actor !== 'human') {
+        const tip = await this.releases.tip(this.cfg.releaseBranch);
+        if (release !== tip) return void answer({ ok: false, status: 403, error: `the supervisor may release only the tip of ${this.cfg.releaseBranch} (${tip ? label(tip) : 'unknown: see the keeper\'s log'}), and ${label(release)} is not it` });
+      }
+      if (from !== this.active) return void answer({ ok: false, status: 409, error: 'this hub is no longer the active one' });
+      if (release === from.release) {
+        // Already running it: the hub moves the nodes still on another release.
+        answer({ ok: true, release, current: true });
+        from.send({ t: 'committed', release, previous: this.state.load().previous });
+        return;
+      }
+      answer({ ok: true, release });
+      this.cfg.log(`release ${label(release)} requested by the ${actor === 'human' ? 'owner' : actor} (${ref})`);
+      await this.canary(release);
+    } finally {
+      this.releasing = false;
+    }
+  }
+
+  private async canary(release: string): Promise<void> {
+    const tell = (kind: string, data: Record<string, unknown> = {}) => { this.active?.send({ t: 'release.event', kind, data: { release, ...data } }); };
+    tell('preparing');
+    try { await this.releases.prepare(release); } catch (e) { tell('failed', { stage: 'prepare', error: msg(e) }); return; }
+    if (this.stopping) return;
+    tell('starting');
+    let next: Child;
+    try { next = await this.launch(release); } catch (e) { tell('failed', { stage: 'start', error: msg(e) }); this.cfg.log(`release ${label(release)} did not start: ${msg(e)}`); return; }
+    const old = this.active;
+    if (!old || this.stopping) {
+      // The active hub died meanwhile (it is being restarted) or the keeper is stopping: no switch now.
+      this.cfg.log(`release ${label(release)} not switched to: no hub is active`);
+      await next.stop();
+      return;
+    }
+    // Not yet the hub being replaced: if it dies during this check, that is a crash, restarted as any other.
+    const before = await old.health();
+    if (!before.ok || this.active !== old || this.stopping) {
+      // Without the old hub's nodes the canary could not tell whether any came back: no switch.
+      tell('failed', { stage: 'start', error: `the running hub did not answer its health check (${before.detail || 'it was replaced meanwhile'})` });
+      await next.stop();
+      return;
+    }
+    this.replacing = old;
+    try {
+      // The switch: new connections reach the new hub; the old one hands its peers over and stays as the fallback.
+      this.watching = next;
+      this.activate(next);
+      old.send({ t: 'standby' });
+      tell('switched', { from: old.release });
+      const verdict = await this.watch(next, before.nodes ?? [], before.restarting ?? []);
+      this.watching = null;
+      if (!verdict.ok) {
+        this.cfg.log(`release ${label(release)} failed its canary: ${verdict.reason}; going back to ${label(old.release)}`);
+        // From here the old hub is the active one again: if it dies, that is a crash to restart, not the canary's.
+        this.replacing = null;
+        if (old.alive) {
+          if (next.alive) next.send({ t: 'standby' });
+          this.activate(old);
+        } else {
+          // The old hub is gone too: the new one, if still up, keeps the port until the old release is back.
+          this.cfg.log(`${old.name} is gone as well; starting ${label(old.release)} again${next.alive ? ` while ${next.name} serves` : ''}`);
+          if (next.alive) this.fallback = next;
+          else this.active = null;
+          try { await this.restart(old.release); } finally { this.fallback = null; }
+          if (next.alive) next.send({ t: 'standby' });
+        }
+        tell('rolled-back', { reason: verdict.reason, to: old.release });
+        await next.stop(10_000);
+        return;
+      }
+      this.state.save({ current: release, previous: old.release });
+      next.send({ t: 'committed', release, previous: old.release });
+      this.cfg.log(`release ${label(release)} committed (${verdict.reason}); stopping ${old.name}`);
+      await old.stop();
+    } finally {
+      this.watching = null;
+      this.replacing = null;
+    }
+    this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
+  }
+
+  /**
+   * The canary: the new hub stays up for the watch, then has every node the old one had (they get RECONNECT_MS more,
+   * and RESTARTING_MS if each one missing said it is restarting into a release of its own).
+   */
+  private watch(next: Child, before: string[], restarting: string[]): Promise<{ ok: boolean; reason: string }> {
+    const died = next.exited.then((e) => ({ ok: false, reason: `the new hub exited (${describeExit(e)})` }));
+    const waited = sleep(this.cfg.watchMs).then(async () => {
+      const t0 = Date.now();
+      for (;;) {
+        if (!next.alive) return died;
+        const health = await next.health();
+        const verdict = hubVerdict(before, health, [...restarting, ...(health.restarting ?? [])]);
+        const wait = verdict.slow ? this.cfg.restartingMs ?? RESTARTING_MS : this.cfg.reconnectMs ?? RECONNECT_MS;
+        if (verdict.ok || !health.ok || Date.now() - t0 >= wait) return verdict;
+        await sleep(500);
+      }
+    });
+    return Promise.race([died, waited]);
+  }
+}
+
+/** A hub that serves: without a credential the API answers 401, and `/` is the web page. */
+async function probe(port: number): Promise<void> {
+  const get = (p: string) => new Promise<{ status: number; type: string }>((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: p, agent: false, timeout: 5000 }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? '') });
+    });
+    req.on('timeout', () => req.destroy(new Error(`GET ${p} timed out`)));
+    req.on('error', reject);
+  });
+  const api = await get('/api/me');
+  if (api.status !== 401) throw new Error(`GET /api/me answered ${api.status} (a hub answers 401 without a credential)`);
+  const page = await get('/');
+  if (page.status !== 200 || !page.type.includes('text/html')) throw new Error(`GET / answered ${page.status} ${page.type} (is the web UI built?)`);
+}

@@ -1,7 +1,7 @@
 // The node daemon (RFC §4.1): it owns this computer's accounts and sessions and answers the hub. This is where the
 // parts are wired: the data dir and its lock, the hook receiver, the hub link, the sessions (spawn, handoff, forget,
 // resume after a restart), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
-// and a graceful or forced stop.
+// updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,14 +12,17 @@ import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { HubLink, Outbox } from '../link/index.ts';
-import { ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, reviveRefusal, type McpCommand } from './launch.ts';
+import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
+import { launchExtras, reviveRefusal } from './launch.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now, sleep } from '../util.ts';
 import { AccountBook } from './account-book.ts';
+import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
+import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
+import { Updater, type KeeperPort } from './update.ts';
 
 export interface DaemonConfig {
   name: string;
@@ -33,9 +36,16 @@ export interface DaemonConfig {
   version: string;
   /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
   heartbeatMs?: number;
+  /** The release this daemon runs (ADR-006), or null for a source checkout. */
+  release?: string | null;
+  /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
+  keeper?: KeeperPort | null;
+  /**
+   * A new release in its keeper's canary: until it is committed, a resumed session that dies unasked stays saved as it
+   * was, so that the release before, started again on a rollback, resumes it.
+   */
+  onTrial?: boolean;
 }
-
-const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
 
 export class Daemon implements RpcTarget {
   nodeId = '';
@@ -56,10 +66,19 @@ export class Daemon implements RpcTarget {
   private recoveryTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
+  private readonly updater: Updater;
+  /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
+  private readonly resumed = new Set<string>();
+  /**
+   * On trial (cfg.onTrial): the saved record of each resumed session (renewed by a handoff), written back for one whose
+   * process dies before the commit.
+   */
+  private readonly held = new Map<string, PersistedSession>();
+  private saidUp = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
-    this.lock = new DataDirLock(cfg.dataDir);
+    this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,
@@ -79,6 +98,13 @@ export class Daemon implements RpcTarget {
       shuttingDown: () => this.shuttingDown,
       mayWrite: () => this.lock.held,
       reaped: (id, info, pids) => this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: info ? id : null, accountId: info?.accountId ?? null, kind: 'session.orphan.reaped', actor: 'system', data: { pids, sessionId: id } } }),
+    });
+    this.updater = new Updater({
+      keeper: cfg.keeper ?? null,
+      release: cfg.release ?? null,
+      sessions: () => [...this.sessions.values()],
+      shuttingDown: () => this.shuttingDown,
+      event: (kind, data) => this.emit(null, kind, data),
     });
   }
 
@@ -102,8 +128,10 @@ export class Daemon implements RpcTarget {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
       // Created even if a signal arrived meanwhile: it stays in state.json as running and resumes next time.
-      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, ps.extras);
+      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
       if (!wasRunning || this.shuttingDown) continue;
+      this.resumed.add(s.id);
+      if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
         this.startSession(s);
         this.emit(s, 'session.resumed', { reason: 'node-restart' });
@@ -170,7 +198,10 @@ export class Daemon implements RpcTarget {
 
   // ================================================================== hub link
   private hello(): NodeToHub {
-    return { t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots };
+    return {
+      t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`,
+      version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper),
+    };
   }
 
   private onHubOpen(): void {
@@ -182,7 +213,10 @@ export class Daemon implements RpcTarget {
   private send(m: NodeToHub): void { this.outbox.send(m); }
 
   private async onHubMessage(m: HubToNode): Promise<void> {
-    if (m.t === 'rpc') {
+    if (m.t === 'welcome') {
+      this.updater.hubRuns(m.release);
+      if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
+    } else if (m.t === 'rpc') {
       const answer = await rpcAnswer(m.id, () => dispatchRpc(this, m.method as RpcMethod, m.params), () => this.flushSessionUpdates(),
         (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
       this.send(answer);
@@ -212,6 +246,28 @@ export class Daemon implements RpcTarget {
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
   resolveFolder(cwd: string): string {
     return resolveCwd(this.roots, cwd);
+  }
+
+  update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs, humanActiveMs); }
+
+  /**
+   * The keeper's canary question (ADR-006): linked to the hub, and every session this start resumed still running, or
+   * stopped on purpose (killed, or it exited cleanly by itself, as after /exit). A start that failed counts as down.
+   */
+  health(): { ok: boolean; detail: string } {
+    return canaryHealth(Boolean(this.link?.connected), [...this.resumed].map((id) => {
+      const s = this.sessions.get(id);
+      return s && { name: s.info.name, running: s.pty !== null, killRequested: s.killRequested, exitCode: s.info.exitCode };
+    }));
+  }
+
+  /** The keeper committed this daemon's release, or rolled a newer one back to it: say so on the timeline. */
+  updateSettled(outcome: { release: string; committed: true; previous: string | null } | { release: string; committed: false; reason: string }): void {
+    if (outcome.committed) {
+      this.held.clear();
+      this.persist();
+      this.emit(null, 'node.update.done', { release: outcome.release, from: outcome.previous });
+    } else this.emit(null, 'node.update.failed', { release: outcome.release, stage: 'canary', reason: outcome.reason, rolledBackTo: this.cfg.release ?? null });
   }
 
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] } {
@@ -311,7 +367,7 @@ export class Daemon implements RpcTarget {
 
   /**
    * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
-   * transcript is there. The hub keeps Lysica awake this way (ADR-006). A running session comes back as it is.
+   * transcript is there. The hub keeps Lysica awake this way (ADR-008). A running session comes back as it is.
    */
   revive(p: RpcParams<'session.revive'>): SessionInfo {
     const s = this.session(p.sessionId);
@@ -345,6 +401,13 @@ export class Daemon implements RpcTarget {
   async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
     const { sessionId, toAccountId } = p;
     const s = this.session(sessionId);
+    // A second hub (a release) may ask again while the first handoff runs: one at a time.
+    if (s.handingOff) throw new Error('a handoff of this session is already under way');
+    s.handingOff = true;
+    try { return await this.handoffNow(s, toAccountId, p); } finally { s.handingOff = false; }
+  }
+
+  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
     const from = this.accounts.must(s.info.accountId);
     const to = this.accounts.must(toAccountId);
     if (from.id === to.id) throw new Error('session already runs on that account');
@@ -379,6 +442,8 @@ export class Daemon implements RpcTarget {
       throw new Error(`handoff failed: ${error}`);
     }
     this.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
+    // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
+    if (this.held.has(s.id)) this.held.set(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) });
     return s.info;
   }
 
@@ -424,18 +489,8 @@ export class Daemon implements RpcTarget {
     // Only the daemon holding the data dir lock writes: one that lost the race (or failed to start) has
     // an empty in-memory state and would wipe the real one.
     if (!this.lock.held) return;
-    const sessions: PersistedSession[] = [...this.sessions.values()]
-      .filter((s) => RESUMABLE_ROLES.has(s.info.role))
-      .map((s) => ({ info: s.info, extras: this.extras.get(s.id) }));
+    // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
+    const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
   }
-}
-
-function fileFromUrl(u: string): string {
-  return u.startsWith('file:') ? new URL(u).pathname : u;
-}
-
-/** The `fleet` MCP server's command line on this node (launch.ts builds the config from it). */
-function mcpCommand(): McpCommand {
-  return { node: process.execPath, tsx: import.meta.resolve('tsx'), main: fileFromUrl(import.meta.resolve('@fleet/mcp/main')) };
 }

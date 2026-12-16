@@ -7,7 +7,7 @@ import { compactData, eventText, Icon, navigate, useFleet } from '../kit/index.t
 
 type Who = 'all' | 'human' | 'supervisor' | 'system';
 
-/** Who acted, in the owner's words: the API token is always Lysica, the fleet's one supervisor (ADR-006). */
+/** Who acted, in the owner's words: the API token is always Lysica, the fleet's one supervisor (ADR-008). */
 const actorLabel = (a: string): string => (a === 'human' ? 'you' : a === 'supervisor' ? 'Lysica' : a === 'system' ? 'Fleet' : a);
 
 export function AuditView() {

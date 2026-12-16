@@ -18,6 +18,7 @@ export interface RpcTarget {
   removeAccount(id: string): Promise<{ ok: true }>;
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
   resolveFolder(cwd: string): string;
+  update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
 }
 
 /**
@@ -85,6 +86,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
     case 'workdirs.resolve': return { cwd: d.resolveFolder(String(p.cwd)) };
     case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined, typeof p.since === 'string' ? p.since : undefined);
+    case 'node.update': return d.update(String(p.release), typeof p.drainMs === 'number' ? p.drainMs : undefined, typeof p.humanActiveMs === 'number' ? p.humanActiveMs : undefined);
   }
   throw new Error(`unhandled ${method}`);
 }

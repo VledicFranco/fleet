@@ -17,7 +17,8 @@ function worker(fetchImpl: FakeFetch, cache: Record<string, string>) {
   const handlers: Record<string, (e: unknown) => void> = {};
   const scope = {
     self: { addEventListener: (t: string, h: (e: unknown) => void) => { handlers[t] = h; }, location: { origin: ORIGIN } },
-    caches: { match: async (r: Request | string) => { const p = new URL(typeof r === 'string' ? r : r.url, ORIGIN).pathname; return p in cache ? new Response(cache[p]) : undefined; } },
+    // As the Cache API: a stored URL matches with its query unless ignoreSearch is set (the shell is stored without one).
+    caches: { match: async (r: Request | string, o?: { ignoreSearch?: boolean }) => { const u = new URL(typeof r === 'string' ? r : r.url, ORIGIN); const p = o?.ignoreSearch ? u.pathname : u.pathname + u.search; return p in cache ? new Response(cache[p]) : undefined; } },
     fetch: fetchImpl, Response, Request, URL, AbortController, AbortSignal, setTimeout, clearTimeout,
   };
   const src = SOURCE.replace(/RESPONSE_START_TIMEOUT_MS = \d+/, `RESPONSE_START_TIMEOUT_MS = ${START_TIMEOUT}`);
@@ -70,3 +71,10 @@ test('the API and the sockets are never touched', () => {
   assert.equal(send('/api/me'), null);
   assert.equal(send('/ws'), null);
 });
+
+test('the page\'s bundle named by its content (/app.js?v=…) falls back to the cached /app.js', LIMIT, async () => {
+  const send = worker(hangs, CACHE);
+  assert.equal(await (await send('/app.js?v=0123456789ab'))!.text(), 'cached js');
+  assert.equal(await (await send('/app.css?v=ba9876543210'))!.text(), 'cached css');
+});
+

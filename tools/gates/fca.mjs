@@ -11,10 +11,11 @@
 //                Node built-ins carry `node:`
 //   [doors]      a folder under src/ is reached from outside it only through its index.ts, at every depth
 //   [cycles]     no two files import each other in a loop, and no two sibling folders do (type-only imports count)
-//   [tests]      source never imports a test or test support (fixtures/, tests/)
+//   [tests]      source never imports a test or test support (fixtures/, tests/, *.testkit.*) nor names one by new URL;
+//                a testkit imports no test
 //   [unreadable] a dynamic import or import.meta.resolve takes one string literal, so the graph can be read
 //   [resolve]    a relative import names a file that exists
-//   [header]     every hand-written source file opens with a comment that says what it is
+//   [header]     every hand-written source file opens with a comment that says what it is (a testkit too)
 import path from 'node:path';
 import { builtinModules } from 'node:module';
 import { readImports, headerComment } from './imports.mjs';
@@ -25,8 +26,10 @@ export const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx)$/;
 /** Build output, dependencies and reports: never source. */
 export const UNSCANNED = /(^|\/)(node_modules|dist|test-results|playwright-report)\//;
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
-/** Tests and what only tests use. */
-export const isTestFile = (rel) => TEST.test(rel) || /^packages\/[^/]+\/(tests|fixtures)\//.test(rel);
+/** Test support in src/: shared by the tests beside it, held to the source's rules otherwise (a header, no test imported). */
+const TESTKIT = /\.testkit\.[cm]?[jt]sx?$/;
+/** Tests and what only tests use: a package's top-level tests/ and fixtures/, and a *.testkit.ts beside the tests in src/. */
+export const isTestFile = (rel) => TEST.test(rel) || TESTKIT.test(rel) || /^packages\/[^/]+\/(tests|fixtures)\//.test(rel);
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 
@@ -77,7 +80,8 @@ export function fcaFindings(repo, map = PACKAGES) {
     const pkg = repo.packages[dir];
     const level = map[dir]?.level;
     const testFile = isTestFile(file);
-    if (!testFile && !headerComment(text)) add(file, 1, 'header', 'opens without a comment that says what this file is (the Documentation part: one or two lines before the first import)');
+    const kit = TESTKIT.test(file);
+    if ((!testFile || kit) && !headerComment(text)) add(file, 1, 'header', 'opens without a comment that says what this file is (the Documentation part: one or two lines before the first import)');
     let parsed;
     try { parsed = readImports(file, text); } catch (e) { add(file, 0, 'unreadable', `could not be parsed: ${e.message}`); continue; }
     for (const u of parsed.unreadable) add(file, u.line, 'unreadable', `${u.what} with a computed argument: write the specifier as one string literal so the architecture check can read it`);
@@ -88,6 +92,7 @@ export function fcaFindings(repo, map = PACKAGES) {
         // except in the suite, which drives every process by path.
         const target = P.normalize(P.join(P.dirname(file), spec));
         if (map[dir]?.kind !== 'suite' && target !== `packages/${dir}` && !target.startsWith(`packages/${dir}/`)) add(file, line, 'boundary', `names a file outside its package (new URL('${spec}', import.meta.url)): import the other package through its exports, which can export the path`);
+        if (!testFile && (isTestFile(target) || isTestFile(`${target}/`))) add(file, line, 'tests', `source names test code to run or read (${target}): move what it needs out of the test, or into the source`);
         continue;
       }
       if (spec.startsWith('.') || spec.startsWith('/')) {
@@ -103,6 +108,7 @@ export function fcaFindings(repo, map = PACKAGES) {
         const resolved = resolveRel(target);
         if (!resolved) { add(file, line, 'resolve', `imports ${spec}, which does not exist`); continue; }
         if (!testFile && isTestFile(resolved)) add(file, line, 'tests', `source imports test code (${resolved}): move what it needs out of the test, or into the source`);
+        else if (kit && TEST.test(resolved)) add(file, line, 'tests', `test support imports a test (${resolved}), which would run its tests wherever the support is used: move what both need into the testkit`);
         const door = doorViolation(file, resolved);
         if (door) add(file, line, 'doors', door);
         (edges[dir] ??= []).push([file, resolved]);
@@ -240,6 +246,13 @@ export function fcaSelftest(t) {
   t(rules(repo({ 'packages/top/src/a.ts': `${H}import './b.ts';\n`, 'packages/top/src/b.ts': `${H}import type { A } from './a.ts';\n` })).includes('cycles'), 'G-FCA [cycles] refuses two files importing each other, a type-only import included');
   t(rules(repo({ 'packages/top/src/a/index.ts': `${H}export * from './x.ts';\n`, 'packages/top/src/a/x.ts': `${H}import '../b/index.ts';\n`, 'packages/top/src/b/index.ts': `${H}export * from './y.ts';\n`, 'packages/top/src/b/y.ts': `${H}import '../a/index.ts';\n` })).includes('cycles'), 'G-FCA [cycles] refuses two sibling folders that import each other without a file loop');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}import './x.test.ts';\n`, 'packages/top/src/x.test.ts': "import './x.ts';\n" })).includes('tests'), 'G-FCA [tests] refuses source that imports a test');
+  t(rules(repo({ 'packages/top/src/x.ts': `${H}import { w } from './world.testkit.ts';\n`, 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] refuses source that imports a testkit (test support in src/)');
+  t(rules(repo({ 'packages/top/src/index.ts': `${H}export * from './world.testkit.ts';\n`, 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] refuses a door that re-exports a testkit');
+  t(!rules(repo({ 'packages/top/src/x.test.ts': "import { w } from './world.testkit.ts';\n", 'packages/top/src/world.testkit.ts': `${H}export const w = 1;\n` })).includes('tests'), 'G-FCA [tests] lets a test import a testkit');
+  t(rules(repo({ 'packages/top/src/x.ts': `${H}const u = new URL('./run.testkit.mjs', import.meta.url);\n`, 'packages/top/src/run.testkit.mjs': `${H}export {};\n` })).includes('tests'), 'G-FCA [tests] refuses source that names a testkit to run (new URL)');
+  t(rules(repo({ 'packages/top/src/x.ts': `${H}const u = new URL('../fixtures', import.meta.url);\n` })).includes('tests'), 'G-FCA [tests] refuses source that names a fixtures folder (new URL, no slash)');
+  t(rules(repo({ 'packages/top/src/world.testkit.ts': `${H}import './x.test.ts';\n`, 'packages/top/src/x.test.ts': "import { test } from 'node:test';\n" })).includes('tests'), 'G-FCA [tests] refuses a testkit that imports a test');
+  t(rules(repo({ 'packages/top/src/world.testkit.ts': 'export const w = 1;\n' })).includes('header'), 'G-FCA [header] asks a testkit for one, as any source');
   t(rules(repo({ 'packages/top/src/x.ts': `${H}const m = await import(name);\n` })).includes('unreadable'), 'G-FCA [unreadable] refuses a computed dynamic import');
   t(rules(repo({ 'packages/top/src/x.ts': "import '@fleet/mid';\n" })).includes('header'), 'G-FCA [header] refuses a source file without a header comment');
   t(!rules(repo({ 'packages/top/src/x.test.ts': "import { test } from 'node:test';\n" })).includes('header'), 'G-FCA [header] does not ask tests for one');

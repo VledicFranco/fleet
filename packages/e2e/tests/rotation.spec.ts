@@ -80,3 +80,19 @@ test('reset: a probe showing headroom brings an account back; manual hand-off fr
   await page.getByTestId('composer-send').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: still the same session');
 });
+
+test('one handoff of a session at a time: a second asked meanwhile (by a new release of the hub, say) is refused', async () => {
+  const s = await fleet.session('placed-after-depletion');
+  expect(s.accountId).toBe(personal.id);
+  const [a, b] = await Promise.all([
+    fleet.api<{ error?: string; accountId?: string }>('POST', `/api/sessions/${s.id}/handoff`, { accountId: work.id }),
+    fleet.api<{ error?: string; accountId?: string }>('POST', `/api/sessions/${s.id}/handoff`, { accountId: work.id }),
+  ]);
+  const [won, lost] = a.status === 200 ? [a, b] : [b, a];
+  expect(won.status).toBe(200);
+  expect(won.data.accountId).toBe(work.id);
+  expect(lost.status).toBe(409);
+  expect(lost.data.error).toMatch(/a handoff of this session is already under way/);
+  await expect.poll(async () => (await fleet.session('placed-after-depletion')).state, { timeout: 20_000 }).toBe('idle');
+  expect((await fleet.session('placed-after-depletion')).previousAccounts, 'handed off once: work, personal, now work').toEqual([work.id, personal.id]);
+});

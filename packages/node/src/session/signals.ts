@@ -1,6 +1,7 @@
 // The session state machine (RFC §4.1, docs/spec.md «State transitions»), as pure functions: what a Claude Code hook
-// means for the session, and what the screen classifier's reading means. ManagedSession applies the results; this
-// file decides them, so every transition is tested without a PTY.
+// means for the session, what the screen classifier's reading means, and whether the node may restart under the
+// session now (ADR-006). ManagedSession applies the results; this file decides them, so every transition is tested
+// without a PTY.
 import type { SessionInfo, SessionState } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
 
@@ -95,4 +96,69 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
     if (c.limit && (st !== 'limited' || info.limitHit?.message !== c.limit) && !recentlyCleared) limited = c.limit;
   }
   return { patch, limited };
+}
+
+/**
+ * A session's exit code as Fleet records it. A process killed by a signal (a crash, the OOM killer) is 128 + the
+ * signal, as a shell says it: node-pty reports it as exit code 0, which would read as stopped cleanly.
+ */
+export function exitCodeOf(e: { exitCode: number; signal?: number }): number {
+  return e.signal ? 128 + e.signal : e.exitCode;
+}
+
+/** What a node update knows about a session beyond its info (restartBlocker). */
+export interface RestartFacts {
+  /** Since its state last changed. */
+  stateAgeMs?: number;
+  /** Since it ran out of usage (its limitHit). */
+  limitedAgoMs?: number;
+  /** A handoff to another account is under way. */
+  handingOff?: boolean;
+  /** It started on a new account, whose folder-trust question Fleet answers once (lost if the node restarts first). */
+  autoTrust?: boolean;
+}
+
+/** After a state change, how long a session must stay as it is to count as between turns (a queued prompt goes in). */
+export const SETTLE_MS = 3000;
+/** A rotating session that ran out of usage this recently is about to be handed to another account by the hub. */
+export const ROTATE_GRACE_MS = 60_000;
+
+/**
+ * Why the node may not restart under this session now (ADR-006), or null if it may. A restart resumes a conversation,
+ * so a session between turns (idle, limited, at a gate, exited) is fine. A turn, a permission question or a start under
+ * way would be cut, a login or a usage probe cannot be resumed, and a prompt being typed (input within `humanActiveMs`,
+ * the hub's "the owner is typing" window) would be lost. An account rotation would be cut too: the handoff, the new
+ * account's start and its trust question, and the moment between running out and the hub's handoff. And a turn that
+ * ended under SETTLE_MS ago may have a prompt queued behind it.
+ */
+export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> & Partial<Pick<SessionInfo, 'autoRotate' | 'gate'>>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0, f: RestartFacts = {}): string | null {
+  if (f.handingOff) return `${s.name} (switching accounts)`;
+  if (!running && s.state !== 'spawning') return null;
+  // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
+  if (typedAgoMs < humanActiveMs) return `${s.name} (being typed in)`;
+  if (s.role === 'login') return `${s.name} (a login)`;
+  if (s.role === 'probe') return `${s.name} (a usage check)`;
+  if (s.state === 'busy') return `${s.name} (working)`;
+  if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
+  if (s.state === 'spawning') return `${s.name} (starting)`;
+  // Its new account's trust question, which Fleet answers in a moment. The answer may stay unused (a folder that
+  // account trusted asks nothing): only the question itself holds an update.
+  if (f.autoTrust && s.state === 'gate' && s.gate === 'trust') return `${s.name} (starting on its new account)`;
+  if (s.state === 'limited' && s.autoRotate && (f.limitedAgoMs ?? Infinity) < ROTATE_GRACE_MS) return `${s.name} (about to switch accounts)`;
+  if ((f.stateAgeMs ?? Infinity) < SETTLE_MS) return `${s.name} (its turn just ended)`;
+  return null;
+}
+
+/** A session this start resumed, as the keeper's canary sees it (`undefined`: removed since, which is no failure). */
+export interface ResumedSession { name: string; running: boolean; killRequested: boolean; exitCode?: number | null }
+
+/**
+ * The node's answer to its keeper's canary (ADR-006): linked to the hub, and every session this start resumed still
+ * running, or stopped on purpose (killed, or exited 0 by itself, as after /exit). One that died is a failed release.
+ */
+export function canaryHealth(linked: boolean, resumed: Array<ResumedSession | undefined>): { ok: boolean; detail: string } {
+  if (!linked) return { ok: false, detail: 'not linked to the hub' };
+  const down = resumed.filter((s): s is ResumedSession => s !== undefined && !s.running && !s.killRequested && s.exitCode !== 0);
+  if (down.length) return { ok: false, detail: `${down.length} of ${resumed.length} resumed session(s) not running: ${down.map((s) => s.name).join(', ')}` };
+  return { ok: true, detail: `${resumed.length} session(s) resumed and running` };
 }

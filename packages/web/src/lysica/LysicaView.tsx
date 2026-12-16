@@ -1,7 +1,7 @@
 // Lysica's page (ADR-005): she stands on the left under her moon, alive (mood, blinks, voice), with what she is doing,
 // her legion of workers and the owner's switches; the conversation, her studio and her sticker book are on the right.
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
-// through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-006): while
+// through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';

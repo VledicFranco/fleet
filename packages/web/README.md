@@ -15,6 +15,10 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
   `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
   `npm --workspace @fleet/web run icons`, which records the SVG's hash in `rendered-from.sha256`) and `dist/sw.js`
   (from `src/sw.js`, stamped with a hash of `app.js` so each build installs a fresh worker), registered by `main.tsx`.
+  `dist/index.html` names its bundle by content (`/app.js?v=<hash>`, `/app.css?v=<hash>`). The build's id, its code
+  by content, is written into `app.js` itself (the page knows it as `PAGE_BUILD`, `data/build.ts`, and shows it as
+  `<html data-build>`) and into `dist/build.json` for the hub.
+- `webBuildId(dir?)` (Node, `src/index.ts`): the id in `dist/build.json`, or null; the hub sends it to pages as `hub.web`.
 
 ## Boundary
 Runs in the browser with the owner's cookie and nothing else: no token, no node, no PTY. Everything it shows comes from
@@ -22,12 +26,14 @@ the hub's `FleetState` and terminal frames; everything it does is a REST call th
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state,
-terminal streams, reconnect and re-attach), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
-`store.ts` (UI-only state). Views never call `fetch` or open a socket. The browser's microphone and Web Audio are
+terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
+`store.ts` (UI-only state) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
+call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
-What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`), Lysica's conversation built from
+What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`, releases and updates included),
+what Fleet runs and the «Release» button with its rollout (`dashboard/Dashboard.tsx`, ADR-006), Lysica's conversation built from
 her session's hook events and her code-picked mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin
 each moving picture shows under reduced motion (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md): sessions
 are the page, forms are dialogs with working defaults, trust, approve and switch-account are one click.
@@ -41,8 +47,9 @@ Tasks panel (running tasks, and Confirm or Reject for one whose check is the own
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`) and the install surface against Chrome's criteria (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
-(`sw.test.ts`: the cached shell on a hung or 502 response, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
+`lysica/lysica.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale), the install surface against
+Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
+(`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

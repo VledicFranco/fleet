@@ -39,7 +39,7 @@ test.describe.configure({ mode: 'serial' });
 
 test('fleet MCP exposes the supervisor tools and a cross-node status', async () => {
   const tools = (await mcp.listTools()).tools.map((t) => t.name).sort();
-  expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
+  expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search'].sort());
@@ -106,7 +106,7 @@ test('supervisor can spawn on another node (account auto-picked) and its actions
   await login(page, fleet);
   await page.getByTestId('nav-audit').click();
   const rows = page.getByTestId('audit-row');
-  // The API token is Lysica's (ADR-006): the audit log says so.
+  // The API token is Lysica's (ADR-008): the audit log says so.
   await expect(rows.filter({ hasText: 'Lysica' }).filter({ hasText: 'spawn' }).first()).toBeVisible();
   await expect(rows.filter({ hasText: 'Lysica' }).filter({ hasText: 'suggest' }).first()).toBeVisible();
   await expect(page.locator('[data-testid="audit-row"][data-actor="human"][data-kind="audit.grant"]').first()).toBeVisible();

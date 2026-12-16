@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ApiError, authAfterFailedCheck, get } from './data/index.ts';
 
@@ -64,3 +65,19 @@ test('the page links the manifest and the icons it uses, and the worker carries 
   assert.ok(sw.includes("'__FLEET_BUILD__'"), 'build.mjs replaces this marker so each build installs a fresh worker');
   assert.match(sw, /startsWith\('\/api\/'\)/, 'the worker never answers for the API');
 });
+
+test('the hub reads the build id from build.json, and says none for a missing, unreadable or malformed one', async () => {
+  const { webBuildId } = await import('./index.ts');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-web-build-'));
+  try {
+    assert.equal(webBuildId(dir), null, 'no build');
+    fs.writeFileSync(path.join(dir, 'build.json'), JSON.stringify({ id: 'a1b2c3d4e5f6' }));
+    assert.equal(webBuildId(dir), 'a1b2c3d4e5f6');
+    fs.writeFileSync(path.join(dir, 'build.json'), JSON.stringify({ id: '<script>' }));
+    assert.equal(webBuildId(dir), null);
+    fs.writeFileSync(path.join(dir, 'build.json'), '{');
+    assert.equal(webBuildId(dir), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+

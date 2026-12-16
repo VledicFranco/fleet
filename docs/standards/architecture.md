@@ -12,7 +12,7 @@ methodology runtime this repository used to be (RFC 001 §7: "FCA conventions ca
 | Package | `packages/<name>` | the `exports` map of its `package.json`: `.` (always `src/index.ts`, its door) and each subpath it lists (`@fleet/protocol/browser`, `@fleet/mcp/main`). A process package (`hub`, `node`) also has its bin and its wire surface; the suite (`e2e`) has none | everything else |
 | Sub-component | a folder under a package's `src/` (`hub/src/fleet/`, `node/src/session/`, `web/src/kit/`, …) | its `index.ts` (`index.mjs` in fake-claude), and nothing else, at every depth | the rest of the folder |
 | Leaf file | a file directly in `src/` that is not `index.ts` or `main.ts` (`hub/src/errors.ts`, `node/src/util.ts`) | its exports | |
-| Process | `fleet-hub`, `fleet-node`, the `fleet` MCP server, fake-claude | its configuration (`docs/spec.md` «Configuration») and its wire messages (`@fleet/protocol`) | its package |
+| Process | `fleet-hub`, `fleet-node`, `fleet-keeper`, the `fleet` MCP server, fake-claude | its configuration (`docs/spec.md` «Configuration») and its wire messages (`@fleet/protocol`) | its package |
 
 ## The levels (who may import whom)
 Packages import only packages on a lower level, by name, through the other's `exports`. `tools/gates/fca-map.mjs`
@@ -21,7 +21,7 @@ holds this table for the gate; a package missing from it fails.
 | Level | Packages | They import |
 |---|---|---|
 | 0 | `protocol` | no other package |
-| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini`, `harness`, `memory`, `embed` | level 0 only (`terminal`, `fake-claude`, `gemini`, `harness`, `memory` and `embed` nothing at all) |
+| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini`, `harness`, `memory`, `embed`, `keeper` | level 0 only (`terminal`, `fake-claude`, `gemini`, `harness`, `memory` and `embed` nothing at all; `keeper` runs the hub and the node by path, ADR-006) |
 | 2 | `node`, `hub` | levels 0 and 1; never each other: they talk only through `@fleet/protocol` messages |
 | 3 | `e2e` | anything below, and the processes through their bins |
 
@@ -42,7 +42,7 @@ Every component has an **interface**, a **boundary**, **ports**, a **domain**, a
 | Ports | I/O comes in as an argument or a port type (`PtySpawner`, `FleetClient`, the `claude` binary path, the clock, a host interface such as `SessionHost`, `RelayHost`, `AccountHost`), so the domain runs in a test with nothing real | review; the unit tests that run without PTY, network or `claude` |
 | Domain | The rules are plain functions with no I/O: who may act (`hub/src/rules/`), the session state machine (`node/src/session/signals.ts`), an account's status (`node/src/accounts/rules.ts`), the screen classifier (`claude/src/classify.ts`), what needs the owner (`web/src/kit/attention.ts`) | review; their unit tests |
 | Inside | Small parts that change for one reason each: no hand-written source file past 500 lines (a line past 160 characters counts as several) | `G-FILE-SIZE` |
-| Verification | A `test` script, at least one test, and the e2e suite above all of it; source never imports a test or its fixtures | `G-PACKAGE-SHAPE`, `G-FCA` `[tests]`, local CI |
+| Verification | A `test` script, at least one test, and the e2e suite above all of it; source never imports a test or its fixtures, nor names one by `new URL`; what only tests share in `src/` is named `*.testkit.ts` (it keeps its header and imports no test) | `G-PACKAGE-SHAPE`, `G-FCA` `[tests]`, local CI |
 | Observability | Every state change and every write is an event (`FleetEvent`) with a kind and closed data; writes by the owner or the supervisor are audited (`audit.*`); processes log to stderr with a `[fleet-hub]`/`[fleet-node]` prefix; never a credential in an event or a log (P-3) | review |
 | Documentation | A README with the eight parts per package; every hand-written source file opens with a comment that says what it is; every variable and route is in `docs/spec.md`; docs cite paths that exist | `G-PACKAGE-SHAPE`, `G-FCA` `[header]`, `G-DOCS-SYNC` |
 

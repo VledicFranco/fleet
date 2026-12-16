@@ -86,8 +86,9 @@ export class TermRelay {
   }
 
   /** Hub shutdown: browsers show "reconnecting". */
-  closeAll(): void {
-    for (const b of this.browsers) { try { b.ws.close(1001, 'hub shutting down'); } catch { /* gone */ } }
+  /** Hub shutdown (1001) or hand-over to a new hub (1012): browsers show "reconnecting" and redial. */
+  closeAll(code: number, reason: string): void {
+    for (const b of this.browsers) { try { b.ws.close(code, reason); } catch { /* gone */ } }
   }
 
   private sendTo(b: BrowserConn, m: HubToBrowser): void { if (b.ws.readyState === 1) b.ws.send(JSON.stringify(m)); }

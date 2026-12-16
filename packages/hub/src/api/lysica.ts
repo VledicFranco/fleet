@@ -1,4 +1,4 @@
-// Lysica's routes (ADR-005, ADR-006, docs/spec.md «Lysica»): her status and the keeper's, waking her now (owner only), the owner's "drive every worker" switch,
+// Lysica's routes (ADR-005, ADR-008, docs/spec.md «Lysica»): her status and the keeper's, waking her now (owner only), the owner's "drive every worker" switch,
 // her Gemini studio (paint, edit, look, search; the supervisor calls these through its MCP tools, the owner from the
 // page), her pictures, and the owner's voice: speech for her replies and transcription for what the owner says.
 // Every Gemini call spends the owner's credit, so each is audited.
@@ -91,7 +91,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     allReported: deps.keeper?.allReported() ?? true,
   }));
 
-  // She is kept awake by the hub (ADR-006); this is the owner's "now, please": it wakes her if they put her to sleep and
+  // She is kept awake by the hub (ADR-008); this is the owner's "now, please": it wakes her if they put her to sleep and
   // skips the keeper's back-off.
   // {fresh: true} is the owner's "start her afresh": her current sessions are retired (kept on disk) and she starts a new
   // conversation. The keeper never does that by itself.
@@ -113,7 +113,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     throw new HttpError(409, st.lastError ?? st.reason ?? 'she could not be woken yet');
   }, true);
 
-  // The owner's off switch (ADR-006): she is stopped and stays down until they wake her (POST /api/lysica).
+  // The owner's off switch (ADR-008): she is stopped and stays down until they wake her (POST /api/lysica).
   r.route('POST', '/api/lysica/sleep', async (c) => {
     if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
     hub.db.setSetting(LYSICA_ASLEEP, 'true');

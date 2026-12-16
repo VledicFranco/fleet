@@ -14,7 +14,10 @@ const pty = require('node-pty') as typeof import('node-pty');
 const { Terminal } = require('@xterm/headless') as typeof import('@xterm/headless');
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// Every temp folder is named fleet-… (what /auto-close sweeps) and removed when the file's tests end.
+const made: string[] = [];
+const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `fleet-${p}`))); made.push(d); return d; };
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 // ---- hook receiver -----------------------------------------------------------------------
 type Hook = { url: string; auth?: string; body: any };
@@ -108,7 +111,7 @@ const flow = { configDir: '', cwd: '', sessionId: 'c0ffee00-0000-4000-8000-00000
 test('fresh config: onboarding → login → trust → main, hooks + statusline + echo turn', async () => {
   flow.configDir = tmp('fc-cfg-');
   flow.cwd = tmp('fc-cwd-');
-  const marker = path.join(flow.cwd, '..', `fc-cmdhook-${path.basename(flow.cwd)}.jsonl`);
+  const marker = path.join(flow.configDir, 'cmdhook.jsonl'); // outside the project, inside a folder the test removes
   const statusFile = path.join(flow.configDir, 'status.json');
   const settings = settingsFor('flow', {
     statusLine: { type: 'command', command: `cat > '${statusFile}'; echo fleet-status-ok` },

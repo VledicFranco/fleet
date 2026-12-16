@@ -50,3 +50,16 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
   assert.equal(eventText(ev({ accepted: true, withdrawn: true })), 'A suggestion reached its session; its task had ended');
   assert.match(eventText({ ...ev({ withdrawn: true }), kind: 'audit.suggestion.unknown' } as FleetEvent), /; its task had ended$/);
 });
+
+test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {
+  const sha = '0123456789abcdef0123456789abcdef01234567';
+  assert.equal(eventText(event('release.switched', { release: sha })), 'Switched to the new hub; watching it');
+  assert.equal(eventDetail(event('release.preparing', { release: sha })), '0123456789ab');
+  assert.equal(eventDetail(event('release.failed', { release: sha, stage: 'start', error: 'the hub exited (exit code 1)' })), 'the hub exited (exit code 1)');
+  assert.equal(eventDetail(event('audit.release', { ref: 'origin/main', refused: 'only the owner' })), 'only the owner');
+  assert.equal(eventDetail(event('audit.release', { ref: 'v2' })), 'v2');
+  assert.equal(eventTone(event('node.update.failed', { release: sha })), 'err');
+  assert.equal(eventTone(event('node.disconnected', { name: 'alpha' })), 'warn');
+  const restart = event('node.disconnected', { name: 'alpha', update: true, reason: 'restarting into release 0123456789ab' });
+  assert.deepEqual([eventText(restart), eventTone(restart), eventDetail(restart)], ['Computer is restarting', 'plain', 'restarting into release 0123456789ab']);
+});

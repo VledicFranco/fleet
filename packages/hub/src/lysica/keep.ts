@@ -1,4 +1,4 @@
-// What keeps Lysica awake (ADR-006): given what the hub knows, the one thing to do next so that exactly one Lysica is
+// What keeps Lysica awake (ADR-008): given what the hub knows, the one thing to do next so that exactly one Lysica is
 // running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
 // and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer

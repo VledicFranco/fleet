@@ -6,7 +6,8 @@
 //   0  protocol                        the contract: schemas, frames, keys; imports no other package
 //   1  terminal, claude, mcp, web,     adapters, the UI and the harness library, each on the contract only (gemini and
 //      fake-claude, gemini, harness,    harness on nothing at all; memory on node:sqlite alone; embed on
-//      memory, embed                    transformers.js alone)
+//      memory, embed, keeper            transformers.js alone); keeper runs the hub and the node by path (ADR-006), so
+//                                       it imports neither
 //   2  node, hub                       the two processes; they never import each other (same level), only talk
 //                                      through @fleet/protocol messages
 //   3  e2e                             the end-to-end suite, above everything it drives
@@ -24,6 +25,7 @@ export const PACKAGES = {
   harness: { level: 1, kind: 'library' },
   memory: { level: 1, kind: 'adapter' },
   embed: { level: 1, kind: 'adapter' },
+  keeper: { level: 1, kind: 'process' },
   node: { level: 2, kind: 'process' },
   hub: { level: 2, kind: 'process' },
   e2e: { level: 3, kind: 'suite' },

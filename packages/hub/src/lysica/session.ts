@@ -1,7 +1,7 @@
 // Which session is Lysica: the newest supervisor session named Lysica that has not exited, is not retired (the keeper's
 // list: a duplicate being stopped, one the owner started afresh from) and whose computer is online (the hub keeps an
 // offline node's sessions as they were, and one of those cannot answer). Her identity is her role and
-// her name, both set by the hub's keeper when it starts her (ADR-006), so it survives hub and node restarts with
+// her name, both set by the hub's keeper when it starts her (ADR-008), so it survives hub and node restarts with
 // nothing stored. Pure.
 import type { SessionInfo } from '@fleet/protocol';
 import { isLysica } from './keep.ts';

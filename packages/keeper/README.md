@@ -1,0 +1,85 @@
+# @fleet/keeper
+
+`fleet-keeper`: the small process that keeps Fleet reachable while Fleet changes itself
+([ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)). It runs the hub, or a node, from a
+**release** (an immutable copy of one commit of the Fleet repository, built on this computer) and switches to a new
+release only after the new one has proved itself beside the old one (a canary). If the new one fails, the old one is
+still there and takes over again. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only
+`@fleet/protocol` (the keeper channel); it starts the hub and the node through their bins, never imports them.
+
+## Interface
+- The process: `bin/fleet-keeper.mjs hub` or `bin/fleet-keeper.mjs node` (`npm run hub:keeper`, `npm run node:keeper`).
+  It is configured by `FLEET_KEEPER_DATA`, `FLEET_KEEPER_REPO`, `FLEET_KEEPER_WATCH_MS`, `FLEET_RELEASE_BRANCH`, and
+  by the same variables the hub or node it runs reads ([`docs/spec.md`](../../docs/spec.md) «Releases»). As `hub`, it
+  listens on `FLEET_HUB_HOST:FLEET_HUB_PORT` in place of the hub.
+- The keeper channel (`ToKeeper`, `FromKeeper` in `@fleet/protocol`): Node's IPC channel to the process it runs.
+- `@fleet/keeper` (`src/index.ts`), for tests and tooling: the rules (`restartDelay`, `startAgainAfterRefusal`,
+  `crashLoop`, `afterCrashLoop`, `buildEnv`, `childEnv`, `releasesToDelete`, `hubVerdict`, `startChain`, `validRef`,
+  `label`) and `Releases`, `StateFile`.
+
+## Boundary
+It never reads a credential, never opens the hub's data, and never parses a request: a connection on the public port
+is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git with prompts off (`fetch`, `rev-parse`,
+`archive` on its repository; `ls-remote` from outside it, at the URL each remote had when the keeper started:
+`pinRemotes`), `npm ci` when a release's dependencies are new, and the web
+UI's build. A release's workspace links must be relative and inside it (`linksLeavingRelease`): dependencies whose
+links are absolute are not cloned, and an `npm ci` that makes them fails the build. npm links workspaces with absolute
+junctions on Windows, so the keeper refuses to start there (`unsupportedPlatform`). Those build tools get an allowlisted environment (`buildEnv`): no Claude, Gemini or Fleet credential in
+the keeper's own environment reaches them (P-3), and git ignores replace refs and grafts. They run in their own process
+groups, which end when each tool exits and when the keeper stops; a keeper killed hard (SIGKILL) leaves one to run
+to its own end (`releases/procs.ts`). The hub or node it runs gets the
+keeper's environment minus the Claude credentials (`childEnv`): they need their own settings. Everything it writes is under `FLEET_KEEPER_DATA`: its state files and `releases/`.
+What it cannot stop: anything running as the same user can write to `releases/`, to the checkout the keeper runs from
+(and clones dependencies from), or to the keeper itself. The release branch check holds the API, not the disk.
+
+## Ports
+`Releases` (git, the filesystem, `npm`), `StateFile` (its state per role), `Child` (one process run from a release, with
+its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
+
+## Domain
+- **Hub** (`run/hub-keeper.ts`). A release request comes from the active hub (owner: any commit; supervisor, when the
+  owner allows it, only the current tip of `FLEET_RELEASE_BRANCH`, which a remote branch reads from the remote
+  itself). The keeper builds the release, starts a second hub from it and probes it (`/api/me` answers
+  401, `/` serves the page). Then it routes the public port to the new hub. The old hub goes to standby: its sockets
+  close with 1012, so nodes and browsers redial the new one at once. The keeper watches the new hub for
+  `FLEET_KEEPER_WATCH_MS`: it must stay alive and then have every node the old hub had (`hubVerdict`; nodes get 10 s
+  more, since the old hub first finishes the calls in flight on their links). Then it commits the
+  release (the new hub starts the node rollout) and stops the old hub. Otherwise the old hub takes the port back.
+- **Node** (`run/node-keeper.ts`). The daemon asks the keeper to build the release. Once its sessions are quiet, it
+  exits with them saved (whatever its exit code). The keeper starts the new release and watches it: it must reach the hub and have every session
+  it resumed running. Then the keeper commits the release; otherwise it stops it and starts the previous release, which
+  resumes the same sessions and is told why once it is up, however many starts that takes.
+- **Always:** a process that dies is restarted (`restartDelay`). A committed release that dies three times in two
+  minutes (`crashLoop`) goes back once (`afterCrashLoop`): to the one before if it is built here, else the checkout.
+  A node that exits 2 (bad configuration, or another node on its data dir) is not restarted; one that exits 3 (its
+  data dir held by a node a keeper killed hard left, still stopping) is started again for a minute
+  (`startAgainAfterRefusal`), never counted as a crash.
+  Only the newest releases and those in use are kept (`releasesToDelete`). A second Ctrl-C tells the process twice
+  (the node then kills its sessions at once) and kills its group 3 s later.
+
+## Inside
+`rules.ts` (pure) ← `releases/` (`procs.ts` the build's tools, `releases.ts` build and resolve, `state.ts` what each
+role runs) ← `run/`
+(`child.ts` one process and its channel, `hub-keeper.ts`, `node-keeper.ts`) ← `main.ts` (configuration, signals).
+
+## Verification
+`npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
+throwaway git repository, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
+(`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
+keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
+exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
+during a canary, a dying hub whose connections go to the one it replaced (`run/run.test.ts`).
+`packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
+with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
+does not start and a node whose resumed session dies are each rolled back (that session resumed on the release
+before). The supervisor may release only once the owner allows it, and only the tip of the release branch.
+
+## Observability
+It logs to stderr with a `[fleet-keeper]` prefix (what runs, every switch, every rollback and why); the process it runs
+logs to the same stream. Each step of a release is a `release.*` event recorded by the hub, and each step of a node's
+update is a `node.update.*` event, in the timeline and in `GET /api/release`.
+
+## Documentation
+[ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md) (why), [`docs/spec.md`](../../docs/spec.md)
+«Releases» (the contract), RFC 001 §9 O-9. The keeper is the one part a release cannot replace: change it rarely, and
+restart it by hand (`npm run hub:keeper` again) when it does change.

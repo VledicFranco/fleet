@@ -6,7 +6,7 @@
   accounts. Bring the text to speech and speech to text. Also bring the gemini capabilities of ../mallow's Mili […]
   Take the key from there, that one is mine too […] Use FCA»).
 - **Date:** 2026-12-12
-- **Amended by:** [ADR-006](ADR-006-lysica-is-the-supervisor-and-always-awake.md): she is the only supervisor and the
+- **Amended by:** [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md): she is the only supervisor and the
   hub keeps her awake; the owner no longer wakes her, and `POST /api/supervisor` is gone.
 - **Decided by:** the owner (the request); the shape below by the agent that built it. Decision 3 widens what the owner
   can grant (D-3 is otherwise unchanged); the owner confirms it, by name, when granting the merge to `main`.

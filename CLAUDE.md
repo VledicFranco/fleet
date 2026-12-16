@@ -75,6 +75,7 @@ one command undoes it → do it; otherwise ask first.
 | `packages/mcp/`, `packages/web/` | L1: the supervisor's `fleet` MCP tools and studio; the React + xterm.js UI, Lysica's page included (rules in [`UX.md`](packages/web/UX.md)) | [`web.md`](.claude/rules/web.md) |
 | `packages/gemini/` | L1: the Gemini REST adapter (pictures, look, search, speech, transcription) the hub uses for Lysica ([ADR-005](docs/decisions/ADR-005-lysica-the-commander.md)); the key is `GEMINI_API_KEY`, hub only | |
 | `packages/harness/`, `packages/memory/`, `packages/embed/` | L1: CreditComex's harness library (kernel rules, provenance lattice, evals; Effect), the fleet-wide memory (episodes, facts, hybrid search) and its local embedder ([RFC 002](docs/rfcs/002-agent-architecture.md), ADR-007) | |
+| `packages/keeper/` | L1: `fleet-keeper` runs the hub and the nodes from releases, with canaries and rollbacks ([ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)); it owns the hub's port | [`processes.md`](.claude/rules/processes.md) |
 | `packages/node/`, `packages/hub/` | L2: the node daemon (accounts, sessions, hooks, hub link, durability); the hub (HTTP + WS, auth, arbitration, rotation, SQLite) | [`processes.md`](.claude/rules/processes.md) |
 | `packages/e2e/` | L3: Playwright suites; the harness starts real hub and node processes | [`e2e.md`](.claude/rules/e2e.md) |
 | `docs/` | `rfcs/001-fleet.md` (design and roadmap; task IDs such as N-7, H-3, O-1 are stable: cite them), `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
@@ -93,6 +94,7 @@ npm run e2e          # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no 
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
 npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub (secrets.json holds password and tokens)
 npm run node         # FLEET_HUB_URL, FLEET_NODE_TOKEN, FLEET_NODE_NAME, FLEET_ROOTS; data ~/.fleet/node
+npm run hub:keeper   # the same, under fleet-keeper: Fleet then releases itself (node:keeper for a node; ADR-006)
 sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's verdict before main
 ```
 One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps temp dirs

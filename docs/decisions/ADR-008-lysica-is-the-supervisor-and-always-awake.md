@@ -1,4 +1,4 @@
-# ADR-006 · Lysica is the fleet's only supervisor, and the hub keeps her awake
+# ADR-008 · Lysica is the fleet's only supervisor, and the hub keeps her awake
 
 - **Status:** Accepted (2026-12-14, by the owner, «make the supervisor and lysica be the same, and Lysica to always be
   awake and ready»)

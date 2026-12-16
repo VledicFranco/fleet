@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { FleetState, SessionInfo } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
 import { FleetClient, registerFleetTools } from './index.ts';
+import { RELEASE_CALL_MS, WAIT_CALL_SLACK_MS, WAIT_MAX_SEC } from './tools.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 
@@ -26,10 +27,10 @@ function stubClient(calls: Array<[string, string, unknown]>, reply: (method: str
   } as unknown as FleetClient;
 }
 
-test('registers the thirteen supervisor tools', () => {
+test('registers the fourteen supervisor tools', () => {
   const { tools, server } = fakeServer();
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
-  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
 });
 
 test('a prompt to an observe-only session comes back as a suggestion, a driven one as accepted', async () => {
@@ -125,3 +126,46 @@ test('the task tools file, read and cancel through the hub, and answer with task
     assert.ok(!JSON.stringify(out).includes(canary), `${name} passed on worker text`);
   }
 });
+
+test('fleet_release releases the release branch by default, on the release route, as the supervisor', async () => {
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  registerFleetTools(server as never, stubClient(calls, () => ({ status: 202, data: { release: 'a'.repeat(40), current: false } })));
+  const out = JSON.parse((await tools.get('fleet_release')!({})).content[0].text);
+  assert.deepEqual(calls, [['POST', '/api/release', { ref: 'origin/main' }]], 'no hub info: origin/main');
+  assert.equal(out.release, 'a'.repeat(40));
+  await tools.get('fleet_release')!({ ref: 'v2' });
+  assert.deepEqual(calls[1], ['POST', '/api/release', { ref: 'v2' }]);
+});
+
+test('fleet_release waits for the hub longer than the hub waits for its keeper', async () => {
+  const waits: number[] = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient([], () => ({ status: 202, data: { release: 'a'.repeat(40), current: false } }));
+  (c as unknown as { call: (...a: unknown[]) => Promise<unknown> }).call = async (_m, _p, _b, timeoutMs) => { waits.push(Number(timeoutMs ?? 120_000)); return { status: 202, data: { release: 'a'.repeat(40), current: false } }; };
+  registerFleetTools(server as never, c);
+  await tools.get('fleet_release')!({});
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > RELEASE_ANSWER_MS, `${waits[0]} ms: a release still going ahead would be reported failed to Lysica`);
+  assert.equal(waits[0], RELEASE_CALL_MS);
+  // Node's fetch (undici) gives up on a response's headers at 300 s whatever the signal says: a longer wait is not one.
+  assert.ok(RELEASE_CALL_MS < 300_000, `${RELEASE_CALL_MS} ms: past fetch's own 300 s`);
+});
+
+test('fleet_wait asks the hub for at most WAIT_MAX_SEC and waits a little longer for its answer, under fetch\'s 300 s', async () => {
+  const asked: Array<{ body: unknown; timeoutMs: number }> = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient([], () => ({ status: 200, data: {} }));
+  (c as unknown as { call: (...a: unknown[]) => Promise<unknown> }).call = async (_m, _p, body, timeoutMs) => {
+    asked.push({ body, timeoutMs: Number(timeoutMs) });
+    return { status: 200, data: { session: session(), timedOut: true } };
+  };
+  registerFleetTools(server as never, c);
+  for (const timeoutSec of [undefined, 30, 600, -5, Number.NaN]) await tools.get('fleet_wait')!({ session: 'builder', timeoutSec });
+  assert.deepEqual(asked.map((a) => (a.body as { timeoutMs: number }).timeoutMs), [120_000, 30_000, WAIT_MAX_SEC * 1000, 0, 120_000],
+    'the default, as asked, capped (call again for longer), never negative, a non-number is the default');
+  for (const a of asked) assert.equal(a.timeoutMs, (a.body as { timeoutMs: number }).timeoutMs + WAIT_CALL_SLACK_MS);
+  // Node's fetch (undici) gives up on a response's headers at 300 s whatever the signal says.
+  assert.ok(WAIT_MAX_SEC * 1000 + WAIT_CALL_SLACK_MS < 300_000, `${WAIT_MAX_SEC} s + slack: past fetch's own 300 s`);
+});
+

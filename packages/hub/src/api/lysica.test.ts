@@ -1,4 +1,4 @@
-// Lysica's routes with a stub hub and a stub Gemini: waking her asks the keeper (ADR-006), skips its back-off, returns a
+// Lysica's routes with a stub hub and a stub Gemini: waking her asks the keeper (ADR-008), skips its back-off, returns a
 // live Lysica without doubling her and says why when she cannot wake; the drive switch is the owner's and is audited; the studio saves and audits what it
 // paints; a Gemini refusal keeps its status; without a key the studio answers 503 and the rest still works.
 import { test } from 'node:test';

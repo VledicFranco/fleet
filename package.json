@@ -23,6 +23,8 @@
     "build:web": "npm --workspace @fleet/web run build",
     "hub": "tsx --env-file-if-exists=.env.local packages/hub/src/main.ts",
     "node": "tsx packages/node/src/main.ts",
+    "hub:keeper": "tsx --env-file-if-exists=.env.local packages/keeper/src/main.ts hub",
+    "node:keeper": "tsx packages/keeper/src/main.ts node",
     "e2e": "npm run build:web && npm --workspace @fleet/e2e test",
     "e2e:live": "npm run build:web && FLEET_LIVE=1 npm --workspace @fleet/e2e test -- live.spec.ts",
     "postinstall": "node scripts/fix-node-pty.mjs"

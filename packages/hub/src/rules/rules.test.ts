@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { arbitrate, pickAccount, waitPredicate, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { arbitrate, nodeUpdateWaitMs, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -55,3 +55,47 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
   for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
 });
+
+test('a rollout moves online nodes with a keeper, the one with the least to lose first', () => {
+  const R = 'f'.repeat(40);
+  const node = (id: string, over: Partial<NodeInfo> = {}) => ({ id, name: id, online: true, keeper: true, release: 'old', ...over }) as NodeInfo;
+  const run = (nodeId: string, role = 'worker', state = 'idle') => ({ nodeId, role, state }) as SessionInfo;
+  const plan = rolloutPlan(
+    [node('lys'), node('busy'), node('calm'), node('done', { release: R }), node('off', { online: false }), node('bare', { keeper: false })],
+    [run('lys', 'supervisor'), run('busy'), run('busy'), run('calm'), run('calm', 'worker', 'exited'), run('calm', 'login')],
+    R,
+  );
+  assert.deepEqual(plan.update.map((n) => n.name), ['calm', 'busy', 'lys'], 'fewest live sessions first; the supervisor\'s node last');
+  assert.deepEqual(plan.skipped.map((s) => `${s.node.name}: ${s.reason}`), ['off: offline', 'bare: not run by fleet-keeper']);
+});
+
+test('a second handoff of a session while one runs is a conflict (409), not a bad request', () => {
+  assert.equal(nodeError('a handoff of this session is already under way').status, 409);
+});
+
+test('the owner typing in a terminal holds a supervisor release back; a prompt sent whole does not', () => {
+  assert.equal(typingHoldsRelease([9_000], 10_000, 1500), true, 'typed into a terminal 1 s ago (Lysica\'s or a worker\'s)');
+  assert.equal(typingHoldsRelease([7_000], 10_000, 1500), false, 'past the window');
+  assert.equal(typingHoldsRelease([7_000, 9_900], 10_000, 1500), true);
+  assert.equal(typingHoldsRelease([], 10_000, 1500), false, 'only prompts sent (the chat with Lysica): nothing typed in a terminal');
+});
+
+test('the hub waits for a node it asked to update longer than the node waits for its build, then for its turns', () => {
+  assert.ok(nodeUpdateWaitMs('asked', NODE_DRAIN_MS) > RELEASE_PREPARE_MS, 'the node gives up on its build first, and says so');
+  assert.ok(nodeUpdateWaitMs('draining', NODE_DRAIN_MS) > NODE_DRAIN_MS, 'the node gives up on its turns first, and says so');
+  assert.equal(nodeUpdateWaitMs('draining', 10 * 60_000), 15 * 60_000, 'set from the drain the hub asked for');
+  // Before: one 75 min wait from the ask, less than a 30 min build and a 60 min drain (round 9's L4).
+  assert.ok(nodeUpdateWaitMs('asked', NODE_DRAIN_MS) + nodeUpdateWaitMs('draining', NODE_DRAIN_MS) > RELEASE_PREPARE_MS + NODE_DRAIN_MS);
+});
+
+test('a wait asks for a known condition and a timeout of 0 ms or more; anything else is refused, never guessed', () => {
+  assert.deepEqual(waitRequest(undefined, undefined), { until: 'idle', timeoutMs: 60_000 });
+  assert.deepEqual(waitRequest(null, null), { until: 'idle', timeoutMs: 60_000 }, 'null is left out');
+  assert.deepEqual(waitRequest('change', 5000), { until: 'change', timeoutMs: 5000 });
+  assert.deepEqual(waitRequest('exited', 0), { until: 'exited', timeoutMs: 0 });
+  assert.deepEqual(waitRequest('permission', 3_600_000), { until: 'permission', timeoutMs: MAX_WAIT_MS }, 'longer is capped');
+  assert.deepEqual(waitRequest('idle', '5000'), { until: 'idle', timeoutMs: 5000 }, 'a string of digits, as a shell script writes it, waited before and still does');
+  for (const until of ['idel', 'IDLE', 7, true, ''] as unknown[]) assert.ok('error' in waitRequest(until, 1000), `until ${String(until)}`);
+  for (const t of ['soon', '-5', '5e3', ' 5', '', -5, Number.NaN, Number.POSITIVE_INFINITY, true, {}] as unknown[]) assert.ok('error' in waitRequest('idle', t), `timeoutMs ${String(t)}`);
+});
+

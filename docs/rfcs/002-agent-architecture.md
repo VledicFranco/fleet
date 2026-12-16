@@ -32,7 +32,7 @@ of writes it holds (it would mean the lattice is too coarse); or a hybrid search
 more than words alone on ~50 labelled questions (then the vectors are not worth their cost and go).
 
 ## 1. Where Fleet stands (the inputs to the design)
-- Lysica is a `supervisor` Claude Code session the hub keeps awake (ADR-006), with the `fleet_*`, `gemini_*` and now
+- Lysica is a `supervisor` Claude Code session the hub keeps awake (ADR-008), with the `fleet_*`, `gemini_*` and now
   `memory_*` MCP tools; her prompt is named layers (ADR-005, `hub/src/lysica/persona.ts`, Credi's pattern).
 - What the hub sees of any session is hook events (`hook.UserPromptSubmit` with the prompt, `hook.PreToolUse` and
   `hook.PostToolUse` with the tool, `hook.Stop` with the last message) and the screen. That is enough to know what a

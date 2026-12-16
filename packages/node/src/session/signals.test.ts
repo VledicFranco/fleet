@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
-import { hookOutcome, screenOutcome } from './signals.ts';
+import { canaryHealth, exitCodeOf, hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
 const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
@@ -37,3 +37,56 @@ test('the screen: gates before hooks, the prompt box after, permission while bus
   assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), null).limited, null);
   assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), null), { patch: {}, limited: null });
 });
+
+test('a node restarts under a session only between its turns', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s(), true), null, 'idle: the conversation resumes');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true), null);
+  assert.equal(restartBlocker(s({ state: 'gate' }), true), null, 'a gate shows again after the restart');
+  assert.equal(restartBlocker(s({ state: 'exited' }), false), null);
+  assert.match(restartBlocker(s(), true, 2000, 10_000) ?? '', /being typed in/, 'idle, but someone typed 2 s ago');
+  assert.equal(restartBlocker(s(), true, 12_000, 10_000), null, 'typed 12 s ago: the window has passed');
+  assert.equal(restartBlocker(s({ state: 'exited' }), false, 0, 10_000), null, 'nothing to lose in an exited session');
+  assert.equal(restartBlocker(s({ state: 'busy' }), true), 'w (working)');
+  assert.equal(restartBlocker(s({ state: 'awaiting-permission' }), true), 'w (waiting for permission)');
+  assert.equal(restartBlocker(s({ state: 'spawning' }), false), 'w (starting)', 'a start under way, even before its PTY');
+  assert.equal(restartBlocker(s({ role: 'login', state: 'idle' }), true), 'w (a login)', 'a login cannot be resumed');
+  assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a usage check)');
+  assert.equal(restartBlocker(s({ role: 'login', state: 'exited' }), false), null, 'a finished login is no reason to wait');
+});
+
+test('a node passes its canary linked, with every resumed session running or stopped on purpose', () => {
+  const s = (o: Partial<{ name: string; running: boolean; killRequested: boolean; exitCode: number | null }>) => ({ name: 'w', running: true, killRequested: false, exitCode: null, ...o });
+  assert.deepEqual(canaryHealth(false, []), { ok: false, detail: 'not linked to the hub' });
+  assert.deepEqual(canaryHealth(true, [s({}), undefined]), { ok: true, detail: '2 session(s) resumed and running' }, 'one removed since: no failure');
+  assert.equal(canaryHealth(true, [s({ running: false, killRequested: true })]).ok, true, 'killed by someone');
+  assert.equal(canaryHealth(true, [s({ running: false, exitCode: 0 })]).ok, true, 'exited by itself (/exit)');
+  assert.deepEqual(canaryHealth(true, [s({}), s({ name: 'b', running: false, exitCode: 1 })]), { ok: false, detail: '1 of 2 resumed session(s) not running: b' });
+  assert.equal(canaryHealth(true, [s({ name: 'c', running: false, exitCode: null })]).ok, false, 'never started (a resume that failed)');
+});
+
+test('a node does not restart under an account rotation, nor the instant a turn ends', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s({ state: 'exited' }), false, Infinity, 0, { handingOff: true }), 'w (switching accounts)', 'stopped for its handoff');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'trust' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)', 'Fleet answers its trust question once');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 5000 }), 'w (about to switch accounts)');
+  assert.equal(restartBlocker(s({ state: 'limited' }), true, Infinity, 0, { limitedAgoMs: 120_000 }), null, 'no account to go to: it waits as it is');
+  assert.equal(restartBlocker(s({ state: 'limited', autoRotate: false }), true, Infinity, 0, { limitedAgoMs: 5000 }), null, 'not set to rotate');
+  assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 800 }), 'w (its turn just ended)', 'a queued prompt may follow');
+  assert.equal(restartBlocker(s(), true, Infinity, 0, { stateAgeMs: 4000 }), null);
+});
+
+test('a session on an account that trusted its folder already holds no update: the one trust answer was never needed', () => {
+  const s = (over: Partial<SessionInfo> = {}) => ({ name: 'w', role: 'worker', state: 'idle', autoRotate: true, ...over }) as SessionInfo;
+  assert.equal(restartBlocker(s({ state: 'idle' }), true, Infinity, 0, { autoTrust: true, stateAgeMs: 3_600_000 }), null, 'handed back to an account it used before');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'trust' }), true, Infinity, 0, { autoTrust: true }), 'w (starting on its new account)');
+  assert.equal(restartBlocker(s({ state: 'gate', gate: 'other' }), true, Infinity, 0, { autoTrust: true }), null, 'another question: not Fleet\'s to answer');
+});
+
+test('a process killed by a signal did not exit cleanly: its code is 128 + the signal', () => {
+  assert.equal(exitCodeOf({ exitCode: 0, signal: 9 }), 137, 'SIGKILL, which node-pty reports as exit code 0');
+  assert.equal(exitCodeOf({ exitCode: 0, signal: 11 }), 139);
+  assert.equal(exitCodeOf({ exitCode: 0 }), 0, '/exit');
+  assert.equal(exitCodeOf({ exitCode: 1, signal: 0 }), 1);
+});
+
