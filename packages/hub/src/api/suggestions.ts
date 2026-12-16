@@ -15,6 +15,8 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     // as pending. If the text surely did not arrive (the node refused, or was offline before anything was sent) it goes
     // back to pending; if it may have arrived (a timeout, a link lost mid-call) it counts as accepted, so a second
     // click cannot type it twice, and the audit says the outcome is unknown.
+    const refused = hub.submitRefusal(s);
+    if (refused) throw new HttpError(409, refused);
     const claimed = hub.db.claimSuggestion(sug.id);
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(claimed);

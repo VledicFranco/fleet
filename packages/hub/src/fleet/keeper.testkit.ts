@@ -9,7 +9,7 @@ import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean; refreshQuietMs?: number } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -26,15 +26,20 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     humanIsActive: (_id: string) => false,
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     handoffRefusal: (_s: SessionInfo): string | null => null,
+    relaunched: (_s: SessionInfo): void => {},
+    submitRefusal: (_s: SessionInfo): string | null => null,
+    pendingResume: new Set<string>(),
+    hasPendingResume: (id: string) => hub.pendingResume.has(id),
     startedAt: 0,
     releases: { updating: (_id: string): string | null => null, restarting: (): string[] => [] },
-    cfg: { publicUrl: 'http://hub' },
+    cfg: { publicUrl: 'http://hub', humanActiveMs: 10_000 },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
     audit: (_a: string, action: string) => { audits.push(action); },
     event: (e: { kind: string }) => { events.push(e.kind); },
     handoff: async (id: string, to: string) => {
       if (opts.failHandoff) throw new Error(opts.failHandoff);
       handoffs.push([id, to, hub.relaunchFor(hub.sessions.get(id)!)]);
+      hub.relaunched(hub.sessions.get(id)!);
       return hub.sessions.get(id)!;
     },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
@@ -53,7 +58,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       return { ok: true };
     },
   };
-  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0 });
+  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0, refreshQuietMs: opts.refreshQuietMs ?? 0 });
   return { hub, keeper, calls, audits, events, settings, handoffs };
 }
 

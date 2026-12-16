@@ -217,8 +217,13 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her charter stays current:** the hub records what it last launched her session with (setting `lysica.launched`:
   the session id and a hash of her charter, MCP server and model). A session running with anything else (a node that
   restarted into a release resumes her with the charter it saved; a new charter after a hub release) is stopped
-  between turns (idle, the owner not typing into her), audited `lysica.refresh`, and revived in the same
-  conversation with the current launch.
+  between turns, audited `lysica.refresh`, and revived in the same conversation with the current launch. Only once
+  she has sat idle for the typing window (`FLEET_HUMAN_ACTIVE_MS`, nobody typing into her), with no rotation's resume
+  prompt waiting for her and her computer not updating or restarting into a release. From the stop until she is idle
+  again (3 minutes at most), a prompt to her (`POST /api/sessions/:id/prompt`, accepting a suggestion) answers 409
+  with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
+  handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
+  offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of

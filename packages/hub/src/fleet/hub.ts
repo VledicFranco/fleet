@@ -59,6 +59,10 @@ export class Hub {
   relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
+  /** A handoff of this session succeeded with relaunchFor's values (the keeper records what Lysica now runs with). */
+  relaunched: (s: SessionInfo) => void = () => {};
+  /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
+  submitRefusal: (s: SessionInfo) => string | null = () => null;
   /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
   private stopping = false;
   private readonly humanActive = new Map<string, number>();
@@ -318,7 +322,9 @@ export class Hub {
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    return this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
+    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
+    this.relaunched(moved);
+    return moved;
   }
 
   private async autoRotate(sessionId: string): Promise<void> {
@@ -383,7 +389,8 @@ export class Hub {
         if (this.standingBy) return null;
         if (Date.now() > p.until) { this.queueResume(sessionId, null); return false; }
         const s = this.sessions.get(sessionId);
-        if (s?.state === 'idle' && this.nodes.get(s.nodeId)?.online) {
+        // A session restarting (Lysica taking her current charter) is waited for: the prompt goes once she is back.
+        if (s?.state === 'idle' && this.nodes.get(s.nodeId)?.online && !this.submitRefusal(s)) {
           this.queueResume(sessionId, null);
           const r = await this.rpc(s.nodeId, 'session.submit', { sessionId, text: p.text });
           this.audit('system', 'prompt', { sessionId, nodeId: s.nodeId }, { text: p.text, reason: 'auto-rotate resume', accepted: r.accepted });
@@ -394,6 +401,12 @@ export class Hub {
     } finally {
       this.resuming.delete(sessionId);
     }
+  }
+
+  /** A rotation's resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
+  hasPendingResume(sessionId: string): boolean {
+    const p = this.pendingResumes()[sessionId];
+    return this.resuming.has(sessionId) || (p !== undefined && Date.now() <= p.until);
   }
 
   private pendingResumes(): Record<string, { text: string; until: number }> {

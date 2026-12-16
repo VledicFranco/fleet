@@ -41,3 +41,95 @@ test('a node that resumed her after its release (ADR-006) with an older charter:
   await t.keeper.settle();
   assert.equal(t.calls.filter((c) => c.method === 'session.kill').length, 1);
 });
+
+/** Her session `her`, idle, last launched by this hub with something older. */
+function staleHer(t: ReturnType<typeof stub>) {
+  t.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
+  t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id: 'her', fp: 'older-charter' }));
+}
+const kills = (t: ReturnType<typeof stub>) => t.calls.filter((c) => c.method === 'session.kill').length;
+
+test('the restart waits until she has sat idle for the quiet time; going busy meanwhile starts the wait again', async () => {
+  const t = stub({ refreshQuietMs: 60_000 });
+  staleHer(t);
+  const clock = { now: Date.parse('2026-12-15T10:00:00Z') };
+  const real = Date.now;
+  Date.now = () => clock.now;
+  try {
+    await t.keeper.settle();
+    assert.equal(kills(t), 0, 'just idle: not yet');
+    clock.now += 30_000;
+    t.hub.sessions.set('her', { ...t.hub.sessions.get('her')!, state: 'busy' });
+    await t.keeper.settle();
+    t.hub.sessions.set('her', { ...t.hub.sessions.get('her')!, state: 'idle' });
+    clock.now += 40_000;
+    await t.keeper.settle(); // idle seen again: the quiet time counts from here (a turn ran in between)
+    clock.now += 50_000;
+    await t.keeper.settle();
+    assert.equal(kills(t), 0, 'idle for 50 s since the turn');
+    clock.now += 10_000;
+    await t.keeper.settle();
+    assert.equal(kills(t), 1, 'idle for the whole quiet time: restarted');
+  } finally { Date.now = real; }
+});
+
+test('no restart while a rotation\'s resume prompt waits for her, nor while her computer updates or restarts into a release', async () => {
+  const t = stub();
+  staleHer(t);
+  t.hub.pendingResume.add('her');
+  await t.keeper.settle();
+  t.hub.pendingResume.clear();
+  t.hub.releases.updating = (id: string) => (id === 'n1' ? 'a'.repeat(40) : null);
+  await t.keeper.settle();
+  t.hub.releases.updating = () => null;
+  t.hub.releases.restarting = () => ['n1'];
+  await t.keeper.settle();
+  assert.equal(kills(t), 0);
+  t.hub.releases.restarting = () => [];
+  await t.keeper.settle();
+  assert.equal(kills(t), 1);
+});
+
+test('while she restarts for her charter a prompt to her is refused with a reason; once she is back it is taken', async () => {
+  const t = stub();
+  staleHer(t);
+  await t.keeper.settle();
+  assert.equal(kills(t), 1);
+  const her = () => t.hub.sessions.get('her')!;
+  assert.match(String(t.hub.submitRefusal(her())), /restarting to take her current charter/);
+  assert.equal(t.hub.submitRefusal({ ...her(), id: 'worker' }), null, 'other sessions are not held');
+  t.hub.sessions.set('her', { ...her(), state: 'exited' });
+  await t.keeper.settle(); // revived (the stub answers idle)
+  assert.match(String(t.hub.submitRefusal(her())), /restarting/, 'revived but not seen idle with it yet');
+  await t.keeper.settle();
+  assert.equal(t.hub.submitRefusal(her()), null);
+});
+
+test('a handoff records her launch only once it succeeded: a refused one leaves her due for the restart', async () => {
+  const t = stub({ failHandoff: 'node refused' });
+  t.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
+  t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id: 'her', fp: 'older-charter' }));
+  await assert.rejects(t.hub.handoff('her', 'a2'));
+  assert.equal(JSON.parse(t.settings.get(LYSICA_LAUNCHED)!).fp, 'older-charter');
+});
+
+test('her computer said it is updating but is still linked: the offline grace applies as usual (no open-ended wait)', async () => {
+  const t = stub();
+  t.hub.releases.updating = () => 'a'.repeat(40); // asked, building or draining: not restarting
+  t.hub.nodes.set('n1', { ...t.hub.nodes.get('n1')!, online: false, lastSeen: new Date(Date.now() - 10 * 60_000).toISOString() });
+  t.hub.nodes.set('n2', { id: 'n2', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as never);
+  t.hub.reported.add('n2');
+  t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n2', name: 'spare', status: 'ready' } as never);
+  t.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
+  await t.keeper.settle();
+  assert.equal(t.calls.at(-1)?.method, 'session.spawn', 'away ten minutes without saying it restarts: she starts elsewhere');
+  const r = stub();
+  r.hub.releases.restarting = () => ['n1'];
+  r.hub.nodes.set('n1', { ...r.hub.nodes.get('n1')!, online: false, lastSeen: new Date(Date.now() - 10 * 60_000).toISOString() });
+  r.hub.nodes.set('n2', { id: 'n2', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as never);
+  r.hub.reported.add('n2');
+  r.hub.accounts.set('a2', { id: 'a2', nodeId: 'n2', name: 'spare', status: 'ready' } as never);
+  r.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
+  await r.keeper.settle();
+  assert.equal(r.calls.length, 0, 'it said it restarts into a release: waited for');
+});

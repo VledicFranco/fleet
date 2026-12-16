@@ -35,6 +35,9 @@ export interface KeeperOptions {
   strandedGraceMs?: number;
   bootGraceMs?: number;
   tickMs?: number;
+  /** How long she must sit idle with an older launch before she is restarted for the current one (default: the hub's
+   *  typing window, FLEET_HUMAN_ACTIVE_MS). */
+  refreshQuietMs?: number;
 }
 
 export interface KeeperStatus {
@@ -49,6 +52,9 @@ export interface KeeperStatus {
 
 /** How long she must stay up before the keeper forgets earlier failures and starts. */
 const STABLE_MS = 60_000;
+/** A restart for the current charter that has not brought her back by then no longer holds prompts back. */
+const REFRESH_MAX_MS = 180_000;
+const REFRESHING = 'Lysica is restarting to take her current charter; send it again in a moment';
 
 export class LysicaKeeper {
   private timer: NodeJS.Timeout | null = null;
@@ -71,13 +77,21 @@ export class LysicaKeeper {
    * answer the folder question, once. A session the owner is answering right now is never answered twice.
    */
   private readonly mayTrust = new Set<string>();
+  /** Since when her session has sat idle with an older launch (the restart waits for a quiet moment). */
+  private staleSince: { id: string; at: number } | null = null;
+  /** Her session being restarted for the current launch: prompts to it are refused (409) until she is back. */
+  private refreshing: { id: string; at: number } | null = null;
   private readonly onChange = () => this.poke();
   /** Her remembered session was removed from the list: nothing to wait for any more. */
   private readonly onRemoved = (id: string) => { if (this.current()?.id === id) this.hub.db.setSetting(LYSICA_CURRENT, 'null'); };
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
-    hub.relaunchFor = (s) => (isLysica(s) ? this.launchFor(s.id) : {});
+    hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
+    // ...recorded as what she runs with once the handoff succeeded (a refused one leaves her as she was).
+    hub.relaunched = (s) => { if (isLysica(s)) this.recordLaunch(s.id); };
+    // A prompt to her while she restarts for her charter would be lost: the owner is told to send it again.
+    hub.submitRefusal = (s) => (this.refreshing?.id === s.id ? REFRESHING : null);
     // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
     hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)) });
   }
@@ -249,17 +263,11 @@ export class LysicaKeeper {
         humanActive: typing,
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
-        restarting: new Set([...hub.nodes.keys()].filter((id) => hub.releases.updating(id) !== null).concat(hub.releases.restarting())),
+        restarting: new Set(hub.releases.restarting()),
       });
+      this.settleRefresh(plan, now);
       await this.carry(plan);
-      // Running with an older launch (a node's release resumed her with the charter it saved): restarted between turns,
-      // she is revived in the same conversation with what she is launched with now (the next step's revive).
-      if (plan.do === 'nothing' && staleLaunch(plan.session, readLaunched(hub.db.setting(LYSICA_LAUNCHED)), this.fingerprint(), this.typing())) {
-        const s = plan.session;
-        this.acting = 'stop';
-        await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
-        hub.audit('system', 'lysica.refresh', refs(s), { reason: 'she runs with an older charter or MCP server' });
-      }
+      if (plan.do === 'nothing') await this.refreshIfStale(plan.session, now); else this.staleSince = null;
     } catch (e) {
       this.fail(e, this.acting);
     }
@@ -307,7 +315,8 @@ export class LysicaKeeper {
         this.notTooFast();
         this.allowTrust(s);
         try {
-          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launchFor(s.id) }, 60_000);
+          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
+          this.recordLaunch(s.id);
           this.starts.push(Date.now());
           hub.audit('system', 'lysica.revive', refs(r), {});
         } catch (e) {
@@ -371,10 +380,40 @@ export class LysicaKeeper {
     this.hub.db.setSetting(LYSICA_LAUNCHED, JSON.stringify({ id, fp: this.fingerprint() }));
   }
 
-  /** launch() for her session `id`, recorded as what that session now runs with (a revive or a handoff). */
-  private launchFor(id: string): ReturnType<LysicaKeeper['launch']> {
-    this.recordLaunch(id);
-    return this.launch();
+  /** Her restart for the current launch is over: she is back with it, she was put to sleep or retired, or it took too long. */
+  private settleRefresh(plan: KeepPlan, now: number): void {
+    const r = this.refreshing;
+    if (!r) return;
+    const back = plan.do === 'nothing' && (plan.session.id !== r.id || (plan.session.state === 'idle' && this.launchedNow(plan.session.id)));
+    if (back || plan.do === 'rest' || plan.do === 'retire' || now - r.at > REFRESH_MAX_MS) this.refreshing = null;
+  }
+
+  /**
+   * Running with an older launch (a node's release resumed her with the charter it saved; a hub restarted with a new
+   * charter or model): once she has sat idle for the typing window, with no rotation's resume prompt waiting and her
+   * computer not updating, she is stopped and revived in the same conversation with the current launch (next step).
+   */
+  private async refreshIfStale(s: SessionInfo, now: number): Promise<void> {
+    const hub = this.hub;
+    const stale = staleLaunch(s, readLaunched(hub.db.setting(LYSICA_LAUNCHED)), this.fingerprint(), this.typing());
+    const busyNode = hub.releases.updating(s.nodeId) !== null || hub.releases.restarting().includes(s.nodeId);
+    if (!stale || busyNode || hub.hasPendingResume(s.id)) { this.staleSince = null; return; }
+    if (this.staleSince?.id !== s.id) this.staleSince = { id: s.id, at: now };
+    if (now - this.staleSince.at < (this.o.refreshQuietMs ?? hub.cfg.humanActiveMs)) return; // a later tick decides
+    // The step took time: a hub gone to standby meanwhile, or the owner typing now, leaves her alone.
+    if (hub.handingOver || this.typing().has(s.id)) return;
+    this.staleSince = null;
+    this.refreshing = { id: s.id, at: Date.now() };
+    this.acting = 'stop';
+    try {
+      await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+    } catch (e) { this.refreshing = null; throw e; }
+    hub.audit('system', 'lysica.refresh', refs(s), { reason: 'she runs with an older charter or MCP server' });
+  }
+
+  private launchedNow(id: string): boolean {
+    const l = readLaunched(this.hub.db.setting(LYSICA_LAUNCHED));
+    return l?.id === id && l.fp === this.fingerprint();
   }
 
   private allowTrust(s: SessionInfo): void {

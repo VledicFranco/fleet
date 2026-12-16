@@ -95,6 +95,8 @@ test('a release reaches the hub and the node with no request dropped and no sess
   // same conversation.
   await expect.poll(async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.state, { timeout: 20_000 }).toBe('idle');
   expect((await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.id).toBe(lysica.id);
+  // The release changed no charter: the node resumed her as she was, and the hub has no reason to restart her.
+  expect((await fleet.state()).events.filter((e) => e.kind === 'audit.lysica.refresh')).toEqual([]);
   const mcp = fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'sessions', lysica.id, 'mcp.json'), 'utf8');
   expect(mcp).toContain(path.join(fleet.dir, 'keeper', 'releases', main));
 

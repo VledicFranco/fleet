@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { loadSecrets } from '../auth/index.ts';
 import { attachKeeper } from '../keeper/index.ts';
-import { sleep, world } from './world.testkit.ts';
+import { sleep, soon, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -302,5 +302,24 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
     await sleep(1500);
     assert.deepEqual(again.calls.map((c) => c.method).filter((m) => m === 'session.handoff' || m === 'session.submit'), [], 'not handed off a second time');
     again.close();
+  } finally { await w.done(); }
+});
+
+test('a rotation\'s resume prompt waits while its session must not be typed into (Lysica restarting), then goes', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    let restarting = true;
+    w.hub.submitRefusal = (s) => (restarting && s.id === 's-n1' ? 'restarting' : null);
+    w.hub.queueResume('s-n1', 'continue');
+    const sending = w.hub.sendResume('s-n1');
+    await sleep(700);
+    assert.equal(n1.calls.some((c) => c.method === 'session.submit'), false, 'held while she restarts');
+    assert.equal(w.hub.hasPendingResume('s-n1'), true);
+    restarting = false;
+    assert.equal(await soon(sending, 2000), true);
+    assert.deepEqual(n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text), ['continue']);
+    assert.equal(w.hub.hasPendingResume('s-n1'), false);
+    n1.close();
   } finally { await w.done(); }
 });
