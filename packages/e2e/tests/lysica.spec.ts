@@ -217,6 +217,11 @@ test('her account runs dry: rotation moves her to the account with headroom, wit
   fleet.hubEnv = { ...fleet.hubEnv, FLEET_LYSICA_MODEL: 'e2e-third-model' };
   await fleet.startHub();
   await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'alpha back online');
+  // The new hub restarts her between turns with what it launches her with now (lysica.refresh); her account runs out
+  // only once she is back, so the prompt below reaches her and not a session mid-restart (seen: lost, no rotation).
+  await expect.poll(async () => { const s = (await lysica()).session; return s && `${s.model}/${s.state}`; }, { timeout: 30_000 }).toBe('e2e-third-model/idle');
+  const kinds0 = (await fleet.state()).events.map((e) => e.kind);
+  expect(kinds0).toContain('audit.lysica.refresh');
   fleet.setFakeUsage(main, { weekPct: 100, sessionPct: 100 });
   await fleet.ok('POST', `/api/sessions/${before.id}/prompt`, { text: 'one more thing' });
   await expect.poll(async () => (await lysica()).session?.accountId, { timeout: 40_000 }).toBe(spare.id);
