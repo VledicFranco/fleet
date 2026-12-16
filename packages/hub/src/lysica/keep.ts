@@ -55,6 +55,9 @@ export interface KeepInput {
   /** When this hub started: a node's saved lastSeen can predate it by days (a hub stopping or crashing does not write
    *  it), so the stranded wait counts from whichever is later. */
   startedAt: number;
+  /** Nodes restarting into a release now (ADR-006): her computer among them is waited for past the grace, since the
+   *  release's own steps bound how long it may take. Optional: none. */
+  restarting?: ReadonlySet<string>;
 }
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
@@ -102,6 +105,7 @@ export function planKeep(i: KeepInput): KeepPlan {
     const n = nodes.get(stranded.nodeId);
     const seen = n ? Date.parse(n.lastSeen) : NaN;
     const since = Math.max(Number.isFinite(seen) ? seen : 0, i.startedAt);
+    if (i.restarting?.has(stranded.nodeId)) return { do: 'wait', reason: `she is on ${n?.name ?? 'a computer'}, which is restarting into a new release` };
     if (i.now - since < i.strandedGraceMs) return { do: 'wait', reason: `she is on ${n?.name ?? 'a computer'}, which went offline; waiting for it to come back` };
   }
 
@@ -196,4 +200,22 @@ export function startsTooFast(starts: readonly number[], now: number, max = 3, w
 /** How long to wait before trying again after `failures` failed attempts in a row: 5 s doubling, at most 5 minutes. */
 export function keepBackoffMs(failures: number): number {
   return failures <= 0 ? 0 : Math.min(5 * 60_000, 5_000 * 2 ** (failures - 1));
+}
+
+/** Which launch (charter, MCP server, model) her session last got from this hub: `{id, fp}` as JSON, or null. */
+export function readLaunched(raw: string | null): { id: string; fp: string } | null {
+  try {
+    const v = JSON.parse(raw ?? 'null') as { id?: unknown; fp?: unknown } | null;
+    return v && typeof v.id === 'string' && typeof v.fp === 'string' ? { id: v.id, fp: v.fp } : null;
+  } catch { return null; }
+}
+
+/**
+ * Should her running session be restarted to take what she is launched with now? Only between turns (idle, the owner
+ * not typing into it), and only when the hub did not give this session this launch: a node that restarted into a release
+ * (ADR-006) resumes her with the charter it saved, and a session from before the hub kept the record has none.
+ */
+export function staleLaunch(s: SessionInfo, launched: { id: string; fp: string } | null, fp: string, humanActive: ReadonlySet<string>): boolean {
+  if (s.state !== 'idle' || humanActive.has(s.id)) return false;
+  return !launched || launched.id !== s.id || launched.fp !== fp;
 }

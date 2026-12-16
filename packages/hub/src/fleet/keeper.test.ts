@@ -4,58 +4,10 @@
 // hub holds Maps like the real one: the review found the plan read Map.values() iterators twice and saw no accounts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { campKey } from '../lysica/index.ts';
-import type { Hub } from './hub.ts';
-import { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED } from './keeper.ts';
-
-function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
-  const settings = new Map<string, string>();
-  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
-  const audits: string[] = [];
-  const events: string[] = [];
-  const handoffs: Array<[string, string, Record<string, unknown>]> = [];
-  const node = { id: 'n1', name: 'desk', online: true, roots: ['/camp'], lastSeen: new Date().toISOString() } as NodeInfo;
-  const hub = {
-    bus: new EventEmitter(),
-    nodes: new Map([[node.id, node]]),
-    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' } as AccountInfo]]),
-    sessions: new Map<string, SessionInfo>(),
-    reported: new Set(['n1']),
-    stopRequested: new Set<string>(),
-    humanIsActive: (_id: string) => false,
-    relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
-    handoffRefusal: (_s: SessionInfo): string | null => null,
-    startedAt: 0,
-    cfg: { publicUrl: 'http://hub' },
-    db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
-    audit: (_a: string, action: string) => { audits.push(action); },
-    event: (e: { kind: string }) => { events.push(e.kind); },
-    handoff: async (id: string, to: string) => {
-      if (opts.failHandoff) throw new Error(opts.failHandoff);
-      handoffs.push([id, to, hub.relaunchFor(hub.sessions.get(id)!)]);
-      return hub.sessions.get(id)!;
-    },
-    rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params });
-      if (method === 'session.kill' && opts.failKill) throw new Error('rpc timeout');
-      if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
-      if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
-      if (opts.fail) throw new Error(opts.fail);
-      if (method === 'session.spawn') {
-        const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;
-        hub.sessions.set(s.id, s);
-        return s;
-      }
-      if (method === 'session.revive') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: opts.exitAtOnce ? 'spawning' as const : 'idle' as const }; hub.sessions.set(s.id, s); return s; }
-      if (method === 'session.kill') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: 'exited' as const }; hub.sessions.set(s.id, s); }
-      return { ok: true };
-    },
-  };
-  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0 });
-  return { hub, keeper, calls, audits, events, settings, handoffs };
-}
+import { LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED } from './keeper.ts';
+import { exitedLysica, launchedNow, stub } from './keeper.testkit.ts';
 
 test('starts her when none runs; leaves a gate the owner has not answered before to the owner', async () => {
   const t = stub();
@@ -112,7 +64,6 @@ test('waits, and says why, while a computer has not reported its sessions', asyn
   assert.equal(t.calls.length, 0);
 });
 
-const exitedLysica = (accountId = 'a1'): SessionInfo => ({ id: 'old', nodeId: 'n1', accountId, role: 'supervisor', name: 'Lysica', state: 'exited', cwd: '/camp', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);
 
 test('her account is out of usage: her session moves to the account with headroom (the hub keeps accounts in a Map)', async () => {
   const t = stub();
@@ -293,6 +244,7 @@ test('the hub asks the keeper before any handoff of her (a rotation included): r
 test('her running session is remembered, and "start afresh" retires it even when its computer is away after a restart', async () => {
   const t = stub();
   t.hub.sessions.set('cur', { ...exitedLysica(), id: 'cur', state: 'idle' });
+  launchedNow(t, 'cur');
   await t.keeper.settle();
   assert.deepEqual(JSON.parse(t.settings.get(LYSICA_CURRENT) ?? 'null'), { id: 'cur', nodeId: 'n1' });
   // A hub restart: the laptop holding her has not reported, so the hub lists nothing of hers.
@@ -421,6 +373,7 @@ test('an old conversation that comes back running untouched never pushes out her
   t.hub.nodes.set('laptop', { id: 'laptop', name: 'laptop', online: true, roots: ['/l'], lastSeen: new Date().toISOString() } as NodeInfo);
   t.hub.reported.add('laptop');
   t.hub.sessions.set('x', { ...exitedLysica(), id: 'x', nodeId: 'laptop', state: 'awaiting-permission', updatedAt: new Date().toISOString() } as SessionInfo);
+  launchedNow(t, 'n');
   await t.keeper.settle();
   const kills = t.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
   assert.deepEqual(kills, ['x'], 'the old one is stopped, her current one is untouched');
@@ -461,14 +414,4 @@ test('someone who starts typing into a superseded session during the step\'s sto
   await t.keeper.settle();
   assert.ok(!JSON.parse(t.settings.get(LYSICA_RETIRED) ?? '[]').includes('x'), 'x, typed into, is not retired');
   assert.ok(!t.calls.some((c) => c.method === 'session.kill' && c.params.sessionId === 'x'));
-});
-
-test('a hub handing over to a newer release (ADR-006) leaves Lysica to the hub that has the port', async () => {
-  const t = stub();
-  (t.hub as unknown as { handingOver: boolean }).handingOver = true;
-  await t.keeper.wakeNow();
-  assert.equal(t.calls.length, 0, 'a hub on standby starts no Lysica: the active hub, on the same database, may be starting her');
-  (t.hub as unknown as { handingOver: boolean }).handingOver = false;
-  await t.keeper.wakeNow();
-  assert.deepEqual(t.calls.map((c) => c.method), ['session.spawn']);
 });

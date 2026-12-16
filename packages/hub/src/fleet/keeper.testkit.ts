@@ -1,0 +1,60 @@
+// The keeper's stand-in hub for its tests: Maps like the real one, an RPC that answers as a node would, and the
+// settings the keeper reads; plus her exited session and a helper marking a session as launched with the current charter.
+import { EventEmitter } from 'node:events';
+import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { Hub } from './hub.ts';
+import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
+
+/** Marks session `id` as launched by this keeper with what it launches her with now (no refresh due). */
+export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
+  t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
+
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean } = {}) {
+  const settings = new Map<string, string>();
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const audits: string[] = [];
+  const events: string[] = [];
+  const handoffs: Array<[string, string, Record<string, unknown>]> = [];
+  const node = { id: 'n1', name: 'desk', online: true, roots: ['/camp'], lastSeen: new Date().toISOString() } as NodeInfo;
+  const hub = {
+    bus: new EventEmitter(),
+    nodes: new Map([[node.id, node]]),
+    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' } as AccountInfo]]),
+    sessions: new Map<string, SessionInfo>(),
+    reported: new Set(['n1']),
+    stopRequested: new Set<string>(),
+    humanIsActive: (_id: string) => false,
+    relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
+    handoffRefusal: (_s: SessionInfo): string | null => null,
+    startedAt: 0,
+    releases: { updating: (_id: string): string | null => null, restarting: (): string[] => [] },
+    cfg: { publicUrl: 'http://hub' },
+    db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
+    audit: (_a: string, action: string) => { audits.push(action); },
+    event: (e: { kind: string }) => { events.push(e.kind); },
+    handoff: async (id: string, to: string) => {
+      if (opts.failHandoff) throw new Error(opts.failHandoff);
+      handoffs.push([id, to, hub.relaunchFor(hub.sessions.get(id)!)]);
+      return hub.sessions.get(id)!;
+    },
+    rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === 'session.kill' && opts.failKill) throw new Error('rpc timeout');
+      if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
+      if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
+      if (opts.fail) throw new Error(opts.fail);
+      if (method === 'session.spawn') {
+        const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;
+        hub.sessions.set(s.id, s);
+        return s;
+      }
+      if (method === 'session.revive') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: opts.exitAtOnce ? 'spawning' as const : 'idle' as const }; hub.sessions.set(s.id, s); return s; }
+      if (method === 'session.kill') { const s = { ...hub.sessions.get(String(params.sessionId))!, state: 'exited' as const }; hub.sessions.set(s.id, s); }
+      return { ok: true };
+    },
+  };
+  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0 });
+  return { hub, keeper, calls, audits, events, settings, handoffs };
+}
+
+export const exitedLysica = (accountId = 'a1'): SessionInfo => ({ id: 'old', nodeId: 'n1', accountId, role: 'supervisor', name: 'Lysica', state: 'exited', cwd: '/camp', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);

@@ -72,9 +72,9 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    When an account hits its limit, a session with auto-rotate (on by default) moves to the account with
    the most headroom: same session id, transcript copied, `claude --resume`, then `continue`. **Hand
    off** does the same by hand.
-5. **Supervisor.** **Start supervisor** launches a Claude Code session with the `fleet` MCP tools
+5. **Lysica, the supervisor.** The hub keeps her awake (ADR-008): a Claude Code session with the `fleet` MCP tools
    (`fleet_status`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`, `fleet_answer_permission`,
-   `fleet_spawn`, `fleet_handoff`, …). Per session you grant it **observe** (its prompts become suggestions
+   `fleet_spawn`, `fleet_handoff`, …), her studio, memory and tasks. Per session you grant her **observe** (its prompts become suggestions
    you accept) or **drive**. While you are typing in a session it is refused. Everything it does is in
    **Audit**.
 6. **Releases.** Run the hub and the nodes under the keeper (`npm run hub:keeper`, `npm run node:keeper`, same

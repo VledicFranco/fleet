@@ -51,7 +51,8 @@ channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
 (`fleet/fleet.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
-(`lysica/keep.test.ts`, `fleet/keeper.test.ts`) and routes (`api/lysica.test.ts`),
+(`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; its stand-in hub
+`fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
 the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release

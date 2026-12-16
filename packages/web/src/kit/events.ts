@@ -55,6 +55,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.lysica.revive': 'Woke Lysica again',
   'audit.lysica.retire': 'Retired an earlier Lysica session',
   'audit.lysica.rest': 'Stopped Lysica for her sleep',
+  'audit.lysica.refresh': 'Restarted Lysica between turns to give her the current charter',
   'audit.lysica.trust': 'Let Lysica into her base camp',
   'audit.lysica.wake': 'Asked Lysica to wake',
   'audit.lysica.sleep': 'Put Lysica to sleep',

@@ -36,7 +36,8 @@ export class MemoryFeed {
 
   start(): void {
     this.hub.bus.on('event', this.onEvent);
-    if (this.indexer) this.timer = setInterval(() => void this.indexer!.tick(), this.cfg.tickMs);
+    // A hub handing over to a newer release (ADR-006) leaves indexing to the hub with the port (one memory.db).
+    if (this.indexer) this.timer = setInterval(() => { if (!this.hub.handingOver) void this.indexer!.tick(); }, this.cfg.tickMs);
     this.prune();
     this.pruneTimer = setInterval(() => this.prune(), 86_400_000);
     this.timer?.unref?.();

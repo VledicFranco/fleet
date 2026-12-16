@@ -4,8 +4,9 @@
 // folder the owner already let her into. Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
+import { createHash } from 'node:crypto';
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -21,6 +22,8 @@ export const LYSICA_RETIRED = 'lysica.retired';
 export const LYSICA_CURRENT = 'lysica.current';
 /** Sessions a start superseded on a computer that had not reported yet ({id, nodeId} JSON list): decided once it has. */
 export const LYSICA_SUPERSEDING = 'lysica.superseding';
+/** What her session was last launched with by this hub ({id, fp} JSON; fp hashes charter, MCP server and model). */
+export const LYSICA_LAUNCHED = 'lysica.launched';
 
 export interface KeeperOptions {
   /** The API token her `fleet` MCP server uses (she acts as the supervisor). */
@@ -74,7 +77,7 @@ export class LysicaKeeper {
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
-    hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
+    hub.relaunchFor = (s) => (isLysica(s) ? this.launchFor(s.id) : {});
     // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
     hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)) });
   }
@@ -246,8 +249,17 @@ export class LysicaKeeper {
         humanActive: typing,
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
+        restarting: new Set([...hub.nodes.keys()].filter((id) => hub.releases.updating(id) !== null).concat(hub.releases.restarting())),
       });
       await this.carry(plan);
+      // Running with an older launch (a node's release resumed her with the charter it saved): restarted between turns,
+      // she is revived in the same conversation with what she is launched with now (the next step's revive).
+      if (plan.do === 'nothing' && staleLaunch(plan.session, readLaunched(hub.db.setting(LYSICA_LAUNCHED)), this.fingerprint(), this.typing())) {
+        const s = plan.session;
+        this.acting = 'stop';
+        await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+        hub.audit('system', 'lysica.refresh', refs(s), { reason: 'she runs with an older charter or MCP server' });
+      }
     } catch (e) {
       this.fail(e, this.acting);
     }
@@ -295,7 +307,7 @@ export class LysicaKeeper {
         this.notTooFast();
         this.allowTrust(s);
         try {
-          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
+          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launchFor(s.id) }, 60_000);
           this.starts.push(Date.now());
           hub.audit('system', 'lysica.revive', refs(r), {});
         } catch (e) {
@@ -322,6 +334,7 @@ export class LysicaKeeper {
           accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, role: 'supervisor', grant: 'observe', autoRotate: true,
           ...this.launch(), model: this.o.model,
         }, 60_000);
+        this.recordLaunch(s.id);
         // Only once she is started does the new conversation supersede the earlier ones: a failed start retires nothing.
         // Decided on what computers have reported (lysica/keep.ts supersedable); she is her current session from now.
         this.supersede(plan.supersede);
@@ -347,6 +360,21 @@ export class LysicaKeeper {
   /** What she is started with, now: her charter, her MCP server (this hub's URL and API token) and her model. */
   private launch(): { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null } {
     return { appendSystemPrompt: lysicaCharter(), mcp: { hubUrl: this.hub.cfg.publicUrl, apiToken: this.o.apiToken }, model: this.o.model ?? null };
+  }
+
+  /** A hash of launch(): changes with her charter, this hub's URL or API token, or her model. */
+  private fingerprint(): string {
+    return createHash('sha256').update(JSON.stringify(this.launch())).digest('hex').slice(0, 32);
+  }
+
+  private recordLaunch(id: string): void {
+    this.hub.db.setSetting(LYSICA_LAUNCHED, JSON.stringify({ id, fp: this.fingerprint() }));
+  }
+
+  /** launch() for her session `id`, recorded as what that session now runs with (a revive or a handoff). */
+  private launchFor(id: string): ReturnType<LysicaKeeper['launch']> {
+    this.recordLaunch(id);
+    return this.launch();
   }
 
   private allowTrust(s: SessionInfo): void {

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readList, retiredRunning, startsTooFast, supersedable, type KeepInput } from './index.ts';
+import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -197,4 +197,32 @@ test('two of hers running: the one typed into stays, else her current one, befor
     { do: 'retire', keep: cur, retire: [old], why: 'duplicate' });
   assert.deepEqual(planKeep(input({ nodes, sessions: [old, cur], reported: both, current: { id: 'cur', nodeId: 'n2' }, humanActive: new Set(['old']) })),
     { do: 'retire', keep: old, retire: [cur], why: 'duplicate' });
+});
+
+test('her launch is stale when this hub did not give this session this launch, and is acted on only between turns', () => {
+  const s = { id: 'her', state: 'idle' } as SessionInfo;
+  const none = new Set<string>();
+  assert.equal(staleLaunch(s, { id: 'her', fp: 'f1' }, 'f1', none), false, 'launched with this: current');
+  assert.equal(staleLaunch(s, { id: 'her', fp: 'f0' }, 'f1', none), true, 'an older charter');
+  assert.equal(staleLaunch(s, { id: 'other', fp: 'f1' }, 'f1', none), true, 'the record is another session\'s');
+  assert.equal(staleLaunch(s, null, 'f1', none), true, 'no record (a session from before it was kept)');
+  assert.equal(staleLaunch({ ...s, state: 'busy' }, null, 'f1', none), false, 'mid-turn: never');
+  assert.equal(staleLaunch(s, null, 'f1', new Set(['her'])), false, 'the owner typing into her: never');
+  assert.deepEqual(readLaunched('{"id":"her","fp":"f1"}'), { id: 'her', fp: 'f1' });
+  assert.equal(readLaunched('not json'), null);
+  assert.equal(readLaunched('{"id":3}'), null);
+});
+
+test('her computer restarting into a release is waited for past the offline grace', () => {
+  const s = { id: 'her', nodeId: 'n1', accountId: 'a1', role: 'supervisor', name: 'Lysica', state: 'idle', cwd: '/c', createdAt: '2026-12-14T00:00:00Z', updatedAt: '2026-12-14T00:00:00Z' } as SessionInfo;
+  const now = Date.parse('2026-12-14T01:00:00Z');
+  const input = (restarting?: Set<string>): KeepInput => ({
+    sessions: [s], accounts: [{ id: 'a1', nodeId: 'n1', status: 'ready' } as AccountInfo, { id: 'a2', nodeId: 'n2', status: 'ready' } as AccountInfo],
+    nodes: [{ id: 'n1', name: 'desk', online: false, roots: ['/c'], lastSeen: '2026-12-14T00:50:00Z' } as NodeInfo, { id: 'n2', name: 'laptop', online: true, roots: ['/l'], lastSeen: '2026-12-14T01:00:00Z' } as NodeInfo],
+    asleep: false, reported: new Set(['n2']), booting: false, retired: new Set(), humanActive: new Set(), trusted: new Set(), now,
+    strandedGraceMs: 120_000, current: { id: 'her', nodeId: 'n1' }, startedAt: 0, restarting,
+  });
+  assert.equal(planKeep(input()).do, 'spawn', 'offline ten minutes, not restarting: another computer takes her');
+  const plan = planKeep(input(new Set(['n1'])));
+  assert.deepEqual([plan.do, plan.do === 'wait' && plan.reason], ['wait', 'she is on desk, which is restarting into a new release']);
 });

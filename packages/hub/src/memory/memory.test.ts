@@ -52,3 +52,22 @@ test('the feed records what the hub announces, live, and a forgotten session tak
   hub.bus.emit('event', ev('hook.Stop', { lastMessage: 'after stop' }));
   assert.equal(feed.store.stats().episodes, 0, 'a stopped feed records nothing');
 });
+
+test('a hub handing over to a newer release (ADR-006) leaves indexing to the hub with the port', async () => {
+  const { hub } = fakeHub();
+  let embedded = 0;
+  const embedder = { model: 'test', dims: 2, embed: async (texts: string[]) => { embedded += texts.length; return texts.map(() => new Float32Array([1, 0])); } };
+  const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), embedder, { retentionDays: 180, tickMs: 15 });
+  const h = hub as unknown as { handingOver: boolean };
+  h.handingOver = true;
+  feed.start();
+  try {
+    // Written by the other hub (one memory.db): only the timer could index it here.
+    feed.store.addEpisode({ at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', title: 'builder', where: 'laptop', kind: 'prompt', text: 'ship the release notes', integrity: 'model' });
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(embedded, 0, 'no indexing on standby');
+    h.handingOver = false;
+    for (let i = 0; i < 50 && embedded === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(embedded, 1, 'indexed once this hub serves again');
+  } finally { feed.stop(); }
+});

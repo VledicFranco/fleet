@@ -213,7 +213,12 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   deleted, and a new conversation starts. Killing her from her terminal restarts her. **Sleep** (`POST /api/lysica/sleep`, owner only, setting
   `lysica.asleep`) is the off switch: she is killed and none starts until the owner wakes her (`POST /api/lysica`,
   audited `lysica.wake`). Its acts are audited as `system`: `lysica.start`, `lysica.revive`, `lysica.retire`, `lysica.rest` (stopped because she
-  is asleep: not retired, she wakes into the same conversation), `lysica.trust`.
+  is asleep: not retired, she wakes into the same conversation), `lysica.trust`, `lysica.refresh` (below).
+- **Her charter stays current:** the hub records what it last launched her session with (setting `lysica.launched`:
+  the session id and a hash of her charter, MCP server and model). A session running with anything else (a node that
+  restarted into a release resumes her with the charter it saved; a new charter after a hub release) is stopped
+  between turns (idle, the owner not typing into her), audited `lysica.refresh`, and revived in the same
+  conversation with the current launch.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of

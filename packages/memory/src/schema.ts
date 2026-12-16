@@ -8,6 +8,7 @@ const TOKENIZE = `tokenize='unicode61 remove_diacritics 2'`;
 /** Creates what is missing; safe on every start. */
 export function migrate(db: DatabaseSync): void {
   db.exec(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
