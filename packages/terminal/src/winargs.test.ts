@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { quoteWindowsArg, windowsCommandLine } from './winargs.ts';
+import { ptyArgs } from './pty.ts';
 
 /** The C runtime's split of a command line (CommandLineToArgvW, 2008+ rules), for the part after the program. */
 function splitWindows(s: string): string[] {
@@ -59,6 +60,13 @@ test('every argument comes back exactly, as one argument (no flag can be smuggle
   const args = ['-n', ...NASTY, '--settings', 's.json'];
   assert.deepEqual(splitWindows(windowsCommandLine(args)), args);
   for (const a of NASTY) assert.deepEqual(splitWindows(quoteWindowsArg(a)), [a], JSON.stringify(a));
+});
+
+test('the PTY spawner hands node-pty our command line on Windows, and the argument list elsewhere', () => {
+  const args = ['-n', '" --dangerously-skip-permissions "'];
+  assert.equal(ptyArgs(args, 'win32'), windowsCommandLine(args));
+  assert.deepEqual(ptyArgs(args, 'linux'), args);
+  assert.deepEqual(ptyArgs(args, 'darwin'), args);
 });
 
 test('a NUL cannot be passed (it would cut the command line short)', () => {

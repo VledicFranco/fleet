@@ -21,14 +21,17 @@ the port types, never those libraries.
 
 ## Ports
 `PtySpawner` is the port: the node gets `nodePtySpawner`, a test can hand in a fake. The process table is read from
-`ps`; on Windows the cleanup helpers do nothing.
+`ps`; on Windows the cleanup helpers do nothing. On Windows the adapter builds the command line itself (`winargs.ts`,
+every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so free text such as
+a session name stays one argument.
 
 ## Domain
 The rules of a clean stop (RFC O-7): hang up first, wait, then kill; end the process group and every descendant seen
 before and after; trust a pid only together with its command line, because pids are reused.
 
 ## Inside
-`pty.ts` (port and adapter), `mirror.ts` (screen model), `proctree.ts` (process tables and termination). No folders:
+`pty.ts` (port and adapter), `winargs.ts` (Windows command lines), `mirror.ts` (screen model), `proctree.ts`
+(process tables and termination). No folders:
 each file is one concern.
 
 ## Verification

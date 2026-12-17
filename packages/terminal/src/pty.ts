@@ -27,11 +27,16 @@ export interface PtyProcess {
 
 export type PtySpawner = (opts: PtyOptions) => PtyProcess;
 
+/**
+ * What node-pty gets as args. On Windows the command line is ours (winargs.ts), never node-pty's quoting: free text
+ * (a session name, a system prompt) must stay one argument; node-pty passes a string through as it is.
+ */
+export function ptyArgs(args: string[], platform: NodeJS.Platform = process.platform): string[] | string {
+  return platform === 'win32' ? windowsCommandLine(args) : args;
+}
+
 export const nodePtySpawner: PtySpawner = (o) => {
-  // On Windows the command line is ours (winargs.ts), never node-pty's quoting: free text (a session name, a system
-  // prompt) must stay one argument. node-pty passes a string through as it is.
-  const args = process.platform === 'win32' ? windowsCommandLine(o.args) : o.args;
-  const p = pty.spawn(o.file, args, { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env });
+  const p = pty.spawn(o.file, ptyArgs(o.args), { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env });
   let exit: PtyExit | null = null;
   p.onExit((e) => { exit = { exitCode: e.exitCode, signal: e.signal }; });
   const alive = () => exit === null;

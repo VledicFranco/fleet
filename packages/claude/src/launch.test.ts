@@ -42,6 +42,11 @@ test('findExecutable on Windows: only a .exe or .com counts (claude → claude.e
     assert.equal(findExecutable(path.join(native, 'claude.exe'), '', 'win32'), path.join(native, 'claude.exe'), 'an explicit .exe');
     assert.equal(findExecutable(path.join(npm, 'claude.cmd'), '', 'win32'), null, 'an explicit .cmd is refused');
     assert.equal(findExecutable('claude', native, 'linux'), null, 'elsewhere no extension is added');
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      assert.equal(findExecutable('claude', 'native', 'win32'), path.join(native, 'claude.exe'), 'a relative PATH entry gives an absolute path (the PTY starts in another folder)');
+    } finally { process.chdir(cwd); }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
