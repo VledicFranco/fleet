@@ -35,7 +35,7 @@ export async function world(shared?: string, release: string | null = null, cfg:
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -57,7 +57,9 @@ export async function world(shared?: string, release: string | null = null, cfg:
       } else if (m.t === 'rpc') {
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) return;
-        ws.send(JSON.stringify({ t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } }));
+        const refusal = o.refuse?.[m.method ?? ''];
+        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, error: refusal } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
+        if (o.delayMs) setTimeout(() => ws.send(JSON.stringify(answer)), o.delayMs); else ws.send(JSON.stringify(answer));
       }
     });
     ws.on('error', () => undefined);

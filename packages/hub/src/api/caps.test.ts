@@ -1,7 +1,7 @@
 // The per-account session cap (H-3) on a real hub and server with a stand-in node: a spawn on a full account is
 // refused (409), the hub's own pick skips it, a handoff to it (unaudited) and the revive of a session on it are refused,
-// a start in flight holds its place until the node answers, a rotation the cap blocked runs once a place frees up, and
-// with no cap nothing changes.
+// a start in flight holds its place until the node answers (past a timeout too), a rotation the cap blocked runs once
+// when a place frees up (and failed retries cannot set each other off), and with no cap nothing changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
@@ -57,7 +57,7 @@ test('an account at its cap: spawns on it are refused, the pick skips it, and so
   } finally { w.hub.sessions.delete('s-other'); w.hub.sessions.delete('s-login'); await w.done(); }
 });
 
-test('a start the node has not answered holds its place; a failed one gives it back', async () => {
+test('a start the node has not answered holds its place, also past a timeout; one the node refused gives it back', async () => {
   const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
   try {
     await w.node('exited', { accounts, hold: ['session.spawn'] });
@@ -72,28 +72,68 @@ test('a start the node has not answered holds its place; a failed one gives it b
     const login = w.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'login' }, 300);
     await assert.rejects(login, (e: unknown) => !(e instanceof HttpError && e.status === 409), 'sent to the node, not refused');
     assert.match(await slow, /timed out/);
-    assert.deepEqual([...w.hub.fullAccounts()], [], 'the timed-out start gave its place back');
+    assert.deepEqual([...w.hub.fullAccounts()], ['a1'], 'the node may have started it: its place stays until the node can report it');
   } finally { await w.done(); }
+  const r = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  try {
+    await r.node('exited', { accounts, refuse: { 'session.spawn': 'account a1 needs login' } });
+    await sleep(100);
+    await assert.rejects(r.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'worker' }));
+    assert.deepEqual([...r.hub.fullAccounts()], [], 'a start the node refused gave its place back at once');
+  } finally { await r.done(); }
 });
 
-test('a rotation the cap blocked says so, and runs once a place frees up on another account', async () => {
+type Trigger = 'exit' | 'removed' | 'inventory' | 'failed start';
+/** s-n1 (on a2, autoRotate) runs out while a1, the only other account, is full; then `trigger` frees a1's place. */
+async function blockedRotation(trigger: Trigger) {
+  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const results = { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } };
+  const node = await w.node('idle', trigger === 'failed start' ? { accounts, results, delayMs: 300, refuse: { 'session.spawn': 'account a1 needs login' } } : { accounts, results });
+  await sleep(100);
+  const events: Array<{ kind: string; data?: Record<string, unknown> }> = [];
+  w.hub.bus.on('event', (e) => events.push(e));
+  // a1's place: a running session, or a start the node will refuse.
+  const start = trigger === 'failed start' ? w.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'worker' }).catch(() => 'refused') : null;
+  if (!start) node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
+  node.send({ t: 'session', session: session('s-n1', 'a2', { autoRotate: true, state: 'limited' }) });
+  await sleep(150);
+  const reason = String(events.find((e) => e.kind === 'rotation.unavailable')?.data?.reason);
+  const before = node.calls.filter((c) => c.method === 'session.handoff').length;
+  if (trigger === 'exit') node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
+  if (trigger === 'removed') node.send({ t: 'session.removed', sessionId: 's-other' });
+  if (trigger === 'inventory') node.send({ t: 'inventory', accounts: accounts.map((a) => ({ nodeId: 'n1', name: a.id, configDir: `/c/${a.id}`, ...a })), sessions: [session('s-n1', 'a2', { autoRotate: true, state: 'limited' })] });
+  await start;
+  await sleep(400);
+  const handoffs = node.calls.filter((c) => c.method === 'session.handoff');
+  await w.done();
+  return { reason, before, handoffs };
+}
+
+for (const trigger of ['exit', 'removed', 'inventory', 'failed start'] as const) {
+  test(`a rotation the cap blocked says so, and runs once when a place frees up (${trigger})`, async () => {
+    const r = await blockedRotation(trigger);
+    assert.match(r.reason, /session cap \(1\)/, 'the cap, not usage, is named');
+    assert.equal(r.before, 0, 'no handoff while every other account is full');
+    assert.deepEqual(r.handoffs.map((c) => c.params.toAccountId), ['a1'], 'exactly one handoff, onto the freed account');
+  });
+}
+
+test('handoffs the node keeps refusing do not set each other off: each blocked rotation is retried once', async () => {
   const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
   try {
-    // The stand-in's session s-n1 runs on a2 with autoRotate; a handoff answers it moved to a1.
-    const node = await w.node('idle', { accounts, results: { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } } });
+    const node = await w.node('idle', { accounts, refuse: { 'session.handoff': 'handoff failed: could not copy the conversation to a1: ENOSPC' } });
     await sleep(100);
-    const events: Array<{ kind: string; data?: Record<string, unknown> }> = [];
-    w.hub.bus.on('event', (e) => events.push(e));
     node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
-    node.session('limited');
+    node.send({ t: 'session', session: session('s-n1', 'a2', { autoRotate: true, state: 'limited' }) });
+    node.send({ t: 'session', session: session('s-b', 'a2', { autoRotate: true, state: 'limited' }) });
     await sleep(150);
-    const unavailable = events.find((e) => e.kind === 'rotation.unavailable');
-    assert.match(String(unavailable?.data?.reason), /session cap \(1\)/, 'the cap, not usage, is named');
-    assert.ok(!node.calls.some((c) => c.method === 'session.handoff'));
     node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
-    await sleep(300);
-    const handoff = node.calls.find((c) => c.method === 'session.handoff');
-    assert.equal(handoff?.params.toAccountId, 'a1', 'rotated once a1 had a place');
+    await sleep(500);
+    const handoffs = () => node.calls.filter((c) => c.method === 'session.handoff').length;
+    const settled = handoffs();
+    assert.ok(settled >= 1 && settled <= 2, `one try for each blocked session at most (${settled})`);
+    await sleep(500);
+    assert.equal(handoffs(), settled, 'and no more after that');
   } finally { await w.done(); }
 });
 

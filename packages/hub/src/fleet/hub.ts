@@ -310,31 +310,26 @@ export class Hub {
     // start holds its place until the node answers.
     let accountId: string | null;
     try { accountId = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
-    let failed = false;
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
       if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
       else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
+      if (accountId !== null) this.caps.release(accountId);
       return r;
-    }, (e: unknown) => { failed = true; throw e; }).finally(() => {
-      if (accountId === null) return;
-      this.caps.release(accountId);
-      if (failed) this.placeFreed(nodeId); // the start it held a place for did not happen
+    }, (e: unknown) => {
+      if (accountId !== null) this.caps.failed(accountId, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
+      throw e;
     });
   }
 
   /**
    * A place under the per-account cap freed up on this node (a session exited, left or was removed, or a start
-   * failed): its limited sessions that rotation found no account for are rotated now, if one has a place. Without a
-   * cap nothing frees a place that rotation waits for (depletion resets on its own clock).
+   * failed): the limited sessions whose rotation the cap blocked are rotated now, once each, if an account has a place.
    */
   private placeFreed(nodeId: string): void {
-    if (this.caps.cap === undefined || this.standingBy) return;
-    for (const s of this.sessions.values()) {
-      if (s.nodeId !== nodeId || s.state !== 'limited' || !s.autoRotate || (s.role !== 'worker' && s.role !== 'supervisor')) continue;
-      if (this.pickAccount(nodeId, [s.accountId])) void this.autoRotate(s.id);
-    }
+    if (this.standingBy) return;
+    for (const id of this.caps.unblock(nodeId, (s) => this.pickAccount(nodeId, [s.accountId]) !== null)) void this.autoRotate(id);
   }
 
   /** Accounts at their session cap (H-3, caps.ts), starts in flight included; none without a cap. */
@@ -384,7 +379,9 @@ export class Hub {
       const s = this.sessions.get(sessionId)!;
       const target = this.pickAccount(s.nodeId, [s.accountId]);
       if (!target) {
-        const reason = noRotationReason(pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null, this.caps.cap); // placeFreed retries a capped one
+        const capped = pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null;
+        if (capped) this.caps.block(sessionId); // placeFreed retries it
+        const reason = noRotationReason(capped, this.caps.cap);
         this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason } });
         return;
       }
