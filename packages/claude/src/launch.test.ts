@@ -25,6 +25,23 @@ test('findExecutable resolves PATH lookups and explicit paths, and reports a mis
   assert.equal(findExecutable('/etc/hosts'), null, 'not executable');
 });
 
+test('findExecutable on Windows: a bare name matches its PATHEXT extensions (claude → claude.exe), PATH splits on ;', async () => {
+  const { findExecutable } = await import('./cli.ts');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-findexe-'));
+  try {
+    const exe = path.join(dir, 'tool.EXE');
+    fs.writeFileSync(exe, '', { mode: 0o755 });
+    const win = { platform: 'win32' as const, pathExt: '.COM;.EXE' };
+    assert.equal(findExecutable('tool', `nonexistent-dir;${dir}`, win), exe);
+    assert.equal(findExecutable(path.join(dir, 'tool'), '', win), exe, 'an explicit path without its extension');
+    assert.equal(findExecutable('tool.exe2', dir, win), null, 'a name with an extension gets no other');
+    assert.equal(findExecutable('tool', dir, { platform: 'linux' }), null, 'elsewhere no extension is added');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('authStatus: "logged out" only when claude says so; a missing or garbled claude is an error, not a logout', async () => {
   const { authStatus } = await import('./cli.ts');
   const fs = await import('node:fs');

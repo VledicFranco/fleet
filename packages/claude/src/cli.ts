@@ -49,17 +49,29 @@ export async function claudeVersion(bin: string): Promise<string | null> {
   return code === 0 ? stdout.trim().split(/\s+/)[0] ?? null : null;
 }
 
+export interface ExecutableLookup {
+  platform?: NodeJS.Platform;
+  /** Windows only: the extensions a bare name may carry (`PATHEXT`), e.g. `.COM;.EXE;.CMD`. */
+  pathExt?: string;
+}
+
 /**
  * Absolute path of an executable: `bin` itself if it contains a slash, else the first match on PATH.
+ * On Windows a name without an extension also matches `name` + each `PATHEXT` extension (`claude` → `claude.exe`).
  * null if there is none (a missing binary would otherwise only show up as a PTY that exits with code 1).
  */
-export function findExecutable(bin: string, pathEnv = process.env.PATH ?? ''): string | null {
+export function findExecutable(bin: string, pathEnv = process.env.PATH ?? '', lookup: ExecutableLookup = {}): string | null {
+  const win = (lookup.platform ?? process.platform) === 'win32';
+  const exts = win && !path.extname(bin)
+    ? ['', ...(lookup.pathExt ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
+    : [''];
   const ok = (f: string) => { try { return fs.statSync(f).isFile() && (fs.accessSync(f, fs.constants.X_OK), true); } catch { return false; } };
-  if (bin.includes('/') || bin.includes(path.sep)) return ok(path.resolve(bin)) ? path.resolve(bin) : null;
-  for (const dir of pathEnv.split(path.delimiter)) {
+  const first = (base: string) => exts.map((e) => base + e).find(ok) ?? null;
+  if (bin.includes('/') || bin.includes(path.sep)) return first(path.resolve(bin));
+  for (const dir of pathEnv.split(win ? ';' : path.delimiter)) {
     if (!dir) continue;
-    const f = path.join(dir, bin);
-    if (ok(f)) return f;
+    const f = first(path.join(dir, bin));
+    if (f) return f;
   }
   return null;
 }

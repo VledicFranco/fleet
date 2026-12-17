@@ -85,7 +85,8 @@ export class ManagedSession {
     try { cwdOk = fs.statSync(this.info.cwd).isDirectory(); } catch { /* missing */ }
     if (!cwdOk) throw new Error(`working directory no longer exists: ${this.info.cwd}`);
     const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId));
-    if (!findExecutable(this.host.claudeBin, env.PATH)) throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN)`);
+    const claudeFile = findExecutable(this.host.claudeBin, env.PATH);
+    if (!claudeFile) throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN)`);
     fs.mkdirSync(this.dir, { recursive: true });
     const base = this.host.hookBaseUrl();
     const settingsFile = path.join(this.dir, 'settings.json');
@@ -117,7 +118,7 @@ export class ManagedSession {
     this.replacing = false;
     let p: PtyProcess;
     try {
-      p = this.host.spawner({ file: this.host.claudeBin, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
+      p = this.host.spawner({ file: claudeFile, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
     } catch (e) {
       throw new Error(`could not start ${this.host.claudeBin}: ${e instanceof Error ? e.message : String(e)}`);
     }
