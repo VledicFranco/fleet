@@ -35,7 +35,7 @@ test('a session spawns the claude its PATH lookup resolved, not the bare name (o
   try {
     const spawned: PtyOptions[] = [];
     const s = new ManagedSession(host(dir, 'claude', spawned), info(dir));
-    assert.throws(() => s.start(false), /could not start claude: stub spawner/);
+    assert.throws(() => s.start(false), (e: Error) => e.message === `could not start ${file}: stub spawner`);
     assert.equal(spawned[0]?.file, file);
   } finally {
     process.env.PATH = savedPath;

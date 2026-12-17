@@ -67,7 +67,7 @@ export function findExecutable(bin: string, pathEnv = process.env.PATH ?? '', pl
   for (const entry of pathEnv.split(win ? ';' : path.delimiter)) {
     const dir = win ? entry.replace(/^"(.*)"$/, '$1') : entry; // Windows allows a quoted PATH entry
     if (!dir) continue;
-    const f = first(path.join(dir, bin));
+    const f = first(path.resolve(dir, bin)); // absolute: the PTY starts it in the session's folder, not ours
     if (f) return f;
   }
   return null;

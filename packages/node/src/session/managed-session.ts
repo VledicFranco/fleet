@@ -89,7 +89,7 @@ export class ManagedSession {
     const childPath = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1];
     const claudeFile = findExecutable(this.host.claudeBin, childPath);
     if (!claudeFile) {
-      const hint = process.platform === 'win32' ? " to Claude Code's .exe; a .cmd or npm shim cannot run in a terminal" : '';
+      const hint = process.platform === 'win32' ? " to Claude Code's .exe; an npm .cmd or sh shim is refused" : '';
       throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN${hint})`);
     }
     fs.mkdirSync(this.dir, { recursive: true });
@@ -125,7 +125,7 @@ export class ManagedSession {
     try {
       p = this.host.spawner({ file: claudeFile, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
     } catch (e) {
-      throw new Error(`could not start ${this.host.claudeBin}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new Error(`could not start ${claudeFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.pty = p;
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
