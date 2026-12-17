@@ -85,8 +85,13 @@ export class ManagedSession {
     try { cwdOk = fs.statSync(this.info.cwd).isDirectory(); } catch { /* missing */ }
     if (!cwdOk) throw new Error(`working directory no longer exists: ${this.info.cwd}`);
     const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId));
-    const claudeFile = findExecutable(this.host.claudeBin, env.PATH);
-    if (!claudeFile) throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN)`);
+    // The PATH the child gets (Windows usually spells it Path).
+    const childPath = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1];
+    const claudeFile = findExecutable(this.host.claudeBin, childPath);
+    if (!claudeFile) {
+      const hint = process.platform === 'win32' ? " to Claude Code's .exe; a .cmd or npm shim cannot run in a terminal" : '';
+      throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN${hint})`);
+    }
     fs.mkdirSync(this.dir, { recursive: true });
     const base = this.host.hookBaseUrl();
     const settingsFile = path.join(this.dir, 'settings.json');

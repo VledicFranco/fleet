@@ -25,21 +25,24 @@ test('findExecutable resolves PATH lookups and explicit paths, and reports a mis
   assert.equal(findExecutable('/etc/hosts'), null, 'not executable');
 });
 
-test('findExecutable on Windows: a bare name matches its PATHEXT extensions (claude → claude.exe), PATH splits on ;', async () => {
+test('findExecutable on Windows: only a .exe or .com counts (claude → claude.exe); npm shims never do', async () => {
   const { findExecutable } = await import('./cli.ts');
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-findexe-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-findexe-'));
+  const make = (dir: string, ...names: string[]) => { fs.mkdirSync(dir, { recursive: true }); for (const n of names) fs.writeFileSync(path.join(dir, n), '', { mode: 0o755 }); return dir; };
   try {
-    const exe = path.join(dir, 'tool.EXE');
-    fs.writeFileSync(exe, '', { mode: 0o755 });
-    const win = { platform: 'win32' as const, pathExt: '.COM;.EXE' };
-    assert.equal(findExecutable('tool', `nonexistent-dir;${dir}`, win), exe);
-    assert.equal(findExecutable(path.join(dir, 'tool'), '', win), exe, 'an explicit path without its extension');
-    assert.equal(findExecutable('tool.exe2', dir, win), null, 'a name with an extension gets no other');
-    assert.equal(findExecutable('tool', dir, { platform: 'linux' }), null, 'elsewhere no extension is added');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const npm = make(path.join(root, 'npm'), 'claude', 'claude.cmd', 'claude.ps1');
+    const native = make(path.join(root, 'native'), 'claude.exe');
+    assert.equal(findExecutable('claude', npm, 'win32'), null, "npm's sh script and .cmd are not something a PTY may start");
+    assert.equal(findExecutable('claude', `${npm};nonexistent-dir;${native}`, 'win32'), path.join(native, 'claude.exe'), 'a later .exe is found');
+    assert.equal(findExecutable('claude', `"${native}"`, 'win32'), path.join(native, 'claude.exe'), 'a quoted PATH entry');
+    assert.equal(findExecutable(path.join(native, 'claude'), '', 'win32'), path.join(native, 'claude.exe'), 'an explicit path without its .exe');
+    assert.equal(findExecutable(path.join(native, 'claude.exe'), '', 'win32'), path.join(native, 'claude.exe'), 'an explicit .exe');
+    assert.equal(findExecutable(path.join(npm, 'claude.cmd'), '', 'win32'), null, 'an explicit .cmd is refused');
+    assert.equal(findExecutable('claude', native, 'linux'), null, 'elsewhere no extension is added');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('authStatus: "logged out" only when claude says so; a missing or garbled claude is an error, not a logout', async () => {

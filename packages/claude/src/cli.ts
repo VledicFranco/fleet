@@ -49,26 +49,23 @@ export async function claudeVersion(bin: string): Promise<string | null> {
   return code === 0 ? stdout.trim().split(/\s+/)[0] ?? null : null;
 }
 
-export interface ExecutableLookup {
-  platform?: NodeJS.Platform;
-  /** Windows only: the extensions a bare name may carry (`PATHEXT`), e.g. `.COM;.EXE;.CMD`. */
-  pathExt?: string;
-}
-
 /**
  * Absolute path of an executable: `bin` itself if it contains a slash, else the first match on PATH.
- * On Windows a name without an extension also matches `name` + each `PATHEXT` extension (`claude` → `claude.exe`).
  * null if there is none (a missing binary would otherwise only show up as a PTY that exits with code 1).
+ *
+ * On Windows only a `.exe` or `.com` counts, and a name without one is tried with each (`claude` → `claude.exe`):
+ * that is what CreateProcess starts directly (libuv's rule, the one `execFile` follows). npm's shims next to it
+ * never count: the extensionless sh script does not start in a PTY, and a `.cmd` would hand the session's free-text
+ * arguments (its name, the appended system prompt) to cmd.exe, whose quoting is not the C runtime's.
  */
-export function findExecutable(bin: string, pathEnv = process.env.PATH ?? '', lookup: ExecutableLookup = {}): string | null {
-  const win = (lookup.platform ?? process.platform) === 'win32';
-  const exts = win && !path.extname(bin)
-    ? ['', ...(lookup.pathExt ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
-    : [''];
+export function findExecutable(bin: string, pathEnv = process.env.PATH ?? '', platform: NodeJS.Platform = process.platform): string | null {
+  const win = platform === 'win32';
+  const candidates = (base: string) => !win ? [base] : /^\.(exe|com)$/i.test(path.extname(base)) ? [base] : [`${base}.com`, `${base}.exe`];
   const ok = (f: string) => { try { return fs.statSync(f).isFile() && (fs.accessSync(f, fs.constants.X_OK), true); } catch { return false; } };
-  const first = (base: string) => exts.map((e) => base + e).find(ok) ?? null;
+  const first = (base: string) => candidates(base).find(ok) ?? null;
   if (bin.includes('/') || bin.includes(path.sep)) return first(path.resolve(bin));
-  for (const dir of pathEnv.split(win ? ';' : path.delimiter)) {
+  for (const entry of pathEnv.split(win ? ';' : path.delimiter)) {
+    const dir = win ? entry.replace(/^"(.*)"$/, '$1') : entry; // Windows allows a quoted PATH entry
     if (!dir) continue;
     const f = first(path.join(dir, bin));
     if (f) return f;
