@@ -67,6 +67,37 @@ test('spawn from the form: the Claude Code TUI renders in the browser and matche
   await expectBrowserMatchesServer(page, fleet, s.id);
 });
 
+test('loading a session page does not jitter: the terminal is born at the session size and the pane keeps its width', async ({ page }) => {
+  const s = await fleet.session('w1');
+  // Seen on Windows: the page scrollbar appearing mid-load narrowed the layout, and xterm opened at 80×24 before the
+  // snapshot resized it. Record every grid size the page exposes and every width the terminal pane takes.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __grids: string[]; __widths: number[]; __fleetTerm?: { cols: number; rows: number } };
+    w.__grids = [];
+    w.__widths = [];
+    let v: { cols: number; rows: number } | undefined;
+    Object.defineProperty(window, '__fleetTerm', { configurable: true, get: () => v, set: (x) => { v = x; if (x) w.__grids.push(`${x.cols}x${x.rows}`); } });
+    new MutationObserver(() => {
+      const pane = document.querySelector('.term-pane');
+      if (!pane || (pane as HTMLElement).dataset.watched) return;
+      (pane as HTMLElement).dataset.watched = '1';
+      new ResizeObserver((es) => { for (const e of es) w.__widths.push(Math.round(e.contentRect.width)); }).observe(pane);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  await expectBrowserMatchesServer(page, fleet, s.id);
+  // Every entrance animation has run out (the ambient loops are infinite and never move a box).
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { __grids: string[]; __widths: number[] };
+    return { grids: w.__grids, widths: w.__widths, gutter: getComputedStyle(document.documentElement).scrollbarGutter };
+  });
+  expect(seen.gutter).toBe('stable');
+  expect(new Set(seen.grids), 'every grid the terminal had').toEqual(new Set([`${s.cols}x${s.rows}`]));
+  expect(new Set(seen.widths).size, `pane widths: ${seen.widths.join(', ')}`).toBe(1);
+});
+
 test('composer prompt and direct typing in the terminal both reach Claude; Stop hook result shows up', async ({ page }) => {
   await login(page, fleet);
   const s = await fleet.session('w1');

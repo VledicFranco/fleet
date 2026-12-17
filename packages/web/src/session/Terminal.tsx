@@ -35,7 +35,9 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    // Born at the session's own size, so the snapshot does not resize (and reflow) a default 80×24 grid.
     const term = new Terminal({
+      ...(cols > 0 && rows > 0 ? { cols, rows } : {}),
       fontFamily: "'SF Mono', ui-monospace, Menlo, Monaco, monospace",
       fontSize: 13,
       allowProposedApi: true,
