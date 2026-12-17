@@ -8,7 +8,7 @@ import path from 'node:path';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
-import { Hub } from '../fleet/index.ts';
+import { Hub, type HubConfig } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { createServer } from './server.ts';
 
@@ -16,10 +16,10 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-export async function world(shared?: string, release: string | null = null) {
+export async function world(shared?: string, release: string | null = null, cfg: Partial<HubConfig> = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
-  const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release });
+  const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
   const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -35,7 +35,7 @@ export async function world(shared?: string, release: string | null = null) {
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; forget(): void; removed(): void; close(): void };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];

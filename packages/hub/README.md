@@ -33,7 +33,9 @@ Lysica's pictures (`<data>/lysica/media/`), Gemini through `@fleet/gemini` (null
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while
 the owner types, only with the drive grant or, for workers, the owner's "Lysica drives every worker" switch), which
-account takes over a depleted session (`rules/rotation.ts`), what a wait waits for (`rules/wait.ts`), and in which order
+account takes over a depleted session (`rules/rotation.ts`), which accounts are at the owner's per-account session cap
+(`rules/caps.ts`: running workers and supervisors plus starts not answered yet; `Hub.rpc` refuses a spawn, revive or
+handoff onto a full account with a 409, and every pick skips it), what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last). The credential
 decides the actor (`auth/`): the cookie and owner token are the owner, the API token is always the supervisor.
 
@@ -57,7 +59,8 @@ the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`),
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
 back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
-what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`). Those two share a real hub, server and stand-in node (`api/world.testkit.ts`).
+what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the per-account session cap
+on spawns, picks, handoffs, revives and starts in flight (`api/caps.test.ts`). Those three share a real hub, server and stand-in node (`api/world.testkit.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

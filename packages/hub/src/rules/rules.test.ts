@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { arbitrate, nodeUpdateWaitMs, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, fullAccounts, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -16,6 +16,26 @@ test('rotation picks the ready account on the node with the most headroom', () =
   assert.equal(pickAccount([acc('z', { depletedUntil: '2026-06-02T00:00:00Z' })], 'n1', [], now), null, 'not before its reset');
   assert.equal(pickAccount([acc('z', { depletedUntil: '2026-05-31T00:00:00Z' })], 'n1', [], now)?.id, 'z');
   assert.equal(pickAccount([acc('m'), acc('k', { usage: usage(49) })], 'n1')?.id, 'k', 'unknown usage counts as half used');
+});
+
+test('session caps per account: running workers and supervisors count, plus starts in flight; no cap, none full', () => {
+  const s = (id: string, accountId: string, over: Partial<SessionInfo> = {}) => ({ id, accountId, role: 'worker', state: 'idle', ...over }) as SessionInfo;
+  const all = [s('1', 'a'), s('2', 'a', { role: 'supervisor', state: 'busy' }), s('3', 'a', { state: 'exited' }), s('4', 'a', { role: 'login' }), s('5', 'a', { role: 'probe' }), s('6', 'b', { state: 'limited' })];
+  assert.deepEqual([...sessionsPerAccount(all)], [['a', 2], ['b', 1]], 'exited, login and probe sessions do not count; a limited one still runs');
+  assert.deepEqual([...fullAccounts(all, 2)], ['a']);
+  assert.deepEqual([...fullAccounts(all, 3)], []);
+  assert.deepEqual([...fullAccounts(all, 3, new Map([['a', 1], ['c', 3]]))].sort(), ['a', 'c'], 'a start in flight takes its place');
+  assert.deepEqual([...fullAccounts(all, undefined, new Map([['a', 9]]))], [], 'no cap: no account is full');
+  const known = new Map([['run', s('run', 'a')], ['out', s('out', 'a', { state: 'exited' })]]);
+  const on = (m: string, p: Record<string, unknown>) => accountStartedOn(m, p, (id) => known.get(id));
+  assert.equal(on('session.spawn', { accountId: 'b', role: 'worker' }), 'b');
+  assert.equal(on('session.spawn', { accountId: 'b', role: 'supervisor' }), 'b');
+  assert.equal(on('session.spawn', { accountId: 'b', role: 'login' }), null, 'a login session is not capped');
+  assert.equal(on('session.revive', { sessionId: 'out' }), 'a');
+  assert.equal(on('session.revive', { sessionId: 'run' }), null, 'a running session comes back as it is');
+  assert.equal(on('session.handoff', { sessionId: 'run', toAccountId: 'b' }), 'b');
+  assert.equal(on('session.handoff', { sessionId: 'run', toAccountId: 'a' }), null, 'its own account: the node refuses it');
+  assert.equal(on('session.kill', { sessionId: 'run' }), null);
 });
 
 test('arbitration: the owner always; the supervisor only with drive, never on login or probe, never while the owner types', () => {

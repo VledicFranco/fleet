@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { accountStartedOn, fullAccounts, NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -14,6 +14,8 @@ import { TermRelay } from './relay.ts';
 export interface HubConfig {
   publicUrl: string;
   allowedPermissionModes: string[];
+  /** How many worker and supervisor sessions one account may run at once (H-3); undefined: no cap per account. */
+  maxSessionsPerAccount?: number;
   rotateResumePrompt: string;
   humanActiveMs: number;
   /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
@@ -69,6 +71,8 @@ export class Hub {
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
   private readonly rotating = new Set<string>();
+  /** Session starts asked of a node and not answered yet, per account: they count against its cap (rules/caps.ts). */
+  private readonly starting = new Map<string, number>();
   /** Sessions whose resume prompt a loop of this hub is sending (sendResume runs once per session). */
   private readonly resuming = new Set<string>();
   /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
@@ -298,19 +302,38 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
+    // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
+    // start holds its place until the node answers.
+    const accountId = accountStartedOn(method, params as Record<string, unknown>, (id) => this.sessions.get(id));
+    if (accountId !== null) {
+      if (this.fullAccounts().has(accountId)) {
+        const name = this.accounts.get(accountId)?.name ?? accountId;
+        return Promise.reject(new HttpError(409, `account ${name} has reached its session cap (${this.cfg.maxSessionsPerAccount})`, true));
+      }
+      this.starting.set(accountId, (this.starting.get(accountId) ?? 0) + 1);
+    }
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
       if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
       else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
       return r;
+    }).finally(() => {
+      if (accountId === null) return;
+      const k = (this.starting.get(accountId) ?? 1) - 1;
+      if (k > 0) this.starting.set(accountId, k); else this.starting.delete(accountId);
     });
   }
 
+  /** Accounts at their session cap (H-3, rules/caps.ts), starts in flight included; none without a cap. */
+  fullAccounts(): Set<string> {
+    return fullAccounts(this.sessions.values(), this.cfg.maxSessionsPerAccount, this.starting);
+  }
+
   // ================================================================== rotation (RFC §4.6)
-  /** Ready account on the node with the most headroom (rules/rotation.ts). */
+  /** Ready account on the node with the most headroom (rules/rotation.ts), skipping those at their session cap. */
   pickAccount(nodeId: string, exclude: string[] = []): AccountInfo | null {
-    return pickAccount(this.accounts.values(), nodeId, exclude);
+    return pickAccount(this.accounts.values(), nodeId, [...exclude, ...this.fullAccounts()]);
   }
 
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {

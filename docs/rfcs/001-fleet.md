@@ -566,7 +566,7 @@ Phase 1 (repository repivot) was done on 2026-12-10 in a single commit. The old 
 ### Phase 4: Hub and web UI
 - [x] **H-1** Hub server: node registry, RPC routing, relay with sequence splicing and resync, SQLite store (`node:sqlite`) for events, sessions and audit. *Done in v0;*
 - [x] **H-2** Auth v1 (D-6): tailnet bind or reverse proxy, node enrollment tokens, origin checks, WebSocket auth. *Done in v0; password cookie (HMAC, SameSite=Strict), node enrollment token, WebSocket origin check, login rate limit.*
-- [ ] **H-3** Policy engine: workdir roots, permission modes, and session caps per node and per account. *Partial: workdir roots, allowed permission modes and a per-node session cap are done; per-account caps are not.*
+- [x] **H-3** Policy engine: workdir roots, permission modes, and session caps per node and per account. *Done 2026-12-17: per-account caps through the hub's `FLEET_MAX_SESSIONS_PER_ACCOUNT` (`rules/caps.ts`, enforced in `Hub.rpc` for spawn, revive and handoff; every account pick skips a full one); tests in `packages/hub/src/api/caps.test.ts`, `rules/rules.test.ts`, `lysica/keep.test.ts`.*
 - [x] **H-4** Web: fleet view (nodes, accounts and usage meters, session grid with thumbnails and state badges). *Done in v0;*
 - [x] **H-5** Web: session view (xterm.js with WebGL or DOM fallback, Unicode 11, fit and scale policy, composer, key bar, permission buttons, driver lease indicator). *Done in v0; the supervisor grant selector stands in for the driver-lease indicator.*
 - [x] **H-6** Web: account onboarding (guided TUI login) and account settings. *Done in v0;*

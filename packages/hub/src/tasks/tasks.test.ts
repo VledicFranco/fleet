@@ -35,6 +35,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
     suggestionChanged: () => {},
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }]]),
     pickAccount: () => ({ id: 'a1' }),
+    fullAccounts: () => new Set(),
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });

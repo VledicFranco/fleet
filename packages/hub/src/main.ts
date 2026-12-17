@@ -33,6 +33,8 @@ const db = new Db(dataDir);
 const hub = new Hub(db, {
   publicUrl: env.FLEET_HUB_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`,
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
+  // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
+  maxSessionsPerAccount: numberEnv('FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
