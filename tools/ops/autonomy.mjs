@@ -75,12 +75,11 @@ export const HELD_TESTS = [
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
-const RFC = 'docs/rfcs/001-fleet.md';
 
 /**
  * Pure: the verdict from what was read.
  * facts = { switchValue: string|null, fastForward: boolean, files: [{ status: 'A'|'M'|'D'|'R…', path, oldPath? }],
- *           lines: number, binary?: string[], gitlinks?: string[], rfcOutsideTasks: boolean, ciGreen: boolean,
+ *           lines: number, binary?: string[], gitlinks?: string[], ciGreen: boolean,
  *           headPaths?: string[] }
  */
 export function classify(f) {
@@ -117,32 +116,15 @@ export function classify(f) {
       const lower = p.toLowerCase();
       // A held test changes only with the owner; adding another spelling of one is changing it too.
       if (HELD_TESTS.includes(lower) && (file.status !== 'A' || !HELD_TESTS.includes(p))) reasons.push(`${p}: an existing test that holds the rules (add a new test beside it instead)`);
-      if (lower === RFC.toLowerCase() && p !== RFC) reasons.push(`${p}: another spelling of the RFC`);
       if (file.status === 'D' && TEST.test(p)) reasons.push(`${p}: deletes a test`);
     }
   }
-  if (f.rfcOutsideTasks) reasons.push('docs/rfcs/001-fleet.md: changes outside §9 (the task list): the plan and the scope rules are the owner\'s');
   for (const b of f.binary ?? []) reasons.push(`${b}: a binary change, which no diff here can read`);
   if (f.lines > MAX_LINES) reasons.push(`${f.lines} lines change (the lane takes at most ${MAX_LINES}): a change this size gets the owner's eye`);
   if (!f.ciGreen) reasons.push("local CI is not green for HEAD's tree: bash tools/ci-local.sh, then ask again");
   const attention = [...new Set(f.files.flatMap((file) => [file.path, file.oldPath].filter(Boolean)
     .flatMap((p) => ATTENTION.filter((a) => a.re.test(p)).map((a) => `${p}: ${a.why}`))))];
   return { lane: reasons.length ? 'owner' : 'autonomous', reasons: [...new Set(reasons)], attention };
-}
-
-/**
- * Pure: does the RFC change anywhere above its task list? §9 is its last section, so the lane's rule is that every
- * line up to and including the `## 9.` heading is the same on both sides. Compares the texts, never a diff (a diff
- * follows the user's colour, external-diff and textconv settings). A side without the heading counts as changed.
- */
-export function rfcOutsideTasks(oldText, newText) {
-  const head = (text) => {
-    const lines = text.split('\n');
-    const i = lines.findIndex((l) => /^## 9\. /.test(l));
-    return i < 0 ? null : lines.slice(0, i + 1).join('\n');
-  };
-  const a = head(oldText), b = head(newText);
-  return a === null || b === null || a !== b;
 }
 
 /** Pure: `git diff --name-status -z -M` output to [{ status, path, oldPath? }] (names exactly as stored, never quoted). */
@@ -209,16 +191,10 @@ export function read(root, { base = 'origin/main', switchValue, ci = true } = {}
   const files = parseNameStatus(git(['diff', '--name-status', ...plain, range]));
   const { lines, binary } = parseNumstat(git(['diff', '--numstat', ...plain, range]));
   const gitlinks = parseGitlinks(git(['diff', '--raw', ...plain, range]));
-  let rfc = false;
-  const mergeBase = git(['merge-base', base, 'HEAD']).trim();
   const headPaths = git(['ls-tree', '-r', '-z', '--name-only', 'HEAD']).split('\0').filter(Boolean);
-  if (files.some((f) => f.path === RFC || f.oldPath === RFC)) {
-    const blob = (ref) => { try { return git(['cat-file', 'blob', `${ref}:${RFC}`]); } catch { return ''; } };
-    rfc = rfcOutsideTasks(blob(mergeBase), blob('HEAD'));
-  }
   let ciGreen = false;
   if (ci) { try { execFileSync('bash', [path.join(root, 'tools/ci-local.sh'), '--status', head], { cwd: root, stdio: 'ignore' }); ciGreen = true; } catch { /* not green */ } }
-  return { head, facts: { switchValue, fastForward, files, lines, binary, rfcOutsideTasks: rfc, ciGreen, headPaths, gitlinks } };
+  return { head, facts: { switchValue, fastForward, files, lines, binary, ciGreen, headPaths, gitlinks } };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

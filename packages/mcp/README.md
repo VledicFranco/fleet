@@ -3,7 +3,7 @@
 The `fleet` MCP server: the tools the supervisor (a Claude Code session the owner starts; Lysica is one, ADR-005) uses
 to see and drive the other sessions, and her studio (pictures and search through the hub's Gemini). Every tool is a call
 to the hub's REST API with the API token, so the hub's policy, grants, arbitration and audit apply, and the supervisor
-can never widen its own permissions (RFC §4.5, D-3). Level 1
+can never widen its own permissions (D-3). Level 1
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
@@ -54,6 +54,6 @@ Every write a supervisor makes lands in the hub's audit log (`/api/audit`, actor
 startup errors to stderr.
 
 ## Documentation
-RFC 001 §4.5 and [`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
+[`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
 route (or add the route first, with its spec line), extend `tools.test.ts`, and name it in the supervisor charter
 (`packages/hub/src/lysica/persona.ts`) if Lysica, the supervisor, should reach for it.

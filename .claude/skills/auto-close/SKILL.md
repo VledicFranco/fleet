@@ -18,7 +18,7 @@ in their own turn; loaded for anything else, stop after step 2.
 |---|---|
 | Unsaved work | `git status --short`, `git stash list`, `git worktree list` (then `git -C <path> status --short`), `git branch -vv` (ahead or no upstream = unsaved) |
 | Not on main yet | `git log origin/main..HEAD --oneline`; its local CI verdict (`bash tools/ci-local.sh --status`) |
-| Promises | whatever this conversation left as "later" or "next": a validation owed, review findings open, a `TODO` this session wrote, an RFC §9 line not updated |
+| Promises | whatever this conversation left as "later" or "next": a validation owed, review findings open, a `TODO` this session wrote, a `roadmap` issue that no longer says what is left |
 | Knowledge only in the chat | a decision, gotcha or lesson a future session needs, and its home: an ADR, a standard, a rule, a README, the RFC, or memory |
 | Still running | background tasks, Monitors, crons and wakeups this session made; servers it started (`lsof -a -nP -iTCP -sTCP:LISTEN -c node`, then keep only pids this session started); Playwright browsers |
 | Temporary files | in `${TMPDIR:-/tmp}`, the `fleet-*` folders and files this session's tests and tools made (`fleet-e2e-*`, `fleet-ci-*`, `fleet-hub-world-*`, `fleet-fc-*` and the rest: what `packages/` and `tools/` make there is named `fleet-…`, and only tests, the e2e harness and `ci-local.sh` make any; `git grep -n -i -e mkdtemp -e mktemp -e tmpdir -e /tmp -- packages tools` shows one that is not; a killed run leaves them); `packages/e2e/test-results/`, `playwright-report/`; `tmp/` |
@@ -30,7 +30,7 @@ list: not inventoried for cleanup, not stopped, not read.
 | Bucket | When | What the agent does |
 |---|---|---|
 | **Subagent, now** | clear scope, no ⛔ act, about 15 minutes or less, a command proves it done | names the agent and the time; on yes, launches them, checks each result, then runs this skill again |
-| **Do later** | bigger, waits on something, or needs a decision | records it where it survives `/clear`: a GitHub issue (opening one needs a yes) or the RFC §9 *Partial* note |
+| **Do later** | bigger, waits on something, or needs a decision | records it where it survives `/clear`: a GitHub issue (opening one, or editing a `roadmap` one the owner did not name, needs a yes) |
 | **Only the owner's** | a ⛔ grant (CLAUDE.md), a decision, or their hands (a login, a second machine) | prepares the rest so theirs is one yes: the command, the commit, the ask |
 
 One question, everything in it, each item numbered: launch the subagents? record the later items? push (⛔, its own

@@ -38,7 +38,7 @@ Each spec's hub and node logs are in its temp dir (kept with `FLEET_E2E_KEEP=1`)
 trace in `test-results/` (`npx playwright show-trace …`).
 
 ## Documentation
-RFC 001 §9 names what each area covers. A behaviour change gets a test here or a unit test in its package
+Each spec's first lines say what it covers. A behaviour change gets a test here or a unit test in its package
 (CLAUDE.md, Working rules); a new real Claude Code screen is first taught to fake-claude (`packages/fake-claude`).
 Test processes are found and ended only by exact pid or by their `fleet-e2e-*` / `fake-claude-helper-*` marker, never
 by a pattern that could match the owner's live Fleet.

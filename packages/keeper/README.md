@@ -81,5 +81,5 @@ update is a `node.update.*` event, in the timeline and in `GET /api/release`.
 
 ## Documentation
 [ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md) (why), [`docs/spec.md`](../../docs/spec.md)
-«Releases» (the contract), RFC 001 §9 O-9. The keeper is the one part a release cannot replace: change it rarely, and
+«Releases» (the contract). The keeper is the one part a release cannot replace: change it rarely, and
 restart it by hand (`npm run hub:keeper` again) when it does change.

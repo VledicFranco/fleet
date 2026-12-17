@@ -1,7 +1,7 @@
 ---
 name: auto-triage
 description: >
-  Prune Fleet's backlog (GitHub issues and the open tasks of RFC 001 §9): for each item recommend do now, defer,
+  Prune Fleet's backlog (the open GitHub issues, the `roadmap` ones included): for each item recommend do now, defer,
   close or merge, against the project's real stage. It recommends; the owner confirms before anything is closed or
   edited. Trigger: "/auto-triage [items or 'backlog']".
 argument-hint: "[items or 'backlog']"
@@ -9,7 +9,7 @@ argument-hint: "[items or 'backlog']"
 
 # auto-triage · the backlog is not a warehouse
 
-The backlog is `gh issue list` and the `- [ ]` lines of `docs/rfcs/001-fleet.md` §9. An item nobody will do distracts,
+The backlog is `gh issue list --limit 200`; the ones labelled `roadmap` are the roadmap (ADR-009). An item nobody will do distracts,
 gets duplicated and hides what matters.
 
 | Verdict | When |
@@ -20,5 +20,5 @@ gets duplicated and hides what matters.
 | **Merge** | It duplicates another item: keep one |
 
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.
-- Output: a table of item → verdict → one-line reason. Closing an issue, editing the RFC's §9, or opening issues needs
+- Output: a table of item → verdict → one-line reason. Closing, editing or opening issues needs
   the owner's yes, item by item.

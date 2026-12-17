@@ -2,7 +2,7 @@
 
 A decision someone could question six months from now ("why is it like this?") gets an ADR here: one file, one
 decision, numbered in order (`ADR-NNN-what-was-decided.md`, the next free number is printed at session start). The
-RFC's own decisions (D-1 … D-8, the P-rules) stay in `docs/rfcs/001-fleet.md` §6 and §8; ADRs record what came after.
+founding decisions (D-1 … D-8) and why the P-rules exist are in [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md), from the removed RFC 001.
 
 **Format** ([`_template.md`](_template.md)): Status (Proposed or Accepted, with who accepted it, when, and their words),
 Date, Decided by, Context (facts, each checkable), Decision (numbered), Alternatives rejected, Consequences, and a
@@ -19,3 +19,4 @@ new ADR that names it, never edited to say something else.
 | [ADR-006](ADR-006-canary-releases-through-fleet-keeper.md) | Fleet updates itself through fleet-keeper: canary releases of the hub and the nodes, rolled back on failure; the supervisor releases only when the owner allows it, and only the release branch | Accepted 2026-12-12 |
 | [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Proposed |
 | [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md) | Lysica is the fleet's only supervisor, and the hub keeps her awake (revive, move, start, retire a duplicate) | Accepted 2026-12-14 |
+| [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) | The roadmap lives in GitHub issues labelled `roadmap`; RFC 001 is removed and its founding decisions live in this ADR | Accepted 2026-12-17 |

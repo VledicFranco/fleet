@@ -69,7 +69,7 @@ process logs to stderr with a `[fleet-hub]` prefix: socket errors, dropped peers
 is a hub bug and is logged with its stack).
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) (routes, auth, arbitration, close codes, «Releases»), RFC 001 §4.3 and
+[`docs/spec.md`](../../docs/spec.md) (routes, auth, arbitration, close codes, «Releases») and
 [ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md). A new route goes in the
 route file of its area with its line in the spec's REST block (`G-DOCS-SYNC` checks both ways) and an e2e test; a new
 decision about who may act goes in `rules/` with a unit test, then into the route through `guard`.

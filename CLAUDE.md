@@ -30,7 +30,7 @@ reverts and switches the lane off. If unclear: **pause, don't refuse**: prepare 
 will do, against what, what can go wrong, and how it is undone. Stays on your machine or a branch, touches no one, and
 one command undoes it → do it; otherwise ask first.
 
-## Scope rules (RFC 001 §6.1, decision D-2). Do not re-open them.
+## Scope rules (decision D-2, [ADR-009](docs/decisions/ADR-009-the-roadmap-lives-in-github-issues.md)). Do not re-open them.
 - **P-1** One human user, the owner. No multi-user features, sharing, invitations or hosted mode.
 - **P-2** Only the owner's own accounts, each logged in by the owner through Claude Code's own `/login`.
 - **P-3** Fleet never reads, stores or forwards Claude credentials or tokens. Login state comes from
@@ -78,7 +78,7 @@ one command undoes it → do it; otherwise ask first.
 | `packages/keeper/` | L1: `fleet-keeper` runs the hub and the nodes from releases, with canaries and rollbacks ([ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)); it owns the hub's port | [`processes.md`](.claude/rules/processes.md) |
 | `packages/node/`, `packages/hub/` | L2: the node daemon (accounts, sessions, hooks, hub link, durability); the hub (HTTP + WS, auth, arbitration, rotation, SQLite) | [`processes.md`](.claude/rules/processes.md) |
 | `packages/e2e/` | L3: Playwright suites; the harness starts real hub and node processes | [`e2e.md`](.claude/rules/e2e.md) |
-| `docs/` | `rfcs/001-fleet.md` (design and roadmap; task IDs such as N-7, H-3, O-1 are stable: cite them), `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
+| `docs/` | `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `rfcs/` (proposals), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
 | `tools/`, `.claude/`, `.github/` | Gates, local CI, hooks, the lane's classifier; rules, skills, agents, settings; GitHub CI | [`tooling.md`](.claude/rules/tooling.md) |
 | `scripts/`, `tmp/` | `fix-node-pty.mjs` (postinstall); `lysica/` (her art and sticker kit, Python + Gemini, `README.md` there); scratch (gitignored: move what is worth keeping to `docs/`) | |
 
@@ -101,14 +101,15 @@ One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.t
 and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to run, never an agent's.
 
 ## Working rules
-- **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a §9 task end
+- **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
   to end; `/auto-release` before asking to push; `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close`
   to end a session; `/auto-fca` and `/auto-boundary` before a new component or a boundary change.
 - **Who may do what is decided by credentials, never by request data.** The browser cookie and the owner token act as
   the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
 - **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC` checks
-  routes and variables). Finishing or starting a roadmap task means updating its line in `docs/rfcs/001-fleet.md` §9.
+  routes and variables). The roadmap is the GitHub issues labelled `roadmap` (ADR-009): cite a task's
+  stable ID (N-8), and close its issue with `Closes #<number>` in the commit that finishes it.
   A decision someone could question in six months gets an ADR (`docs/decisions/`).
 - **No secrets or personal data in the repo** (it is public): no emails, account names, tokens, home paths or time zones
   in fixtures, screenshots or docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).

@@ -34,7 +34,7 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 
 ## On Windows
 Local CI cannot pass natively on Windows: the unit tests for the PTY, process cleanup and the `claude` lookup assume a
-POSIX system (Windows is outside v1's scope, `docs/rfcs/001-fleet.md`). Run it instead in Microsoft's Playwright Linux
+POSIX system (Windows is outside v1's scope, [`hosting.md`](../hosting.md)). Run it instead in Microsoft's Playwright Linux
 image under Docker Desktop, as GitHub's CI runs on Ubuntu. The image's tag must match the Playwright version `npm ci`
 installs in `packages/e2e`; with a mismatch the e2e step fails on a missing browser, not on Fleet. The repository is
 mounted, so the verdict lands in this clone's `<git dir>/fleet-ci/` and `--status` reads it from Windows:

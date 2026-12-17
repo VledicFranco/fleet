@@ -4,8 +4,8 @@
 browser with xterm.js, mirrored server-side as readable text, and driven programmatically (prompts,
 permission answers) by a controller, with one isolated account per `CLAUDE_CONFIG_DIR`, all without
 touching OAuth credentials.
-**Status:** closed-validated (run 1). The remote OAuth login flow is still open; see RFC 001, task S-1.
-**RFC:** [docs/rfcs/001-fleet.md](../../rfcs/001-fleet.md)
+**Status:** closed-validated (run 1). The remote OAuth login flow is still open; see task S-1 (a `roadmap` issue).
+**RFC:** RFC 001, removed; its last version is linked from [ADR-009](../../decisions/ADR-009-the-roadmap-lives-in-github-issues.md)
 **Started:** 2026-12-10
 
 ## Methodology

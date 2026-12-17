@@ -32,7 +32,7 @@ A hook here is deterministic, never prompts, never performs or gates a ⛔ act, 
 - **SessionStart** → `node tools/hooks/session-start.mjs`: at most six lines: the branch and how far it is from
   `origin/main` (local refs, no network), uncommitted paths, local CI's verdict for `HEAD`'s tree, a warning when the
   owner's live Fleet runs here (the pid in `node.lock` of `FLEET_NODE_DATA` or `~/.fleet/node` still runs a
-  fleet-node: the one read of the owner's data agents are allowed), the open roadmap tasks and the next free ADR
+  fleet-node: the one read of the owner's data agents are allowed), where the roadmap is and the next free ADR
   number, and whether the git hooks are on. Always exits 0.
 - **Stop** → `node tools/hooks/stop-gates.mjs`: only when the tree differs from `HEAD` or `HEAD` is ahead of
   `origin/main`, and only for a tree with no green verdict yet, it runs every gate (about 2 s). Green: the stop goes
@@ -48,7 +48,7 @@ A hook here is deterministic, never prompts, never performs or gates a ⛔ act, 
 - **Skills** ([`.claude/skills/`](../../.claude/skills/)), each with its trigger in its description:
   `/auto-ship` (the autonomous lane, [`autonomous-lane.md`](autonomous-lane.md)), `/auto-release` (is this ready for
   main? measured, then the ask), `/auto-verify` (after a push: did it hold?), `/auto-review` (an independent
-  adversarial review by a fresh subagent), `/auto-roadmap` (take a task from RFC 001 §9 and build it end to end),
+  adversarial review by a fresh subagent), `/auto-roadmap` (take a `roadmap` issue and build it end to end),
   `/auto-fca` (add or change a component the FCA way), `/auto-boundary` (the five questions before crossing a
   boundary), `/auto-brief` (where are we, in 15 seconds), `/auto-close` (end a session, leave nothing behind),
   `/auto-triage` (prune the backlog).
