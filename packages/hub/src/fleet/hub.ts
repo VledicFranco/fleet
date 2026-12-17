@@ -192,7 +192,7 @@ export class Hub {
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
     // A link the hand-over had not closed yet (an RPC in flight on it) sends no new inventory: its sessions are current.
-    for (const nodeId of this.links.linked()) this.rotateMissed(nodeId);
+    for (const nodeId of this.links.linked()) { this.rotateMissed(nodeId); this.placeFreed(nodeId); }
   }
 
   /**
@@ -257,7 +257,10 @@ export class Hub {
         for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
         for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
-        for (const s of m.sessions) this.setSession(s);
+        // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
+        const prevs = m.sessions.map((s) => this.sessions.get(s.id));
+        for (const s of m.sessions) this.setSession(s, false);
+        m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
         this.rotateMissed(nodeId);
@@ -295,12 +298,17 @@ export class Hub {
     this.changed();
   }
 
-  private setSession(s: SessionInfo): void {
+  private setSession(s: SessionInfo, react = true): void {
     const prev = this.sessions.get(s.id);
     this.sessions.set(s.id, s);
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
+    if (react) this.sessionChanged(prev, s);
+  }
+
+  /** What a session's change sets off: a rotation when it runs out, a blocked rotation when it frees a place. */
+  private sessionChanged(prev: SessionInfo | undefined, s: SessionInfo): void {
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.autoRotate(s.id);
     if (freesPlace(prev, s)) this.placeFreed(s.nodeId);
   }
@@ -308,17 +316,18 @@ export class Hub {
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
-    let accountId: string | null;
-    try { accountId = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
+    let held: ReturnType<AccountCaps['hold']>;
+    try { held = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
-      if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
-      else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
-      if (accountId !== null) this.caps.release(accountId);
+      try {
+        if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
+        else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
+      } finally { if (held) this.caps.release(held); } // never held forever by a listener that throws
       return r;
     }, (e: unknown) => {
-      if (accountId !== null) this.caps.failed(accountId, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
+      if (held) this.caps.failed(held, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
       throw e;
     });
   }
@@ -332,8 +341,8 @@ export class Hub {
     for (const id of this.caps.unblock(nodeId, (s) => this.pickAccount(nodeId, [s.accountId]) !== null)) void this.autoRotate(id);
   }
 
-  /** Accounts at their session cap (H-3, caps.ts), starts in flight included; none without a cap. */
-  fullAccounts(): Set<string> { return this.caps.full(); }
+  /** Accounts at their session cap (H-3, caps.ts), starts in flight included but for `except`'s own; none without a cap. */
+  fullAccounts(except?: string): Set<string> { return this.caps.full(except); }
 
   // ================================================================== rotation (RFC §4.6)
   /** Ready account on the node with the most headroom (rules/rotation.ts), skipping those at their session cap. */
@@ -380,11 +389,13 @@ export class Hub {
       const target = this.pickAccount(s.nodeId, [s.accountId]);
       if (!target) {
         const capped = pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null;
-        if (capped) this.caps.block(sessionId); // placeFreed retries it
-        const reason = noRotationReason(capped, this.caps.cap);
-        this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason } });
+        // placeFreed retries a capped one; said once while it waits, not again at each retry the cap blocks.
+        if (capped && !this.caps.block(sessionId)) return;
+        const data = { reason: noRotationReason(capped, this.caps.cap), ...(capped ? { cap: this.caps.cap } : {}) };
+        this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data });
         return;
       }
+      this.caps.placed(sessionId);
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.
       if (this.cfg.rotateResumePrompt) this.queueResume(sessionId, this.cfg.rotateResumePrompt);
       try {

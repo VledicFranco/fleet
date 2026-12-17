@@ -61,7 +61,8 @@ handing over to a new release and being rolled back to: late links sent on with 
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
 back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
 what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the per-account session cap
-on spawns, picks, handoffs, revives and starts in flight (`api/caps.test.ts`). Those three share a real hub, server and stand-in node (`api/world.testkit.ts`).
+on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
+alone, `fleet/caps.test.ts`). Those three share a real hub, server and stand-in node (`api/world.testkit.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

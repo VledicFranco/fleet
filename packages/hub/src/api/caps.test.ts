@@ -97,7 +97,9 @@ async function blockedRotation(trigger: Trigger) {
   if (!start) node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
   node.send({ t: 'session', session: session('s-n1', 'a2', { autoRotate: true, state: 'limited' }) });
   await sleep(150);
-  const reason = String(events.find((e) => e.kind === 'rotation.unavailable')?.data?.reason);
+  const unavailable = events.find((e) => e.kind === 'rotation.unavailable');
+  const reason = String(unavailable?.data?.reason);
+  const cap = unavailable?.data?.cap;
   const before = node.calls.filter((c) => c.method === 'session.handoff').length;
   if (trigger === 'exit') node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
   if (trigger === 'removed') node.send({ t: 'session.removed', sessionId: 's-other' });
@@ -106,13 +108,14 @@ async function blockedRotation(trigger: Trigger) {
   await sleep(400);
   const handoffs = node.calls.filter((c) => c.method === 'session.handoff');
   await w.done();
-  return { reason, before, handoffs };
+  return { reason, cap, before, handoffs };
 }
 
 for (const trigger of ['exit', 'removed', 'inventory', 'failed start'] as const) {
   test(`a rotation the cap blocked says so, and runs once when a place frees up (${trigger})`, async () => {
     const r = await blockedRotation(trigger);
     assert.match(r.reason, /session cap \(1\)/, 'the cap, not usage, is named');
+    assert.equal(r.cap, 1);
     assert.equal(r.before, 0, 'no handoff while every other account is full');
     assert.deepEqual(r.handoffs.map((c) => c.params.toAccountId), ['a1'], 'exactly one handoff, onto the freed account');
   });
@@ -129,11 +132,49 @@ test('handoffs the node keeps refusing do not set each other off: each blocked r
     await sleep(150);
     node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
     await sleep(500);
-    const handoffs = () => node.calls.filter((c) => c.method === 'session.handoff').length;
-    const settled = handoffs();
-    assert.ok(settled >= 1 && settled <= 2, `one try for each blocked session at most (${settled})`);
+    const handoffs = () => node.calls.filter((c) => c.method === 'session.handoff').map((c) => String(c.params.sessionId)).sort();
+    assert.deepEqual(handoffs(), ['s-b', 's-n1'], 'one try for each blocked session');
     await sleep(500);
-    assert.equal(handoffs(), settled, 'and no more after that');
+    assert.deepEqual(handoffs(), ['s-b', 's-n1'], 'and no more after that');
+  } finally { await w.done(); }
+});
+
+test('a hub learning a node\'s sessions counts them all before any rotates: no handoff onto an account its own list fills', async () => {
+  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  try {
+    const node = await w.node('idle', { accounts, results: { 'session.handoff': session('s-n1', 'a1') } });
+    await sleep(100);
+    const events: Array<{ kind: string; sessionId?: string | null }> = [];
+    w.hub.bus.on('event', (e) => events.push(e));
+    const inventory = { t: 'inventory', accounts: accounts.map((a) => ({ nodeId: 'n1', name: a.id, configDir: `/c/${a.id}`, ...a })), sessions: [session('s-n1', 'a2', { autoRotate: true, state: 'limited' }), session('s-other', 'a1', { state: 'busy' })] };
+    node.send(inventory);
+    await sleep(300);
+    assert.equal(node.calls.filter((c) => c.method === 'session.handoff').length, 0, 's-other, listed after it, fills a1');
+    // The same list again (a reconnect) and a retry the cap blocks again: the owner is told once.
+    node.send(inventory);
+    await sleep(200);
+    assert.equal(events.filter((e) => e.kind === 'rotation.unavailable').length, 1);
+  } finally { await w.done(); }
+});
+
+test('a place freed while the hub was on standby is acted on when it gets the port back (a rollback)', async () => {
+  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  try {
+    const node = await w.node('idle', { accounts, hold: ['session.spawn'], results: { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } } });
+    await sleep(100);
+    node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
+    node.send({ t: 'session', session: session('s-n1', 'a2', { autoRotate: true, state: 'limited' }) });
+    await sleep(150);
+    // A call in flight keeps the node's link open through the hand-over (a login session: not capped).
+    void w.hub.rpc('n1', 'session.spawn', { accountId: 'a2', cwd: '/w', role: 'login' }, 4000).catch(() => undefined);
+    await sleep(50);
+    w.hub.standby();
+    node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
+    await sleep(200);
+    assert.equal(node.calls.filter((c) => c.method === 'session.handoff').length, 0, 'not while on standby');
+    w.hub.activate();
+    await sleep(300);
+    assert.deepEqual(node.calls.filter((c) => c.method === 'session.handoff').map((c) => c.params.toAccountId), ['a1']);
   } finally { await w.done(); }
 });
 

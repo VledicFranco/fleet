@@ -65,8 +65,8 @@ test('releases read as steps: the short commit, the reason it failed, a restart 
 });
 
 test('a rotation the session cap blocked is toasted as the cap, not as usage', () => {
-  const ev = (reason?: string) => ({ id: 1, at: '', kind: 'rotation.unavailable', data: reason === undefined ? {} : { reason } }) as unknown as FleetEvent;
-  assert.match(rotationToastDetail(ev('every other account with headroom is at its session cap (2); it rotates when a place frees up')), /session cap/);
-  assert.equal(rotationToastDetail(ev('no ready account with headroom')), 'No other account on that computer has headroom.');
-  assert.equal(rotationToastDetail(ev()), 'No other account on that computer has headroom.');
+  const ev = (data: Record<string, unknown>) => ({ id: 1, at: '', kind: 'rotation.unavailable', data }) as unknown as FleetEvent;
+  assert.match(rotationToastDetail(ev({ reason: 'anything', cap: 2 })), /session cap/);
+  assert.equal(rotationToastDetail(ev({ reason: 'every other account with headroom is at its session cap' })), 'No other account on that computer has headroom.', 'decided by data.cap, never by the wording');
+  assert.equal(rotationToastDetail(ev({})), 'No other account on that computer has headroom.');
 });
