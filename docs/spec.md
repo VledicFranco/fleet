@@ -1,6 +1,6 @@
 # Fleet: implementation spec (v0.1)
 
-This is the contract between the packages in `packages/`. Why it is this way is in
+This is the contract between the packages in `packages/`. The decisions behind it are in
 [`docs/decisions/`](decisions/README.md). The types live in
 `packages/protocol/src/` (`model.ts`, `messages.ts`, `frames.ts`, `keys.ts`). **The protocol package
 is the source of truth. If this file and the protocol disagree, the protocol wins.**

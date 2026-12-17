@@ -20,5 +20,5 @@ gets duplicated and hides what matters.
 | **Merge** | It duplicates another item: keep one |
 
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.
-- Output: a table of item → verdict → one-line reason. Closing, editing or opening issues needs
+- Output: a table of item → verdict → one-line reason. Closing, editing or opening issues (ADR-009, decision 5) needs
   the owner's yes, item by item.

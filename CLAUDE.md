@@ -118,4 +118,5 @@ and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to ru
 ## History
 This repository used to be `method`, a runtime for formal methodologies. That code, its docs and its governance are at
 the tag `archive/methodology-final` (`git checkout archive/methodology-final -- <path>` restores any path). The
-published `@methodts/*` packages stay on npm; `t1-cortex` depends on them.
+published `@methodts/*` packages stay on npm; `t1-cortex` depends on them. «RFC 001», or «RFC §…» in a code comment, is
+Fleet's first design, removed: ADR-009 links its last version.

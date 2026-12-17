@@ -19,7 +19,7 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   and more: whichever spelling git writes last would win there, unseen by review and CI).
 - **No path the lane must not change** (matched whatever the case): `CLAUDE.md` (any), `.claude/`, `.github/`,
   `.gitattributes`, `.gitmodules` (and any submodule), `tools/`, `scripts/`, `docs/standards/`, `docs/decisions/`,
-  `docs/spikes/`; any
+  `docs/spikes/`, `docs/rfcs/001-*` (removed by ADR-009); any
   `package.json`, the lockfile, `.npmrc`; the hub's `auth/`, all of `api/` (which routes are owner-only, arbitration
   and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's
   and the MCP server's `main.ts` (bind address, data dir, roots, which tools the supervisor gets); `@fleet/mcp`'s
@@ -41,7 +41,7 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
 ## 3. The protocol (`/auto-ship`), its evidence in the commit body
 1. **Mandate:** the owner asked for this work in their own words (their turn, or a `roadmap` task they
    named in it). An issue is not a mandate by itself, whoever its author is: agents file issues from the owner's
-   account (ADR-009). Quote the owner.
+   account (ADR-009). Quote the owner, and for a roadmap task the issue text they confirmed.
 2. **Classifier:** exit 0; its output goes in the commit body.
 3. **Independent review** by a fresh subagent that did not write the change (`/auto-review`): nothing critical, high or
    medium open.
@@ -49,7 +49,8 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
 5. **Push:** `git push origin HEAD:main`, never forced. The pre-push hook checks the gates and the verdict again.
 6. **Validate:** `/auto-verify` (GitHub's CI on the pushed commit green, nothing unexpected on `main`).
 7. **On red:** `git revert` the pushed commits, run local CI on the revert, push it (the revert only puts back what was
-   on `main`), switch the lane off (`gh variable set AGENT_AUTONOMY --body off`) and tell the owner what happened. The
+   on `main`), switch the lane off (`gh variable set AGENT_AUTONOMY --body off`), reopen the issues the reverted commits closed, and
+   tell the owner what happened. The
    forward fix is the owner's.
 
 ## 4. What never goes through the lane
