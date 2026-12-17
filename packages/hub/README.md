@@ -35,14 +35,15 @@ Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never 
 the owner types, only with the drive grant or, for workers, the owner's "Lysica drives every worker" switch), which
 account takes over a depleted session (`rules/rotation.ts`), which accounts are at the owner's per-account session cap
 (`rules/caps.ts`: running workers and supervisors plus starts not answered yet; `Hub.rpc` refuses a spawn, revive or
-handoff onto a full account with a 409, and every pick skips it), what a wait waits for (`rules/wait.ts`), and in which order
+handoff onto a full account with a 409, every pick skips it, and a rotation it blocked runs once a place frees up),
+what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last). The credential
 decides the actor (`auth/`): the cookie and owner token are the owner, the API token is always the supervisor.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/`, `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
-audit, RPC and rotation; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links; `relay.ts` browsers and the
+audit, RPC and rotation; `caps.ts` the per-account session cap's starts in flight and its 409; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links; `relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; RFC 002 A-4) and `keeper/` (`channel.ts` the hub's end of the keeper

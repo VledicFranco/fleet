@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, fullAccounts, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -31,11 +31,18 @@ test('session caps per account: running workers and supervisors count, plus star
   assert.equal(on('session.spawn', { accountId: 'b', role: 'worker' }), 'b');
   assert.equal(on('session.spawn', { accountId: 'b', role: 'supervisor' }), 'b');
   assert.equal(on('session.spawn', { accountId: 'b', role: 'login' }), null, 'a login session is not capped');
+  assert.equal(on('session.spawn', { accountId: 'b' }), 'b', 'no role is a worker, as the protocol defaults it');
   assert.equal(on('session.revive', { sessionId: 'out' }), 'a');
   assert.equal(on('session.revive', { sessionId: 'run' }), null, 'a running session comes back as it is');
   assert.equal(on('session.handoff', { sessionId: 'run', toAccountId: 'b' }), 'b');
   assert.equal(on('session.handoff', { sessionId: 'run', toAccountId: 'a' }), null, 'its own account: the node refuses it');
   assert.equal(on('session.kill', { sessionId: 'run' }), null);
+  assert.equal(freesPlace(s('1', 'a'), s('1', 'a', { state: 'exited' })), true);
+  assert.equal(freesPlace(s('1', 'a'), s('1', 'b')), true, 'a handoff frees its old account');
+  assert.equal(freesPlace(s('1', 'a'), s('1', 'a', { state: 'busy' })), false);
+  assert.equal(freesPlace(undefined, s('1', 'a')), false);
+  assert.match(noRotationReason(true, 2), /session cap \(2\)/);
+  assert.equal(noRotationReason(false, 2), 'no ready account with headroom');
 });
 
 test('arbitration: the owner always; the supervisor only with drive, never on login or probe, never while the owner types', () => {

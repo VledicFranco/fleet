@@ -6,7 +6,8 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { accountStartedOn, fullAccounts, NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { freesPlace, NODE_DRAIN_MS, noRotationReason, pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { AccountCaps } from './caps.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -71,8 +72,6 @@ export class Hub {
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
   private readonly rotating = new Set<string>();
-  /** Session starts asked of a node and not answered yet, per account: they count against its cap (rules/caps.ts). */
-  private readonly starting = new Map<string, number>();
   /** Sessions whose resume prompt a loop of this hub is sending (sendResume runs once per session). */
   private readonly resuming = new Set<string>();
   /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
@@ -85,10 +84,12 @@ export class Hub {
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
+  private readonly caps: AccountCaps;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.bus.setMaxListeners(1000);
+    this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.links = new NodeLinks({
       hello: (m) => this.nodeHello(m),
       message: (nodeId, m) => this.onNodeMessage(nodeId, m),
@@ -260,6 +261,7 @@ export class Hub {
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
         this.rotateMissed(nodeId);
+        this.placeFreed(nodeId); // it may have dropped sessions that held places under the cap
         this.changed();
         break;
       }
@@ -272,6 +274,7 @@ export class Hub {
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
         this.bus.emit('session.removed', m.sessionId);
+        this.placeFreed(nodeId);
         this.changed();
         break;
       }
@@ -299,36 +302,43 @@ export class Hub {
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.autoRotate(s.id);
+    if (freesPlace(prev, s)) this.placeFreed(s.nodeId);
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
-    const accountId = accountStartedOn(method, params as Record<string, unknown>, (id) => this.sessions.get(id));
-    if (accountId !== null) {
-      if (this.fullAccounts().has(accountId)) {
-        const name = this.accounts.get(accountId)?.name ?? accountId;
-        return Promise.reject(new HttpError(409, `account ${name} has reached its session cap (${this.cfg.maxSessionsPerAccount})`, true));
-      }
-      this.starting.set(accountId, (this.starting.get(accountId) ?? 0) + 1);
-    }
+    let accountId: string | null;
+    try { accountId = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
+    let failed = false;
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
       if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
       else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
       return r;
-    }).finally(() => {
+    }, (e: unknown) => { failed = true; throw e; }).finally(() => {
       if (accountId === null) return;
-      const k = (this.starting.get(accountId) ?? 1) - 1;
-      if (k > 0) this.starting.set(accountId, k); else this.starting.delete(accountId);
+      this.caps.release(accountId);
+      if (failed) this.placeFreed(nodeId); // the start it held a place for did not happen
     });
   }
 
-  /** Accounts at their session cap (H-3, rules/caps.ts), starts in flight included; none without a cap. */
-  fullAccounts(): Set<string> {
-    return fullAccounts(this.sessions.values(), this.cfg.maxSessionsPerAccount, this.starting);
+  /**
+   * A place under the per-account cap freed up on this node (a session exited, left or was removed, or a start
+   * failed): its limited sessions that rotation found no account for are rotated now, if one has a place. Without a
+   * cap nothing frees a place that rotation waits for (depletion resets on its own clock).
+   */
+  private placeFreed(nodeId: string): void {
+    if (this.caps.cap === undefined || this.standingBy) return;
+    for (const s of this.sessions.values()) {
+      if (s.nodeId !== nodeId || s.state !== 'limited' || !s.autoRotate || (s.role !== 'worker' && s.role !== 'supervisor')) continue;
+      if (this.pickAccount(nodeId, [s.accountId])) void this.autoRotate(s.id);
+    }
   }
+
+  /** Accounts at their session cap (H-3, caps.ts), starts in flight included; none without a cap. */
+  fullAccounts(): Set<string> { return this.caps.full(); }
 
   // ================================================================== rotation (RFC §4.6)
   /** Ready account on the node with the most headroom (rules/rotation.ts), skipping those at their session cap. */
@@ -344,6 +354,9 @@ export class Hub {
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
+    // Refused before it is audited: the hub never asks the node.
+    const full = target.id !== s.accountId ? this.caps.refusal(target.id) : null;
+    if (full) throw full;
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
     const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
     this.relaunched(moved);
@@ -370,7 +383,11 @@ export class Hub {
     try {
       const s = this.sessions.get(sessionId)!;
       const target = this.pickAccount(s.nodeId, [s.accountId]);
-      if (!target) { this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason: 'no ready account with headroom' } }); return; }
+      if (!target) {
+        const reason = noRotationReason(pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null, this.caps.cap); // placeFreed retries a capped one
+        this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason } });
+        return;
+      }
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.
       if (this.cfg.rotateResumePrompt) this.queueResume(sessionId, this.cfg.rotateResumePrompt);
       try {

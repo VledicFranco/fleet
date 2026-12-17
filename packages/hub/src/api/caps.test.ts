@@ -1,6 +1,7 @@
 // The per-account session cap (H-3) on a real hub and server with a stand-in node: a spawn on a full account is
-// refused (409), the hub's own pick skips it, a handoff to it and the revive of a session on it are refused, a start in
-// flight holds its place until the node answers, and with no cap nothing changes.
+// refused (409), the hub's own pick skips it, a handoff to it (unaudited) and the revive of a session on it are refused,
+// a start in flight holds its place until the node answers, a rotation the cap blocked runs once a place frees up, and
+// with no cap nothing changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
@@ -14,8 +15,8 @@ const session = (id: string, accountId: string, over: Partial<SessionInfo> = {})
 // a1 has more headroom than a2, so the hub's pick prefers it while it has a place.
 const accounts = [{ id: 'a1', status: 'ready', usage: { weekPct: 10, observedAt: t, source: 'probe' } }, { id: 'a2', status: 'ready' }];
 
-async function call(w: Awaited<ReturnType<typeof world>>, path: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
-  const { base, cookie } = await owner(w);
+async function call(w: Awaited<ReturnType<typeof world>>, path: string, body: Record<string, unknown>, as?: { base: string; cookie: string }): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { base, cookie } = as ?? await owner(w);
   const r = await fetch(`http://${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: `http://${base}` }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() as Record<string, unknown> };
 }
@@ -40,6 +41,7 @@ test('an account at its cap: spawns on it are refused, the pick skips it, and so
     const handoff = await call(w, '/api/sessions/s-n1/handoff', { accountId: 'a1' });
     assert.equal(handoff.status, 409, 'no handoff onto a full account');
     assert.ok(!node.calls.some((c) => c.method === 'session.handoff'));
+    assert.ok(!w.db.auditEvents().some((e) => e.kind === 'audit.handoff'), 'a handoff the hub refused is not audited as one');
 
     // a2 fills up too: the exited session on it is not revived, and no account is left to pick.
     w.hub.sessions.set('s-other', session('s-other', 'a2', { state: 'busy' }));
@@ -60,9 +62,10 @@ test('a start the node has not answered holds its place; a failed one gives it b
   try {
     await w.node('exited', { accounts, hold: ['session.spawn'] });
     await sleep(100);
-    // Caught now: it times out while the second spawn is asked.
-    const slow = w.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'worker' }, 300).then(() => 'answered', (e: Error) => e.message);
-    const second = await call(w, '/api/sessions', { nodeId: 'n1', cwd: '/w', accountId: 'a1' });
+    const as = await owner(w); // logged in first: the second spawn must come well inside the first one's wait
+    // Caught now: it times out after the second spawn was asked.
+    const slow = w.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'worker' }, 3000).then(() => 'answered', (e: Error) => e.message);
+    const second = await call(w, '/api/sessions', { nodeId: 'n1', cwd: '/w', accountId: 'a1' }, as);
     assert.equal(second.status, 409, 'two quick spawns cannot both take the last place');
     await assert.rejects(w.hub.rpc('n1', 'session.spawn', { accountId: 'a1', cwd: '/w', role: 'worker' }), (e: unknown) => e instanceof HttpError && e.unsent, 'refused before it reached the node');
     // A login session is not capped.
@@ -70,6 +73,27 @@ test('a start the node has not answered holds its place; a failed one gives it b
     await assert.rejects(login, (e: unknown) => !(e instanceof HttpError && e.status === 409), 'sent to the node, not refused');
     assert.match(await slow, /timed out/);
     assert.deepEqual([...w.hub.fullAccounts()], [], 'the timed-out start gave its place back');
+  } finally { await w.done(); }
+});
+
+test('a rotation the cap blocked says so, and runs once a place frees up on another account', async () => {
+  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  try {
+    // The stand-in's session s-n1 runs on a2 with autoRotate; a handoff answers it moved to a1.
+    const node = await w.node('idle', { accounts, results: { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } } });
+    await sleep(100);
+    const events: Array<{ kind: string; data?: Record<string, unknown> }> = [];
+    w.hub.bus.on('event', (e) => events.push(e));
+    node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
+    node.session('limited');
+    await sleep(150);
+    const unavailable = events.find((e) => e.kind === 'rotation.unavailable');
+    assert.match(String(unavailable?.data?.reason), /session cap \(1\)/, 'the cap, not usage, is named');
+    assert.ok(!node.calls.some((c) => c.method === 'session.handoff'));
+    node.send({ t: 'session', session: session('s-other', 'a1', { state: 'exited' }) });
+    await sleep(300);
+    const handoff = node.calls.find((c) => c.method === 'session.handoff');
+    assert.equal(handoff?.params.toAccountId, 'a1', 'rotated once a1 had a place');
   } finally { await w.done(); }
 });
 
