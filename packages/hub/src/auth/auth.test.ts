@@ -31,7 +31,8 @@ test('secrets.json keeps values the owner edited and adds missing ones', () => {
   assert.ok(secrets.ownerToken.length >= 24);
   const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(stored.ownerToken, secrets.ownerToken);
-  assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
+  // Windows has no POSIX mode to check (as in @fleet/vault's keys.test.ts).
+  if (process.platform !== 'win32') assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
   assert.equal(loadSecrets(dir, { FLEET_OWNER_TOKEN: 'env' }).secrets.ownerToken, 'env');
   fs.rmSync(dir, { recursive: true, force: true });
 });
