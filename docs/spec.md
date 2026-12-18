@@ -62,6 +62,16 @@ reloads on its own: a half-typed prompt lives only in the page.
   - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
   - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout), `TSX_TSCONFIG_PATH` (the release's own `tsconfig.json`, which tsx would otherwise find above the keeper's working folder, the checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session whose process dies stays saved as it was, so a rollback resumes it).
+- **Docker** (`deploy/docker/`, ADR-012; read by the compose files and the image's entrypoint, never by Fleet's code)
+  - `FLEET_REPO_URL` (default the public repository): the release repository's `origin`, set at every start.
+  - `FLEET_BIND` (default 127.0.0.1) and `FLEET_PORT` (default 7300): where the hub's port is published on the host.
+  - `FLEET_WORK` (default `deploy/docker/work`): the host folder a node container mounts at `/work` (its `FLEET_ROOTS`).
+  - `FLEET_SECCOMP` (default `deploy/docker/seccomp-chrome.json`): the node container's seccomp profile.
+  - `FLEET_MASTER_NETWORK` (default `fleet-master`): the master's network, which `compose.node.local.yml` joins (a node
+    on the master's computer dials `ws://hub:7300`; the hub's `FLEET_HUB_PUBLIC_URL` defaults to `http://hub:7300`).
+  - `FLEET_MONGO_USER`, `FLEET_MONGO_PASSWORD`, `FLEET_PG_USER`, `FLEET_PG_PASSWORD`: the master's MongoDB and Postgres
+    users, from which compose builds the hub's `FLEET_MONGO_URL` and `FLEET_PG_URL`; `FLEET_MONGO_PORT` and
+    `FLEET_PG_PORT`: their loopback ports with `compose.master.dev.yml` (otherwise not published).
 
 ### Node data dir
 
@@ -540,6 +550,17 @@ folder without its marker).
 - **Running it:** `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`.
   `FLEET_HUB_DATA` and `FLEET_NODE_DATA` are unchanged, so an existing Fleet keeps its data. The first release moves
   it from the checkout to a release.
+- **Docker** (`deploy/docker/README.md`, ADR-012): each container's main process is the keeper (`hub` or `node` target
+  of one image, under tini, so `docker stop`'s SIGTERM reaches it). On first start the entrypoint clones the image's
+  checkout (`/opt/fleet`, root's, the keeper's source: a clone of the committed HEAD it was built from) into `/data/repo`, the `FLEET_KEEPER_REPO`; at every start it
+  sets that repository's `origin` to `FLEET_REPO_URL`, fetches it and the image's own commit into `refs/fleet/image` (git with
+  no container variable), then runs the keeper with `FLEET_KEEPER_DATA=/data/keeper` and `FLEET_HUB_DATA=/data/hub`
+  (`FLEET_HUB_HOST=0.0.0.0`, `FLEET_VAULT_KEY=file`) or `FLEET_NODE_DATA=/data/node`, all in the container's volume. A
+  release is built inside the container, as on any computer; a new image is needed only for what a release cannot
+  replace (the keeper, Node, Claude Code, the browser). The node image sets `FLEET_ROOTS=/work`,
+  `PLAYWRIGHT_MCP_HEADLESS=true`, `PLAYWRIGHT_MCP_SANDBOX=true` (the browser's sandbox, whose user namespaces the
+  node's seccomp profile allows) and `FLEET_BROWSER` (`chrome` on amd64, `chromium` on arm64), which sessions and their `@playwright/mcp`
+  inherit.
 
 ## Session lifecycle (node)
 
