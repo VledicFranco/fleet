@@ -19,6 +19,7 @@
     "@fleet/harness": "*",
     "@fleet/memory": "*",
     "@fleet/protocol": "*",
+    "@fleet/vault": "*",
     "@fleet/web": "*",
     "ws": "^8.18.0"
   }

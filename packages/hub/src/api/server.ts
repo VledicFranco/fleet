@@ -1,9 +1,10 @@
 // The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts), /ws for
-// browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/), and owner-only routes answer
-// anyone else with 403.
+// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts, vault.ts),
+// /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
+// by vault/, on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { Actor } from '@fleet/protocol';
 import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -16,9 +17,10 @@ import { taskRoutes } from './tasks.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import { releaseRoutes } from './release.ts';
-import { Router, type Ctx } from './router.ts';
+import { Router, type Ctx, type VaultSession } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { suggestionRoutes } from './suggestions.ts';
+import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
 
 const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
 
@@ -27,21 +29,25 @@ export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
 const NO_MEMORY: MemoryDeps = { feed: null };
 
 /** The API's whole route table, every area registered on one router. */
-export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null): Router {
+export function apiRouter(hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): Router {
   const router = new Router();
   fleetRoutes(router, hub);
-  sessionRoutes(router, hub, tasks);
+  sessionRoutes(router, hub, tasks, vault);
   accountRoutes(router, hub);
   suggestionRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);
   memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
   taskRoutes(router, hub, tasks);
   releaseRoutes(router, hub);
+  vaultRoutes(router, hub, vault);
   return router;
 }
 
-export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null): http.Server {
-  const router = apiRouter(hub, lysica, memory, tasks);
+/** The bearer token a request carries, or '' (a session's vault token is one). */
+const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+
+export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): http.Server {
+  const router = apiRouter(hub, lysica, memory, tasks, vault);
 
   const loginAttempts: number[] = [];
   const server = http.createServer(async (req, res) => {
@@ -65,14 +71,25 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
         return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
       }
       if (url.pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': 'fleet_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
-      const actor = auth.actor(req);
-      if (!actor) return json(401, { error: 'not logged in' });
       const hit = router.match(req.method ?? '', url.pathname);
-      if (!hit) return json(404, { error: 'not found' });
-      if (hit.route.humanOnly && actor !== 'human') return json(403, { error: 'only the owner can do this' });
+      let actor: Actor;
+      let vaultSession: VaultSession | undefined;
+      if (hit?.route.credential === 'vault-session') {
+        // A session's vault token, on this route only (every other route: auth.actor knows no such token, so 401).
+        const t = vault.grants ? vault.grants.check(bearerOf(req)) : { ok: false as const, status: 503 as const, error: 'the vault is not open' };
+        if (!t.ok) return json(t.status, { error: t.error });
+        actor = 'system';
+        vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names };
+      } else {
+        const who = auth.actor(req);
+        if (!who) return json(401, { error: 'not logged in' });
+        if (!hit) return json(404, { error: 'not found' });
+        if (hit.route.humanOnly && who !== 'human') return json(403, { error: 'only the owner can do this' });
+        actor = who;
+      }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor() };
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), checkPassword: (p) => auth.checkPassword(p), vaultSession };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });
