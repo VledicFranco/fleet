@@ -586,7 +586,9 @@ folder without its marker).
   image installed (`/etc/fleet/browser`: `chrome` on amd64, `chromium` on arm64). Sessions and their `@playwright/mcp`
   inherit them. The node container runs with `no-new-privileges` and every capability dropped but `SYS_CHROOT` (Chrome's
   sandbox); MongoDB and Postgres are only on the master's internal `stores` network, with the hub, out of every node's
-  reach (`tools/docker/compose.test.mjs` checks the compose files say so).
+  reach (`tools/docker/compose.test.mjs` checks the compose files say so); `compose.master.dev.yml` on Docker Desktop
+  is the exception: its loopback ports are reachable through `host.docker.internal` from every container there, node
+  sessions included, so their passwords are the only guard.
 
 ## Session lifecycle (node)
 

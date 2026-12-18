@@ -131,7 +131,10 @@ redone from the page instead.
 What the containers guarantee, and what they do not (`tools/docker/compose.test.mjs` checks the first four):
 
 - **The stores are the hub's alone.** MongoDB and Postgres publish no port and sit only on the internal `stores`
-  network; nodes, even on the master's own network, cannot resolve or reach them.
+  network; nodes, even on the master's own network, cannot resolve or reach them. Not with `compose.master.dev.yml` on
+  Docker Desktop: its loopback ports are reachable from every container there through `host.docker.internal`, node
+  sessions included, so the passwords become the only guard (and the override gives the stores outbound internet).
+  Use it on a master with no node beside it, or on Linux.
 - **The hub's page is on loopback** (`FLEET_BIND` defaults to `127.0.0.1`); reach it from elsewhere through your
   tailnet, never by binding it to every address.
 - **No privilege in the node.** Everything runs as uid 1000 with `no-new-privileges` (no setuid binary works) and every

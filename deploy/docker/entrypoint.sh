@@ -23,9 +23,10 @@ g() { env -i PATH="$PATH" HOME="${HOME:-/tmp}" GIT_TERMINAL_PROMPT=0 GIT_NO_REPL
 
 # FLEET_REPO_URL must never carry a credential: it would land in /data/repo's config and the container's environment,
 # which every session on a node can read. Refused before anything stores it; printed with any user info taken out.
-repo_shown="$(printf '%s' "$FLEET_REPO_URL" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1#')"
-# A user name over http(s), or a password over anything, is a credential (ssh://git@host is not).
-if printf '%s' "$FLEET_REPO_URL" | grep -Eq '^(https?://[^/]*@|[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/]*@)'; then
+repo_shown="$(printf '%s' "$FLEET_REPO_URL" | sed -E 's#((^|::)[A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1#g; s#[?#].*#?<removed>#')"
+# A user name over http(s), a password over anything (any case, after git's <transport>:: prefix too), or a query or
+# fragment (?access_token=...) is refused; ssh://git@host is not a credential.
+if printf '%s' "$FLEET_REPO_URL" | grep -Eiq '(^|::)(https?://[^/]*@|[a-z][a-z0-9+.-]*://[^/@]*:[^/]*@)|[?#]'; then
   echo "[fleet-entrypoint] FLEET_REPO_URL ($repo_shown) carries a credential: take it out, every session could read it" >&2
   exit 2
 fi
