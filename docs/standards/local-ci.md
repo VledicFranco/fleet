@@ -39,9 +39,10 @@ image under Docker Desktop, as GitHub's CI runs on Ubuntu. The image's tag must 
 installs in `packages/e2e`; with a mismatch the e2e step fails on a missing browser, not on Fleet. The repository is
 mounted, so the verdict lands in this clone's `<git dir>/fleet-ci/` and `--status` reads it from Windows. The run itself
 is the image's `pwuser`, not root: root writes through a read-only file, so the keeper's test that shared dependency
-files are read-only (ADR-011) fails as root and only as root:
+files are read-only (ADR-011) fails as root and only as root. `--init` reaps what the tests kill: without it PID 1 is
+`runuser`, which does not, and the process-cleanup tests see the zombies as still alive:
 ```bash
-docker run --rm --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
+docker run --rm --init --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
   set -e
   apt-get update -qq && apt-get install -y -qq build-essential python3 >/dev/null   # node-pty may compile
   cd /opt && curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt -o SUMS
