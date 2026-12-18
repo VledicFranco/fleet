@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RELEASE_ANSWER_MS, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -59,13 +59,15 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return st.sessions.filter((s) => s.role !== 'probe' && (a.includeExited || s.state !== 'exited')).map((s) => brief(s, st));
   });
 
-  tool('fleet_spawn', 'Start a new Claude Code worker session on a node. Account is auto-picked (most headroom) unless given.', {
+  tool('fleet_spawn', 'Start a new Claude Code worker session on a node. Account is auto-picked (most headroom) unless given. It may get vault secrets (names from vault_list; it reads them itself) and a browser (Playwright: a named profile keeps its logins, such as WhatsApp Web or a Gmail account; null is a fresh one that keeps nothing).', {
     node: z.string().describe('node id or name'), cwd: z.string().describe('working directory on that node (must be under its roots)'),
     account: z.string().optional(), name: z.string().optional(), model: z.string().optional(), permissionMode: z.string().optional(), prompt: z.string().optional().describe('initial prompt, sent once the session is ready'),
+    secrets: z.array(z.string().regex(VAULT_NAME)).optional().describe('names of vault secrets the worker may read (only those open to agents)'),
+    browser: z.object({ profile: z.string().regex(VAULT_NAME).nullable() }).optional().describe('a browser: {profile: "name"} keeps its logins on that node (one session at a time; only a profile the owner opened to agents on the Vault page, else 403), {profile: null} is isolated and always allowed'),
   }, async (a) => {
     const nodeId = await c.resolveNode(a.node);
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;
-    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt });
+    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt, secrets: a.secrets, browser: a.browser });
     return handle(r.data, await c.fleet());
   });
 

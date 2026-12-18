@@ -74,6 +74,13 @@ const EVENT_TEXT: Record<string, string> = {
   'account.login.complete': 'Account logged in',
   'audit.account.probe': 'Checked account usage',
   'audit.account.remove': 'Removed an account',
+  // The vault (ADR-009): audits carry the secret's name, never its value.
+  'audit.vault.put': 'Saved a secret',
+  'audit.vault.delete': 'Deleted a secret',
+  'audit.vault.reveal': 'Revealed a secret',
+  'audit.vault.read': 'Read a secret for an agent',
+  'audit.vault.use': 'A session read a secret',
+  'audit.vault.grant': 'Gave a session secrets',
   'hook.SessionStart': 'Claude Code is ready',
   'hook.UserPromptSubmit': 'Prompt received',
   'hook.PreToolUse': 'Tool starting',

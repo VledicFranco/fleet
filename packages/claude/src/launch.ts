@@ -7,9 +7,10 @@ import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', import.meta.url));
 export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
 
-/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, and Fleet's own Gemini
- *  key, which belongs to the hub alone (ADR-005): a session never inherits it from the shell that started the node. */
-export const STRIPPED_ENV = [...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY'];
+/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, Fleet's own Gemini
+ *  key, which belongs to the hub alone (ADR-005), and a vault grant, which belongs to one session (ADR-009: the node
+ *  passes it in `extra` for the session it was granted to): a session never inherits them from the node's shell. */
+export const STRIPPED_ENV = [...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY', 'FLEET_VAULT_URL', 'FLEET_VAULT_TOKEN'];
 
 /** Claude Code's default config dir (used when CLAUDE_CONFIG_DIR is unset). */
 export const DEFAULT_CONFIG_DIR = path.join(os.homedir(), '.claude');

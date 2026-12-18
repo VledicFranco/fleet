@@ -9,6 +9,16 @@ test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-beari
   for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'GEMINI_API_KEY']) assert.equal(env[k], undefined, k);
 });
 
+test('a vault grant is never inherited from the node, only passed for the session it was granted to (ADR-009)', () => {
+  const base = { PATH: '/bin', FLEET_VAULT_URL: 'http://inherited', FLEET_VAULT_TOKEN: 'inherited' };
+  const plain = buildClaudeEnv(base, '/data/accounts/acc_1', {}, '/home/me');
+  assert.equal(plain.FLEET_VAULT_URL, undefined);
+  assert.equal(plain.FLEET_VAULT_TOKEN, undefined);
+  const granted = buildClaudeEnv(base, '/data/accounts/acc_1', { FLEET_VAULT_URL: 'http://hub/api/vault/session', FLEET_VAULT_TOKEN: 'mine' }, '/home/me');
+  assert.equal(granted.FLEET_VAULT_URL, 'http://hub/api/vault/session');
+  assert.equal(granted.FLEET_VAULT_TOKEN, 'mine');
+});
+
 test('the default ~/.claude dir runs with CLAUDE_CONFIG_DIR unset (its login is keyed to the unset variable)', () => {
   assert.equal(isDefaultConfigDir('/home/me/.claude/', '/home/me'), true);
   assert.equal(isDefaultConfigDir('/home/me/.claude-work', '/home/me'), false);

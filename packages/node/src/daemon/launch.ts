@@ -1,8 +1,9 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
-// ADR-008), and whether an exited session may be started again.
-import type { SessionInfo } from '@fleet/protocol';
-import type { LaunchExtras } from '../session/index.ts';
+// ADR-008), a browser and vault secrets (ADR-009) resolved into its MCP config, prompt and environment at each start,
+// the session's first record, and whether an exited session may be started again.
+import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
+import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
 /** How to run the `fleet` MCP server: this node binary, tsx, and the server's entry file. */
 export interface McpCommand { node: string; tsx: string; main: string }
@@ -10,27 +11,107 @@ export interface McpCommand { node: string; tsx: string; main: string }
 /** One `fleet` server entry of an --mcp-config. */
 export interface McpEntry { command: string; args: string[]; env: Record<string, string> }
 
+/** The `playwright` server entry: it inherits the session's environment, so it has no `env` of its own. */
+export interface BrowserEntry { command: string; args: string[] }
+
 /** The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. */
 export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): McpEntry {
   return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken } };
 }
 
-export function launchExtras(p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string }, cmd: McpCommand): LaunchExtras | undefined {
+/**
+ * `@playwright/mcp` run by this node binary: a persistent profile (`profileDir`) or an isolated one (null), and the
+ * browser FLEET_BROWSER names, if any (ADR-009).
+ */
+export function playwrightServer(cmd: { node: string; cli: string }, profileDir: string | null, browser?: string | null): BrowserEntry {
+  const args = [cmd.cli, ...(profileDir ? ['--user-data-dir', profileDir] : ['--isolated'])];
+  if (browser) args.push('--browser', browser);
+  return { command: cmd.node, args };
+}
+
+/** What a spawn (or a revive or handoff with newer values) saves with the session. */
+export function launchExtras(
+  p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string; browser?: SessionBrowser; vault?: VaultGrant },
+  cmd: McpCommand,
+): LaunchExtras | undefined {
+  const x: LaunchExtras = {};
   if (p.mcp) {
-    return {
-      mcpConfig: { mcpServers: { fleet: fleetServer(cmd, p.mcp.hubUrl, p.mcp.apiToken) } },
-      appendSystemPrompt: p.appendSystemPrompt,
-      allowedTools: ['mcp__fleet'],
-    };
+    x.mcpConfig = { mcpServers: { fleet: fleetServer(cmd, p.mcp.hubUrl, p.mcp.apiToken) } };
+    x.allowedTools = ['mcp__fleet'];
   }
-  return p.appendSystemPrompt ? { appendSystemPrompt: p.appendSystemPrompt } : undefined;
+  if (p.appendSystemPrompt) x.appendSystemPrompt = p.appendSystemPrompt;
+  if (p.browser) x.browser = { profile: p.browser.profile };
+  if (p.vault) x.vault = { url: p.vault.url, token: p.vault.token, names: [...p.vault.names] };
+  return Object.keys(x).length ? x : undefined;
+}
+
+/**
+ * The paragraph a session granted vault secrets gets in its system prompt: which ones, and how to read one into a shell
+ * variable without it ever reaching the terminal (whatever can read the session's screen or transcript would see it).
+ */
+export function vaultPrompt(names: string[]): string {
+  return [
+    `Vault secrets granted to this session by the owner, through Fleet: ${names.join(', ')}.`,
+    'Read one only when a task needs it, into a variable, in the same shell command that uses it:',
+    '`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>`',
+    'with "$NAME_VALUE" where that command needs it (`&&`: it runs only if the read succeeded).',
+    'If the read fails (curl exits non-zero: the secret is not granted, is closed, or the hub cannot be reached), stop: never use the output of a failed read as a value, and tell the owner which secret could not be read.',
+    "Never echo, print or log a secret's value (it would show on this session's screen), never repeat it in your replies, and do not write it to files or commit it.",
+  ].join(' ');
+}
+
+/**
+ * One start's launch: the saved extras with the `playwright` server added for a browser (`browserServer` builds it
+ * for the code that runs now, so a resume after an update gets this release's paths), the vault paragraph appended to
+ * the charter, and the vault grant as variables for this session alone.
+ */
+export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry): ResolvedLaunch {
+  const out: ResolvedLaunch = { env: {} };
+  const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
+  if (x.browser) servers.playwright = browserServer(x.browser);
+  if (Object.keys(servers).length) out.mcpConfig = { ...x.mcpConfig, mcpServers: servers };
+  const tools = [...(x.allowedTools ?? []), ...(x.browser ? ['mcp__playwright'] : [])];
+  if (tools.length) out.allowedTools = [...new Set(tools)];
+  const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
+  if (prompt) out.appendSystemPrompt = prompt;
+  if (x.vault) out.env = { FLEET_VAULT_URL: x.vault.url, FLEET_VAULT_TOKEN: x.vault.token };
+  return out;
+}
+
+/** A new session's first record: its browser and the names of its secrets, never the vault token. */
+export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string }): SessionInfo {
+  return {
+    id: o.id, nodeId: o.nodeId, accountId: o.accountId, name: p.name || o.name, cwd: o.cwd,
+    model: p.model ?? null, permissionMode: p.permissionMode ?? null, role: p.role, state: 'spawning', gate: null,
+    createdAt: o.at, updatedAt: o.at, cols: p.cols ?? 120, rows: p.rows ?? 36, autoRotate: p.autoRotate ?? false,
+    grant: p.grant ?? 'observe', previousAccounts: [], lastMessage: null, lastPrompt: null, limitHit: null, preview: '',
+    ...(p.browser ? { browser: { profile: p.browser.profile } } : {}),
+    ...(p.vault ? { secrets: [...p.vault.names] } : {}),
+  };
+}
+
+/**
+ * The live session (other than `exceptId`) that holds a browser profile (one live session per profile per node,
+ * ADR-009), if any.
+ */
+export function profileHolder(profile: string | null | undefined, sessions: Iterable<{ info: SessionInfo; running: boolean }>, exceptId?: string): SessionInfo | null {
+  if (!profile) return null;
+  const key = profileKey(profile);
+  for (const s of sessions) {
+    const held = s.info.browser?.profile;
+    if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
+  }
+  return null;
 }
 
 /** Why an exited session cannot be revived now, or null when it can. */
-export function reviveRefusal(o: { info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; running: number; maxSessions: number }): string | null {
+export function reviveRefusal(o: {
+  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; running: number; maxSessions: number; profileHeldBy?: string | null;
+}): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (o.info.role !== 'worker' && o.info.role !== 'supervisor') return 'only worker/supervisor sessions can be revived';
   if (o.accountStatus === 'needs-login') return `account ${o.accountName} needs login`;
   if (o.running >= o.maxSessions) return `node session cap reached (${o.maxSessions})`;
+  if (o.profileHeldBy) return `browser profile ${o.info.browser?.profile} is in use by session ${o.profileHeldBy}`;
   return null;
 }

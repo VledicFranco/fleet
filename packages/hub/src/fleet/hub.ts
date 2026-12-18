@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -250,7 +250,7 @@ export class Hub {
     switch (m.t) {
       case 'inventory': {
         for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
@@ -265,6 +265,7 @@ export class Hub {
       case 'session.removed': {
         this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
+        this.forgetChoice(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
         this.bus.emit('session.removed', m.sessionId);
@@ -288,9 +289,19 @@ export class Hub {
     this.changed();
   }
 
+  /**
+   * A removed session's browser-profile chooser goes with it, but not on standby: the database is shared with the hub
+   * that replaced this one, which may know the session still (as SessionGrants does for grants).
+   */
+  private forgetChoice(sessionId: string): void {
+    if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
+  }
+
   private setSession(s: SessionInfo): void {
     const prev = this.sessions.get(s.id);
     this.sessions.set(s.id, s);
+    // A spawn the node did not answer, started after all: its chooser, recorded before the node was asked, is its own.
+    if (s.browser?.profile && !this.standingBy) this.db.profiles.adoptChoosing(s.id, s.nodeId, profileKey(s.browser.profile));
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
@@ -313,11 +324,29 @@ export class Hub {
     return pickAccount(this.accounts.values(), nodeId, exclude);
   }
 
+  /**
+   * Why `actor` may not relaunch this session on its browser profile (ADR-009 §7), or null: a handoff relaunches it, an
+   * exited one too. The supervisor only onto a profile the owner opened to agents, as at spawn; the hub itself (a
+   * rotation, the keeper's move) onto one the owner chose for the session, or one open to agents. A live session keeps
+   * running: this only decides whether it is started again there.
+   */
+  relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null {
+    const profile = s.browser?.profile ?? null;
+    if (profile === null) return null;
+    return relaunchRefusal(actor, this.db.profiles.chosenBy(s.id), profile, this.db.profiles.get(s.nodeId, profileKey(profile)));
+  }
+
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new HttpError(404, 'no such session');
     const refused = this.handoffRefusal(s);
     if (refused) throw new HttpError(409, refused);
+    const closed = this.relaunchRefused(s, actor);
+    if (closed) throw new HttpError(closed.status, closed.error);
+    const profile = s.browser?.profile ?? null;
+    // Its browser profile must not be another live session's (ADR-009).
+    const holder = profileHolder(this.sessions.values(), s.nodeId, profile, s.id);
+    if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`);
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
@@ -346,6 +375,9 @@ export class Hub {
     this.rotating.add(sessionId);
     try {
       const s = this.sessions.get(sessionId)!;
+      // Lysica chose its browser profile and the owner has closed it since: the session is left as it is, and why is logged.
+      const closed = this.relaunchRefused(s, 'system');
+      if (closed) { this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason: closed.error } }); return; }
       const target = this.pickAccount(s.nodeId, [s.accountId]);
       if (!target) { this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { reason: 'no ready account with headroom' } }); return; }
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.

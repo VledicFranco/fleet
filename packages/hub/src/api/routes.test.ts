@@ -24,7 +24,15 @@ const OWNER_ONLY = [
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
   'POST /api/tasks/:id/confirm',
+  'GET /api/vault',
+  'PUT /api/vault/:name',
+  'POST /api/vault/:name/reveal',
+  'DELETE /api/vault/:name',
+  'POST /api/vault/profiles/:nodeId/:name',
 ].sort();
+
+// The routes a session's vault token opens (ADR-009): this one alone. Every other route takes an actor's credential.
+const SESSION_TOKEN_ONLY = ['GET /api/vault/session/:name'];
 
 function stubHub(session: Partial<SessionInfo>) {
   const audits: string[] = [];
@@ -45,6 +53,7 @@ const ctx = (actor: Actor, params: string[]) => ({ actor, params, body: {}, url:
 test('the owner-only routes are exactly these', () => {
   const routes = apiRouter(stubHub({}).hub).list();
   assert.deepEqual(routes.filter((r) => r.humanOnly).map((r) => r.route).sort(), OWNER_ONLY);
+  assert.deepEqual(routes.filter((r) => r.credential === 'vault-session').map((r) => r.route), SESSION_TOKEN_ONLY);
   assert.equal(new Set(routes.map((r) => r.route)).size, routes.length, 'no route registered twice');
 });
 
