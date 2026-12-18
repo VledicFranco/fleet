@@ -9,10 +9,11 @@ export const now = () => new Date().toISOString();
 export const randomId = (prefix: string, bytes = 4) => `${prefix}_${crypto.randomBytes(bytes).toString('hex')}`;
 export const secret = () => crypto.randomBytes(24).toString('base64url');
 
-export function writeJsonAtomic(file: string, data: unknown): void {
+/** `mode` for a file that holds tokens (state.json: a supervisor's API token, a session's vault token). */
+export function writeJsonAtomic(file: string, data: unknown, mode?: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), mode === undefined ? undefined : { mode });
   fs.renameSync(tmp, file);
 }
 

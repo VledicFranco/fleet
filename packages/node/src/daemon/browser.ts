@@ -1,0 +1,38 @@
+// A session's browser (ADR-009): the `playwright` MCP server entry for the code this daemon runs now (this node
+// binary and the @playwright/mcp CLI of this release), and its persistent profile folder under the data dir, made
+// private (0700) before the browser starts. A profile outlives its sessions: forgetting one never deletes it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { VAULT_NAME, type SessionBrowser } from '@fleet/protocol';
+import { playwrightServer, type BrowserEntry } from './launch.ts';
+
+/** Where a named profile lives: `<data>/browser-profiles/<name>`. A name is never a path (VAULT_NAME). */
+export function profileDir(dataDir: string, profile: string): string {
+  if (!VAULT_NAME.test(profile)) throw new Error(`not a browser profile name: ${JSON.stringify(profile)}`);
+  return path.join(dataDir, 'browser-profiles', profile);
+}
+
+let cli: string | null = null;
+
+/** The @playwright/mcp CLI this release installed, from its package.json's `bin`. */
+export function playwrightCli(): string {
+  if (cli) return cli;
+  const pkgFile = fileURLToPath(import.meta.resolve('@playwright/mcp/package.json'));
+  const bin = (JSON.parse(fs.readFileSync(pkgFile, 'utf8')) as { bin?: string | Record<string, string> }).bin;
+  const rel = typeof bin === 'string' ? bin : bin?.['playwright-mcp'] ?? Object.values(bin ?? {})[0];
+  if (!rel) throw new Error('@playwright/mcp has no bin in its package.json');
+  cli = path.resolve(path.dirname(pkgFile), rel);
+  return cli;
+}
+
+/** The `playwright` server for one start: its profile folder made (0700) first, or isolated when it has none. */
+export function browserServer(dataDir: string, b: SessionBrowser, browser?: string | null): BrowserEntry {
+  let dir: string | null = null;
+  if (b.profile) {
+    dir = profileDir(dataDir, b.profile);
+    fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
+  return playwrightServer({ node: process.execPath, cli: playwrightCli() }, dir, browser);
+}

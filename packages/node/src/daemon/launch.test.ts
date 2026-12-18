@@ -1,9 +1,10 @@
 // A supervisor's launch extras (the fleet MCP server with the hub URL and API token, the charter, only mcp__fleet
-// allowed without asking), a plain charter alone, nothing at all; and the revive guards in their order.
+// allowed without asking), a plain charter alone, nothing at all; the revive guards in their order; and a session's
+// browser and vault grant (ADR-009) resolved into its MCP config, prompt and environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, reviveRefusal } from './launch.ts';
+import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
@@ -25,4 +26,55 @@ test('revive guards: shutting down, role, login, the session cap; otherwise allo
   assert.match(reviveRefusal({ ...ok, info: { role: 'login' } as SessionInfo }) ?? '', /only worker\/supervisor/);
   assert.equal(reviveRefusal({ ...ok, accountStatus: 'needs-login' }), 'account main needs login');
   assert.equal(reviveRefusal({ ...ok, running: 8 }), 'node session cap reached (8)');
+});
+
+const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])] });
+
+test('the playwright server: a persistent profile, isolated, and the browser FLEET_BROWSER names', () => {
+  const cmd = { node: '/bin/node', cli: '/pw/cli.js' };
+  assert.deepEqual(playwrightServer(cmd, '/d/browser-profiles/wa', null), { command: '/bin/node', args: ['/pw/cli.js', '--user-data-dir', '/d/browser-profiles/wa'] });
+  assert.deepEqual(playwrightServer(cmd, null, undefined).args, ['/pw/cli.js', '--isolated']);
+  assert.deepEqual(playwrightServer(cmd, null, 'firefox').args, ['/pw/cli.js', '--isolated', '--browser', 'firefox']);
+});
+
+test('a resolved launch: the browser joins the fleet server, the vault paragraph follows the charter, the grant is env', () => {
+  const vault = { url: 'http://hub/api/vault/session', token: 'tok', names: ['A', 'B'] };
+  const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>', browser: { profile: 'wa' }, vault }, cmd)!;
+  assert.deepEqual(sup.browser, { profile: 'wa' });
+  assert.deepEqual(sup.vault, vault);
+  const r = resolveLaunch(sup, pw);
+  assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet', 'playwright']);
+  assert.deepEqual(r.allowedTools, ['mcp__fleet', 'mcp__playwright']);
+  assert.equal(r.appendSystemPrompt, `<identity>\n\n${vaultPrompt(['A', 'B'])}`);
+  assert.deepEqual(r.env, { FLEET_VAULT_URL: vault.url, FLEET_VAULT_TOKEN: 'tok' });
+  assert.ok(!r.appendSystemPrompt?.includes('tok'), 'the prompt names secrets, never the token');
+  // A worker with a browser only: an MCP config with playwright alone.
+  const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw);
+  assert.deepEqual(w, { env: {}, mcpConfig: { mcpServers: { playwright: pw({ profile: null }) } }, allowedTools: ['mcp__playwright'] });
+  // Secrets only: no MCP config, the paragraph alone.
+  const v = resolveLaunch(launchExtras({ vault }, cmd)!, pw);
+  assert.deepEqual(v, { env: { FLEET_VAULT_URL: vault.url, FLEET_VAULT_TOKEN: 'tok' }, appendSystemPrompt: vaultPrompt(['A', 'B']) });
+  assert.deepEqual(resolveLaunch({}, pw), { env: {} });
+});
+
+test('the vault paragraph: the names, how to read one, and never to print a value', () => {
+  const t = vaultPrompt(['GITHUB_TOKEN']);
+  assert.match(t, /GITHUB_TOKEN/);
+  assert.ok(t.includes('curl -s -H "Authorization: Bearer $FLEET_VAULT_TOKEN" "$FLEET_VAULT_URL/<name>"'));
+  assert.match(t, /Never print a secret's value in your replies/);
+});
+
+test('a session\'s first record names its browser and secrets, never the token; one live session holds a profile', () => {
+  const p = { accountId: 'a', cwd: '/w', role: 'worker' as const, browser: { profile: 'wa' }, vault: { url: 'u', token: 'secret-tok', names: ['A'] } };
+  const info = newSessionInfo(p, { id: 's', nodeId: 'n', accountId: 'a', cwd: '/w', name: 'w-s', at: 't' });
+  assert.deepEqual([info.browser, info.secrets, info.name], [{ profile: 'wa' }, ['A'], 'w-s']);
+  assert.ok(!JSON.stringify(info).includes('secret-tok'));
+  const plain = newSessionInfo({ accountId: 'a', cwd: '/w', role: 'worker' }, { id: 's', nodeId: 'n', accountId: 'a', cwd: '/w', name: 'w-s', at: 't' });
+  assert.equal('browser' in plain || 'secrets' in plain, false);
+  const live = [{ info: { ...info, name: 'one' }, running: true }, { info: { ...info, name: 'two', browser: { profile: 'gm' } }, running: false }];
+  assert.equal(profileHolder('wa', live)?.name, 'one');
+  assert.equal(profileHolder('gm', live), null, 'a stopped session holds nothing');
+  assert.equal(profileHolder(null, live), null, 'isolated browsers never collide');
+  const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, running: 1, maxSessions: 8 };
+  assert.equal(reviveRefusal({ ...ok, profileHeldBy: 'one' }), 'browser profile wa is in use by session one');
 });

@@ -13,10 +13,11 @@ import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, reviveRefusal } from './launch.ts';
+import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal } from './launch.ts';
+import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { now, sleep } from '../util.ts';
+import { now } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
@@ -45,6 +46,8 @@ export interface DaemonConfig {
    * was, so that the release before, started again on a rollback, resumes it.
    */
   onTrial?: boolean;
+  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-009); null for its default. */
+  browser?: string | null;
 }
 
 export class Daemon implements RpcTarget {
@@ -289,6 +292,7 @@ export class Daemon implements RpcTarget {
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
+      launch: (x) => resolveLaunch(x, (b) => browserServer(this.cfg.dataDir, b, this.cfg.browser)),
     };
   }
 
@@ -306,6 +310,8 @@ export class Daemon implements RpcTarget {
     s.start(resume);
   }
 
+  private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null })); }
+
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
@@ -315,15 +321,11 @@ export class Daemon implements RpcTarget {
       if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
       if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
     }
+    const holder = profileHolder(p.browser?.profile, this.liveSessions());
+    if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
     const cwd = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
-    const t = now();
-    const info: SessionInfo = {
-      id, nodeId: this.nodeId, accountId: acc.id, name: p.name || `${path.basename(cwd)}-${id.slice(0, 4)}`, cwd,
-      model: p.model ?? null, permissionMode: p.permissionMode ?? null, role: p.role, state: 'spawning', gate: null,
-      createdAt: t, updatedAt: t, cols: p.cols ?? 120, rows: p.rows ?? 36, autoRotate: p.autoRotate ?? false,
-      grant: p.grant ?? 'observe', previousAccounts: [], lastMessage: null, lastPrompt: null, limitHit: null, preview: '',
-    };
+    const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: acc.id, cwd, name: `${path.basename(cwd)}-${id.slice(0, 4)}`, at: now() });
     const extras = launchExtras(p, mcpCommand());
     const s = this.createSession(info, extras);
     try {
@@ -336,16 +338,8 @@ export class Daemon implements RpcTarget {
       fs.rmSync(s.dir, { recursive: true, force: true });
       throw e;
     }
-    if (p.prompt) void this.promptWhenReady(s, p.prompt);
+    if (p.prompt) void s.promptWhenReady(p.prompt);
     return s.info;
-  }
-
-  private async promptWhenReady(s: ManagedSession, prompt: string): Promise<void> {
-    const ok = await s.waitFor((i) => i.state === 'idle', 5 * 60_000);
-    if (!ok) { this.emit(s, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
-    await sleep(300);
-    const r = await s.submit(prompt).catch(() => ({ accepted: false }));
-    this.emit(s, 'session.initial-prompt', { accepted: r.accepted });
   }
 
   forget(id: string): { ok: true } {
@@ -373,7 +367,8 @@ export class Daemon implements RpcTarget {
     const s = this.session(p.sessionId);
     if (s.pty) return s.info;
     const acc = this.accounts.must(s.info.accountId);
-    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions });
+    const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
+    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, profileHeldBy });
     if (refused) throw new Error(refused);
     this.relaunch(s, p);
     s.clearLimit();
@@ -387,10 +382,11 @@ export class Daemon implements RpcTarget {
     return s.info;
   }
 
-  /** What the hub sends now wins over what the session was first started with (a new charter, token, URL or model). */
+  /** What the hub sends now wins over what the session was first started with (charter, token, URL, model); its browser and vault stay. */
   private relaunch(s: ManagedSession, p: RpcParams<'session.revive'>): void {
     if (p.mcp || p.appendSystemPrompt) {
-      const extras = launchExtras(p, mcpCommand()) ?? {};
+      const kept = this.extras.get(s.id);
+      const extras = launchExtras({ ...p, browser: kept?.browser, vault: kept?.vault }, mcpCommand()) ?? {};
       s.relaunchWith(extras);
       this.extras.set(s.id, extras);
     }

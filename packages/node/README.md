@@ -20,11 +20,14 @@ the hub asks. Under `fleet-keeper` it updates itself when the hub asks, between 
 P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environment stripped of
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (by `@fleet/claude`); login state comes from `claude auth status`,
 usage from the statusline and `/usage`; no credential is read. Sessions run only inside `FLEET_ROOTS`. Its own data
-lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`).
+lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`,
+`browser-profiles/`). A session's vault grant (ADR-009) goes into that session's environment alone and into
+`state.json` (mode 0600) for resumes, never into its `SessionInfo`, an event, a log or its command line; a browser
+profile outlives its sessions.
 
 ## Ports
-`PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests), the
-hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+`PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
+`@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
 
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, and `restartBlocker`: whether a session
@@ -36,7 +39,8 @@ everything it started with it, a crash strands nothing, one daemon per data dir 
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
-reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP server and charter and the revive guards; `check.ts` a
+reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
+each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
 `state.json` keeps, and as what; `update.ts` updating to a release; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
 end of the keeper channel) ← `main.ts`.
@@ -45,7 +49,9 @@ end of the keeper channel) ← `main.ts`.
 `npm --workspace @fleet/node test`: the state machine, when a restart may happen and the canary's verdict
 (`session/signals.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
 what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`);
-the hub link's redial rule (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
+a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
+an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
+(`daemon/vault-browser.test.ts`); the hub link's redial rule (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and

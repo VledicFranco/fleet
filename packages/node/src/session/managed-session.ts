@@ -3,7 +3,7 @@
 // machine (signals.ts) fed by hooks and by the screen classifier. The trust gate is answered only on the owner's word.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SessionInfo, Usage } from '@fleet/protocol';
+import type { SessionBrowser, SessionInfo, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
@@ -25,12 +25,29 @@ export interface SessionHost {
   usage(s: ManagedSession, u: Usage): void;
   limit(s: ManagedSession, message: string): void;
   exited(s: ManagedSession): void;
+  /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-009). */
+  launch(extras: LaunchExtras): ResolvedLaunch;
 }
 
+/** A vault grant (ADR-009): `url` and `token` go into this session's environment only; `names` into its prompt. */
+export interface VaultGrant { url: string; token: string; names: string[] }
+
+/** What a session is launched with beyond its account, as saved with it (state.json) for resumes and handoffs. */
 export interface LaunchExtras {
   mcpConfig?: Record<string, unknown>;
   appendSystemPrompt?: string;
   allowedTools?: string[];
+  /** Its browser (ADR-009): the host adds the `playwright` server at each start, built for the code that runs then. */
+  browser?: SessionBrowser;
+  vault?: VaultGrant;
+}
+
+/** One start's MCP config, prompt, allowed tools and the variables only this session gets. */
+export interface ResolvedLaunch {
+  mcpConfig?: Record<string, unknown>;
+  appendSystemPrompt?: string;
+  allowedTools?: string[];
+  env: Record<string, string>;
 }
 
 export class ManagedSession {
@@ -84,7 +101,8 @@ export class ManagedSession {
     let cwdOk = false;
     try { cwdOk = fs.statSync(this.info.cwd).isDirectory(); } catch { /* missing */ }
     if (!cwdOk) throw new Error(`working directory no longer exists: ${this.info.cwd}`);
-    const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId));
+    const launch = this.host.launch(this.extras);
+    const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId), launch.env);
     // The PATH the child gets (Windows usually spells it Path).
     const childPath = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1];
     const claudeFile = findExecutable(this.host.claudeBin, childPath);
@@ -103,9 +121,9 @@ export class ManagedSession {
       chainStatusline: this.host.chainStatuslineFor(this.info.accountId),
     }), null, 1));
     let mcpConfigFile: string | undefined;
-    if (this.extras.mcpConfig) {
+    if (launch.mcpConfig) {
       mcpConfigFile = path.join(this.dir, 'mcp.json');
-      fs.writeFileSync(mcpConfigFile, JSON.stringify(this.extras.mcpConfig, null, 1), { mode: 0o600 });
+      fs.writeFileSync(mcpConfigFile, JSON.stringify(launch.mcpConfig, null, 1), { mode: 0o600 });
     }
     const args = buildClaudeArgs({
       sessionId: this.id,
@@ -115,8 +133,8 @@ export class ManagedSession {
       permissionMode: this.info.permissionMode,
       settingsFile,
       mcpConfigFile,
-      appendSystemPrompt: this.extras.appendSystemPrompt,
-      allowedTools: this.extras.allowedTools,
+      appendSystemPrompt: launch.appendSystemPrompt,
+      allowedTools: launch.allowedTools,
     });
     this.stopping = false;
     this.stopPromise = null;
@@ -215,6 +233,15 @@ export class ManagedSession {
       await this.waiters.wait(settled, 6000);
     }
     return { accepted: this.promptSubmits > before };
+  }
+
+  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle. */
+  async promptWhenReady(prompt: string): Promise<void> {
+    const ok = await this.waitFor((i) => i.state === 'idle', 5 * 60_000);
+    if (!ok) { this.host.event(this, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
+    await sleep(300);
+    const r = await this.submit(prompt).catch(() => ({ accepted: false }));
+    this.host.event(this, 'session.initial-prompt', { accepted: r.accepted });
   }
 
   resize(cols: number, rows: number): void {

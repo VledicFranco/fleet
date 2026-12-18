@@ -16,6 +16,7 @@ function host(dir: string, claudeBin: string, spawned: PtyOptions[]): SessionHos
     configDirFor: () => path.join(dir, 'account'),
     chainStatuslineFor: () => null,
     changed: () => {}, event: () => {}, usage: () => {}, limit: () => {}, exited: () => {},
+    launch: (x) => ({ mcpConfig: x.mcpConfig, appendSystemPrompt: x.appendSystemPrompt, allowedTools: x.allowedTools, env: {} }),
   };
 }
 

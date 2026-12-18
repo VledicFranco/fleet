@@ -18,6 +18,7 @@
     "@fleet/terminal": "*",
     "@fleet/claude": "*",
     "@fleet/mcp": "*",
+    "@playwright/mcp": "^0.0.88",
     "ws": "^8.18.0"
   }
 }
