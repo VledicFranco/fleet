@@ -354,22 +354,29 @@ async function readOnly(file: string): Promise<void> {
  * Deletes a tree (a release, a half-built one, a failed copy). Unlinking needs write permission on the folder, not on
  * the file, so read-only shared files go as they are; a folder a package ships read-only (0o555) is opened first.
  */
-async function removeTree(dir: string): Promise<void> {
-  try { await fs.promises.rm(dir, { recursive: true, force: true }); return; } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code !== 'EACCES' && code !== 'EPERM') throw e;
+export async function removeTree(dir: string): Promise<void> {
+  // A pass cut short (a read-only folder, or a part already gone when it got there: a delete after a failed one can
+  // meet entries the first pass was still removing) is followed by another; ENOENT is the state a delete wants.
+  for (let pass = 1; ; pass++) {
+    try { await fs.promises.rm(dir, { recursive: true, force: true }); return; } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (pass >= 5 || (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT')) throw e;
+      if (code !== 'ENOENT') await openFolders(dir);
+    }
   }
-  await openFolders(dir);
-  await fs.promises.rm(dir, { recursive: true, force: true });
 }
 
+/** Gives the owner write permission on every folder under `dir`, so its entries can be unlinked; a folder gone meanwhile is skipped. */
 async function openFolders(dir: string): Promise<void> {
-  let st: fs.Stats;
-  try { st = await fs.promises.lstat(dir); } catch { return; }
-  if (!st.isDirectory()) return;
-  if ((st.mode & 0o700) !== 0o700) await fs.promises.chmod(dir, (st.mode & 0o7777) | 0o700);
-  for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) await openFolders(path.join(dir, e.name));
+  try {
+    const st = await fs.promises.lstat(dir);
+    if (!st.isDirectory()) return;
+    if ((st.mode & 0o700) !== 0o700) await fs.promises.chmod(dir, (st.mode & 0o7777) | 0o700);
+    for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) await openFolders(path.join(dir, e.name));
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
 }
 

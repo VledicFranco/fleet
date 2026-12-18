@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RELEASE_ANSWER_MS, RELEASE_PREPARE_MS } from '@fleet/protocol';
-import { linksLeavingRelease, Releases, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
+import { linksLeavingRelease, Releases, removeTree, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
 import { StateFile } from './state.ts';
 
 /** A throwaway repository shaped like Fleet (a lockfile and a web build), and a source checkout with node_modules. */
@@ -388,3 +388,20 @@ test('dependencies whose workspace links leave their tree are not cloned: the ne
   } finally { w.done(); }
 });
 
+
+test('deleting a tree whose parts are already going (a read-only folder, another delete under way) still deletes it all', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-keeper-rm-'));
+  try {
+    const tree = path.join(root, 'tree');
+    for (let i = 0; i < 20; i++) {
+      const d = path.join(tree, 'packages', `p${i}`, 'lib');
+      fs.mkdirSync(d, { recursive: true });
+      for (let j = 0; j < 20; j++) fs.writeFileSync(path.join(d, `f${j}.js`), 'x\n');
+      if (i % 3 === 0) fs.chmodSync(d, 0o555);
+    }
+    await Promise.all([removeTree(tree), removeTree(tree), removeTree(tree)]);
+    assert.equal(fs.existsSync(tree), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
