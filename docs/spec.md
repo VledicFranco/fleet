@@ -22,7 +22,7 @@ or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `c
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
-page's or a shell file's response to start (never cutting a download that has started). Only a 401 asks the hub for a new cookie (ADR-013); a 403 at that login (a name the hub does not answer to) or a cookie the browser will not keep says so on a «Fleet can't open here» card, until Try again. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
+page's or a shell file's response to start (never cutting a download that has started). Only a 401 asks the hub for a new cookie (ADR-013); the hub's own 403 (`{error}`, at `/api/me` or that login: a name it does not answer to) or a cookie the browser will not keep says so on a «Fleet can't open here» card, until Try again. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
 README) or `localhost`. The page loads `/app.js?v=<content hash>` and `/app.css?v=<content hash>`, so a new page is
 never paired with the build before's bundle from the browser's cache (the worker's cached shell matches them
 without the query). Each build has an id, its code by content, written into `app.js` itself and into
@@ -89,13 +89,14 @@ reloads on its own: a half-typed prompt lives only in the page.
 
 - **No password (ADR-013):** the hub runs only inside the owner's VPN; whoever reaches it is the owner. Never publish it beyond the VPN.
 - **Browser:** `POST /api/login` (no body needed) sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict, 30 days). This makes the actor `human`. The page asks for it on its own when it has none or gets a 401; there is no login screen and no logout. The cookie, not the network, still makes a request the owner's.
-- **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie), and a POST is `content-type: application/json` (no form). A request with a bearer token and no cookie is not checked.
+- **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie; http or https only, names compared in lower case without a trailing dot, ports equal with an unwritten one taken as the Origin's scheme's default, the scheme itself not compared since `tailscale serve` forwards https as http), and a POST is `content-type: application/json` (no form). A request with a bearer token and no cookie is not checked.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
-- **Browser WebSocket** `/ws` requires the cookie, a `Host` the hub answers to and an `Origin` matching it (otherwise 401).
+- **Browser WebSocket** `/ws` requires the cookie, a `Host` the hub answers to and an `Origin` matching it, compared as above (otherwise 401).
+- **The page** (every file the hub serves) is sent with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`: never in a frame.
 
 ## REST API (hub)
 
@@ -107,7 +108,6 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 
 ```
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
-                                         The page itself is served with X-Frame-Options: DENY and CSP frame-ancestors 'none'.
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)

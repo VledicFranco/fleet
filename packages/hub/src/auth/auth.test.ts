@@ -19,6 +19,12 @@ test('the token decides the actor: the API token cannot claim to be the owner', 
   assert.equal(auth.actor(req({ 'x-fleet-actor': 'human' })), null);
   const cookie = auth.issueCookie().split(';')[0];
   assert.equal(auth.actor(req({ cookie })), 'human');
+  // The browser socket: the cookie, a Host the hub answers to, an Origin that is that page (however it is spelled).
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: 'LOCALHOST:7300', origin: 'http://localhost:7300' })), true);
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: '127.0.0.1:7300', origin: 'http://127.0.0.1:3000' })), false, 'another port');
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: '127.0.0.1:443', origin: 'http://127.0.0.1' })), false, ':80 is not :443');
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: 'evil.example:7300', origin: 'http://evil.example:7300' })), false, 'a rebound name');
+  assert.equal(auth.browserWsAllowed(req({ host: '127.0.0.1:7300', origin: 'http://127.0.0.1:7300' })), false, 'no cookie');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

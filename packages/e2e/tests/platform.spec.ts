@@ -23,6 +23,21 @@ test('the page opens the fleet without a password, with both nodes online, and h
   await page.screenshot({ path: test.info().outputPath('fleet-two-nodes.png'), fullPage: true });
 });
 
+test('a name the hub does not answer to: the page says why, with no cookie, and does not keep asking', async ({ page }) => {
+  // Chromium resolves *.localhost to this computer, as a rebound name would; the hub answers only localhost itself.
+  const url = fleet.url.replace('127.0.0.1', 'fleet.localhost');
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/')) asked.push(r.url()); });
+  await page.goto(url);
+  await expect(page.getByTestId('hub-refused')).toBeVisible();
+  await expect(page.getByTestId('hub-refused')).toContainText('FLEET_HUB_ALLOWED_HOSTS');
+  await expect(page.getByTestId('hub-unreachable')).toHaveCount(0);
+  expect((await page.context().cookies(url)).filter((c) => c.name === 'fleet_session')).toEqual([]);
+  const before = asked.length;
+  await page.waitForTimeout(4000); // longer than the unreachable screen's 3 s recheck
+  expect(asked.length, 'no polling').toBe(before);
+});
+
 test('installable: the page links a manifest with its icons, and its service worker takes the whole app', async ({ page }) => {
   await page.goto(fleet.url);
   const manifest = await page.evaluate(async () => {

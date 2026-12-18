@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedHosts, browserRefusal, hostAllowed, hostKey, hostName, originMatches } from './browser.ts';
+import { allowedHosts, browserRefusal, hostAllowed, hostName, originMatches, parseHost } from './browser.ts';
 
 test('host names lose their port and brackets, in lower case', () => {
   assert.equal(hostName('LocalHost:7300'), 'localhost');
@@ -9,14 +9,23 @@ test('host names lose their port and brackets, in lower case', () => {
   assert.equal(hostName('box.tail1.ts.net.'), 'box.tail1.ts.net');
 });
 
-test('Origin and Host compare the same however a proxy spells them: case, a trailing dot, a default port', () => {
-  assert.equal(hostKey('LOCALHOST:7300'), 'localhost:7300');
-  assert.equal(hostKey('box.tail1.ts.net.:443'), 'box.tail1.ts.net');
-  assert.equal(hostKey('[::1]:80'), '[::1]');
-  for (const [origin, host] of [['http://localhost:7300', 'LOCALHOST:7300'], ['https://box.tail1.ts.net', 'box.tail1.ts.net:443'], ['https://box.tail1.ts.net', 'box.tail1.ts.net.'], ['http://[::1]:7300', '[::1]:7300']]) {
+test('a Host parses to a name and a written port, or to nothing', () => {
+  assert.deepEqual(parseHost('LOCALHOST:7300'), { name: 'localhost', port: '7300' });
+  assert.deepEqual(parseHost('box.tail1.ts.net.'), { name: 'box.tail1.ts.net', port: null });
+  assert.deepEqual(parseHost('[::1]:80'), { name: '::1', port: '80' });
+  for (const h of ['evil.com:abc', 'evil.com:1:2', '::1', '[nothex]', 'a b', '', undefined]) assert.equal(parseHost(h), null, String(h));
+});
+
+test('Origin and Host compare the same however a proxy spells them, and a port is never dropped across schemes', () => {
+  for (const [origin, host] of [['http://localhost:7300', 'LOCALHOST:7300'], ['https://box.tail1.ts.net', 'box.tail1.ts.net:443'], ['https://box.tail1.ts.net', 'box.tail1.ts.net.'], ['http://[::1]:7300', '[::1]:7300'], ['http://127.0.0.1', '127.0.0.1:80']]) {
     assert.ok(originMatches(origin, host), `${origin} vs ${host}`);
   }
-  for (const [origin, host] of [['http://127.0.0.1:3000', '127.0.0.1:7300'], ['null', '127.0.0.1:7300'], ['http://evil.example', 'box.tail1.ts.net']]) assert.ok(!originMatches(origin, host), origin);
+  for (const [origin, host] of [
+    ['http://127.0.0.1:3000', '127.0.0.1:7300'], ['null', '127.0.0.1:7300'], ['http://evil.example', 'box.tail1.ts.net'],
+    // A page on :80 must not match a hub on :443, nor the other way round.
+    ['http://127.0.0.1', '127.0.0.1:443'], ['https://127.0.0.1', '127.0.0.1:80'], ['http://box.tail1.ts.net:443', 'box.tail1.ts.net'], ['https://box.tail1.ts.net:80', 'box.tail1.ts.net'],
+    ['file:///x', 'localhost'], ['chrome-extension://abc', 'abc'],
+  ]) assert.ok(!originMatches(origin, host), `${origin} vs ${host}`);
   assert.ok(!originMatches('http://127.0.0.1:7300', undefined));
 });
 

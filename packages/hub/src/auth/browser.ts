@@ -9,39 +9,45 @@
 //   JSON, which no form can send and fetch sends cross-origin only after a preflight the hub never answers.
 // A request with a bearer token and no cookie is not a browser's (a page cannot learn a token): server.ts checks every
 // other one (login, anything with the cookie, anything without a bearer), so a made-up bearer does not skip the check.
+import net from 'node:net';
 
-/** The name in a Host header or URL host, lower case, without its port, IPv6 brackets or a trailing dot. */
-export function hostName(host: string): string {
-  const h = host.trim().toLowerCase();
-  if (h.startsWith('[')) return h.slice(1, h.indexOf(']') === -1 ? undefined : h.indexOf(']'));
-  return h.replace(/:\d*$/, '').replace(/\.$/, '');
+/**
+ * A Host header or URL host, parsed once for every check here: the name in lower case without a trailing dot (the same
+ * DNS name) and the port if one is written. An IPv6 address only in brackets; anything else that is not a DNS name or
+ * an address (`evil.com:abc`, `a:1:2`) is null, and refused.
+ */
+export function parseHost(host: string | undefined): { name: string; port: string | null } | null {
+  const h = (host ?? '').trim().toLowerCase();
+  const v6 = /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/.exec(h);
+  if (v6) return net.isIPv6(v6[1]) ? { name: v6[1], port: v6[2] ?? null } : null;
+  const m = /^([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)\.?(?::(\d{1,5}))?$/.exec(h);
+  return m ? { name: m[1], port: m[2] ?? null } : null;
 }
 
-/** A Host header or URL host as one comparable key: lower case, no trailing dot, no default port (80, 443). */
-export function hostKey(host: string): string {
-  const h = host.trim().toLowerCase();
-  const m = /^(\[[^\]]*\]|[^:]*)(?::(\d*))?$/.exec(h);
-  if (!m) return h;
-  const port = m[2] && m[2] !== '80' && m[2] !== '443' ? `:${m[2]}` : '';
-  return `${m[1].replace(/\.$/, '')}${port}`;
-}
+/** The name in a Host header or URL host ('' when it is not one). */
+export const hostName = (host: string): string => parseHost(host)?.name ?? '';
 
-/** Whether a browser's Origin is the page the hub serves at `host` (both sides normalised the same way). */
+/**
+ * Whether a browser's Origin is the page the hub serves at `host`: http or https, the same name, and the same port,
+ * an unwritten one on either side being the Origin's scheme's default (so `http://x` is never `x:443`). The scheme
+ * itself is not compared: behind `tailscale serve` the hub sees http for an https page.
+ */
 export function originMatches(origin: string, host: string | undefined): boolean {
-  if (!host) return false;
-  try { return hostKey(new URL(origin).host) === hostKey(host); } catch { return false; }
+  let u: URL;
+  try { u = new URL(origin); } catch { return false; }
+  const fallback = u.protocol === 'http:' ? '80' : u.protocol === 'https:' ? '443' : null;
+  if (!fallback) return false;
+  const o = parseHost(u.host), h = parseHost(host);
+  return !!o && !!h && o.name === h.name && (o.port ?? fallback) === (h.port ?? fallback);
 }
-
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /** Whether the hub answers a browser that calls it `host` (a Host header). `extra`: names the owner allowed. */
 export function hostAllowed(host: string | undefined, extra: readonly string[]): boolean {
-  if (!host) return false;
-  const name = hostName(host);
-  if (!name) return false;
-  if (IPV4.test(name) || name.includes(':')) return true; // an address, v4 or v6
-  if (name === 'localhost' || name.endsWith('.ts.net')) return true;
-  return extra.some((e) => hostName(e) === name);
+  const p = parseHost(host);
+  if (!p) return false;
+  if (net.isIP(p.name)) return true; // an address, v4 or v6
+  if (p.name === 'localhost' || p.name.endsWith('.ts.net')) return true;
+  return extra.some((e) => parseHost(e)?.name === p.name);
 }
 
 export interface BrowserRequest { method: string; host?: string; origin?: string; contentType?: string }
