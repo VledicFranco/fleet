@@ -14,6 +14,8 @@ test('a browser profile is held by a live session on the same node; an isolated 
   assert.equal(profileHolder(sessions, 'n2', 'gmail'), 'c');
   assert.equal(profileHolder(sessions, 'n2', 'wa'), null);
   assert.equal(profileHolder(sessions, 'n1', null), null);
+  assert.equal(profileHolder(sessions, 'n1', 'wa', 'a'), null, 'a session relaunched with its own profile');
+  for (const same of ['WA', 'Wa', 'wa.', 'wa..']) assert.equal(profileHolder(sessions, 'n1', same), 'a', `${same} is the same folder as wa on Windows and macOS`);
 });
 
 test('the profiles sessions have used: one per node and name, with a live holder if any', () => {

@@ -31,10 +31,23 @@ export function grantRefusal(actor: Actor, names: readonly string[], entries: re
   return null;
 }
 
-/** A session that holds this profile's browser: on that node, not exited. Null when the profile is free (or isolated). */
-export function profileHolder(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>>, nodeId: string, profile: string | null): string | null {
+/**
+ * The folder a profile name ends up as, for comparing: a profile is `<node data>/browser-profiles/<name>`, and Windows
+ * and macOS file systems ignore case (Windows also a trailing dot), so `Gmail`, `gmail` and `gmail.` are one profile.
+ */
+export const profileKey = (name: string) => name.toLowerCase().replace(/\.+$/, '');
+
+/**
+ * A session that holds this profile's browser: on that node, not exited, other than `except` (a session relaunched
+ * with its own profile). Null when the profile is free (or isolated).
+ */
+export function profileHolder(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>>, nodeId: string, profile: string | null, except?: string): string | null {
   if (profile === null) return null;
-  for (const s of sessions) if (s.nodeId === nodeId && s.state !== 'exited' && s.browser?.profile === profile) return s.id;
+  const k = profileKey(profile);
+  for (const s of sessions) {
+    if (s.id === except || s.nodeId !== nodeId || s.state === 'exited' || !s.browser?.profile) continue;
+    if (profileKey(s.browser.profile) === k) return s.id;
+  }
   return null;
 }
 
@@ -46,7 +59,7 @@ export function profilesUsed(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId
   for (const s of sessions) {
     const name = s.browser?.profile;
     if (!name) continue;
-    const k = `${s.nodeId}\u0000${name}`;
+    const k = `${s.nodeId}\u0000${profileKey(name)}`;
     const p = out.get(k) ?? { nodeId: s.nodeId, name, inUse: null };
     if (s.state !== 'exited' && !p.inUse) p.inUse = s.id;
     out.set(k, p);

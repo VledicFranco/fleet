@@ -140,6 +140,40 @@ test('a grant at spawn: the node gets a token for the names; the token reads onl
   }
 });
 
+test('a grant ends with its session\'s run; the supervisor\'s holds only while the secret stays open to agents; a deleted name leaves it', async () => {
+  const { node, call, apiToken, done } = await vaultWorld();
+  try {
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE } });
+    assert.equal((await call('POST', '/api/sessions', { auth: apiToken, body: { nodeId: 'n1', cwd: '/w', secrets: ['OPEN'] } })).status, 200);
+    const token = (node.calls.find((x) => x.method === 'session.spawn')!.params.vault as { token: string }).token;
+    const read = () => call('GET', '/api/vault/session/OPEN', { auth: token });
+    assert.equal((await read()).status, 200);
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE, agents: false } });
+    assert.equal((await read()).status, 403, 'the owner closed it to agents: the supervisor\'s grant no longer reads it');
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE, agents: true } });
+    assert.equal((await read()).status, 200);
+    node.session('exited');
+    await sleep(150);
+    assert.equal((await read()).status, 401, 'an exited session\'s token reads nothing');
+    node.session('idle');
+    await sleep(150);
+    assert.equal((await read()).status, 200, 'resumed, it reads again');
+    await call('DELETE', '/api/vault/OPEN');
+    await call('PUT', '/api/vault/OPEN', { body: { value: 'a-new-secret-under-the-old-name' } });
+    assert.equal((await read()).status, 403, 'a secret deleted and added again is not granted by the old grant');
+  } finally { await done(); }
+});
+
+test('wrong passwords at reveal and at login share one limit', async () => {
+  const { call, password, done } = await vaultWorld();
+  try {
+    await call('PUT', '/api/vault/K', { body: { value: VALUE } });
+    for (let i = 0; i < 10; i++) assert.equal((await call('POST', '/api/vault/K/reveal', { body: { password: 'wrong' } })).status, 401);
+    assert.equal((await call('POST', '/api/vault/K/reveal', { body: { password } })).status, 429, 'even the right one, past the limit');
+    assert.equal((await call('POST', '/api/login', { auth: '', body: { password } })).status, 429);
+  } finally { await done(); }
+});
+
 test('a browser profile is one live session\'s per node: a second spawn with it is refused, and it is listed', async () => {
   const { call, node, done } = await vaultWorld({ browser: { profile: 'whatsapp' } });
   try {

@@ -67,7 +67,8 @@ handing over to a new release and being rolled back to: late links sent on with 
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
 back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
 what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the vault's routes, grants at
-spawn, the session token on its one route, a browser profile refused while held, and no value or token in an event, a
+spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
+stays open to agents), a browser profile refused while held, shared password limits, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`). Those three share a real hub, server and stand-in node (`api/world.testkit.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean

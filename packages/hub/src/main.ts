@@ -97,6 +97,8 @@ function openVault(): VaultDeps {
     const k = openKey({ mode, keychain: keychainKeyStore(KEYCHAIN_SERVICE, dataDir), file: fileKeyStore(path.join(dataDir, 'vault.key')) });
     const v = new Vault(dataDir, k.key);
     console.log(`[fleet-hub] vault key: ${k.source} (${k.reason})`);
+    // Node's file modes mean nothing on Windows: there the key file is only as private as the data folder's permissions.
+    if (k.source === 'file' && process.platform === 'win32') console.error(`[fleet-hub] vault: on Windows ${path.join(dataDir, 'vault.key')} is protected only by its folder's permissions; keep that folder the owner's alone`);
     return { vault: v, key: k.source, grants };
   } catch (e) {
     const problem = e instanceof Error ? e.message : String(e);

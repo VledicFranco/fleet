@@ -5,8 +5,8 @@
 import type http from 'node:http';
 import type { Actor } from '@fleet/protocol';
 
-/** The session a vault token belongs to, and the secret names granted to it. */
-export interface VaultSession { sessionId: string; nodeId: string; names: string[] }
+/** The session a vault token belongs to, the secret names granted to it, and who granted them. */
+export interface VaultSession { sessionId: string; nodeId: string; names: string[]; by: 'human' | 'supervisor' }
 
 export interface Ctx {
   req: http.IncomingMessage;
@@ -16,7 +16,10 @@ export interface Ctx {
   params: string[];
   url: URL;
   apiToken: string;
-  /** The owner's password, compared in constant time (a reveal asks for it again). */
+  /**
+   * The owner's password, compared in constant time (a reveal asks for it again). Wrong guesses share login's limit:
+   * past it, this throws a 429 instead of checking.
+   */
   checkPassword: (p: unknown) => boolean;
   /** Set only on a 'vault-session' route: the session whose token was presented. */
   vaultSession?: VaultSession;

@@ -49,7 +49,16 @@ const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.header
 export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): http.Server {
   const router = apiRouter(hub, lysica, memory, tasks, vault);
 
+  // Wrong passwords, at login or a vault reveal, share one limit: 10 a minute.
   const loginAttempts: number[] = [];
+  const checkPassword = (p: unknown): boolean => {
+    const t = Date.now();
+    while (loginAttempts.length && t - loginAttempts[0] > 60_000) loginAttempts.shift();
+    if (loginAttempts.length >= 10) throw new HttpError(429, 'too many attempts; wait a minute');
+    if (auth.checkPassword(p)) return true;
+    loginAttempts.push(t);
+    return false;
+  };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -64,10 +73,7 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
       const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
       if (url.pathname === '/api/login' && req.method === 'POST') {
-        const t = Date.now();
-        while (loginAttempts.length && t - loginAttempts[0] > 60_000) loginAttempts.shift();
-        if (loginAttempts.length >= 10) return json(429, { error: 'too many attempts; wait a minute' });
-        if (!auth.checkPassword(body.password)) { loginAttempts.push(t); return json(401, { error: 'wrong password' }); }
+        if (!checkPassword(body.password)) return json(401, { error: 'wrong password' });
         return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
       }
       if (url.pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': 'fleet_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
@@ -79,7 +85,7 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
         const t = vault.grants ? vault.grants.check(bearerOf(req)) : { ok: false as const, status: 503 as const, error: 'the vault is not open' };
         if (!t.ok) return json(t.status, { error: t.error });
         actor = 'system';
-        vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names };
+        vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names, by: t.by };
       } else {
         const who = auth.actor(req);
         if (!who) return json(401, { error: 'not logged in' });
@@ -89,7 +95,7 @@ export function createServer(hub: Hub, auth: Auth, webDir: string, lysica: Lysic
       }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), checkPassword: (p) => auth.checkPassword(p), vaultSession };
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), checkPassword, vaultSession };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });

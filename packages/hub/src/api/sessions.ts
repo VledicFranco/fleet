@@ -5,11 +5,14 @@ import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { browserAsked, grantRefusal, profileHolder, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
+import { browserAsked, grantRefusal, profileHolder, profileKey, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
 import { guard, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
+
+/** How long a browser profile stays held after a spawn the node did not answer: past a node's redial and inventory. */
+const UNSURE_SPAWN_MS = 120_000;
 
 export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): void {
   /** Browser profiles a spawn is starting with right now, by node: a second spawn with one is refused like a live one. */
@@ -42,7 +45,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       if (!vault.grants) throw new HttpError(503, 'the vault is not open');
     }
     const profile = wants.browser?.profile ?? null;
-    const lock = profile === null ? null : `${nodeId}\u0000${profile}`;
+    const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
     const holder = profileHolder(hub.sessions.values(), nodeId, profile);
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
@@ -57,10 +60,15 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         browser: wants.browser,
         vault: grant ? { url: `${hub.cfg.publicUrl.replace(/\/+$/, '')}/api/vault/session`, token: grant.token, names } : undefined,
       });
-    } finally {
-      if (lock) starting.delete(lock);
+    } catch (e) {
+      // No answer (a timeout, a link lost): the node may still start it, so the profile stays held until its inventory
+      // can show the session. Its vault token is never bound: its reads fail closed.
+      if (lock && e instanceof HttpError && (e.status === 503 || e.status === 504)) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
+      else if (lock) starting.delete(lock);
+      throw e;
     }
-    if (grant) vault.grants!.bind(grant.hash, s, names);
+    if (lock) starting.delete(lock);
+    if (grant) vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
     hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
     if (grant) hub.audit(c.actor, 'vault.grant', refs(s), { names });
     return s;

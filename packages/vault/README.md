@@ -25,7 +25,8 @@ calls a network, never logs: values and keys leave only as return values.
 ## Ports
 - `KeyStore` (`kind`, `load()` → 32 bytes or `null`, `save(key)`): where the master key lives. The keychain store loads
   `@napi-rs/keyring` lazily and treats any failure (no module, no keychain service, a locked store) as "no keychain";
-  the file store writes `vault.key` with mode 0600 through a temporary file and a rename; the memory store is for tests.
+  the file store writes `vault.key` with mode 0600 through a temporary file and a rename (on Windows a file mode means
+  nothing: the file is as private as its folder, and the hub says so); the memory store is for tests.
 - The master key itself is an argument of `Vault`, so the store runs in a test with a key made there.
 
 ## Domain

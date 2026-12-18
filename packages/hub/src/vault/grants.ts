@@ -1,6 +1,7 @@
 // Sessions' vault tokens (ADR-009): a random token minted at spawn, kept only as its SHA-256, bound to the session the
-// node started, checked when the session reads a secret, and dropped when the session is removed (the node said so, or
-// its inventory no longer lists it). A hub on standby during a release prunes nothing: the database is shared with the
+// node started, checked when the session reads a secret (refused while the session is exited: ending a session ends
+// its token; a resume brings it back), and dropped when the session is removed (the node said so, or its inventory no
+// longer lists it). A hub on standby during a release prunes nothing: the database is shared with the
 // hub that replaced it, which knows sessions this one does not.
 import crypto from 'node:crypto';
 import type { SessionInfo } from '@fleet/protocol';
@@ -11,7 +12,7 @@ export const hashToken = (token: string) => crypto.createHash('sha256').update(t
 
 /** What a bearer token is worth on the session route. */
 export type TokenCheck =
-  | { ok: true; sessionId: string; nodeId: string; names: string[] }
+  | { ok: true; sessionId: string; nodeId: string; names: string[]; by: 'human' | 'supervisor' }
   | { ok: false; status: 401 | 503; error: string };
 
 export class SessionGrants {
@@ -36,19 +37,23 @@ export class SessionGrants {
     return { token, hash: hashToken(token) };
   }
 
-  /** Binds a minted token to the session the node started with it. */
-  bind(hash: string, s: Pick<SessionInfo, 'id' | 'nodeId'>, names: string[]): void {
-    this.store.add(hash, { sessionId: s.id, nodeId: s.nodeId, names });
+  /** Binds a minted token to the session the node started with it, and who granted it. */
+  bind(hash: string, s: Pick<SessionInfo, 'id' | 'nodeId'>, names: string[], by: 'human' | 'supervisor'): void {
+    this.store.add(hash, { sessionId: s.id, nodeId: s.nodeId, names, by });
   }
 
+  /** A secret added anew (its name free before) leaves every grant: an old grant of a deleted one does not cover it. */
+  forgetName(name: string): void { this.store.dropName(name); }
+
   /**
-   * The session a token belongs to, while it exists: 401 for a token the hub never issued or whose session is gone;
-   * 503 while the session's computer has not reported in since the hub started (the hub cannot yet tell).
+   * The session a token belongs to, while it runs: 401 for a token the hub never issued, whose session has exited or is
+   * gone; 503 while the session's computer has not reported in since the hub started (the hub cannot yet tell).
    */
   check(token: string): TokenCheck {
     const g = token ? this.store.byHash(hashToken(token)) : null;
     if (!g) return { ok: false, status: 401, error: 'not logged in' };
-    if (this.hub.sessions.has(g.sessionId)) return { ok: true, ...g };
+    const s = this.hub.sessions.get(g.sessionId);
+    if (s) return s.state === 'exited' ? { ok: false, status: 401, error: 'not logged in' } : { ok: true, ...g };
     if (!this.hub.reported.has(g.nodeId)) return { ok: false, status: 503, error: 'the session\'s computer is reconnecting to the hub' };
     this.prune();
     return { ok: false, status: 401, error: 'not logged in' };

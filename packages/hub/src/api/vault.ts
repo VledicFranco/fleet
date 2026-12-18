@@ -37,11 +37,7 @@ function vaultCall<T>(name: string, f: () => T): T {
   }
 }
 
-/** At most this many wrong passwords a minute on reveal, like login: the cookie alone must not open the vault. */
-const REVEAL_TRIES = 10;
-
 export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
-  const wrong: number[] = [];
   const agentsOnly = (xs: VaultEntry[]) => xs.filter((x) => x.agents);
   const value = (c: Ctx, v: string) => { c.res.setHeader('cache-control', 'no-store'); return { value: v }; };
 
@@ -54,15 +50,15 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
     if (agents !== undefined && typeof agents !== 'boolean') throw new HttpError(400, 'agents is true or false');
     const replaced = v.entry(name) !== null;
     const e = vaultCall(name, () => v.put(name, c.body.value as string, { note, agents }));
+    // A new secret under a name deleted before is not granted by the grants the old one had (those read 404 meanwhile).
+    if (!replaced) deps.grants?.forgetName(name);
     hub.audit(c.actor, 'vault.put', {}, { name: e.name, agents: e.agents, replaced });
     return e;
   }, true);
   r.route('POST', '/api/vault/:name/reveal', (c) => {
     const v = needVault(deps);
-    const t = Date.now();
-    while (wrong.length && t - wrong[0] > 60_000) wrong.shift();
-    if (wrong.length >= REVEAL_TRIES) throw new HttpError(429, 'too many attempts; wait a minute');
-    if (!c.checkPassword(c.body.password)) { wrong.push(t); throw new HttpError(401, 'wrong password'); }
+    // The cookie alone must not open the vault; wrong guesses count against login's limit (server.ts).
+    if (!c.checkPassword(c.body.password)) throw new HttpError(401, 'wrong password');
     const name = c.params[0];
     const got = vaultCall(name, () => v.get(name));
     if (got === null) throw new HttpError(404, 'no such secret');
@@ -95,6 +91,9 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
     const v = needVault(deps);
     const name = c.params[0];
     if (!s.names.includes(name)) throw new HttpError(403, 'that secret was not granted to this session');
+    // The supervisor's grant holds only while the owner leaves the secret open to agents.
+    const e = v.entry(name);
+    if (e && !e.agents && s.by !== 'human') throw new HttpError(403, 'the owner has closed this secret to agents');
     const got = vaultCall(name, () => v.get(name));
     if (got === null) throw new HttpError(404, 'no such secret');
     hub.audit('system', 'vault.use', { sessionId: s.sessionId, nodeId: s.nodeId }, { name });
