@@ -27,10 +27,11 @@ RUN groupmod -n "$FLEET_USER" node \
 FROM base AS checkout
 ARG FLEET_REPO_URL=https://github.com/VledicFranco/fleet.git
 COPY . /ctx
-# The URL is written into the image's checkout: never a credential in it (repo-url.sh, the check every start runs too).
-RUN sh /ctx/deploy/docker/repo-url.sh check "$FLEET_REPO_URL"
+# The URL is written into the image's checkout: never a credential in it. The check is the committed repo-url.sh (the
+# one every start runs), run before the URL is written.
 RUN test -d /ctx/.git || { echo 'deploy/docker/Dockerfile: build from a git clone (.git must be a folder: a worktree or a download will not do)' >&2; exit 1; } \
  && git clone --quiet --no-local --single-branch /ctx /src \
+ && sh /src/deploy/docker/repo-url.sh check "$FLEET_REPO_URL" \
  && git -C /src remote set-url origin "$FLEET_REPO_URL" \
  && git -C /src log --oneline -1
 

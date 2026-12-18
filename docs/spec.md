@@ -64,7 +64,9 @@ reloads on its own: a half-typed prompt lives only in the page.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
   - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout), `TSX_TSCONFIG_PATH` (the release's own `tsconfig.json`, which tsx would otherwise find above the keeper's working folder, the checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session whose process dies stays saved as it was, so a rollback resumes it).
 - **Docker** (`deploy/docker/`, ADR-012; read by the compose files and the image's entrypoint, never by Fleet's code)
-  - `FLEET_REPO_URL` (default the public repository): the release repository's `origin`, set at every start.
+  - `FLEET_REPO_URL` (default the public repository): the release repository's `origin`, set at every start. Refused by
+    the image's build and at every start (exit 2, the value not printed; `deploy/docker/repo-url.sh`) when it is empty,
+    has a user name over http(s), a password (also scp-style), a query or fragment, or any space or control character.
   - `FLEET_BIND` (default 127.0.0.1) and `FLEET_PORT` (default 7300): where the hub's port is published on the host.
   - `FLEET_WORK` (default `deploy/docker/work`): the host folder a node container mounts at `/work` (its `FLEET_ROOTS`).
   - `FLEET_SECCOMP` (default `deploy/docker/seccomp-chrome.json`): the node container's seccomp profile.

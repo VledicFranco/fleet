@@ -34,6 +34,8 @@ const refused = [
   'ssh://u:secret@[::1]:22/r.git',
   'https://github.com/o/r.git?access_token=secret',
   'https://github.com/o/r.git#secret',
+  'someone:secret@example.com:o/r.git',
+  'https://some one:secret@example.com/r.git',
   '',
   // Two lines: Windows cannot pass a newline in an argument to MSYS sh (it cuts the argument there); Linux, where the
   // image runs and local CI tests, can.
@@ -65,7 +67,7 @@ test('repo-url.sh show takes out user info, query and fragment, and leaves a cle
 test('the image build and the entrypoint both use repo-url.sh, and no second copy of the check exists', () => {
   const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
   const entrypoint = fs.readFileSync(path.join(dir, 'entrypoint.sh'), 'utf8');
-  assert.match(dockerfile, /RUN sh \/ctx\/deploy\/docker\/repo-url\.sh check "\$FLEET_REPO_URL"/);
+  assert.match(dockerfile, /sh \/src\/deploy\/docker\/repo-url\.sh check "\$FLEET_REPO_URL" \\\n && git -C \/src remote set-url origin/, 'the committed copy, before the URL is written');
   assert.match(dockerfile, /install -m 0755 \/opt\/fleet\/deploy\/docker\/repo-url\.sh \/usr\/local\/bin\/fleet-repo-url/);
   assert.match(entrypoint, /fleet-repo-url check "\$FLEET_REPO_URL"/);
   for (const [name, text] of [['Dockerfile', dockerfile], ['entrypoint.sh', entrypoint]]) {

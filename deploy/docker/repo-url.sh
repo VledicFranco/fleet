@@ -5,8 +5,8 @@
 #   repo-url.sh check <url>   exit 0 when it may be used, 2 (with the reason on stderr) when it is refused
 #   repo-url.sh show <url>    the URL with any user info, query and fragment taken out, for a log line
 # Refused: a user name over http(s) anywhere in it (also after git's <transport>:: prefix), a password over any scheme,
-# a query or fragment (?access_token=...), and any whitespace or control character (a value a quoted .env kept, which
-# git would read as a path but still store). Allowed: a user name over ssh or scp-style (git@host:org/repo), which is
+# a query or fragment (?access_token=...), a password in an scp-style value, and any whitespace or control character
+# (a value a quoted .env kept, which git would read as a path but still store). Allowed: a user name over ssh or scp-style (git@host:org/repo), which is
 # no credential, as long as it is no token either: that the script cannot tell.
 set -eu
 
@@ -19,8 +19,10 @@ case "${1:-}" in
   check)
     url="${2:-}"
     if [ -z "$url" ]; then echo "FLEET_REPO_URL is empty" >&2; exit 2; fi
-    if printf '%s' "$url" | grep -Eiq '[[:space:][:cntrl:]]|[?#]|https?://[^/[:space:]]*@|[a-z][a-z0-9+.-]*://[^/@[:space:]]*:[^/[:space:]]*@'; then
-      echo "FLEET_REPO_URL ($(show "$url")) carries a credential, a query or a space: take it out, every session could read it" >&2
+    # Also an scp-style value with a password (user:secret@host:org/repo): git cannot use it, but would store it.
+    if printf '%s' "$url" | grep -Eiq '[[:space:][:cntrl:]]|[?#]|https?://[^/[:space:]]*@|[a-z][a-z0-9+.-]*://[^/@[:space:]]*:[^/[:space:]]*@|^[^/:@]*:[^/]*@[^/]*:'; then
+      # Refused: the value itself is never printed (a form show cannot clean would leak).
+      echo "FLEET_REPO_URL carries a credential, a query or fragment, or a space: take it out, every session could read it" >&2
       exit 2
     fi
     # A newline is a control character, but grep reads line by line: count the lines too.
