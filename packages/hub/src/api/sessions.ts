@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
-import { guard, mustSession, refs, shadowGate, str } from './common.ts';
+import { guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
@@ -159,7 +159,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
-  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, Number(c.url.searchParams.get('limit') ?? 100)) }));
+  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
   r.route('POST', '/api/sessions/:id/wait', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const asked = waitRequest(c.body.until, c.body.timeoutMs);

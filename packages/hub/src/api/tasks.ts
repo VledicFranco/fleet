@@ -4,7 +4,7 @@
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
-import { shadowGate } from './common.ts';
+import { limitParam, shadowGate } from './common.ts';
 import type { Router } from './router.ts';
 
 function need(t: TaskRunner | null): TaskRunner {
@@ -32,7 +32,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
   });
 
   r.route('GET', '/api/tasks', (c) => ({
-    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: Math.min(200, Math.max(1, Number(c.url.searchParams.get('limit') ?? 50) || 50)) }),
+    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: limitParam(c, 50) }),
   }));
 
   r.route('GET', '/api/tasks/:id', (c) => {

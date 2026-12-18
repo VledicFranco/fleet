@@ -7,7 +7,7 @@ import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@f
 import { HttpError } from '../errors.ts';
 import { LYSICA_ASLEEP, LYSICA_RETIRED, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
 import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
-import { DRIVE_ALL, refs, str } from './common.ts';
+import { DRIVE_ALL, limitParam, refs, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 export interface LysicaDeps {
@@ -172,8 +172,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   });
 
   r.route('GET', '/api/lysica/media', (c) => {
-    const n = Math.floor(Number(c.url.searchParams.get('limit') ?? 60));
-    return { items: media().list(Number.isFinite(n) && n > 0 ? n : 60) };
+    return { items: media().list(limitParam(c, 60)) };
   });
 
   r.route('GET', '/api/lysica/media/:id', (c) => {
