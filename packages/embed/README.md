@@ -8,8 +8,9 @@ outside thing, a model run by transformers.js (ONNX Runtime), and imports no oth
 
 ## Interface
 `@fleet/embed` (`src/index.ts`):
-- `localEmbedder({ cacheDir, dims?, idleMs?, firstLoadMs?, requestMs?, workerPath?, log? })` → `{ model, dims,
-  embed(texts, 'document' | 'query'), running(), close() }`, which has the shape of `@fleet/memory`'s `Embedder` port.
+- `localEmbedder({ cacheDir, dims?, idleMs?, firstLoadMs?, requestMs?, retryMs?, workerPath?, log? })` → `{ model,
+  dims, embed(texts, 'document' | 'query'), running(), close() }`, which has the shape of `@fleet/memory`'s `Embedder`
+  port.
 - `LOCAL_MODEL` (model id, precision, prefixes, Matryoshka cuts), `cut(vector, dims)`, `withPrefix(text, task)`.
 
 ## Boundary
@@ -30,8 +31,9 @@ transcript (P-3): it embeds only the texts the caller hands it.
 - **Footprint:** the child runs ONNX with two threads and no CPU arena: about 0.6 GB resident while it runs, about 16
   1,000-character fragments a second; it is gone when idle, so the hub process stays small.
 - **Failure:** a request waits up to 15 minutes while the model loads or downloads, 60 seconds after; a dead child fails
-  what it owed and a new one starts on the next request. The caller (the hub's indexer) backs rows off and search
-  answers by words meanwhile.
+  what it owed and a new one starts on the next request, except after a failed load (offline, the download failed):
+  requests are refused at once for `retryMs` (10 minutes), since each try is a heavy process. The caller (the hub's
+  indexer) backs rows off and search answers by words meanwhile.
 
 ## Inside
 `model.ts` (pure: model, prefixes, cut, messages) ← `worker.ts` (the child; the only file that loads transformers.js)
