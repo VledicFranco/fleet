@@ -83,7 +83,8 @@ export class Hub {
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.rotation = new Rotation({
-      sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps, resumePrompt: cfg.rotateResumePrompt,
+      sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
+      resumePrompt: () => this.cfg.rotateResumePrompt,
       standingBy: () => this.standingBy,
       pickAccount: (nodeId, exclude) => this.pickAccount(nodeId, exclude),
       handoff: (id, to, actor) => this.handoff(id, to, actor),

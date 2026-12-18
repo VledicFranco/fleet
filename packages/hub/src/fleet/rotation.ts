@@ -20,8 +20,8 @@ export interface RotationHost {
   readonly nodes: ReadonlyMap<string, NodeInfo>;
   readonly db: { setting(key: string): string | null; setSetting(key: string, value: string): void };
   readonly caps: AccountCaps;
-  /** The prompt that carries a rotated session's work on (empty: none). */
-  readonly resumePrompt: string;
+  /** The prompt that carries a rotated session's work on (empty: none), read at each rotation. */
+  resumePrompt(): string;
   /** Replaced by a new release: the hub that has the port rotates. */
   standingBy(): boolean;
   pickAccount(nodeId: string, exclude?: string[]): AccountInfo | null;
@@ -109,7 +109,8 @@ export class Rotation {
       }
       h.caps.placed(sessionId);
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.
-      if (h.resumePrompt) this.queueResume(sessionId, h.resumePrompt);
+      const prompt = h.resumePrompt();
+      if (prompt) this.queueResume(sessionId, prompt);
       try {
         await h.handoff(sessionId, target.id, 'system');
       } catch (e) {
