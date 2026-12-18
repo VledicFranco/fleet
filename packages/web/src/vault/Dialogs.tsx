@@ -12,6 +12,7 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
   const [note, setNote] = useState(oldNote ?? '');
   const [agents, setAgents] = useState(oldAgents ?? true);
   const [touched, setTouched] = useState(false);
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -54,8 +55,14 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
         )}
         <div className="field">
           <label className="field-label" htmlFor="vault-value">{replacing ? 'New value' : 'Value'}</label>
-          <input id="vault-value" type="password" className="mono" value={value} autoFocus={replacing} autoComplete="new-password" spellCheck={false}
-            onChange={(e) => setValue(e.target.value)} data-testid="vault-value-input" />
+          {/* Masked text, not type=password: a password field next to the name would make the browser offer to save the
+              value in its own (synced) password manager. The data-* attributes keep password-manager extensions off. */}
+          <div className="row gap">
+            <input id="vault-value" type="text" className={`mono grow${shown ? '' : ' masked'}`} value={value} autoFocus={replacing} autoComplete="off" spellCheck={false}
+              data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"
+              onChange={(e) => setValue(e.target.value)} data-testid="vault-value-input" />
+            <button type="button" className="btn btn-small" aria-pressed={shown} onClick={() => setShown((v) => !v)} data-testid="vault-value-show">{shown ? 'Hide' : 'Show'}</button>
+          </div>
           <span className="field-hint">Encrypted on the hub. It is never shown in lists, events or the audit log.</span>
         </div>
         <div className="field">

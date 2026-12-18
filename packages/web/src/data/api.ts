@@ -10,6 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The hub's answer when the request carries no valid credential (docs/spec.md «Auth»). */
+const NOT_LOGGED_IN = 'not logged in';
+
 let unauthorizedHandler: (() => void) | null = null;
 /** Called on any 401 from a non-login endpoint (the cookie expired or was cleared). */
 export function onUnauthorized(fn: (() => void) | null): void {
@@ -18,7 +21,8 @@ export function onUnauthorized(fn: (() => void) | null): void {
 
 /**
  * `passwordCheck`: the route asks for the owner's password again (a vault reveal), so its 401 means "wrong password",
- * not "logged out": the caller shows it and the page stays.
+ * not "logged out": the caller shows it and the page stays. The hub's own "not logged in" (an expired cookie) still
+ * logs out.
  */
 export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal, opts: { passwordCheck?: boolean } = {}): Promise<T> {
   const res = await fetch(path, {
@@ -35,7 +39,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const msg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `${res.status} ${res.statusText}`;
-    if (res.status === 401 && !opts.passwordCheck && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
+    if (res.status === 401 && (!opts.passwordCheck || msg === NOT_LOGGED_IN) && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
     throw new ApiError(res.status, msg, data);
   }
   return data as T;

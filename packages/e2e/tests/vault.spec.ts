@@ -84,6 +84,15 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   await expect(reveal).toHaveCount(0);
   expect(await page.content()).not.toContain(FIRST);
 
+  // Leaving the page (Back) closes its dialog, so the shortcuts work again.
+  await row.getByTestId('vault-reveal').click();
+  await expect(reveal).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('vault')).toHaveCount(0);
+  await expect(reveal).toHaveCount(0);
+  await page.keyboard.press('v');
+  await expect(page.getByTestId('vault')).toBeVisible();
+
   // Replace: a new value, and agents may no longer use it.
   await row.getByTestId('vault-replace').click();
   await expect(dialog.getByTestId('vault-name-input')).toHaveCount(0);
@@ -175,6 +184,8 @@ test('a session started with secrets and a browser profile shows them, gets Play
   await expect(page.getByTestId('session-secret')).toHaveText(['GITHUB_TOKEN']);
   await shot(page, 'vault-06-session-header.png');
 
+  // Its pid is known once the node has spawned it (the /proc check below needs it).
+  await fleet.waitFor((st) => !!st.sessions.find((x) => x.name === 'browser-bot')?.pid, 15_000, 'browser-bot pid');
   const s = await fleet.session('browser-bot');
   expect(s.browser).toEqual({ profile: 'whatsapp' });
   expect(s.secrets).toEqual(['GITHUB_TOKEN']);
@@ -188,14 +199,17 @@ test('a session started with secrets and a browser profile shows them, gets Play
   const i = args.findIndex((a) => a === '--user-data-dir' || a.startsWith('--user-data-dir='));
   expect(i, `--user-data-dir in ${JSON.stringify(args)}`).toBeGreaterThanOrEqual(0);
   const dir = args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : args[i + 1];
-  expect(path.resolve(dir)).toBe(path.join(fs.realpathSync(node.dataDir), 'browser-profiles', 'whatsapp'));
+  expect(fs.realpathSync(path.resolve(dir))).toBe(path.join(fs.realpathSync(node.dataDir), 'browser-profiles', 'whatsapp'));
 
   // Its vault token reads only what it was granted; a wrong token reads nothing.
   expect([401, 403]).toContain((await fetch(`${fleet.url}/api/vault/session/GITHUB_TOKEN`, { headers: { authorization: 'Bearer not-a-vault-token' } })).status);
   expect([401, 403]).toContain((await fetch(`${fleet.url}/api/vault/session/GITHUB_TOKEN`)).status);
-  // fake-claude cannot print its environment, but on Linux the session's process environment is readable by its user.
-  const environ = s.pid ? `/proc/${s.pid}/environ` : '';
-  if (environ && fs.existsSync(environ)) {
+  // fake-claude cannot print its environment, but on Linux the session's process environment is readable by its user
+  // (CI runs Linux). Elsewhere this part is skipped, and says so in the report.
+  const environ = `/proc/${s.pid}/environ`;
+  if (process.platform !== 'linux') test.info().annotations.push({ type: 'skipped', description: 'the session vault token read needs /proc (Linux)' });
+  else {
+    expect(fs.existsSync(environ), environ).toBe(true);
     const env = new Map(fs.readFileSync(environ, 'utf8').split('\0').filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string]));
     const url = env.get('FLEET_VAULT_URL');
     const token = env.get('FLEET_VAULT_TOKEN');
@@ -210,8 +224,8 @@ test('a session started with secrets and a browser profile shows them, gets Play
   }
 
   // The Vault page lists the profile, in use by this session.
-  const profiles = await fleet.ok<{ profiles: { nodeId: string; name: string; inUse: string | null }[] }>('GET', '/api/vault/profiles');
-  expect(profiles.profiles).toContainEqual({ nodeId, name: 'whatsapp', inUse: s.id });
+  await expect.poll(async () => (await fleet.ok<{ profiles: { nodeId: string; name: string; inUse: string | null }[] }>('GET', '/api/vault/profiles')).profiles)
+    .toContainEqual({ nodeId, name: 'whatsapp', inUse: s.id });
   await page.getByTestId('nav-vault').click();
   const prow = page.getByTestId('vault-profile-whatsapp');
   await expect(prow).toHaveAttribute('data-in-use', s.id);

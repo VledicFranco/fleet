@@ -48,7 +48,7 @@ Tasks panel (running tasks, and Confirm or Reject for one whose check is the own
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`, `kit/vault.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale), the install surface against
+`lysica/lysica.test.ts`, `kit/vault.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal's wrong password), the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.

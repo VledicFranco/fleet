@@ -378,6 +378,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 /* ---- vault (ADR-009) ---- */
 .vault-page { display: flex; flex-direction: column; gap: 16px; }
 .vault-card { padding: 20px; }
+.masked { -webkit-text-security: disc; }
 .vault-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .vault-steps { margin: 0 0 8px 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .vault-steps b, .vault-steps code { color: var(--text); }

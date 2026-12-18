@@ -11,12 +11,16 @@ export function VaultView() {
   const [list, setList] = useState<VaultList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<BrowserProfile[] | null>(null);
+  const [profilesError, setProfilesError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   const reload = () => setReloads((n) => n + 1);
   useTick();
+  // Its dialogs live on this page: leaving it (Back) closes them, so no invisible dialog keeps the shortcuts off.
+  useEffect(() => () => { const d = ui.get().dialog; if (d?.kind === 'vault-secret' || d?.kind === 'vault-reveal') ui.close(); }, []);
   // Refetch when a vault change reaches the live store (another tab, or Lysica), and when a session starts or ends
   // (a profile's "in use").
-  const vaultMark = useMemo(() => fleet.events.filter((e) => e.kind.startsWith('audit.vault.')).length, [fleet.events]);
+  // The newest vault event's id: a count could stay put while old events fall off the store's end.
+  const vaultMark = useMemo(() => fleet.events.reduce((m, e) => (e.kind.startsWith('audit.vault.') ? Math.max(m, e.id) : m), 0), [fleet.events]);
   const liveMark = useMemo(() => fleet.sessions.filter((s) => s.browser && s.state !== 'exited').map((s) => s.id).join(','), [fleet.sessions]);
 
   useEffect(() => {
@@ -28,7 +32,7 @@ export function VaultView() {
   }, [reloads, vaultMark]);
   useEffect(() => {
     let cancelled = false;
-    vault.profiles().then((p) => { if (!cancelled) setProfiles(p); }, () => { if (!cancelled) setProfiles([]); });
+    vault.profiles().then((p) => { if (!cancelled) { setProfiles(p); setProfilesError(null); } }, (e) => { if (!cancelled) setProfilesError(errorText(e)); });
     return () => { cancelled = true; };
   }, [liveMark]);
 
@@ -86,7 +90,7 @@ export function VaultView() {
         )}
       </section>
 
-      <Profiles profiles={profiles} />
+      <Profiles profiles={profiles} error={profilesError} />
 
       {dialog?.kind === 'vault-secret' && <SecretDialog name={dialog.name} note={dialog.note} agents={dialog.agents} taken={secrets.map((s) => s.name)} onSaved={reload} />}
       {dialog?.kind === 'vault-reveal' && <RevealDialog name={dialog.name} />}
@@ -95,7 +99,7 @@ export function VaultView() {
 }
 
 /** The browser profiles sessions have used, per computer, with the session holding one now. */
-function Profiles({ profiles }: { profiles: BrowserProfile[] | null }) {
+function Profiles({ profiles, error }: { profiles: BrowserProfile[] | null; error: string | null }) {
   const fleet = useFleet();
   const nodeName = (id: string) => fleet.nodes.find((n) => n.id === id)?.name ?? id;
   const session = (id: string) => fleet.sessions.find((s) => s.id === id);
@@ -114,7 +118,8 @@ function Profiles({ profiles }: { profiles: BrowserProfile[] | null }) {
         <li>Sign in there yourself (or scan the QR code) once. Later sessions with that profile are already signed in.</li>
       </ol>
       <p className="fineprint"><Icon name="alert" size={13} /><span>A profile holds live logins: treat it like a password. One session at a time can use a profile.</span></p>
-      {profiles && rows.length === 0 && (
+      {error && <div className="error" data-testid="vault-profiles-error">Could not read the profiles: {error}</div>}
+      {profiles && !error && rows.length === 0 && (
         <div className="empty" data-testid="vault-profiles-empty">
           <p className="muted">No profiles yet. One is made the first time a session uses it.</p>
           <button className="btn" onClick={() => ui.open({ kind: 'new-session' })} data-testid="vault-profiles-new"><Icon name="plus" /> New session with a browser</button>
