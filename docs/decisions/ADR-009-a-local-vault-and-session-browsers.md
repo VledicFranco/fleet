@@ -81,6 +81,9 @@
 ## Consequences
 - New owner-only routes and a new credential class (the session vault token: reads granted names, nothing else). Both are
   security-reviewed (Law 2).
+- A session reads its secrets from the hub its node reaches (`FLEET_VAULT_URL` is built from the node's `FLEET_HUB_URL`),
+  over the same channel as the node's own token: a node on another computer should reach the hub over `wss://` or a
+  tailnet, or secret values cross the network in the clear.
 - **Granting a secret to a session exposes it to whatever can read that session**: its screen and transcript, the
   supervisor (which reads any session's screen), and other sessions on the same node (the node's `state.json` holds the
   session's vault token). `agents` off keeps a secret from the supervisor's own reads and grants, not from a session

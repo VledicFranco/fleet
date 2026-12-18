@@ -206,7 +206,10 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
   never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
   row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
-  one, one past its time: an older node sends none) is recorded as the supervisor's (fails closed). The hub's own
+  one, one past its time: an older node sends none) is recorded as the supervisor's (fails closed). The table
+  `browser_choosing` of an earlier build of this design is left unused in databases that have it, so a rollback still
+  opens them; nothing reads it. `SpawnParams.vault` carries `{token, names}` only: no node release ever read a `url`
+  there (the field existed only before ADR-009 reached `main`), so `PROTOCOL_VERSION` is unchanged. The hub's own
   relaunches keep a profile the owner chose; one the supervisor chose is not relaunched while the profile is closed to
   agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the reason. The hub's own
   relaunches are a rotation's handoff and the keeper's move; a node restart resuming a session that was already running

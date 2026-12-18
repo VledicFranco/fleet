@@ -96,4 +96,7 @@ test('the vault URL comes from the hub address the node reaches: ws becomes http
   assert.equal(vaultUrlFor('ws://127.0.0.1:7300'), 'http://127.0.0.1:7300/api/vault/session');
   assert.equal(vaultUrlFor('wss://fleet.example.net/'), 'https://fleet.example.net/api/vault/session');
   assert.equal(vaultUrlFor('ws://10.0.0.2:7300/fleet/'), 'http://10.0.0.2:7300/fleet/api/vault/session');
+  // The token goes to the hub alone: no userinfo, query or fragment ever reaches the URL it is sent to.
+  assert.equal(vaultUrlFor('ws://u:p@h:1/x?q=1#f'), 'http://h:1/x/api/vault/session');
+  assert.equal(vaultUrlFor('https://h:2'), 'https://h:2/api/vault/session', 'an http(s) hub URL passes through');
 });

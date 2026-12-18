@@ -29,7 +29,10 @@ export interface SessionHost {
   launch(extras: LaunchExtras): ResolvedLaunch;
 }
 
-/** A vault grant (ADR-009): `url` and `token` go into this session's environment only; `names` into its prompt. */
+/**
+ * A vault grant (ADR-009): `token` goes into this session's environment only, beside FLEET_VAULT_URL (built from the
+ * node's own FLEET_HUB_URL); `names` into its prompt.
+ */
 export interface VaultGrant { token: string; names: string[] }
 
 /** What a session is launched with beyond its account, as saved with it (state.json) for resumes and handoffs. */
