@@ -20,6 +20,7 @@ import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
+import { Datastores } from './datastores/index.ts';
 
 const env = process.env;
 const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
@@ -107,7 +108,10 @@ function openVault(): VaultDeps {
     return { vault: null, key: null, grants, problem };
   }
 }
-const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault);
+// The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health at
+// GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
+const datastores = new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL });
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault, datastores);
 
 /** A response still being sent when the hub stops gets this long to finish (a second signal stops it at once). */
 const DRAIN_MS = 5000;
@@ -127,7 +131,8 @@ const stop = (why: string, code: number) => {
     try { db.close(); } catch { /* already closed */ }
     try { memory?.store.close(); } catch { /* already closed */ }
     try { vault.vault?.close(); } catch { /* already closed */ }
-    process.exit(code);
+    // The stores' connections are closed politely, for at most a second: a store that hangs does not hold the exit.
+    void Promise.race([datastores.close(), new Promise((r) => setTimeout(r, 1000).unref())]).finally(() => process.exit(code));
   });
 };
 
@@ -143,6 +148,7 @@ const started = (where: string) => {
   memory?.start();
   tasks.start();
   vault.grants?.start();
+  datastores.start();
   if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 };

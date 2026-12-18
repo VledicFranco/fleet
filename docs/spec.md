@@ -49,6 +49,7 @@ reloads on its own: a half-typed prompt lives only in the page.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
   - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
+  - `FLEET_MONGO_URL` (a `mongodb://` URL; the database is its path, `fleet` when it names none; a root user of the `mongo` image needs `?authSource=admin`) and `FLEET_PG_URL` (a `postgres://` URL to Postgres with pgvector): the master's datastores (see «Datastores»). Both optional; unset, `GET /api/datastores` says so. Never logged or returned.
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
@@ -164,6 +165,8 @@ GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: sess
                                             on record or that sessions have used; agents false without a record)
 POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
                                             profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
+GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
+                                            (see «Datastores»; never a URL, user or password)
 ```
 
 ### Vault (ADR-010)
@@ -228,6 +231,25 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
 name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the credential is checked.
+
+### Datastores (ADR-012)
+
+- **What:** the master's MongoDB and Postgres with pgvector, for the owner's and the agents' own work (nothing of Fleet
+  moves to them; the hub keeps its SQLite files). The library is `@fleet/datastores` (`packages/datastores`): `openMongo`
+  and `openVectorStore` (collections of `{id, embedding, content, metadata}`, exact or HNSW/IVFFlat search under cosine,
+  L2 or inner product, metadata filters, hybrid full-text plus vector search fused by reciprocal rank); its README is the
+  API's reference.
+- **The hub** opens each store whose variable is set (`FLEET_MONGO_URL`, `FLEET_PG_URL`) in the background at start, and
+  again on the next `GET /api/datastores` after a failure. Opening and each ping get 3 s; a store that is down, slow or
+  misconfigured never stops the hub: the route says so. The log says only when a store goes up or down.
+- `GET /api/datastores` (owner only) answers `{mongo: {configured, ok, version?, error?}, postgres: {configured, ok,
+  version?, vector?, error?}}`: `configured` whether its variable is set, `ok` whether it answered a ping, `version` the
+  server's, `vector` pgvector's (absent until a first collection creates the extension), `error` why not.
+- **Never shown:** connection strings, user names and passwords are never logged, returned or put in an error: every
+  error text has each URL replaced by `<scheme>://<redacted>` and both URLs' users and passwords (raw and
+  percent-encoded, 3 characters or more) by `<redacted>`.
+- **Tests** against real servers run when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` point at throwaway ones
+  (`pgvector/pgvector:pg17`, `mongo:8`), and are skipped, saying so, otherwise.
 
 ### Arbitration
 
