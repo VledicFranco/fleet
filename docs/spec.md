@@ -340,8 +340,8 @@ in `store/tasks.ts` (the hub's SQLite file).
 
 Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
-(`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
-`npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
+(`git archive`), its `node_modules` (with the same `package-lock.json`: shared with a built release, each file a
+copy-on-write clone or else a hard link, or copied from the checkout, never linked to it; else `npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
 relative and stay inside the release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not
 cloned, and `npm ci` making such links fails the build. fleet-keeper refuses to start on Windows for that reason. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or

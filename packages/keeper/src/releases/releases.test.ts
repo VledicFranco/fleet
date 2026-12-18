@@ -244,11 +244,13 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
   const w = world();
   const blocked = path.join(w.dir, 'keeper', 'releases', 'f'.repeat(40));
   try {
-    // A built release with the same lockfile, first in line, whose node_modules fails to copy halfway.
+    // A built release with the same lockfile, first in line, whose node_modules fails to copy halfway (a folder that
+    // cannot be read: a file that cannot be read is still hard-linked).
     fs.mkdirSync(path.join(blocked, 'node_modules', 'a'), { recursive: true });
+    fs.mkdirSync(path.join(blocked, 'node_modules', 'b'), { recursive: true });
     fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'ok.js'), '1\n');
-    fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), '2\n');
-    fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), 0o000);
+    fs.writeFileSync(path.join(blocked, 'node_modules', 'b', 'hidden.js'), '2\n');
+    fs.chmodSync(path.join(blocked, 'node_modules', 'b'), 0o000);
     const lock = (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(path.join(w.repo, 'package-lock.json'))).digest('hex');
     fs.writeFileSync(path.join(blocked, '.fleet-release.json'), JSON.stringify({ release: 'f'.repeat(40), lock, builtAt: new Date().toISOString() }));
     const sha = await w.releases.resolve('main');
@@ -256,7 +258,26 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
     assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n', 'cloned from the checkout');
     assert.equal(fs.existsSync(path.join(root, 'node_modules', 'a')), false, 'nothing left of the failed copy');
     assert.ok(w.lines.some((l) => /could not copy the dependencies of ffffffffffff/.test(l)), w.lines.join('\n'));
-  } finally { try { fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'unreadable.js'), 0o644); } catch { /* gone */ } w.done(); }
+  } finally { try { fs.chmodSync(path.join(blocked, 'node_modules', 'b'), 0o755); } catch { /* gone */ } w.done(); }
+});
+
+test('a release shares its dependencies with the release they come from, never with the checkout', async () => {
+  const w = world();
+  try {
+    const first = await w.releases.prepare(await w.releases.resolve('main'));
+    fs.writeFileSync(path.join(w.repo, 'x.txt'), 'x\n');
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'second');
+    const second = await w.releases.prepare(await w.releases.resolve('main'));
+    const ino = (root: string) => fs.statSync(path.join(root, 'node_modules', 'dep', 'index.js')).ino;
+    assert.notEqual(ino(first), ino(path.join(w.dir, 'source')), 'copied from the checkout: editing it changes no release');
+    assert.equal(fs.readFileSync(path.join(second, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n');
+    assert.equal(fs.readlinkSync(path.join(second, 'node_modules', 'link')), '../../repo-pkg', 'workspace links stay relative');
+    // Without copy-on-write (ext4, tmpfs) the file is the first release's own: the same bytes, not a second copy.
+    let cow = true;
+    try { fs.copyFileSync(path.join(first, 'package-lock.json'), path.join(w.dir, 'cow-probe'), fs.constants.COPYFILE_FICLONE_FORCE); } catch { cow = false; }
+    if (!cow) assert.equal(ino(second), ino(first), 'hard-linked to the release before');
+  } finally { w.done(); }
 });
 
 test('the slowest answer to a release request fits in the time the hub waits for it', () => {

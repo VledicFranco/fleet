@@ -1,7 +1,7 @@
 // Releases (ADR-006): an immutable copy of one commit of the keeper's repository, ready to run, in <dir>/<sha>/. It holds
 // the commit's files (git archive), its dependencies and its built web UI. The dependencies are cloned from a release
-// or the source checkout with the same package-lock.json (a copy-on-write clone where the filesystem has one), else
-// installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
+// with the same package-lock.json (its files shared: copy-on-write, else hard links), else copied from the source
+// checkout (copy-on-write where the filesystem has it), else installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
 // so a half-built one is never run. Its tools run without credentials and end when the keeper stops (procs.ts). A ref is
 // checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself, at the URL
 // it had when the keeper first looked (pinRemotes), from outside the repository: its config is anyone's to change.
@@ -260,7 +260,8 @@ export class Releases {
     for (const tree of trees) {
       if (!fs.existsSync(path.join(tree, 'node_modules'))) continue;
       try {
-        await cloneTree(path.join(tree, 'node_modules'), to);
+        // From the checkout, a copy: a session editing the checkout's files must never change a release's.
+        await (tree === this.cfg.source ? copyTree : shareTree)(path.join(tree, 'node_modules'), to);
         const outside = linksLeavingRelease(path.dirname(to));
         if (outside.length) throw new Error(`its workspace links leave the release: ${outside.join(', ')}`);
         return tree;
@@ -297,8 +298,34 @@ function lockHash(dir: string): string {
 }
 
 /** Copies a tree, symlinks as they are (workspace links stay relative), cloning file data where the filesystem can. */
-function cloneTree(from: string, to: string): Promise<void> {
+function copyTree(from: string, to: string): Promise<void> {
   return fs.promises.cp(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+}
+
+/**
+ * Shares a built release's tree with a new one: folders made anew, symlinks as they are (workspace links stay
+ * relative), each file cloned where the filesystem can (copy-on-write) and hard-linked where it cannot, a plain copy
+ * only if neither works. Nothing writes into a release's node_modules once it is built, so the two may share the
+ * bytes. A full copy is about 1 GB here (onnxruntime alone is 700 MB): on a filesystem without clones (ext4), every
+ * release wrote that much, and the disk's flush stalled the running hub's and node's writes for seconds (seen: a hub
+ * blocked 32 s on an event insert, failing its canary; packages/e2e/tests/release.spec.ts).
+ */
+async function shareTree(from: string, to: string): Promise<void> {
+  await fs.promises.mkdir(to, { mode: (await fs.promises.stat(from)).mode & 0o7777 });
+  // One entry at a time: a failure stops the walk, so nothing is still being written when the caller removes `to`.
+  for (const e of await fs.promises.readdir(from, { withFileTypes: true })) {
+    const a = path.join(from, e.name);
+    const b = path.join(to, e.name);
+    if (e.isSymbolicLink()) await fs.promises.symlink(await fs.promises.readlink(a), b);
+    else if (e.isDirectory()) await shareTree(a, b);
+    else if (e.isFile()) await shareFile(a, b);
+    else throw new Error(`${a} is not a file, a folder or a link`);
+  }
+}
+
+async function shareFile(from: string, to: string): Promise<void> {
+  try { await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE); return; } catch { /* no copy-on-write here */ }
+  try { await fs.promises.link(from, to); } catch { await fs.promises.copyFile(from, to); }
 }
 
 /** The commit's files into `dest`: `git archive` to a file, then `tar -x`. */
