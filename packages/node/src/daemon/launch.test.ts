@@ -60,7 +60,7 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
 test('the vault paragraph: the names, how to read one, and never to print a value', () => {
   const t = vaultPrompt(['GITHUB_TOKEN']);
   assert.match(t, /GITHUB_TOKEN/);
-  assert.ok(t.includes('curl -s -H "Authorization: Bearer $FLEET_VAULT_TOKEN" "$FLEET_VAULT_URL/<name>"'));
+  assert.ok(t.includes('printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"'));
   assert.match(t, /Never print a secret's value in your replies/);
 });
 

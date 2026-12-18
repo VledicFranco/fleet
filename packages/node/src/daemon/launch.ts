@@ -50,7 +50,7 @@ export function vaultPrompt(names: string[]): string {
   return [
     `Vault secrets granted to this session by the owner, through Fleet: ${names.join(', ')}.`,
     'Read one only when a task needs it, with',
-    '`curl -s -H "Authorization: Bearer $FLEET_VAULT_TOKEN" "$FLEET_VAULT_URL/<name>"` (it answers {"value": "..."}).',
+    '`printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"` (it answers {"value": "..."}).',
     "Never print a secret's value in your replies, and do not write it to files or commit it.",
   ].join(' ');
 }

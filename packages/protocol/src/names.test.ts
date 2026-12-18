@@ -4,8 +4,8 @@ import { VAULT_NAME } from './names.ts';
 import { SessionInfo, SpawnParams, VaultEntry } from './index.ts';
 
 test('a vault or profile name: a letter first, then letters, digits, _ . -, at most 64', () => {
-  for (const ok of ['a', 'GITHUB_TOKEN', 'gmail.work', 'whatsapp-main', 'x'.repeat(64)]) assert.ok(VAULT_NAME.test(ok), ok);
-  for (const bad of ['', '1abc', '_x', 'has space', 'a/b', '..', 'x'.repeat(65), 'a\nb', 'ñ']) assert.ok(!VAULT_NAME.test(bad), JSON.stringify(bad));
+  for (const ok of ['a', 'GITHUB_TOKEN', 'gmail.work', 'whatsapp-main', 'x'.repeat(64), 'console', 'nullable', 'com10x', 'a.b']) assert.ok(VAULT_NAME.test(ok), ok);
+  for (const bad of ['', '1abc', '_x', 'has space', 'a/b', '..', 'x'.repeat(65), 'a\nb', 'ñ', 'CON', 'nul', 'Com1', 'lpt9.txt', 'aux.', 'name.']) assert.ok(!VAULT_NAME.test(bad), JSON.stringify(bad));
 });
 
 test('a vault entry carries no value, and a session names its secrets and its browser', () => {

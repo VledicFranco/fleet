@@ -55,7 +55,11 @@
 ## Consequences
 - New owner-only routes and a new credential class (the session vault token: reads granted names, nothing else). Both are
   security-reviewed (Law 2).
-- A session given secrets can print them: grants are the owner's control, and the audit shows every read.
+- A session given secrets can print them: grants are the owner's control, and the audit shows every read. Its
+  Playwright MCP server inherits the same environment (the vault variables included); it is the session's own child,
+  and the session's shell can read them anyway. The read command keeps the token off any process's command line
+  (`printf … | curl -H @-`), so `ps` and `procs.json` never show it.
+- A profile name becomes a folder: Windows' reserved device names and a trailing dot are refused as names everywhere.
 - Browser profiles are as sensitive as passwords. On Windows Chromium encrypts cookies with DPAPI; on Linux and macOS
   Playwright's Chromium uses a basic or mock keychain, so a profile at rest is protected only by the node user's file
   permissions. Encrypting idle profiles is not done here.

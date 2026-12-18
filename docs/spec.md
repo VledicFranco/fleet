@@ -171,7 +171,7 @@ GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: sess
 - A session's grant: the hub issues a random vault token at spawn (kept hashed), sends it in `SpawnParams.vault` with the
   hub's URL and the names, and drops it when the session is removed. The node keeps it with the session (for resumes),
   sets `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in its environment, and appends to its system prompt which secrets it
-  has and how to read one (`curl -s -H "Authorization: Bearer $FLEET_VAULT_TOKEN" "$FLEET_VAULT_URL/<name>"`).
+  has and how to read one (`printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"`).
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<name>` or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
