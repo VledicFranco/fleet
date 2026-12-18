@@ -206,7 +206,7 @@ export const reindexSql = (name: string) => `REINDEX INDEX CONCURRENTLY ${tableO
 
 /** One reindex per collection at a time, across processes: a session lock, $1 the collection's name; false if held. */
 export const REINDEX_LOCK_SQL = "SELECT pg_try_advisory_lock(hashtext('fleet_vector_reindex'), hashtext($1)) AS ok";
-export const REINDEX_UNLOCK_SQL = "SELECT pg_advisory_unlock(hashtext('fleet_vector_reindex'), hashtext($1))";
+export const REINDEX_UNLOCK_SQL = "SELECT pg_advisory_unlock(hashtext('fleet_vector_reindex'), hashtext($1)) AS ok";
 
 /** The invalid indexes on a collection's table ($1: its unquoted table name), such as a failed REINDEX CONCURRENTLY leaves. */
 export const INVALID_INDEXES_SQL = 'SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '

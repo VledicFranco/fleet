@@ -285,27 +285,32 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
       const deadline = Date.now() + reindexTimeoutMs;
       const client = await pool.connect();
       const budget = async (ms: number) => { await client.query("SELECT set_config('statement_timeout', $1, false)", [String(Math.max(1, Math.floor(ms)))]); };
-      const dropLeftovers = async () => {
+      /** Each statement gets what is left until `until`, not a fresh budget of its own. */
+      const dropLeftovers = async (until: number) => {
+        await budget(until - Date.now());
         const invalid = (await client.query<{ relname: string }>(INVALID_INDEXES_SQL, [`vec_${name}`])).rows.map((r) => r.relname);
-        for (const sql of dropLeftoversSql(name, invalid)) await client.query(sql);
+        for (const sql of dropLeftoversSql(name, invalid)) {
+          await budget(until - Date.now());
+          await client.query(sql);
+        }
       };
       let locked = false;
       try {
         locked = (await client.query<{ ok: boolean }>(REINDEX_LOCK_SQL, [name])).rows[0]?.ok === true;
         if (!locked) throw new DatastoreError('failed', `collection ${name} is being reindexed already`);
-        await budget(deadline - Date.now());
-        await dropLeftovers();
+        await dropLeftovers(deadline);
         try {
           await budget(deadline - Date.now());
           await client.query(reindexSql(name));
         } catch (e) {
-          await budget(CLEANUP_MS).then(dropLeftovers).catch(() => undefined);
+          await dropLeftovers(Date.now() + CLEANUP_MS).catch(() => undefined);
           throw e;
         }
       } finally {
-        await client.query('RESET statement_timeout').catch(() => undefined);
-        if (locked) await client.query(REINDEX_UNLOCK_SQL, [name]).catch(() => undefined);
-        client.release();
+        // A client whose timeout or lock could not be undone is closed, not pooled: its session ends and takes them.
+        let clean = await client.query('RESET statement_timeout').then(() => true, () => false);
+        if (locked) clean = await client.query<{ ok: boolean }>(REINDEX_UNLOCK_SQL, [name]).then((r) => clean && r.rows[0]?.ok === true, () => false);
+        client.release(!clean);
       }
       return true;
     }),
