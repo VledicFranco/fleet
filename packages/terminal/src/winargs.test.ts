@@ -67,6 +67,7 @@ test('the PTY spawner hands node-pty our command line on Windows, and the argume
   assert.equal(ptyArgs(args, 'win32'), windowsCommandLine(args));
   assert.deepEqual(ptyArgs(args, 'linux'), args);
   assert.deepEqual(ptyArgs(args, 'darwin'), args);
+  assert.deepEqual(ptyArgs([], 'win32'), [], 'no arguments: node-pty quotes a program path with spaces itself');
 });
 
 test('a NUL cannot be passed (it would cut the command line short)', () => {

@@ -32,7 +32,8 @@ export type PtySpawner = (opts: PtyOptions) => PtyProcess;
  * (a session name, a system prompt) must stay one argument; node-pty passes a string through as it is.
  */
 export function ptyArgs(args: string[], platform: NodeJS.Platform = process.platform): string[] | string {
-  return platform === 'win32' ? windowsCommandLine(args) : args;
+  // No arguments: the list, so node-pty quotes the program path itself (an empty string would leave a spaced path bare).
+  return platform === 'win32' && args.length > 0 ? windowsCommandLine(args) : args;
 }
 
 export const nodePtySpawner: PtySpawner = (o) => {
