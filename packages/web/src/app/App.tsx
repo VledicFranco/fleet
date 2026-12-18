@@ -1,4 +1,4 @@
-// The app shell: login, the top bar, routing between the fleet, session and audit views, keyboard shortcuts and
+// The app shell: login, the top bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and
 // the global dialogs. It owns the hub socket's life (start on login, stop on logout).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, post, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
@@ -6,6 +6,7 @@ import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useR
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
 import { AuditView } from '../audit/index.ts';
+import { VaultView } from '../vault/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { AddAccountDialog } from '../accounts/index.ts';
 import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
@@ -117,6 +118,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       else if (e.key === 'f') navigate('/');
       else if (e.key === 'l') navigate('/audit');
       else if (e.key === 'y') navigate('/lysica');
+      else if (e.key === 'v') navigate('/vault');
       else if (e.key === '?') ui.open({ kind: 'shortcuts' });
     };
     window.addEventListener('keydown', onKey);
@@ -130,6 +132,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <nav>
           <a href="#/" className={route.name === 'fleet' ? 'active' : ''} data-testid="nav-fleet">Fleet</a>
           <a href="#/lysica" className={`nav-lysica${route.name === 'lysica' ? ' active' : ''}`} data-testid="nav-lysica"><i className="nav-moon" />Lysica</a>
+          <a href="#/vault" className={route.name === 'vault' ? 'active' : ''} data-testid="nav-vault">Vault</a>
           <a href="#/audit" className={route.name === 'audit' ? 'active' : ''} data-testid="nav-audit">Audit</a>
         </nav>
         <DriveWarning />
@@ -144,6 +147,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         {route.name === 'session' && <SessionView key={route.id} id={route.id} />}
         {route.name === 'audit' && <AuditView />}
         {route.name === 'lysica' && <LysicaView />}
+        {route.name === 'vault' && <VaultView />}
       </main>
       {route.name !== 'lysica' && <LysicaOrb />}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
@@ -171,7 +175,7 @@ function NewRelease() {
 }
 
 function Shortcuts() {
-  const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['Y', 'Lysica'], ['Space', 'Hold to talk to Lysica (on her page)'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
+  const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['Y', 'Lysica'], ['V', 'Vault: secrets and browser profiles'], ['Space', 'Hold to talk to Lysica (on her page)'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
   return (
     <Modal title="Keyboard shortcuts" icon="keyboard" onClose={() => ui.close()}>
       <ul className="shortcuts">{rows.map(([k, v]) => <li key={k}><Kbd>{k}</Kbd><span>{v}</span></li>)}</ul>

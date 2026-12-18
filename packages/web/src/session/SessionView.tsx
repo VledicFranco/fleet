@@ -1,10 +1,10 @@
 // One session's page: its live terminal, the composer and key bar, one-click answers (permission, trust), the
-// grant (what Lysica may do) and account controls, and the session's events.
+// grant (what Lysica may do) and account controls, its browser and granted secrets, and the session's events.
 import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, wsManager, ui } from '../data/index.ts';
-import { baseName, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
+import { baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
 
@@ -141,6 +141,16 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
             {s.model && <span>{s.model}</span>}
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}
             {s.previousAccounts?.length ? <span title="Accounts this session ran on before">moved {s.previousAccounts.length}×</span> : null}
+            {browserLabel(s.browser) !== null && (
+              <span title={s.browser?.profile ? `A browser with the profile ${s.browser.profile}: it keeps its logins on ${nodeName}` : 'A browser that keeps nothing when the session ends'} data-testid="session-browser" data-profile={s.browser?.profile ?? ''}>
+                <Icon name="globe" size={13} /><span className="chip">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
+              </span>
+            )}
+            {s.secrets?.length ? (
+              <span title="Vault secrets this session may read" data-testid="session-secrets">
+                <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono" data-testid="session-secret">{n}</span>)}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="controls">

@@ -7,7 +7,7 @@ export function useFleet(): StoreState {
   return useSyncExternalStore(wsManager.subscribe, wsManager.getState);
 }
 
-export type Route = { name: 'fleet' } | { name: 'session'; id: string } | { name: 'audit' } | { name: 'lysica' };
+export type Route = { name: 'fleet' } | { name: 'session'; id: string } | { name: 'audit' } | { name: 'lysica' } | { name: 'vault' };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#/, '');
@@ -15,6 +15,7 @@ function parseHash(): Route {
   if (m) return { name: 'session', id: decodeURIComponent(m[1]) };
   if (h.startsWith('/audit')) return { name: 'audit' };
   if (h.startsWith('/lysica')) return { name: 'lysica' };
+  if (h.startsWith('/vault')) return { name: 'vault' };
   return { name: 'fleet' };
 }
 
