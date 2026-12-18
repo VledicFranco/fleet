@@ -1,5 +1,5 @@
-// The vault's routes (ADR-010, docs/spec.md «Vault»): the owner lists, adds or replaces, reveals (password again, one
-// value, no-store) and deletes secrets; the supervisor (only it: the owner reveals) lists and reads those open to
+// The vault's routes (ADR-010, docs/spec.md «Vault»): the owner lists, adds or replaces, reveals (one value, on purpose,
+// no-store) and deletes secrets; the supervisor (only it: the owner reveals) lists and reads those open to
 // agents; a session reads the ones granted to it with its vault token (server.ts decides that credential), as JSON or,
 // with ?raw, the bare value; anyone logged in lists the browser profiles on record or used, and the owner opens or
 // closes one to agents. Every value read or written is audited by name and actor: never a value or a token in an
@@ -42,7 +42,7 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
   // A tampered row is no one's to read until the owner replaces it: Lysica is not shown it.
   const agentsOnly = (xs: VaultEntry[]) => xs.filter((x) => x.agents && !x.tampered);
   const value = (c: Ctx, v: string) => { c.res.setHeader('cache-control', 'no-store'); return { value: v }; };
-  /** The agent routes serve the supervisor alone: the owner reads a value through reveal, which asks the password again. */
+  /** The agent routes serve the supervisor alone: the owner reads a value through reveal, one at a time. */
   const supervisorOnly = (c: Ctx) => { if (c.actor !== 'supervisor') throw new HttpError(403, 'these routes are the supervisor\'s; the owner reveals a value on the Vault page'); };
 
   r.route('GET', '/api/vault', () => ({ key: deps.key, secrets: needVault(deps).list() }), true);
@@ -61,8 +61,6 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
   }, true);
   r.route('POST', '/api/vault/:name/reveal', (c) => {
     const v = needVault(deps);
-    // The cookie alone must not open the vault; wrong guesses count against login's limit (server.ts).
-    if (!c.checkPassword(c.body.password)) throw new HttpError(401, 'wrong password');
     const name = c.params[0];
     const got = vaultCall(name, () => v.get(name));
     if (got === null) throw new HttpError(404, 'no such secret');

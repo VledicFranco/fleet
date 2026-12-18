@@ -76,7 +76,6 @@ export async function world(shared?: string, release: string | null = null, vaul
 /** The owner's cookie for `w`'s hub, and its address. */
 export async function owner(w: Awaited<ReturnType<typeof world>>): Promise<{ base: string; cookie: string }> {
   const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
-  const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
-  const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+  const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   return { base, cookie: (login.headers.get('set-cookie') ?? '').split(';')[0] };
 }

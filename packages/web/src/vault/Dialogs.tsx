@@ -1,8 +1,8 @@
 // The vault's two dialogs. Add or replace a secret: the name is checked before submit, the value is a password field
-// and "Agents may use it" starts on. Reveal: asks the owner's password again and shows the value with Copy; the value
+// and "Agents may use it" starts on. Reveal: one deliberate click (no password: ADR-013) shows the value with Copy; the value
 // lives only in this dialog's state and is gone when it closes.
 import { useRef, useState } from 'react';
-import { ApiError, errorText, ui, vault } from '../data/index.ts';
+import { errorText, ui, vault } from '../data/index.ts';
 import { burstFrom, Icon, Modal, vaultNameProblem } from '../kit/index.ts';
 
 export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents, taken, onSaved }: { name?: string; note?: string; agents?: boolean; taken: string[]; onSaved: () => void }) {
@@ -92,7 +92,6 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
 }
 
 export function RevealDialog({ name }: { name: string }) {
-  const [password, setPassword] = useState('');
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,15 +99,14 @@ export function RevealDialog({ name }: { name: string }) {
 
   const reveal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !password) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      setValue(await vault.reveal(name, password));
+      setValue(await vault.reveal(name));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? 'Wrong password.' : errorText(err));
+      setError(errorText(err));
     } finally {
-      setPassword('');
       setBusy(false);
     }
   };
@@ -128,14 +126,11 @@ export function RevealDialog({ name }: { name: string }) {
     <Modal title={`Reveal ${name}`} icon="eye" onClose={() => ui.close()} testId="vault-reveal-dialog">
       {value === null ? (
         <form className="form" onSubmit={reveal}>
-          <p className="modal-text">Enter your owner password to see this value. It shows here only, until you close this.</p>
-          <label>Owner password
-            <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="vault-reveal-password" />
-          </label>
+          <p className="modal-text">Show this value on screen? It shows here only, until you close this.</p>
           {error && <div className="error" data-testid="vault-reveal-error">{error}</div>}
           <footer className="modal-foot">
             <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
-            <button className="btn btn-primary" type="submit" disabled={busy || !password} data-testid="vault-reveal-submit"><Icon name="eye" />{busy ? 'Checking…' : 'Reveal'}</button>
+            <button className="btn btn-primary" type="submit" autoFocus disabled={busy} data-testid="vault-reveal-submit"><Icon name="eye" />{busy ? 'Opening…' : 'Reveal'}</button>
           </footer>
         </form>
       ) : (

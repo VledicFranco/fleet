@@ -8,7 +8,7 @@ export type Dialog =
   | { kind: 'shortcuts' }
   /** Add a secret (no name) or replace one. The value lives only in the dialog, never here. */
   | { kind: 'vault-secret'; name?: string; note?: string; agents?: boolean }
-  /** Reveal one secret's value after the password; the value lives only in the dialog. */
+  /** Reveal one secret's value on a deliberate click; the value lives only in the dialog. */
   | { kind: 'vault-reveal'; name: string }
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 

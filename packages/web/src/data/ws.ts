@@ -52,7 +52,7 @@ class WsManager {
     return () => this.listeners.delete(fn);
   };
 
-  /** Called when the socket keeps failing and /api/me says we are logged out. */
+  /** Called when the socket keeps failing and /api/me answers 401: the page asks the hub for a new cookie. */
   onLostAuth(fn: (() => void) | null): void {
     this.lostAuth = fn;
   }

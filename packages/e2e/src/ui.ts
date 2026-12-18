@@ -2,10 +2,9 @@
 import { expect, type Page } from '@playwright/test';
 import type { Fleet } from './harness.ts';
 
+/** Opens the fleet: no password (ADR-013), the page gets its cookie on its own. */
 export async function login(page: Page, fleet: Fleet): Promise<void> {
   await page.goto(fleet.url);
-  await page.getByTestId('login-password').fill(fleet.password);
-  await page.getByTestId('login-submit').click();
   await expect(page.getByTestId('nav-fleet')).toBeVisible();
 }
 

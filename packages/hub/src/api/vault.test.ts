@@ -27,7 +27,7 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}, spare = false) {
   const accounts = [{ id: 'a2', status: 'ready' }, ...(spare ? [{ id: 'a3', status: 'ready' }] : [])];
   const node = await w.node('idle', { accounts, results: { 'session.spawn': result, 'session.handoff': { ...result, accountId: 'a3' } } });
   const { base, cookie } = await owner(w);
-  const { password, apiToken } = loadSecrets(w.dir, {}).secrets;
+  const { apiToken } = loadSecrets(w.dir, {}).secrets;
   const call = async (method: string, p: string, o: { auth?: string; body?: unknown } = {}) => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (o.auth === undefined) headers.cookie = cookie; else if (o.auth) headers.authorization = `Bearer ${o.auth}`;
@@ -40,11 +40,11 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}, spare = false) {
     return { status: r.status, type: r.headers.get('content-type'), cache: r.headers.get('cache-control'), body: await r.text() };
   };
   const done = async () => { grants!.stop(); node.close(); vault!.close(); await w.done(); };
-  return { w, node, call, text, grants: grants!, password, apiToken, done };
+  return { w, node, call, text, grants: grants!, apiToken, done };
 }
 
 test('the owner adds, lists, reveals and deletes; a list never has a value; the supervisor gets 403 on owner routes', async () => {
-  const { call, password, apiToken, done } = await vaultWorld();
+  const { call, apiToken, done } = await vaultWorld();
   try {
     assert.equal((await call('PUT', '/api/vault/GITHUB_TOKEN', { body: { value: VALUE, note: 'for gh' } })).status, 200);
     assert.equal((await call('PUT', '/api/vault/bad%20name', { body: { value: 'x' } })).status, 400);
@@ -58,13 +58,16 @@ test('the owner adds, lists, reveals and deletes; a list never has a value; the 
     assert.equal(list.body.key, 'file');
     assert.ok(!JSON.stringify(list.body).includes(VALUE));
 
-    assert.equal((await call('POST', '/api/vault/GITHUB_TOKEN/reveal', { body: { password: 'nope' } })).status, 401);
-    const shown = await call('POST', '/api/vault/GITHUB_TOKEN/reveal', { body: { password } });
+    // No password (ADR-013): the owner's cookie reveals one value; nothing without a credential does.
+    const shown = await call('POST', '/api/vault/GITHUB_TOKEN/reveal');
     assert.deepEqual([shown.status, shown.body.value, shown.cache], [200, VALUE, 'no-store']);
-    assert.equal((await call('POST', '/api/vault/NONE/reveal', { body: { password } })).status, 404);
+    assert.equal((await call('POST', '/api/vault/NONE/reveal')).status, 404);
+    const anonymous = await call('POST', '/api/vault/GITHUB_TOKEN/reveal', { auth: '' });
+    assert.equal(anonymous.status, 401);
+    assert.ok(!JSON.stringify(anonymous.body).includes(VALUE));
 
     for (const [m, p] of [['GET', '/api/vault'], ['PUT', '/api/vault/X'], ['POST', '/api/vault/GITHUB_TOKEN/reveal'], ['DELETE', '/api/vault/GITHUB_TOKEN']]) {
-      assert.equal((await call(m, p, { auth: apiToken, body: m === 'GET' ? undefined : { value: 'v', password } })).status, 403, `${m} ${p} is the owner's`);
+      assert.equal((await call(m, p, { auth: apiToken, body: m === 'GET' ? undefined : { value: 'v' } })).status, 403, `${m} ${p} is the owner's`);
     }
     assert.deepEqual((await call('DELETE', '/api/vault/GITHUB_TOKEN')).body, { ok: true });
     assert.equal((await call('DELETE', '/api/vault/GITHUB_TOKEN')).status, 404);
@@ -82,7 +85,7 @@ test('the supervisor lists and reads only secrets open to agents', async () => {
     assert.deepEqual([read.status, read.body.value, read.cache], [200, VALUE, 'no-store']);
     assert.equal((await call('GET', '/api/vault/agent/CLOSED', { auth: apiToken })).status, 403);
     assert.equal((await call('GET', '/api/vault/agent/NONE', { auth: apiToken })).status, 404);
-    // The owner's cookie does not read through the agent routes: a value reaches the owner only by reveal (the password).
+    // The owner's cookie does not read through the agent routes: a value reaches the owner only by reveal.
     for (const p of ['/api/vault/agent', '/api/vault/agent/OPEN', '/api/vault/agent/CLOSED']) {
       const got = await call('GET', p);
       assert.equal(got.status, 403, p);
@@ -178,16 +181,6 @@ test('a grant ends with its session\'s run; the supervisor\'s holds only while t
     await call('DELETE', '/api/vault/OPEN');
     await call('PUT', '/api/vault/OPEN', { body: { value: 'a-new-secret-under-the-old-name' } });
     assert.equal((await read()).status, 403, 'a secret deleted and added again is not granted by the old grant');
-  } finally { await done(); }
-});
-
-test('wrong passwords at reveal and at login share one limit', async () => {
-  const { call, password, done } = await vaultWorld();
-  try {
-    await call('PUT', '/api/vault/K', { body: { value: VALUE } });
-    for (let i = 0; i < 10; i++) assert.equal((await call('POST', '/api/vault/K/reveal', { body: { password: 'wrong' } })).status, 401);
-    assert.equal((await call('POST', '/api/vault/K/reveal', { body: { password } })).status, 429, 'even the right one, past the limit');
-    assert.equal((await call('POST', '/api/login', { auth: '', body: { password } })).status, 429);
   } finally { await done(); }
 });
 

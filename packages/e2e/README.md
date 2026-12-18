@@ -19,10 +19,10 @@ login" (that adopts `~/.claude`).
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; `src/ui.ts` holds the browser helpers (login, open a session, read the xterm screen).
+WebSocket with the owner token; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen).
 
 ## Domain
-The owner's journeys: log in, add and log in accounts through the web terminal, start sessions, prompt, approve
+The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
 supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, and leave no process
 behind.

@@ -42,7 +42,7 @@ export function specRoutes(spec) {
 }
 
 /** Pure: route differences, given what the code registers and what the spec lists. `plumbing` are routes served outside the table. */
-export function routeErrors(code, spec, plumbing = ['POST /api/login', 'POST /api/logout']) {
+export function routeErrors(code, spec, plumbing = ['POST /api/login']) {
   const errors = [];
   for (const r of code) if (!spec.has(r)) errors.push(`packages/hub: serves ${r}, which docs/spec.md's REST block does not list`);
   for (const r of spec) if (!code.has(r) && !plumbing.includes(r)) errors.push(`docs/spec.md: lists ${r}, which the hub does not serve`);

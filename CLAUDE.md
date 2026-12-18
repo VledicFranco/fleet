@@ -95,7 +95,7 @@ npm run verify       # while working: typecheck, unit tests, tools tests, gates
 npm run gates        # the gates alone (G-FCA and the rest); --selftest proves they catch what they must
 npm run e2e          # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens. Builds the web first
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
-npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub (secrets.json holds password and tokens)
+npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub (secrets.json holds the tokens)
 npm run node         # FLEET_HUB_URL, FLEET_NODE_TOKEN, FLEET_NODE_NAME, FLEET_ROOTS; data ~/.fleet/node
 npm run hub:keeper   # the same, under fleet-keeper: Fleet then releases itself (node:keeper for a node; ADR-006)
 sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's verdict before main
@@ -118,9 +118,9 @@ and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to ru
 - **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
   to end; `/auto-release` before asking to push; `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close`
   to end a session; `/auto-fca` and `/auto-boundary` before a new component or a boundary change.
-- **Who may do what is decided by credentials, never by request data.** The browser cookie and the owner token act as
-  the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
-  the supervisor, and a human typing in a session wins (409).
+- **Who may do what is decided by credentials, never by request data.** The browser cookie (free inside the VPN, no
+  password: ADR-013) and the owner token act as the owner; the API token (handed to the supervisor) always acts as the
+  supervisor. Owner-only routes return 403 to the supervisor, and a human typing in a session wins (409).
 - **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC` checks
   routes and variables). The roadmap is the GitHub issues labelled `roadmap` (ADR-009): cite a task's
   stable ID (N-8), and close its issue with `Closes #<number>` in the commit that finishes it.

@@ -24,11 +24,12 @@ services:
       - default
       - stores
     environment:
-      - FLEET_HUB_PASSWORD=${FLEET_HUB_PASSWORD:?set FLEET_HUB_PASSWORD in .env}
       - FLEET_NODE_TOKEN=${FLEET_NODE_TOKEN:?set FLEET_NODE_TOKEN in .env}
       # The URL Lysica's fleet MCP server calls the hub at, from whichever node runs her: by default the hub on this
       # project's network, which a node on this computer joins with compose.node.local.yml.
       - FLEET_HUB_PUBLIC_URL=${FLEET_HUB_PUBLIC_URL:-http://hub:7300}
+      # More names a browser may open the page by, beyond addresses, localhost and *.ts.net (ADR-013).
+      - FLEET_HUB_ALLOWED_HOSTS=${FLEET_HUB_ALLOWED_HOSTS:-}
       - FLEET_REPO_URL=${FLEET_REPO_URL:-https://github.com/VledicFranco/fleet.git}
       - FLEET_VAULT_KEY=file
       - FLEET_MONGO_URL=mongodb://${FLEET_MONGO_USER:-fleet}:${FLEET_MONGO_PASSWORD:?set FLEET_MONGO_PASSWORD in .env}@mongo:27017/fleet?authSource=admin

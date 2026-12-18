@@ -43,7 +43,7 @@ cp deploy/docker/.env.example deploy/docker/.env
 docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build
 ```
 
-The page is at `http://127.0.0.1:7300` (or `FLEET_BIND:FLEET_PORT`); log in with `FLEET_HUB_PASSWORD`. To reach it
+The page is at `http://127.0.0.1:7300` (or `FLEET_BIND:FLEET_PORT`); it opens with no password (ADR-013), so keep `FLEET_BIND` on loopback or a VPN address, never `0.0.0.0`. To reach it
 from a phone, publish it to your tailnet ([`docs/hosting.md`](../../docs/hosting.md) §1), never to the internet.
 
 A node on the master's computer joins the master's network (after the master is up):
@@ -124,7 +124,7 @@ docker compose -p fleet-master exec mongo sh -c 'mongodump --archive --gzip -u "
 docker compose -p fleet-master exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
 ```
 
-The archive holds the vault and its key, the hub's tokens and passwords: keep it where your secrets go. A node's
+The archive holds the vault and its key, the hub's tokens: keep it where your secrets go. A node's
 volume is backed up the same way (`fleet-node_fleet-node-data`, folder `node`); its account logins can always be
 redone from the page instead.
 
