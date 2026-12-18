@@ -1,0 +1,21 @@
+{
+  "name": "@fleet/datastores",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The master's datastores behind a port: MongoDB (the official driver) and Postgres with pgvector (exact, HNSW and IVFFlat nearest-neighbour search, metadata filters, hybrid full-text and vector search), ADR-012.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "mongodb": "^7.10.1",
+    "pg": "^8.23.1",
+    "pgvector": "^0.3.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
