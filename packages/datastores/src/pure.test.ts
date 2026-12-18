@@ -37,6 +37,8 @@ test('redaction takes out every URL and the credentials, raw and percent-encoded
   assert.equal(redactError(new Error(''), url), 'Error');
   const q = redactor('postgres://dbhost/fleet?user=queryuser&password=qu%3Dery-pw&sslmode=require');
   assert.equal(q('failed for user "queryuser" with qu=ery-pw'), 'failed for user "<redacted>" with <redacted>', 'credentials given as query parameters too');
+  const odd = redactor('postgres://dbhost/fleet?password=Secret=Tail99&user=my+user');
+  assert.equal(odd('pw Secret=Tail99 user my user / my+user'), 'pw <redacted> user <redacted> / <redacted>', 'split at the first =, + as a space');
   assert.ok(!redactError(new Error(`connect to ${url}`), url).includes('fleetuser'));
 });
 
@@ -48,7 +50,7 @@ test('a collection name is a strict identifier: anything else, an injection incl
   assert.deepEqual(tableOf('docs'), { table: '"vec_docs"', ann: '"vec_docs_ann"', tsv: '"vec_docs_tsv"', meta: '"vec_docs_meta"' });
   refused(() => upsertSql('x"y'), 'bad_name');
   refused(() => searchSql("x'; --", 'cosine'), 'bad_name');
-  assert.equal(reindexSql('docs'), 'REINDEX INDEX "vec_docs_ann"');
+  assert.equal(reindexSql('docs'), 'REINDEX INDEX CONCURRENTLY "vec_docs_ann"');
   refused(() => reindexSql('a"b'), 'bad_name');
 });
 

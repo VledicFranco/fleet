@@ -43,10 +43,11 @@ export function redactor(url: unknown): (text: string) => string {
   if (typeof url === 'string') {
     const m = URL_RE.exec(url.trim());
     // Credentials before the @, and the ones the drivers also take as query parameters (?user=…&password=…).
-    const query = [...(m?.[6] ?? '').slice(1).split('&')]
-      .map((kv) => kv.split('='))
-      .filter(([k]) => /^(user|username|password|pass|tlsCertificateKeyFilePassword|sslpassword)$/i.test(decode(k ?? '')))
-      .map(([, v]) => v);
+    // Read as the drivers read them: split at the first =, and + is a space.
+    const params = [...new URLSearchParams((m?.[6] ?? '').slice(1))];
+    const rawParams = (m?.[6] ?? '').slice(1).split('&').map((kv) => [kv.slice(0, kv.indexOf('=') < 0 ? kv.length : kv.indexOf('=')), kv.includes('=') ? kv.slice(kv.indexOf('=') + 1) : '']);
+    const isCred = (k: string) => /^(user|username|password|pass|tlsCertificateKeyFilePassword|sslpassword)$/i.test(k);
+    const query = [...params.filter(([k]) => isCred(k)).map(([, v]) => v), ...rawParams.filter(([k]) => isCred(decode(k))).map(([, v]) => v)];
     for (const raw of [m?.[2], m?.[3], ...query]) {
       if (!raw) continue;
       for (const s of [raw, decode(raw), encodeURIComponent(decode(raw))]) if (s.length >= MIN_SECRET_LENGTH) secrets.add(s);

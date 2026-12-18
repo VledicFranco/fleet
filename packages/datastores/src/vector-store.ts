@@ -272,7 +272,16 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     reindex: wrap(async (name: string) => {
       const c = await collection(name);
       if (c.index === 'none') return false;
-      await pool.query(reindexSql(name));
+      // On a large collection the rebuild outlasts the pool's statement timeout: none for this one statement, on one
+      // client, reset before the client goes back to the pool.
+      const client = await pool.connect();
+      try {
+        await client.query('SET statement_timeout = 0');
+        await client.query(reindexSql(name));
+      } finally {
+        await client.query('RESET statement_timeout').catch(() => undefined);
+        client.release();
+      }
       return true;
     }),
 

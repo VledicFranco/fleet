@@ -198,8 +198,11 @@ export function checkSearch(o: SearchOptions = {}, iterativeScan = false, rows?:
   return { k, filter, settings };
 }
 
-/** Rebuilds a collection's ANN index from the rows it holds now (IVFFlat trains its lists on them). */
-export const reindexSql = (name: string) => `REINDEX INDEX ${tableOf(name).ann}`;
+/**
+ * Rebuilds a collection's ANN index from the rows it holds now (IVFFlat trains its lists on them), CONCURRENTLY so
+ * searches and writes go on meanwhile. Runs outside a transaction.
+ */
+export const reindexSql = (name: string) => `REINDEX INDEX CONCURRENTLY ${tableOf(name).ann}`;
 
 /** Whether pgvector `version` (such as '0.8.0') has iterative index scans (0.8.0 and later). */
 export function hasIterativeScan(version: string | undefined): boolean {

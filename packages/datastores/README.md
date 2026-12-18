@@ -29,7 +29,8 @@ kind adapter: it wraps two outside servers and imports no other Fleet package. D
   - `hybridSearch(name, {text, embedding, k? (10), rrfK? (60), filter?, candidates?, efSearch?, probes?})` →
     `HybridHit[]`: `VectorItem & {score (the RRF sum), vectorRank?, distance?, textRank?, textScore?}`. Each list
     gives `candidates` (max(4k, 40)) before fusion; `text` is read as web-search syntax (`websearch_to_tsquery`).
-  - `reindex(name)` → whether there was an index to rebuild: an IVFFlat index trains its lists on the rows present
+  - `reindex(name)` → whether there was an index to rebuild (`REINDEX … CONCURRENTLY`, no statement timeout, so
+    searches and writes go on meanwhile): an IVFFlat index trains its lists on the rows present
     when it is built, and `ensureCollection` builds it on an empty table, so call this once the bulk of the data is in.
   - `get(name, ids)` → items in the order asked; `delete(name, ids)` → count; `dropCollection(name)` → whether there
     was one; `ping()` → `{version, vector?}` (server and pgvector versions); `close()`. A collection's spec is read from
