@@ -9,6 +9,13 @@ test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-beari
   for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'GEMINI_API_KEY']) assert.equal(env[k], undefined, k);
 });
 
+test('a session never inherits Fleet\'s own secrets: the node and API tokens, the owner\'s, the datastores\' URLs', () => {
+  const secret = { FLEET_NODE_TOKEN: 'n', FLEET_API_TOKEN: 'a', FLEET_OWNER_TOKEN: 'o', FLEET_HUB_PASSWORD: 'p', FLEET_MONGO_URL: 'mongodb://u:p@m/fleet', FLEET_PG_URL: 'postgres://u:p@pg/fleet' };
+  const env = buildClaudeEnv({ PATH: '/bin', FLEET_HUB_URL: 'ws://hub:7300', ...secret }, '/data/accounts/acc_1', {}, '/home/me');
+  for (const k of Object.keys(secret)) assert.equal(env[k], undefined, k);
+  assert.equal(env.FLEET_HUB_URL, 'ws://hub:7300', 'where the hub is stays: it is no secret');
+});
+
 test('a vault grant is never inherited from the node, only passed for the session it was granted to (ADR-010)', () => {
   const base = { PATH: '/bin', FLEET_VAULT_URL: 'http://inherited', FLEET_VAULT_TOKEN: 'inherited' };
   const plain = buildClaudeEnv(base, '/data/accounts/acc_1', {}, '/home/me');

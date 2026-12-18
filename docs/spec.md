@@ -549,7 +549,7 @@ folder without its marker).
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
   and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
-- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
+- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT` and the hub's `GEMINI_API_KEY` are removed, and so are Fleet's own secrets: `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` (the supervisor's MCP server gets it in its own config), `FLEET_OWNER_TOKEN`, `FLEET_HUB_PASSWORD`, `FLEET_MONGO_URL` and `FLEET_PG_URL` (they carry passwords), and any inherited `FLEET_VAULT_URL`/`FLEET_VAULT_TOKEN` (a granted session gets its own).
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
