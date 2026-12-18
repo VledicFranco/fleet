@@ -402,6 +402,35 @@ test('deleting a tree whose parts are already going (a read-only folder, another
     await Promise.all([removeTree(tree), removeTree(tree), removeTree(tree)]);
     assert.equal(fs.existsSync(tree), false);
   } finally {
+    await removeTree(root);
+  }
+});
+
+test('a delete whose first pass stopped at a read-only folder survives that pass\'s leftover deletes removing folders under it', async (t) => {
+  // Node's rm answers EACCES while its sibling deletes still run (internal/fs/rimraf _rmchildren): here the first rm
+  // fails at once, and a folder vanishes just as the second pass is about to read it, as a leftover delete would do.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-keeper-rm-'));
+  const tree = path.join(root, 'tree');
+  const vanishing = path.join(tree, 'packages');
+  fs.mkdirSync(path.join(vanishing, 'p', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(vanishing, 'p', 'lib', 'f.js'), 'x\n');
+  const realRm = fs.promises.rm.bind(fs.promises);
+  const realReaddir = fs.promises.readdir.bind(fs.promises);
+  let rms = 0;
+  t.mock.method(fs.promises, 'rm', async (p: fs.PathLike, o?: fs.RmOptions) => {
+    if (rms++ === 0) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return realRm(p, o);
+  });
+  t.mock.method(fs.promises, 'readdir', async (p: fs.PathLike, o?: never) => {
+    if (String(p) === vanishing) fs.rmSync(vanishing, { recursive: true, force: true });
+    return realReaddir(p, o);
+  });
+  try {
+    await removeTree(tree);
+    assert.equal(fs.existsSync(tree), false);
+    assert.equal(rms, 2, 'one failed pass, one that finished');
+  } finally {
+    t.mock.restoreAll();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

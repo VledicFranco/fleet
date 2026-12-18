@@ -355,13 +355,13 @@ async function readOnly(file: string): Promise<void> {
  * the file, so read-only shared files go as they are; a folder a package ships read-only (0o555) is opened first.
  */
 export async function removeTree(dir: string): Promise<void> {
-  // A pass cut short (a read-only folder, or a part already gone when it got there: a delete after a failed one can
-  // meet entries the first pass was still removing) is followed by another; ENOENT is the state a delete wants.
+  // Node's rm stops at the first EACCES (a read-only folder) and answers while its sibling deletes still run, so the
+  // folders are opened and the delete runs again; openFolders skips what those leftover deletes remove meanwhile.
   for (let pass = 1; ; pass++) {
     try { await fs.promises.rm(dir, { recursive: true, force: true }); return; } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
-      if (pass >= 5 || (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT')) throw e;
-      if (code !== 'ENOENT') await openFolders(dir);
+      if (pass >= 5 || (code !== 'EACCES' && code !== 'EPERM')) throw e;
+      await openFolders(dir);
     }
   }
 }
