@@ -204,13 +204,20 @@ export function checkSearch(o: SearchOptions = {}, iterativeScan = false, rows?:
  */
 export const reindexSql = (name: string) => `REINDEX INDEX CONCURRENTLY ${tableOf(name).ann}`;
 
+/** One reindex per collection at a time, across processes: a session lock, $1 the collection's name; false if held. */
+export const REINDEX_LOCK_SQL = "SELECT pg_try_advisory_lock(hashtext('fleet_vector_reindex'), hashtext($1)) AS ok";
+export const REINDEX_UNLOCK_SQL = "SELECT pg_advisory_unlock(hashtext('fleet_vector_reindex'), hashtext($1))";
+
 /** The invalid indexes on a collection's table ($1: its unquoted table name), such as a failed REINDEX CONCURRENTLY leaves. */
 export const INVALID_INDEXES_SQL = 'SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
   + 'WHERE i.indrelid = to_regclass($1) AND NOT i.indisvalid';
 
-/** The leftovers of a failed rebuild of `name`'s ANN index (`vec_<name>_ann_ccnew`, `…_ccnew1`, …), as DROP statements. */
+/**
+ * The leftovers of a failed rebuild of `name`'s ANN index, as DROP statements: `vec_<name>_ann_ccnew…` (failed before
+ * the swap) and `vec_<name>_ann_ccold…` (failed after it). Run only under REINDEX_LOCK_SQL, so no rebuild is in flight.
+ */
 export function dropLeftoversSql(name: string, invalid: string[]): string[] {
-  const re = new RegExp(`^vec_${checkName(name)}_ann_ccnew\\d*$`);
+  const re = new RegExp(`^vec_${checkName(name)}_ann_cc(new|old)\\d*$`);
   return invalid.filter((n) => re.test(n)).map((n) => `DROP INDEX CONCURRENTLY IF EXISTS "${n}"`);
 }
 

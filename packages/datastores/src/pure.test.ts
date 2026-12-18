@@ -55,8 +55,8 @@ test('a collection name is a strict identifier: anything else, an injection incl
   refused(() => searchSql("x'; --", 'cosine'), 'bad_name');
   assert.equal(reindexSql('docs'), 'REINDEX INDEX CONCURRENTLY "vec_docs_ann"');
   refused(() => reindexSql('a"b'), 'bad_name');
-  assert.deepEqual(dropLeftoversSql('docs', ['vec_docs_ann_ccnew', 'vec_docs_ann_ccnew2', 'vec_docs_tsv', 'vec_docsx_ann_ccnew', 'vec_docs_ann_ccnew"; x']),
-    ['DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew"', 'DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew2"'], 'only this collection\'s rebuild leftovers');
+  assert.deepEqual(dropLeftoversSql('docs', ['vec_docs_ann_ccnew', 'vec_docs_ann_ccnew2', 'vec_docs_ann_ccold', 'vec_docs_tsv', 'vec_docsx_ann_ccnew', 'vec_docs_ann_ccnew"; x']),
+    ['DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew"', 'DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew2"', 'DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccold"'], 'only this collection\'s rebuild leftovers');
 });
 
 test('collection options default to cosine and HNSW, and refuse what pgvector cannot do', () => {

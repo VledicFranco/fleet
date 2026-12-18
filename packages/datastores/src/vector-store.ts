@@ -10,7 +10,7 @@ import { DatastoreError, pgReason } from './errors.ts';
 import { reciprocalRankFusion } from './fusion.ts';
 import {
   CATALOG_EXISTS, CATALOG_GET, CATALOG_INSERT, LOCK_SQL, MAX_K, SETUP_SQL, checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName,
-  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, reindexSql, dropLeftoversSql, INVALID_INDEXES_SQL, scoreOf, searchSql, textSearchSql, upsertSql,
+  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, reindexSql, dropLeftoversSql, INVALID_INDEXES_SQL, REINDEX_LOCK_SQL, REINDEX_UNLOCK_SQL, scoreOf, searchSql, textSearchSql, upsertSql,
   type CollectionOptions, type CollectionSpec, type IndexKind, type Metric, type SearchOptions,
 } from './sql.ts';
 import { parseStoreUrl, redactError } from './url.ts';
@@ -75,11 +75,13 @@ export interface VectorStoreOptions {
   /** The pool's size (default 5). */
   max?: number;
   application?: string;
-  /** How long reindex may run (default 3600000 ms, an hour); it waits for older transactions, so it is never unbounded. */
+  /** How long one reindex call may run in all (default 3600000 ms, an hour; its cleanup after a failure 30 s more). */
   reindexTimeoutMs?: number;
 }
 
 const UPSERT_BATCH = 500;
+/** How long the cleanup after a failed reindex may take, past its deadline. */
+const CLEANUP_MS = 30_000;
 
 interface Row { id: string; embedding: string; content: string | null; metadata: Record<string, unknown> | null }
 const toItem = (r: Row): VectorItem => {
@@ -276,25 +278,33 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     reindex: wrap(async (name: string) => {
       const c = await collection(name);
       if (c.index === 'none') return false;
-      // On a large collection the rebuild outlasts the pool's statement timeout: its own (an hour by default), on one
-      // client, reset before the client goes back to the pool. A failed REINDEX CONCURRENTLY leaves an invalid
-      // <ann>_ccnew index that every write would keep maintaining: those are dropped before and after.
+      // On one client, under a per-collection session lock (a second reindex is refused, never run into this one, whose
+      // building index would look like a leftover). The whole call has one deadline, reindexTimeoutMs: each statement
+      // gets what is left of it, the cleanup after a failure at most CLEANUP_MS more. A failed REINDEX CONCURRENTLY
+      // leaves an invalid _ccnew or _ccold index every write would keep maintaining: those are dropped before and after.
+      const deadline = Date.now() + reindexTimeoutMs;
       const client = await pool.connect();
+      const budget = async (ms: number) => { await client.query("SELECT set_config('statement_timeout', $1, false)", [String(Math.max(1, Math.floor(ms)))]); };
       const dropLeftovers = async () => {
         const invalid = (await client.query<{ relname: string }>(INVALID_INDEXES_SQL, [`vec_${name}`])).rows.map((r) => r.relname);
         for (const sql of dropLeftoversSql(name, invalid)) await client.query(sql);
       };
+      let locked = false;
       try {
-        await client.query("SELECT set_config('statement_timeout', $1, false)", [String(reindexTimeoutMs)]);
+        locked = (await client.query<{ ok: boolean }>(REINDEX_LOCK_SQL, [name])).rows[0]?.ok === true;
+        if (!locked) throw new DatastoreError('failed', `collection ${name} is being reindexed already`);
+        await budget(deadline - Date.now());
         await dropLeftovers();
         try {
+          await budget(deadline - Date.now());
           await client.query(reindexSql(name));
         } catch (e) {
-          await dropLeftovers().catch(() => undefined);
+          await budget(CLEANUP_MS).then(dropLeftovers).catch(() => undefined);
           throw e;
         }
       } finally {
         await client.query('RESET statement_timeout').catch(() => undefined);
+        if (locked) await client.query(REINDEX_UNLOCK_SQL, [name]).catch(() => undefined);
         client.release();
       }
       return true;

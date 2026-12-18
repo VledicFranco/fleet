@@ -155,6 +155,11 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
       assert.deepEqual(await invalid(), [`vec_${c}_ann_ccnew`, `vec_${c}_other`]);
       assert.equal(await store.reindex(c), true);
       assert.deepEqual(await invalid(), [`vec_${c}_other`], 'the rebuild leftover is gone; an index that is not its own is left alone');
+      // A reindex of the same collection already running (its session lock held elsewhere) is refused, not run into.
+      await raw.query("SELECT pg_advisory_lock(hashtext('fleet_vector_reindex'), hashtext($1))", [c]);
+      await refused(store.reindex(c), 'failed');
+      await raw.query("SELECT pg_advisory_unlock(hashtext('fleet_vector_reindex'), hashtext($1))", [c]);
+      assert.equal(await store.reindex(c), true, 'and runs once the other is done');
     } finally {
       await raw.end();
     }

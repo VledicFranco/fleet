@@ -29,7 +29,8 @@ kind adapter: it wraps two outside servers and imports no other Fleet package. D
   - `hybridSearch(name, {text, embedding, k? (10), rrfK? (60), filter?, candidates?, efSearch?, probes?})` →
     `HybridHit[]`: `VectorItem & {score (the RRF sum), vectorRank?, distance?, textRank?, textScore?}`. Each list
     gives `candidates` (max(4k, 40)) before fusion; `text` is read as web-search syntax (`websearch_to_tsquery`).
-  - `reindex(name)` → whether there was an index to rebuild (`REINDEX … CONCURRENTLY` within `reindexTimeoutMs`, dropping the invalid `_ccnew` index a failed rebuild leaves, so
+  - `reindex(name)` → whether there was an index to rebuild (`REINDEX … CONCURRENTLY`, one per collection at a time across processes (a second is refused), the whole call
+    within `reindexTimeoutMs`, dropping the invalid `_ccnew`/`_ccold` index a failed rebuild leaves, so
     searches and writes go on meanwhile): an IVFFlat index trains its lists on the rows present
     when it is built, and `ensureCollection` builds it on an empty table, so call this once the bulk of the data is in.
   - `get(name, ids)` → items in the order asked; `delete(name, ids)` → count; `dropCollection(name)` → whether there
@@ -75,7 +76,7 @@ checks, SQLSTATE reasons, rank fusion, the vector helpers. `stores.test.ts` runs
 (e.g. `mongo:8`) are set, and its tests say they are skipped otherwise: exact search equals brute force and HNSW agrees
 on the top hit under each metric, and k = 100 returns 100; IVFFlat after `reindex` returns k with one probe and is exact
 probing every list; filtered searches keep k; hybrid fusion (depth past 40 included); upsert
-idempotence and replacement; a collection remade by another store with other dimensions followed at once; a failed rebuild's leftover index dropped by `reindex`; refusals of bad names, wrong dimensions and changed specs; quotes and SQL in values stored
+idempotence and replacement; a collection remade by another store with other dimensions followed at once; a failed rebuild's leftover index dropped by `reindex`, a second reindex refused while one runs; refusals of bad names, wrong dimensions and changed specs; quotes and SQL in values stored
 as they are; a wrong password and a closed port failing fast with nothing secret in the error. Use throwaway servers:
 the tests make and drop `t_<random>_*` collections and a `t_<random>` Mongo database.
 
