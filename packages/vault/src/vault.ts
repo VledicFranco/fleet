@@ -1,0 +1,92 @@
+// The vault's store (ADR-009): one row per secret in <dir>/vault.db (node:sqlite, WAL): its name, note, agents flag,
+// nonce and ciphertext. A list never carries a value; a value is decrypted only by get(). A check value sealed when the
+// file is created proves, at every open, that the key is the one the secrets were written with.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { VaultEntry } from '@fleet/protocol';
+import { mustName, mustValue, open, seal, VaultRefused } from './crypto.ts';
+
+type Row = Record<string, unknown>;
+/** The check value's additional data: not a VaultName (it starts with a NUL), so no secret can share it. */
+const CHECK_NAME = '\u0000fleet-vault-check';
+const CHECK_VALUE = 'fleet-vault';
+
+export class Vault {
+  private readonly db: DatabaseSync;
+
+  constructor(dir: string, private readonly key: Buffer) {
+    fs.mkdirSync(dir, { recursive: true });
+    this.db = new DatabaseSync(path.join(dir, 'vault.db'));
+    this.db.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, note TEXT NOT NULL, agents INTEGER NOT NULL, nonce BLOB NOT NULL, ct BLOB NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, nonce BLOB NOT NULL, ct BLOB NOT NULL);
+    `);
+    try {
+      this.checkKey();
+    } catch (e) {
+      this.db.close();
+      throw e;
+    }
+  }
+
+  private checkKey(): void {
+    const r = this.db.prepare("SELECT nonce, ct FROM meta WHERE k = 'check'").get() as Row | undefined;
+    if (!r) {
+      const s = seal(this.key, CHECK_NAME, CHECK_VALUE);
+      this.db.prepare("INSERT INTO meta (k, nonce, ct) VALUES ('check', ?, ?)").run(s.nonce, s.ct);
+      return;
+    }
+    let ok = false;
+    try { ok = open(this.key, CHECK_NAME, Buffer.from(r.nonce as Uint8Array), Buffer.from(r.ct as Uint8Array)) === CHECK_VALUE; } catch { ok = false; }
+    if (!ok) throw new VaultRefused('wrong_key', 'the vault key is not the one vault.db was written with (did the key move between the OS keychain and the key file?)');
+  }
+
+  private toEntry(r: Row): VaultEntry {
+    return { name: String(r.name), note: String(r.note), agents: Number(r.agents) === 1, updatedAt: String(r.updated_at) };
+  }
+
+  /** Every secret's name, note and flag, by name; never a value. */
+  list(): VaultEntry[] {
+    return (this.db.prepare('SELECT name, note, agents, updated_at FROM secrets ORDER BY name').all() as Row[]).map((r) => this.toEntry(r));
+  }
+
+  entry(name: string): VaultEntry | null {
+    const r = this.db.prepare('SELECT name, note, agents, updated_at FROM secrets WHERE name = ?').get(name) as Row | undefined;
+    return r ? this.toEntry(r) : null;
+  }
+
+  /**
+   * Adds or replaces a secret, sealed with a fresh nonce. On a replace, a note or flag not given stays as it was; a new
+   * secret has no note and is open to agents.
+   */
+  put(name: string, value: string, o: { note?: string; agents?: boolean } = {}, now = new Date()): VaultEntry {
+    mustName(name);
+    mustValue(value);
+    const was = this.entry(name);
+    const note = o.note ?? was?.note ?? '';
+    const agents = o.agents ?? was?.agents ?? true;
+    const s = seal(this.key, name, value);
+    const at = now.toISOString();
+    this.db.prepare(`INSERT INTO secrets (name, note, agents, nonce, ct, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(name) DO UPDATE SET note = excluded.note, agents = excluded.agents, nonce = excluded.nonce, ct = excluded.ct, updated_at = excluded.updated_at`)
+      .run(name, note, agents ? 1 : 0, s.nonce, s.ct, at);
+    return { name, note, agents, updatedAt: at };
+  }
+
+  /** The secret's value, or null when there is none. A record that does not decrypt throws `tampered`. */
+  get(name: string): string | null {
+    const r = this.db.prepare('SELECT nonce, ct FROM secrets WHERE name = ?').get(name) as Row | undefined;
+    if (!r) return null;
+    return open(this.key, name, Buffer.from(r.nonce as Uint8Array), Buffer.from(r.ct as Uint8Array));
+  }
+
+  /** Removes a secret; false when there was none. */
+  delete(name: string): boolean {
+    return Number(this.db.prepare('DELETE FROM secrets WHERE name = ?').run(name).changes) > 0;
+  }
+
+  close(): void { this.db.close(); }
+}

@@ -175,6 +175,9 @@ GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: sess
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<name>` or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
+- **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
+  (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor; `fleet_spawn` takes
+  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can

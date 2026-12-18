@@ -42,7 +42,8 @@ test('fleet MCP exposes the supervisor tools and a cross-node status', async () 
   expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
-    'memory_facts', 'memory_forget', 'memory_remember', 'memory_search'].sort());
+    'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',
+    'vault_list', 'vault_read'].sort());
   const st = JSON.parse((await call('fleet_status')).text);
   expect(st.nodes.map((n: { name: string }) => n.name).sort()).toEqual(['alpha', 'beta']);
   expect(st.sessions.find((s: { name: string }) => s.name === 'builder').node).toBe('beta');
