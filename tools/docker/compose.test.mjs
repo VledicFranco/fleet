@@ -94,7 +94,13 @@ test('the dev override publishes the stores on loopback only, never on the maste
     for (const p of masterDev.services[s].ports) assert.match(p, /^127\.0\.0\.1:/, `${s}: ${p}`);
     assert.ok(!masterDev.services[s].networks.includes('default'), `${s} stays off the master's network`);
   }
-  assert.notEqual(masterDev.networks.published?.internal, true);
+  // Every network the stores join here is a fresh one of this project: never named after or bound to another.
+  for (const s of ['mongo', 'postgres']) {
+    for (const n of masterDev.services[s].networks.filter((n) => n !== 'stores')) {
+      assert.deepEqual(masterDev.networks[n], {}, `${n}: no name, no external, nothing but its own`);
+    }
+  }
+  assert.equal(masterDev.networks.default, undefined, 'the override leaves the master network alone');
 });
 
 test("the hub's page is published on 127.0.0.1 by default", () => {

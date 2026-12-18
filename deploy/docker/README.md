@@ -26,8 +26,9 @@ changes (below).
 `secrets.json`, `*.pem` and `*.key`, and `.fleet/` out of the build context; it keeps `.git`.
 
 `FLEET_REPO_URL` must never carry a credential (no `https://user:token@…`): it is written into `/data/repo`'s git
-config, which every session on a node can read. Use a public URL; the entrypoint warns when it finds one and prints
-it with its user info removed.
+config and the container's environment, which every session on a node can read. Use a public URL: the entrypoint
+refuses to start with a credential in it (and prints the URL with its user info removed), the image's build refuses
+one as a build argument.
 
 ## First deploy
 
@@ -170,7 +171,8 @@ What the containers guarantee, and what they do not (`tools/docker/compose.test.
   on Linux; Docker Desktop maps it for you). The node's log warns at start.
 - **The browser does not start** ("Failed to move to new namespace", "No usable sandbox"). Chrome's sandbox is on
   (`PLAYWRIGHT_MCP_SANDBOX=true`) and needs user namespaces: the container must run with `seccomp-chrome.json`
-  (compose.node.yml does; `docker run` needs `--security-opt seccomp=deploy/docker/seccomp-chrome.json`), and the host
+  (compose.node.yml does; `docker run` needs `--security-opt seccomp=deploy/docker/seccomp-chrome.json`, plus, for the rest of «Security»,
+  `--security-opt no-new-privileges:true --cap-drop ALL --cap-add SYS_CHROOT`), and the host
   must allow unprivileged user namespaces (some Linux hosts restrict them with AppArmor:
   `kernel.apparmor_restrict_unprivileged_userns`). If you cannot allow them, `PLAYWRIGHT_MCP_SANDBOX=false` in the
   node's environment runs the browser without its sandbox: a page that exploits it then has the node's rights,

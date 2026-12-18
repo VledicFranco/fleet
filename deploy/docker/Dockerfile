@@ -27,6 +27,10 @@ RUN groupmod -n "$FLEET_USER" node \
 FROM base AS checkout
 ARG FLEET_REPO_URL=https://github.com/VledicFranco/fleet.git
 COPY . /ctx
+# The URL is written into the image's checkout: never a credential in it (entrypoint.sh refuses one the same way).
+RUN if printf '%s' "$FLEET_REPO_URL" | grep -Eq '^(https?://[^/]*@|[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/]*@)'; then \
+      echo 'deploy/docker/Dockerfile: FLEET_REPO_URL carries a credential: take it out (it would be in the image)' >&2; exit 1; \
+    fi
 RUN test -d /ctx/.git || { echo 'deploy/docker/Dockerfile: build from a git clone (.git must be a folder: a worktree or a download will not do)' >&2; exit 1; } \
  && git clone --quiet --no-local --single-branch /ctx /src \
  && git -C /src remote set-url origin "$FLEET_REPO_URL" \
