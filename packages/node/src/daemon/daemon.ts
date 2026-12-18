@@ -13,7 +13,7 @@ import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal } from './launch.ts';
+import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
@@ -292,7 +292,7 @@ export class Daemon implements RpcTarget {
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
-      launch: (x) => resolveLaunch(x, (b) => browserServer(this.cfg.dataDir, b, this.cfg.browser)),
+      launch: (x) => resolveLaunch(x, (b) => browserServer(this.cfg.dataDir, b, this.cfg.browser), vaultUrlFor(this.cfg.hubUrl)),
     };
   }
 

@@ -18,7 +18,7 @@ import { adoptLegacyProfile, browserServer, playwrightCli, profileDir } from './
 import { savedSessions } from './saved.ts';
 
 const TOKEN = 'vault-token-that-must-not-leak';
-const vault = { url: 'http://127.0.0.1:7300/api/vault/session', token: TOKEN, names: ['GITHUB_TOKEN', 'gmail.work'] };
+const vault = { token: TOKEN, names: ['GITHUB_TOKEN', 'gmail.work'] };
 
 interface StubPty extends PtyProcess { opts: PtyOptions; end(code?: number): void }
 
@@ -68,7 +68,7 @@ test('a vault grant goes into that session\'s environment alone and its prompt b
     const granted = await f.d.spawn({ ...base, name: 'granted', vault, appendSystemPrompt: 'be brief' });
     const plain = await f.d.spawn({ ...base, name: 'plain' });
     const [g, p] = f.spawned;
-    assert.equal(g.opts.env.FLEET_VAULT_URL, vault.url);
+    assert.equal(g.opts.env.FLEET_VAULT_URL, 'http://127.0.0.1:1/api/vault/session', 'built from the hub address this node reaches');
     assert.equal(g.opts.env.FLEET_VAULT_TOKEN, TOKEN);
     assert.equal(p.opts.env.FLEET_VAULT_URL, undefined, 'another session gets nothing');
     assert.equal(p.opts.env.FLEET_VAULT_TOKEN, undefined);

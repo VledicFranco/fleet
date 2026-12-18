@@ -54,10 +54,11 @@ export const SpawnParams = z.object({
    */
   spawnId: SpawnId.optional(),
   /**
-   * Vault secrets granted to the session (ADR-009): the node puts `url` and `token` in the session's environment
-   * (FLEET_VAULT_URL, FLEET_VAULT_TOKEN), keeps them for resumes, and names the secrets in its system prompt.
+   * Vault secrets granted to the session (ADR-009): the node puts `token` and the vault's URL, built from the hub
+   * address the node itself reaches (FLEET_HUB_URL), in the session's environment (FLEET_VAULT_TOKEN, FLEET_VAULT_URL),
+   * keeps the grant for resumes, and names the secrets in its system prompt.
    */
-  vault: z.object({ url: z.string(), token: z.string(), names: z.array(VaultName).min(1) }).optional(),
+  vault: z.object({ token: z.string(), names: z.array(VaultName).min(1) }).optional(),
 });
 export type SpawnParams = z.infer<typeof SpawnParams>;
 

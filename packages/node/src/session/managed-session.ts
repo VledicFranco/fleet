@@ -30,7 +30,7 @@ export interface SessionHost {
 }
 
 /** A vault grant (ADR-009): `url` and `token` go into this session's environment only; `names` into its prompt. */
-export interface VaultGrant { url: string; token: string; names: string[] }
+export interface VaultGrant { token: string; names: string[] }
 
 /** What a session is launched with beyond its account, as saved with it (state.json) for resumes and handoffs. */
 export interface LaunchExtras {

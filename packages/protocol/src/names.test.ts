@@ -15,7 +15,7 @@ test('a vault entry carries no value, and a session names its secrets and its br
   assert.equal(SessionInfo.safeParse({ ...base, browser: { profile: 'whatsapp' }, secrets: ['K'] }).success, true);
   assert.equal(SessionInfo.safeParse({ ...base, browser: { profile: null } }).success, true, 'isolated');
   assert.equal(SessionInfo.safeParse({ ...base, browser: { profile: '../etc' } }).success, false, 'a profile name is a name, not a path');
-  assert.equal(SpawnParams.safeParse({ accountId: 'a', cwd: '/x', vault: { url: 'http://h', token: 't', names: [] } }).success, false, 'a grant names at least one secret');
+  assert.equal(SpawnParams.safeParse({ accountId: 'a', cwd: '/x', vault: { token: 't', names: [] } }).success, false, 'a grant names at least one secret');
 });
 
 test("a spawn's id goes from SpawnParams to the session's SessionInfo, kept as sent; an empty or overlong one is refused", () => {

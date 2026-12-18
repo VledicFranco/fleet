@@ -68,7 +68,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
         grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
         browser: wants.browser, spawnId,
-        vault: grant ? { url: `${hub.cfg.publicUrl.replace(/\/+$/, '')}/api/vault/session`, token: grant.token, names } : undefined,
+        vault: grant ? { token: grant.token, names } : undefined,
       });
     } catch (e) {
       // Never reached the node (offline), or the node refused it (`unsent`): settled, nothing will turn up. Otherwise (a

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
+import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
@@ -38,22 +38,23 @@ test('the playwright server: a persistent profile, isolated, and the browser FLE
 });
 
 test('a resolved launch: the browser joins the fleet server, the vault paragraph follows the charter, the grant is env', () => {
-  const vault = { url: 'http://hub/api/vault/session', token: 'tok', names: ['A', 'B'] };
+  const vault = { token: 'tok', names: ['A', 'B'] };
+  const url = 'http://hub/api/vault/session';
   const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>', browser: { profile: 'wa' }, vault }, cmd)!;
   assert.deepEqual(sup.browser, { profile: 'wa' });
   assert.deepEqual(sup.vault, vault);
-  const r = resolveLaunch(sup, pw);
+  const r = resolveLaunch(sup, pw, url);
   assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet', 'playwright']);
   assert.deepEqual(r.allowedTools, ['mcp__fleet', 'mcp__playwright']);
   assert.equal(r.appendSystemPrompt, `<identity>\n\n${vaultPrompt(['A', 'B'])}`);
-  assert.deepEqual(r.env, { FLEET_VAULT_URL: vault.url, FLEET_VAULT_TOKEN: 'tok' });
+  assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' });
   assert.ok(!r.appendSystemPrompt?.includes('tok'), 'the prompt names secrets, never the token');
   // A worker with a browser only: an MCP config with playwright alone.
   const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw);
   assert.deepEqual(w, { env: {}, mcpConfig: { mcpServers: { playwright: pw({ profile: null }) } }, allowedTools: ['mcp__playwright'] });
   // Secrets only: no MCP config, the paragraph alone.
-  const v = resolveLaunch(launchExtras({ vault }, cmd)!, pw);
-  assert.deepEqual(v, { env: { FLEET_VAULT_URL: vault.url, FLEET_VAULT_TOKEN: 'tok' }, appendSystemPrompt: vaultPrompt(['A', 'B']) });
+  const v = resolveLaunch(launchExtras({ vault }, cmd)!, pw, url);
+  assert.deepEqual(v, { env: { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' }, appendSystemPrompt: vaultPrompt(['A', 'B']) });
   assert.deepEqual(resolveLaunch({}, pw), { env: {} });
 });
 
@@ -70,7 +71,7 @@ test('the vault paragraph: the names, how to read one into a variable (?raw) wit
 });
 
 test('a session\'s first record names its browser and secrets, never the token; one live session holds a profile', () => {
-  const p = { accountId: 'a', cwd: '/w', role: 'worker' as const, browser: { profile: 'wa' }, vault: { url: 'u', token: 'secret-tok', names: ['A'] } };
+  const p = { accountId: 'a', cwd: '/w', role: 'worker' as const, browser: { profile: 'wa' }, vault: { token: 'secret-tok', names: ['A'] } };
   const info = newSessionInfo(p, { id: 's', nodeId: 'n', accountId: 'a', cwd: '/w', name: 'w-s', at: 't' });
   assert.deepEqual([info.browser, info.secrets, info.name], [{ profile: 'wa' }, ['A'], 'w-s']);
   assert.ok(!JSON.stringify(info).includes('secret-tok'));
@@ -89,4 +90,10 @@ test('profiles compare as their folders do: case and a trailing dot ignored; a s
   assert.equal(profileHolder('GMail', [{ info, running: true }])?.name, 'one');
   assert.equal(profileHolder('gmail.', [{ info, running: true }])?.name, 'one');
   assert.equal(profileHolder('gmail', [{ info, running: true }], 'a'), null);
+});
+
+test('the vault URL comes from the hub address the node reaches: ws becomes http, wss https, a path prefix is kept', () => {
+  assert.equal(vaultUrlFor('ws://127.0.0.1:7300'), 'http://127.0.0.1:7300/api/vault/session');
+  assert.equal(vaultUrlFor('wss://fleet.example.net/'), 'https://fleet.example.net/api/vault/session');
+  assert.equal(vaultUrlFor('ws://10.0.0.2:7300/fleet/'), 'http://10.0.0.2:7300/fleet/api/vault/session');
 });

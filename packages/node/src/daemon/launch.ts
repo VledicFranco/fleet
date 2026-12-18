@@ -41,7 +41,7 @@ export function launchExtras(
   }
   if (p.appendSystemPrompt) x.appendSystemPrompt = p.appendSystemPrompt;
   if (p.browser) x.browser = { profile: p.browser.profile };
-  if (p.vault) x.vault = { url: p.vault.url, token: p.vault.token, names: [...p.vault.names] };
+  if (p.vault) x.vault = { token: p.vault.token, names: [...p.vault.names] };
   return Object.keys(x).length ? x : undefined;
 }
 
@@ -61,11 +61,21 @@ export function vaultPrompt(names: string[]): string {
 }
 
 /**
+ * The vault's read URL for this node's sessions, from the hub address the node itself connects to (`FLEET_HUB_URL`,
+ * ws or wss), so a session on another computer reaches the same hub its node does.
+ */
+export function vaultUrlFor(hubUrl: string): string {
+  const u = new URL(hubUrl);
+  u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}/api/vault/session`;
+}
+
+/**
  * One start's launch: the saved extras with the `playwright` server added for a browser (`browserServer` builds it
  * for the code that runs now, so a resume after an update gets this release's paths), the vault paragraph appended to
- * the charter, and the vault grant as variables for this session alone.
+ * the charter, and the vault grant (its token, and `vaultUrl`) as variables for this session alone.
  */
-export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry): ResolvedLaunch {
+export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = ''): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
   const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
   if (x.browser) servers.playwright = browserServer(x.browser);
@@ -74,7 +84,7 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   if (tools.length) out.allowedTools = [...new Set(tools)];
   const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
   if (prompt) out.appendSystemPrompt = prompt;
-  if (x.vault) out.env = { FLEET_VAULT_URL: x.vault.url, FLEET_VAULT_TOKEN: x.vault.token };
+  if (x.vault) out.env = { FLEET_VAULT_URL: vaultUrl, FLEET_VAULT_TOKEN: x.vault.token };
   return out;
 }
 

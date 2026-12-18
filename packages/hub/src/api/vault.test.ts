@@ -109,8 +109,8 @@ test('a grant at spawn: the node gets a token for the names; the token reads onl
 
     const ok = await spawn({ secrets: ['OPEN', 'CLOSED', 'OPEN'] });
     assert.equal(ok.status, 200);
-    const sent = node.calls.find((x) => x.method === 'session.spawn')!.params.vault as { url: string; token: string; names: string[] };
-    assert.equal(sent.url, 'http://hub/api/vault/session');
+    const sent = node.calls.find((x) => x.method === 'session.spawn')!.params.vault as { token: string; names: string[] };
+    assert.deepEqual(Object.keys(sent).sort(), ['names', 'token'], 'no URL: the node builds it from the hub address it reaches');
     assert.deepEqual(sent.names, ['OPEN', 'CLOSED']);
     assert.ok(sent.token.length >= 40);
 
