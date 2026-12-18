@@ -55,6 +55,11 @@ test('FLEET_HUB_ALLOWED_HOSTS and the public URL add names; a URL gives its host
   assert.ok(hostAllowed('xn--bcher-kva.lan', odd.hosts));
 });
 
+test('the hub\'s page on plain http port 80 is refused with the reason, not as another origin', () => {
+  assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://127.0.0.1' }, []) ?? '', /plain http port 80/);
+  assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://127.0.0.1:3000' }, []) ?? '', /another origin/);
+});
+
 test('a Host the hub cannot read is named in the refusal', () => {
   assert.match(browserRefusal({ method: 'GET', host: 'evil.com:abc' }, []) ?? '', /a Host it cannot read \(evil\.com:abc\)/);
 });

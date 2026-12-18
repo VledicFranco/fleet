@@ -47,6 +47,14 @@ export function originMatches(origin: string, host: string | undefined): boolean
   return (o.port ?? fallback) === h.port;
 }
 
+/** The hub's own page on plain http port 80: same name, Host without a port, an http Origin without one. */
+function plainPort80(origin: string, host: string | undefined): boolean {
+  let u: URL;
+  try { u = new URL(origin); } catch { return false; }
+  const o = parseHost(u.host), h = parseHost(host);
+  return u.protocol === 'http:' && !!o && !!h && o.name === h.name && o.port === null && h.port === null;
+}
+
 /** Whether the hub answers a browser that calls it `host` (a Host header). `extra`: names the owner allowed. */
 export function hostAllowed(host: string | undefined, extra: readonly string[]): boolean {
   const p = parseHost(host);
@@ -64,7 +72,10 @@ export function browserRefusal(r: BrowserRequest, extra: readonly string[]): str
     const called = !r.host ? 'a request without Host' : hostName(r.host) || `a Host it cannot read (${r.host.slice(0, 40)})`;
     return `this hub does not answer to ${called}: add the name to FLEET_HUB_ALLOWED_HOSTS if it is yours`;
   }
-  if (r.origin !== undefined && !originMatches(r.origin, r.host)) return 'a page from another origin cannot call the hub';
+  if (r.origin !== undefined && !originMatches(r.origin, r.host)) {
+    if (plainPort80(r.origin, r.host)) return 'the page is served on plain http port 80, which the hub does not support (it cannot tell that page from another site on that port): use another port, or tailscale serve --https';
+    return 'a page from another origin cannot call the hub';
+  }
   // Only POST can come from a form; PUT and DELETE from another origin always need a preflight.
   if (r.method === 'POST' && !/^application\/json\b/i.test(r.contentType ?? '')) return 'a write from the page is JSON (content-type: application/json)';
   return null;

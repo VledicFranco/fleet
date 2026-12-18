@@ -28,7 +28,7 @@
    session started) could act with the cookie through a form or a fetch.
 3. The credential still decides the actor (Law 3): the cookie or the owner token is the owner, the API token is the
    supervisor, a session's vault token reads only its grant, a node token is a node. A request with none of these
-   gets 401, as before; the browser socket still requires the cookie and an Origin matching Host.
+   gets 401, as before; the browser socket still requires the cookie, and an Origin, when sent (browsers always send one), matching Host.
 4. A vault reveal is one deliberate click in its dialog (owner only, one value, `no-store`, audited), without a password.
 
 ## Alternatives rejected
