@@ -73,7 +73,7 @@ export function browserRefusal(r: BrowserRequest, extra: readonly string[]): str
     return `this hub does not answer to ${called}: add the name to FLEET_HUB_ALLOWED_HOSTS if it is yours`;
   }
   if (r.origin !== undefined && !originMatches(r.origin, r.host)) {
-    if (plainPort80(r.origin, r.host)) return 'the page is served on plain http port 80, which the hub does not support (it cannot tell that page from another site on that port): use another port, or tailscale serve --https';
+    if (plainPort80(r.origin, r.host)) return 'the page is served on plain http port 80, which the hub does not support (a Host without a port is taken as tailscale serve\'s https, and an http page on port 80 cannot be told from another site there): use another port, or tailscale serve --https';
     return 'a page from another origin cannot call the hub';
   }
   // Only POST can come from a form; PUT and DELETE from another origin always need a preflight.

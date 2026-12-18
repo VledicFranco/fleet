@@ -101,7 +101,8 @@ export class Auth {
   browserWsAllowed(req: IncomingMessage): boolean {
     if (!hostAllowed(req.headers.host, this.hosts)) return false;
     const origin = req.headers.origin;
-    if (origin && !originMatches(origin, req.headers.host)) return false;
+    // As browserRefusal: an Origin header, even an empty one, is checked.
+    if (origin !== undefined && !originMatches(origin, req.headers.host)) return false;
     return this.cookieValid(req);
   }
 }

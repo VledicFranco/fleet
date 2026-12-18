@@ -27,6 +27,8 @@ test('the token decides the actor: the API token cannot claim to be the owner', 
   assert.equal(auth.browserWsAllowed(req({ cookie, host: 'box.tail1.ts.net', origin: 'http://box.tail1.ts.net' })), false, 'a page on http :80 of the same name');
   assert.equal(auth.browserWsAllowed(req({ cookie, host: 'evil.example:7300', origin: 'http://evil.example:7300' })), false, 'a rebound name');
   assert.equal(auth.browserWsAllowed(req({ host: '127.0.0.1:7300', origin: 'http://127.0.0.1:7300' })), false, 'no cookie');
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: '127.0.0.1:7300', origin: '' })), false, 'an empty Origin is checked, as REST checks it');
+  assert.equal(auth.browserWsAllowed(req({ cookie, host: '127.0.0.1:7300' })), true, 'no Origin at all: not a browser page');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

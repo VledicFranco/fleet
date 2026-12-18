@@ -58,6 +58,9 @@ test('FLEET_HUB_ALLOWED_HOSTS and the public URL add names; a URL gives its host
 test('the hub\'s page on plain http port 80 is refused with the reason, not as another origin', () => {
   assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://127.0.0.1' }, []) ?? '', /plain http port 80/);
   assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://127.0.0.1:3000' }, []) ?? '', /another origin/);
+  assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://127.0.0.1:80' }, []) ?? '', /plain http port 80/, 'a written :80 is the same page');
+  assert.match(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'http://localhost' }, []) ?? '', /another origin/, 'another name');
+  assert.equal(browserRefusal({ method: 'GET', host: '127.0.0.1', origin: 'https://127.0.0.1' }, []), null, 'https without a port: tailscale serve');
 });
 
 test('a Host the hub cannot read is named in the refusal', () => {
