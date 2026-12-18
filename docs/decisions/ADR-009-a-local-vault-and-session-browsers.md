@@ -23,17 +23,22 @@
 
 ## Decision
 1. **`@fleet/vault`** (level 1): named secrets encrypted with AES-256-GCM (Node's crypto, a random 96-bit nonce per
-   write, the name as additional data) under a 256-bit master key. The key lives in the OS keychain (`@napi-rs/keyring`:
+   write, the name and the `agents` flag as additional data, so a flag flipped in the file fails closed) under a 256-bit
+   master key. The key lives in the OS keychain (`@napi-rs/keyring`:
    DPAPI on Windows, Keychain on macOS, Secret Service on Linux); where there is none, or `FLEET_VAULT_KEY=file`, in
-   `<hub data>/vault.key` (mode 0600), and the hub says so. Ciphertext lives in `<hub data>/vault.db`.
+   `<hub data>/vault.key` (mode 0600), and the hub says so. Ciphertext lives in `<hub data>/vault.db`; once it exists
+   no new key is ever made (a keychain out for a moment must not leave a second key): the vault stays closed and says why.
 2. **The owner** adds, lists, reveals and deletes secrets on the web (owner-only routes). A list carries names and notes,
    never values; a reveal asks for the password again, one value at a time, served `no-store`. A value that looks like a
    Claude credential (`sk-ant-…`) is refused (P-3).
-3. **Agents.** Each secret has `agents` (default on). The supervisor lists and reads those (`vault_list`, `vault_read`).
+3. **Agents.** Each secret has `agents` (default on). The supervisor lists and reads those (`vault_list`, `vault_read`);
+   those routes are the supervisor's alone (the owner reads a value only by reveal, with the password).
    A worker gets the secrets the owner (or the supervisor, among `agents` ones) grants it at spawn: the hub issues a
    per-session vault token (stored hashed), the node puts `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in that session's
    environment and names the secrets in its system prompt, and the session reads one with
-   `GET /api/vault/session/:name`. The token reads only the names granted to that session, and dies with it.
+   `GET /api/vault/session/:name?raw` into a shell variable in the command that uses it, never echoed. The token reads
+   only the names granted to that session, and dies with it; while the session's node has not reported in, it reads
+   nothing (503).
 4. **Never logged:** values and tokens are not in audit data, events, logs or errors; audits carry the name and actor.
 5. **Session browsers.** A session may have a browser: `{profile: name}` (a persistent profile in
    `<node data>/browser-profiles/<name>/`, for logins such as WhatsApp Web or one per Gmail account) or
@@ -42,6 +47,10 @@
    per profile per node: a second is refused before spawn (a profile is locked by its browser).
 6. **Logging in** is the owner's, by hand, once per profile: a session with that profile opens the site headed on the
    node's screen, the owner signs in (scans the QR), and later sessions reuse the profile.
+7. **Profiles and agents** (after the security review, 2026-12-17): a profile holds live logins, so the hub keeps a
+   record per node and profile (names case-folded, as folders compare), made on first use with `agents` off. The
+   supervisor may start a session with a named profile only when the owner has opened that profile to agents on the
+   Vault page (one click, UX rule 9); an unknown profile is refused too, an isolated browser is always allowed.
 
 ## Alternatives rejected
 - **Handles only (the model never sees a value):** the safest shape (1Password, Stagehand), but the owner asked that
@@ -55,7 +64,11 @@
 ## Consequences
 - New owner-only routes and a new credential class (the session vault token: reads granted names, nothing else). Both are
   security-reviewed (Law 2).
-- A session given secrets can print them: grants are the owner's control, and the audit shows every read. Its
+- **Granting a secret to a session exposes it to whatever can read that session**: its screen and transcript, the
+  supervisor (which reads any session's screen), and other sessions on the same node (the node's `state.json` holds the
+  session's vault token). `agents` off keeps a secret from the supervisor's own reads and grants, not from a session
+  the owner gave it to; the Add/Replace dialog says so. The read command keeps the value off the terminal, but a
+  session can still print it: grants are the owner's control, and the audit shows every read. Its
   Playwright MCP server inherits the same environment (the vault variables included); it is the session's own child,
   and the session's shell can read them anyway. The read command keeps the token off any process's command line
   (`printf … | curl -H @-`), so `ps` and `procs.json` never show it.
@@ -65,5 +78,8 @@
   permissions. Encrypting idle profiles is not done here.
 - The node machine needs a browser for `@playwright/mcp` (Chrome by default, or `FLEET_BROWSER`).
 
-**Wrong if:** an audit event, hub log or node log ever contains a secret's value or a vault token; or a session reads a
-secret it was not granted; or the supervisor reads one whose `agents` flag is off.
+**Wrong if:** an audit event, hub log or node log ever contains a secret's value or a vault token; or the supervisor's
+own routes (`vault_read`, `GET /api/vault/agent/:name`) return a secret whose `agents` flag is off; or a session token
+reads a name not granted to its session; or the supervisor starts a session with a named browser profile the owner has
+not opened to agents. (What a granted session does with a value, and who reads that session, is outside this: see
+Consequences.)

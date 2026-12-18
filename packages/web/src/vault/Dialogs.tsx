@@ -73,7 +73,9 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
           <input type="checkbox" className="switch" checked={agents} onChange={(e) => setAgents(e.target.checked)} data-testid="vault-agents-input" />
           <span>
             <b>Agents may use it</b>
-            <small>Lysica can read it and give it to the sessions she starts. Off: only you can give it to a session.</small>
+            <small data-testid="vault-agents-hint">{agents
+              ? 'Lysica can read it and give it to the sessions she starts.'
+              : 'Only you can read it or give it to a session. Once you give it to a session, whatever can read that session can get it too: its screen and transcript, Lysica, and other sessions on the same computer (that computer keeps the session\'s pass to the vault in its state file).'}</small>
           </span>
         </label>
         {touched && blocked && !nameProblem && <div className="hint hint-warn">{blocked}</div>}

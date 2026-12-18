@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo, VaultEntry } from '@fleet/protocol';
-import { browserAsked, grantRefusal, profileHolder, profilesUsed, secretsAsked } from './index.ts';
+import { browserAsked, grantRefusal, profileHolder, profileRefusal, profilesUsed, secretsAsked } from './index.ts';
 
 type S = Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>;
 const s = (id: string, nodeId: string, state: SessionInfo['state'], profile?: string | null): S => ({ id, nodeId, state, browser: profile === undefined ? undefined : { profile } });
@@ -20,7 +20,23 @@ test('a browser profile is held by a live session on the same node; an isolated 
 
 test('the profiles sessions have used: one per node and name, with a live holder if any', () => {
   const used = profilesUsed([s('a', 'n1', 'exited', 'wa'), s('b', 'n1', 'idle', 'wa'), s('c', 'n2', 'exited', 'wa'), s('d', 'n1', 'idle', null)]);
-  assert.deepEqual(used, [{ nodeId: 'n1', name: 'wa', inUse: 'b' }, { nodeId: 'n2', name: 'wa', inUse: null }]);
+  assert.deepEqual(used, [{ nodeId: 'n1', name: 'wa', inUse: 'b', agents: false }, { nodeId: 'n2', name: 'wa', inUse: null, agents: false }]);
+  // With the hub's records: a recorded profile is listed with its flag even when no session it knows used it; a record
+  // matches a session's profile case-folded.
+  const recorded = profilesUsed([s('a', 'n1', 'idle', 'WA')], [{ nodeId: 'n1', name: 'wa', agents: true }, { nodeId: 'n2', name: 'gmail', agents: false }]);
+  assert.deepEqual(recorded, [{ nodeId: 'n1', name: 'wa', inUse: 'a', agents: true }, { nodeId: 'n2', name: 'gmail', inUse: null, agents: false }]);
+});
+
+test('a browser for the supervisor: isolated always; a named profile only one on record that the owner opened to agents', () => {
+  const open = { nodeId: 'n1', name: 'wa', agents: true };
+  const closed = { nodeId: 'n1', name: 'gmail', agents: false };
+  assert.equal(profileRefusal('supervisor', null, null), null, 'an isolated browser keeps nothing');
+  assert.equal(profileRefusal('supervisor', 'wa', open), null);
+  assert.equal(profileRefusal('supervisor', 'gmail', closed)?.status, 403);
+  assert.match(profileRefusal('supervisor', 'gmail', closed)!.error, /has not opened the browser profile gmail to agents/);
+  assert.equal(profileRefusal('supervisor', 'nope', null)?.status, 403, 'a profile the hub has no record of');
+  assert.equal(profileRefusal('system', 'gmail', closed)?.status, 403, 'only the owner bypasses it');
+  for (const [p, rec] of [['gmail', closed], ['nope', null], ['wa', open]] as const) assert.equal(profileRefusal('human', p, rec), null, 'the owner any');
 });
 
 test('a grant: each secret exists (400); the supervisor only those open to agents (403); the owner any', () => {

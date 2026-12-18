@@ -47,14 +47,15 @@ export class SessionGrants {
 
   /**
    * The session a token belongs to, while it runs: 401 for a token the hub never issued, whose session has exited or is
-   * gone; 503 while the session's computer has not reported in since the hub started (the hub cannot yet tell).
+   * gone; 503 while the session's computer has not reported in since the hub started (the hub cannot yet tell whether
+   * the session still runs, even one it remembers as running: no value until it can).
    */
   check(token: string): TokenCheck {
     const g = token ? this.store.byHash(hashToken(token)) : null;
     if (!g) return { ok: false, status: 401, error: 'not logged in' };
+    if (!this.hub.reported.has(g.nodeId)) return { ok: false, status: 503, error: 'the session\'s computer is reconnecting to the hub' };
     const s = this.hub.sessions.get(g.sessionId);
     if (s) return s.state === 'exited' ? { ok: false, status: 401, error: 'not logged in' } : { ok: true, ...g };
-    if (!this.hub.reported.has(g.nodeId)) return { ok: false, status: 503, error: 'the session\'s computer is reconnecting to the hub' };
     this.prune();
     return { ok: false, status: 401, error: 'not logged in' };
   }

@@ -1,6 +1,7 @@
 // What a spawn may ask of the vault and of a browser (ADR-009), pure: which secrets a session may be granted (each must
 // exist; the supervisor only those open to agents), whether a browser profile is free on that node (one live session
-// per profile per node: a profile is locked by its browser), and the browser profiles sessions have used.
+// per profile per node: a profile is locked by its browser), whether the supervisor may use a named profile (only one
+// the owner opened to agents), and the browser profiles sessions have used.
 import { SessionBrowser, VaultName, type Actor, type SessionInfo, type VaultEntry } from '@fleet/protocol';
 
 export type SpawnRefusal = { status: 400 | 403 | 409; error: string };
@@ -51,16 +52,34 @@ export function profileHolder(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeI
   return null;
 }
 
-export interface ProfileUse { nodeId: string; name: string; inUse: string | null }
+/** The hub's record of a named browser profile on a node: made when a session first uses it; agents off until the owner opens it. */
+export interface ProfileRecord { nodeId: string; name: string; agents: boolean }
 
-/** The named browser profiles the sessions the hub knows have used, one per node and name, with the live holder if any. */
-export function profilesUsed(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>>): ProfileUse[] {
+/**
+ * Whether `actor` may start a session with this browser: an isolated one (null) always; the owner any profile; the
+ * supervisor only a profile the hub knows on that node and the owner opened to agents (a profile holds live logins).
+ */
+export function profileRefusal(actor: Actor, profile: string | null, record: ProfileRecord | null): SpawnRefusal | null {
+  if (profile === null || actor === 'human') return null;
+  if (!record) return { status: 403, error: `there is no browser profile ${profile} on that computer that the owner opened to agents (Lysica may use a fresh browser: profile null)` };
+  if (!record.agents) return { status: 403, error: `the owner has not opened the browser profile ${record.name} to agents (Lysica may use a fresh browser: profile null)` };
+  return null;
+}
+
+export interface ProfileUse { nodeId: string; name: string; inUse: string | null; agents: boolean }
+
+/**
+ * The named browser profiles on record and those the sessions the hub knows have used, one per node and name (case
+ * folded), with the live holder if any and whether agents may use it (off when there is no record).
+ */
+export function profilesUsed(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>>, records: readonly ProfileRecord[] = []): ProfileUse[] {
   const out = new Map<string, ProfileUse>();
+  for (const r of records) out.set(`${r.nodeId}\u0000${profileKey(r.name)}`, { nodeId: r.nodeId, name: r.name, inUse: null, agents: r.agents });
   for (const s of sessions) {
     const name = s.browser?.profile;
     if (!name) continue;
     const k = `${s.nodeId}\u0000${profileKey(name)}`;
-    const p = out.get(k) ?? { nodeId: s.nodeId, name, inUse: null };
+    const p = out.get(k) ?? { nodeId: s.nodeId, name, inUse: null, agents: false };
     if (s.state !== 'exited' && !p.inUse) p.inUse = s.id;
     out.set(k, p);
   }

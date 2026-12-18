@@ -1,6 +1,7 @@
 // The vault and session browsers (ADR-009), in fake mode: the owner keeps secrets on the Vault page (names and notes on
-// screen, a value only after the password), the supervisor reads only what agents may use, and a session started with
-// secrets and a browser shows them, gets a `playwright` MCP server on its profile, and holds that profile alone.
+// screen, a value only after the password), the supervisor reads only what agents may use (and only it reads through
+// the agent routes), a session started with secrets and a browser shows them, gets a `playwright` MCP server on its
+// profile, and holds that profile alone, and the supervisor starts one with a profile only once the owner opens it.
 // The hub's vault key is a file in its temp data dir (the harness sets FLEET_VAULT_KEY=file): no OS keychain here.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
@@ -103,6 +104,9 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   await expect(dialog.getByTestId('vault-note-input')).toHaveValue('CI token');
   await dialog.getByTestId('vault-value-input').fill(SECOND);
   await dialog.getByTestId('vault-agents-input').uncheck();
+  // Off says plainly that a session given the secret exposes it to whatever reads that session.
+  await expect(dialog.getByTestId('vault-agents-hint')).toContainText('other sessions on the same computer');
+  await expect(dialog.getByTestId('vault-agents-hint')).toContainText('its screen and transcript, Lysica');
   await dialog.getByTestId('vault-save').click();
   await expect(row).toHaveAttribute('data-agents', 'false');
   await expect(row.getByTestId('vault-agents')).toHaveText('Only you');
@@ -150,6 +154,8 @@ test('the supervisor gets 403 on the owner-only routes and reads only what agent
   expect((await fleet.api<{ value: string }>('GET', '/api/vault/agent/SHARED_KEY', undefined, 'supervisor')).data.value).toBe(SHARED);
   expect((await fleet.api('GET', '/api/vault/agent/GITHUB_TOKEN', undefined, 'supervisor')).status).toBe(403);
   expect((await fleet.api('GET', '/api/vault/agent/NOPE', undefined, 'supervisor')).status).toBe(404);
+  // The owner's credential does not read through the agent routes: the owner reveals, with the password.
+  for (const p of ['/api/vault/agent', '/api/vault/agent/SHARED_KEY']) expect((await fleet.api('GET', p)).status, p).toBe(403);
 
   // The supervisor grants a session only what agents may use.
   const nodeId = await fleet.nodeId('alpha');
@@ -225,6 +231,10 @@ test('a session started with secrets and a browser profile shows them, gets Play
     const granted = await fetch(`${url}/GITHUB_TOKEN`, { headers: auth });
     expect(granted.status).toBe(200);
     expect(((await granted.json()) as { value: string }).value).toBe(SECOND);
+    // ?raw: the bare value, for a shell variable (the paragraph's read command), never echoed.
+    const raw = await fetch(`${url}/GITHUB_TOKEN?raw`, { headers: auth });
+    expect([raw.status, raw.headers.get('content-type'), raw.headers.get('cache-control')]).toEqual([200, 'text/plain; charset=utf-8', 'no-store']);
+    expect(await raw.text()).toBe(SECOND);
     expect((await fetch(`${url}/SHARED_KEY`, { headers: auth })).status, 'not granted').toBe(403);
     expect((await fetch(`${fleet.url}/api/fleet`, { headers: auth })).status, 'a vault token opens nothing else').toBe(401);
     await expectNoValuesLeak([token!]);
@@ -232,11 +242,13 @@ test('a session started with secrets and a browser profile shows them, gets Play
 
   // The Vault page lists the profile, in use by this session.
   await expect.poll(async () => (await fleet.ok<{ profiles: { nodeId: string; name: string; inUse: string | null }[] }>('GET', '/api/vault/profiles')).profiles)
-    .toContainEqual({ nodeId, name: 'whatsapp', inUse: s.id });
+    .toContainEqual({ nodeId, name: 'whatsapp', inUse: s.id, agents: false });
   await page.getByTestId('nav-vault').click();
   const prow = page.getByTestId('vault-profile-whatsapp');
   await expect(prow).toHaveAttribute('data-in-use', s.id);
   await expect(prow.getByTestId('vault-profile-session')).toHaveText('browser-bot');
+  await expect(prow).toHaveAttribute('data-agents', 'false');
+  await expect(prow.getByTestId('vault-profile-agents')).not.toBeChecked();
   await shot(page, 'vault-07-profiles.png');
 
   // A second live session on the same profile: Start is disabled with the reason, and the hub refuses it with 409.
@@ -267,4 +279,47 @@ test('a session started with secrets and a browser profile shows them, gets Play
   const kinds = (await fleet.ok<{ events: { kind: string }[] }>('GET', '/api/audit?limit=500')).events.map((e) => e.kind);
   expect(kinds).toContain('audit.vault.grant');
   await expectNoValuesLeak();
+});
+
+test('the supervisor starts a session with a browser profile only once the owner opens it to agents, with one click', async ({ page }) => {
+  const nodeId = await fleet.nodeId('alpha');
+  const cwd = path.join(fleet.root('alpha'), 'sup-browser');
+  fs.mkdirSync(cwd, { recursive: true });
+  // Nothing of the previous test still holds the profile.
+  await fleet.waitFor((st) => st.sessions.every((x) => x.browser?.profile !== 'whatsapp' || x.state === 'exited'), 20_000, 'whatsapp free');
+  const asSupervisor = (browser: unknown, name: string) => fleet.api<SessionInfo & { error?: string }>('POST', '/api/sessions', { nodeId, cwd, name, browser }, 'supervisor');
+
+  const closed = await asSupervisor({ profile: 'whatsapp' }, 'sup-closed');
+  expect(closed.status).toBe(403);
+  expect(closed.data.error).toContain('has not opened the browser profile whatsapp to agents');
+  expect((await asSupervisor({ profile: 'never-used' }, 'sup-unknown')).status, 'a profile the hub has no record of').toBe(403);
+  expect((await fleet.api('POST', `/api/vault/profiles/${nodeId}/whatsapp`, { agents: true }, 'supervisor')).status, 'only the owner opens one').toBe(403);
+  const iso = await asSupervisor({ profile: null }, 'sup-isolated');
+  expect(iso.status, 'an isolated browser needs no opening').toBeLessThan(300);
+  await fleet.ok('DELETE', `/api/sessions/${iso.data.id}`);
+
+  // The owner opens it on the Vault page: one click.
+  await login(page, fleet);
+  await page.getByTestId('nav-vault').click();
+  const prow = page.getByTestId('vault-profile-whatsapp');
+  await expect(prow).toHaveAttribute('data-agents', 'false');
+  await prow.getByTestId('vault-profile-agents').click();
+  await expect(prow).toHaveAttribute('data-agents', 'true');
+  await expect(prow.getByTestId('vault-profile-agents')).toBeChecked();
+  await shot(page, 'vault-08-profile-open.png');
+  const listed = await fleet.ok<{ profiles: { nodeId: string; name: string; agents: boolean }[] }>('GET', '/api/vault/profiles');
+  expect(listed.profiles.find((p) => p.nodeId === nodeId && p.name === 'whatsapp')?.agents).toBe(true);
+
+  const opened = await asSupervisor({ profile: 'whatsapp' }, 'sup-opened');
+  expect(opened.status).toBeLessThan(300);
+  expect(opened.data.browser).toEqual({ profile: 'whatsapp' });
+  await fleet.ok('DELETE', `/api/sessions/${opened.data.id}`);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === opened.data.id && x.state === 'exited'), 20_000, 'sup-opened exited');
+
+  // Closed again: refused again.
+  await prow.getByTestId('vault-profile-agents').click();
+  await expect(prow).toHaveAttribute('data-agents', 'false');
+  expect((await asSupervisor({ profile: 'whatsapp' }, 'sup-closed-again')).status).toBe(403);
+  const kinds = (await fleet.ok<{ events: { kind: string }[] }>('GET', '/api/audit?limit=500')).events.map((e) => e.kind);
+  expect(kinds).toContain('audit.vault.profile');
 });

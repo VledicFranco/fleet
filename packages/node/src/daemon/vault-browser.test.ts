@@ -75,8 +75,8 @@ test('a vault grant goes into that session\'s environment alone and its prompt b
     const prompt = argAfter(g.opts.args, '--append-system-prompt');
     assert.ok(prompt.startsWith('be brief\n\n'), 'the charter comes first, the vault paragraph after it');
     assert.match(prompt, /GITHUB_TOKEN, gmail\.work/);
-    assert.ok(prompt.includes('printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"'));
-    assert.match(prompt, /Never print a secret's value in your replies/);
+    assert.ok(prompt.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")'));
+    assert.match(prompt, /Never echo, print or log a secret's value/);
     assert.equal(p.opts.args.includes('--append-system-prompt'), false);
     assert.ok(!g.opts.args.join(' ').includes(TOKEN), 'the token is never on the command line (ps shows it)');
     assert.deepEqual(granted.secrets, ['GITHUB_TOKEN', 'gmail.work']);

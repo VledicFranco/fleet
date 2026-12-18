@@ -1,6 +1,7 @@
 // The vault's store (ADR-009): one row per secret in <dir>/vault.db (node:sqlite, WAL): its name, note, agents flag,
-// nonce and ciphertext. A list never carries a value; a value is decrypted only by get(). A check value sealed when the
-// file is created proves, at every open, that the key is the one the secrets were written with.
+// nonce and ciphertext. A list never carries a value; a value is decrypted only by get(). The agents flag is sealed with
+// the value (additional data), so a flag flipped in the file makes get() fail closed; the note is plain text. A check
+// value sealed when the file is created proves, at every open, that the key is the one the secrets were written with.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +9,8 @@ import type { VaultEntry } from '@fleet/protocol';
 import { mustName, mustValue, open, seal, VaultRefused } from './crypto.ts';
 
 type Row = Record<string, unknown>;
+/** The store's file in the hub's data dir. While it exists, openKey must never make a new key (keys.ts). */
+export const VAULT_FILE = 'vault.db';
 /** The check value's additional data: not a VaultName (it starts with a NUL), so no secret can share it. */
 const CHECK_NAME = '\u0000fleet-vault-check';
 const CHECK_VALUE = 'fleet-vault';
@@ -17,7 +20,7 @@ export class Vault {
 
   constructor(dir: string, private readonly key: Buffer) {
     fs.mkdirSync(dir, { recursive: true });
-    this.db = new DatabaseSync(path.join(dir, 'vault.db'));
+    this.db = new DatabaseSync(path.join(dir, VAULT_FILE));
     this.db.exec(`
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
@@ -68,7 +71,7 @@ export class Vault {
     const was = this.entry(name);
     const note = o.note ?? was?.note ?? '';
     const agents = o.agents ?? was?.agents ?? true;
-    const s = seal(this.key, name, value);
+    const s = seal(this.key, name, value, agents);
     const at = now.toISOString();
     this.db.prepare(`INSERT INTO secrets (name, note, agents, nonce, ct, updated_at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(name) DO UPDATE SET note = excluded.note, agents = excluded.agents, nonce = excluded.nonce, ct = excluded.ct, updated_at = excluded.updated_at`)
@@ -76,11 +79,14 @@ export class Vault {
     return { name, note, agents, updatedAt: at };
   }
 
-  /** The secret's value, or null when there is none. A record that does not decrypt throws `tampered`. */
+  /**
+   * The secret's value, or null when there is none. A record that does not decrypt (its ciphertext, nonce, name or
+   * agents flag changed in the file) throws `tampered`.
+   */
   get(name: string): string | null {
-    const r = this.db.prepare('SELECT nonce, ct FROM secrets WHERE name = ?').get(name) as Row | undefined;
+    const r = this.db.prepare('SELECT nonce, ct, agents FROM secrets WHERE name = ?').get(name) as Row | undefined;
     if (!r) return null;
-    return open(this.key, name, Buffer.from(r.nonce as Uint8Array), Buffer.from(r.ct as Uint8Array));
+    return open(this.key, name, Buffer.from(r.nonce as Uint8Array), Buffer.from(r.ct as Uint8Array), Number(r.agents) === 1);
   }
 
   /** Removes a secret; false when there was none. */

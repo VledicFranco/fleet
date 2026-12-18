@@ -45,13 +45,17 @@ export function launchExtras(
   return Object.keys(x).length ? x : undefined;
 }
 
-/** The paragraph a session granted vault secrets gets in its system prompt: which ones, and how to read one. */
+/**
+ * The paragraph a session granted vault secrets gets in its system prompt: which ones, and how to read one into a shell
+ * variable without it ever reaching the terminal (whatever can read the session's screen or transcript would see it).
+ */
 export function vaultPrompt(names: string[]): string {
   return [
     `Vault secrets granted to this session by the owner, through Fleet: ${names.join(', ')}.`,
-    'Read one only when a task needs it, with',
-    '`printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"` (it answers {"value": "..."}).',
-    "Never print a secret's value in your replies, and do not write it to files or commit it.",
+    'Read one only when a task needs it, into a variable, in the same shell command that uses it:',
+    '`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")`',
+    'then use "$NAME_VALUE" where that command needs it.',
+    "Never echo, print or log a secret's value (it would show on this session's screen), never repeat it in your replies, and do not write it to files or commit it.",
   ].join(' ');
 }
 

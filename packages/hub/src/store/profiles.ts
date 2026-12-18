@@ -1,0 +1,41 @@
+// Browser profiles on record (ADR-009), on the hub's SQLite file: one row per node and profile, made when a session
+// first uses the profile, with whether the owner opened it to agents (off until the owner says so). Rows are keyed by
+// the folded name the caller gives (rules' profileKey: `Gmail`, `gmail` and `gmail.` are one folder) and keep the name
+// as first used. Pure storage: who may set the flag and what it allows are decided in api/ and rules/.
+import type { DatabaseSync } from 'node:sqlite';
+
+type Row = Record<string, unknown>;
+
+export interface ProfileRow { nodeId: string; name: string; agents: boolean; createdAt: string }
+
+export class ProfileStore {
+  constructor(private readonly db: DatabaseSync) {
+    db.exec('CREATE TABLE IF NOT EXISTS browser_profiles (node_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, agents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (node_id, key))');
+  }
+
+  private toRow(r: Row): ProfileRow {
+    return { nodeId: String(r.node_id), name: String(r.name), agents: Number(r.agents) === 1, createdAt: String(r.created_at) };
+  }
+
+  get(nodeId: string, key: string): ProfileRow | null {
+    const r = this.db.prepare('SELECT node_id, name, agents, created_at FROM browser_profiles WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
+    return r ? this.toRow(r) : null;
+  }
+
+  /** Records a profile a session used, closed to agents; one already on record is left as it is. */
+  ensure(nodeId: string, key: string, name: string, at = new Date()): void {
+    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(node_id, key) DO NOTHING')
+      .run(nodeId, key, name, at.toISOString());
+  }
+
+  /** Opens or closes a profile to agents, recording it first if it is not yet. */
+  setAgents(nodeId: string, key: string, name: string, agents: boolean, at = new Date()): ProfileRow {
+    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(node_id, key) DO UPDATE SET agents = excluded.agents')
+      .run(nodeId, key, name, agents ? 1 : 0, at.toISOString());
+    return this.get(nodeId, key)!;
+  }
+
+  all(): ProfileRow[] {
+    return (this.db.prepare('SELECT node_id, name, agents, created_at FROM browser_profiles ORDER BY node_id, key').all() as Row[]).map((r) => this.toRow(r));
+  }
+}

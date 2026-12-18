@@ -1,5 +1,6 @@
 // The Vault page (ADR-009): the owner's secrets as names and notes (never values), where their key lives, adding,
-// replacing, revealing (after the password) and deleting one, and the browser profiles sessions keep their logins in.
+// replacing, revealing (after the password) and deleting one, and the browser profiles sessions keep their logins in,
+// each with a one-click switch for whether Lysica may use it (off until the owner opens it).
 import { useEffect, useMemo, useState } from 'react';
 import { errorText, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
 import { Icon, keySourceText, navigate, relTime, useFleet, useTick } from '../kit/index.ts';
@@ -34,7 +35,7 @@ export function VaultView() {
     let cancelled = false;
     vault.profiles().then((p) => { if (!cancelled) { setProfiles(p); setProfilesError(null); } }, (e) => { if (!cancelled) setProfilesError(errorText(e)); });
     return () => { cancelled = true; };
-  }, [liveMark]);
+  }, [liveMark, vaultMark, reloads]);
 
   const secrets = list ? [...list.secrets].sort((a, b) => a.name.localeCompare(b.name)) : [];
   const remove = (name: string) => ui.open({
@@ -90,7 +91,7 @@ export function VaultView() {
         )}
       </section>
 
-      <Profiles profiles={profiles} error={profilesError} />
+      <Profiles profiles={profiles} error={profilesError} onChanged={reload} />
 
       {dialog?.kind === 'vault-secret' && <SecretDialog name={dialog.name} note={dialog.note} agents={dialog.agents} taken={secrets.map((s) => s.name)} onSaved={reload} />}
       {dialog?.kind === 'vault-reveal' && <RevealDialog name={dialog.name} />}
@@ -98,11 +99,21 @@ export function VaultView() {
   );
 }
 
-/** The browser profiles sessions have used, per computer, with the session holding one now. */
-function Profiles({ profiles, error }: { profiles: BrowserProfile[] | null; error: string | null }) {
+/** The browser profiles sessions have used, per computer, with the session holding one now and whether Lysica may use it. */
+function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] | null; error: string | null; onChanged: () => void }) {
   const fleet = useFleet();
   const nodeName = (id: string) => fleet.nodes.find((n) => n.id === id)?.name ?? id;
   const session = (id: string) => fleet.sessions.find((s) => s.id === id);
+  const [busy, setBusy] = useState<string | null>(null);
+  // One click, and explicit: the switch says what it allows (UX rule 9). Lysica can then start a session signed in there.
+  const setAgents = async (p: BrowserProfile, agents: boolean) => {
+    setBusy(`${p.nodeId}:${p.name}`);
+    try {
+      await vault.profileAgents(p.nodeId, p.name, agents);
+      ui.toast('ok', agents ? `Lysica may use ${p.name}` : `${p.name} is yours alone`, agents ? 'She can start a session signed in with this profile.' : 'Only you can start a session with it.');
+      onChanged();
+    } catch (e) { ui.toast('err', `Could not change ${p.name}`, errorText(e)); } finally { setBusy(null); }
+  };
   const rows = [...(profiles ?? [])].sort((a, b) => nodeName(a.nodeId).localeCompare(nodeName(b.nodeId)) || a.name.localeCompare(b.name));
   return (
     <section className="card vault-card" data-testid="vault-profiles">
@@ -117,7 +128,7 @@ function Profiles({ profiles, error }: { profiles: BrowserProfile[] | null; erro
         <li>Ask it to open the site. The browser opens on that computer's screen.</li>
         <li>Sign in there yourself (or scan the QR code) once. Later sessions with that profile are already signed in.</li>
       </ol>
-      <p className="fineprint"><Icon name="alert" size={13} /><span>A profile holds live logins: treat it like a password. One session at a time can use a profile.</span></p>
+      <p className="fineprint"><Icon name="alert" size={13} /><span>A profile holds live logins: treat it like a password. One session at a time can use a profile. Lysica can start a session with a profile only after you switch it on here.</span></p>
       {error && <div className="error" data-testid="vault-profiles-error">Could not read the profiles: {error}</div>}
       {profiles && !error && rows.length === 0 && (
         <div className="empty" data-testid="vault-profiles-empty">
@@ -127,17 +138,23 @@ function Profiles({ profiles, error }: { profiles: BrowserProfile[] | null; erro
       )}
       {rows.length > 0 && (
         <table className="table">
-          <thead><tr><th>Profile</th><th>Computer</th><th>In use by</th></tr></thead>
+          <thead><tr><th>Profile</th><th>Computer</th><th>In use by</th><th>Lysica</th></tr></thead>
           <tbody>
             {rows.map((p) => {
               const s = p.inUse ? session(p.inUse) : undefined;
               return (
-                <tr key={`${p.nodeId}:${p.name}`} data-testid={`vault-profile-${p.name}`} data-in-use={p.inUse ?? ''}>
+                <tr key={`${p.nodeId}:${p.name}`} data-testid={`vault-profile-${p.name}`} data-in-use={p.inUse ?? ''} data-agents={String(p.agents)}>
                   <td><code>{p.name}</code></td>
                   <td>{nodeName(p.nodeId)}</td>
                   <td>{p.inUse
                     ? <a href={`#/session/${encodeURIComponent(p.inUse)}`} onClick={(e) => { e.preventDefault(); navigate(`/session/${encodeURIComponent(p.inUse!)}`); }} data-testid="vault-profile-session">{s?.name ?? p.inUse.slice(0, 8)}</a>
                     : <span className="muted">not in use</span>}</td>
+                  <td>
+                    <label className="switch-row switch-inline" title={p.agents ? 'Lysica may start a session signed in with this profile. Click to keep it yours alone.' : 'Only you can start a session with this profile. Click to let Lysica use it.'}>
+                      <input type="checkbox" className="switch" checked={p.agents} disabled={busy === `${p.nodeId}:${p.name}`} onChange={(e) => void setAgents(p, e.target.checked)} data-testid="vault-profile-agents" aria-label={`Lysica may use ${p.name}`} />
+                      <span className="small">{p.agents ? 'May use' : 'Only you'}</span>
+                    </label>
+                  </td>
                 </tr>
               );
             })}

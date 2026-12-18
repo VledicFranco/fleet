@@ -5,7 +5,7 @@ import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { browserAsked, grantRefusal, profileHolder, profileKey, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
+import { browserAsked, grantRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
 import { guard, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
@@ -33,7 +33,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const cwd = str(c.body.cwd, 'cwd');
     const task = tasks?.hasActive(nodeId) ? tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd)) : undefined;
     if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
-    // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (its profile free on that node).
+    // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (the supervisor only a
+    // profile the owner opened to agents; the profile free on that node).
     const asked = secretsAsked(c.body.secrets);
     if ('status' in asked) throw new HttpError(asked.status, asked.error);
     const wants = browserAsked(c.body.browser);
@@ -45,6 +46,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       if (!vault.grants) throw new HttpError(503, 'the vault is not open');
     }
     const profile = wants.browser?.profile ?? null;
+    const closed = profileRefusal(c.actor, profile, profile === null ? null : hub.db.profiles.get(nodeId, profileKey(profile)));
+    if (closed) throw new HttpError(closed.status, closed.error);
     const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
     const holder = profileHolder(hub.sessions.values(), nodeId, profile);
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
@@ -68,9 +71,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       throw e;
     }
     if (lock) starting.delete(lock);
-    if (grant) vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
+    // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
     hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
-    if (grant) hub.audit(c.actor, 'vault.grant', refs(s), { names });
+    // A profile's first use puts it on record, closed to agents until the owner opens it.
+    if (profile !== null) hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+    if (grant) {
+      vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
+      hub.audit(c.actor, 'vault.grant', refs(s), { names });
+    }
     return s;
   });
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));

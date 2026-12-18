@@ -90,6 +90,29 @@ test('openKey: keychain by default, the file when there is none (with the reason
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('openKey: once vault.db exists, a missing key is an error with the reason, never a new key in the keychain or file', () => {
+  const dir = tmp();
+  try {
+    const store = new Map<string, string>();
+    const file = path.join(dir, 'vault.key');
+    // The keychain is out for a moment, and there is no key file: no key file is made.
+    const broken = keychainKeyStore('fleet-vault', 'acc', () => fakeKeyring({ broken: true }));
+    assert.throws(() => openKey({ mode: 'keychain', keychain: broken, file: fileKeyStore(file), vaultExists: true }), /no usable OS keychain.*vault\.db exists already/);
+    assert.ok(!fs.existsSync(file), 'no key file was left behind');
+    // The keychain answers but is empty, and there is no key file: no keychain entry is made.
+    const empty = keychainKeyStore('fleet-vault', 'acc', () => fakeKeyring({ store }));
+    assert.throws(() => openKey({ mode: 'keychain', keychain: empty, file: fileKeyStore(file), vaultExists: true }), /holds no vault key.*vault\.db exists already/);
+    assert.equal(store.size, 0, 'no keychain entry was made');
+    // FLEET_VAULT_KEY=file with the file gone.
+    assert.throws(() => openKey({ mode: 'file', keychain: empty, file: fileKeyStore(file), vaultExists: true }), /vault\.db exists already/);
+    assert.ok(!fs.existsSync(file));
+    // A key that is there still opens it.
+    const k = crypto.randomBytes(32);
+    store.set('fleet-vault/acc', k.toString('base64'));
+    assert.ok(openKey({ mode: 'keychain', keychain: empty, file: fileKeyStore(file), vaultExists: true }).key.equals(k));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('FLEET_VAULT_KEY: keychain by default, file when asked, anything else keychain with a warning', () => {
   assert.deepEqual(keyModeOf(undefined), { mode: 'keychain', warning: null });
   assert.deepEqual(keyModeOf('file'), { mode: 'file', warning: null });

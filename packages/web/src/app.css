@@ -185,6 +185,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .switch-row { flex-direction: row; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); cursor: pointer; }
 .switch-row b { display: block; color: var(--text); font-size: 13px; }
 .switch-row small { font-size: 12px; }
+.switch-row.switch-inline { display: inline-flex; gap: 8px; padding: 0; border: none; background: none; }
 .callout { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1px solid rgba(242, 184, 75, .4); background: rgba(242, 184, 75, .08); font-size: 13px; }
 .callout span { flex: 1; }
 

@@ -1,13 +1,14 @@
 // The vault's routes (ADR-009, docs/spec.md «Vault»): the owner lists, adds or replaces, reveals (password again, one
-// value, no-store) and deletes secrets; the supervisor lists and reads those open to agents; a session reads the ones
-// granted to it with its vault token (server.ts decides that credential); anyone logged in lists the browser profiles
-// sessions have used. Every value read or written is audited by name and actor: never a value or a token in an audit,
-// an event, a log or an error.
-import type { VaultEntry } from '@fleet/protocol';
+// value, no-store) and deletes secrets; the supervisor (only it: the owner reveals) lists and reads those open to
+// agents; a session reads the ones granted to it with its vault token (server.ts decides that credential), as JSON or,
+// with ?raw, the bare value; anyone logged in lists the browser profiles on record or used, and the owner opens or
+// closes one to agents. Every value read or written is audited by name and actor: never a value or a token in an
+// audit, an event, a log or an error.
+import { VaultName, type VaultEntry } from '@fleet/protocol';
 import { VaultRefused, type OpenedKey, type Vault } from '@fleet/vault';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { profilesUsed } from '../rules/index.ts';
+import { profileKey, profilesUsed } from '../rules/index.ts';
 import type { SessionGrants } from '../vault/index.ts';
 import type { Ctx, Router } from './router.ts';
 
@@ -40,6 +41,8 @@ function vaultCall<T>(name: string, f: () => T): T {
 export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
   const agentsOnly = (xs: VaultEntry[]) => xs.filter((x) => x.agents);
   const value = (c: Ctx, v: string) => { c.res.setHeader('cache-control', 'no-store'); return { value: v }; };
+  /** The agent routes serve the supervisor alone: the owner reads a value through reveal, which asks the password again. */
+  const supervisorOnly = (c: Ctx) => { if (c.actor !== 'supervisor') throw new HttpError(403, 'these routes are the supervisor\'s; the owner reveals a value on the Vault page'); };
 
   r.route('GET', '/api/vault', () => ({ key: deps.key, secrets: needVault(deps).list() }), true);
   r.route('PUT', '/api/vault/:name', (c) => {
@@ -72,8 +75,9 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
     return { ok: true };
   }, true);
 
-  r.route('GET', '/api/vault/agent', () => ({ secrets: agentsOnly(needVault(deps).list()) }));
+  r.route('GET', '/api/vault/agent', (c) => { supervisorOnly(c); return { secrets: agentsOnly(needVault(deps).list()) }; });
   r.route('GET', '/api/vault/agent/:name', (c) => {
+    supervisorOnly(c);
     const v = needVault(deps);
     const name = c.params[0];
     const e = v.entry(name);
@@ -97,8 +101,24 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
     const got = vaultCall(name, () => v.get(name));
     if (got === null) throw new HttpError(404, 'no such secret');
     hub.audit('system', 'vault.use', { sessionId: s.sessionId, nodeId: s.nodeId }, { name });
+    // ?raw: the bare value as text, for a shell to read into a variable without a JSON parser (nothing echoes it).
+    if (c.url.searchParams.has('raw')) {
+      c.res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      c.res.end(got);
+      return undefined;
+    }
     return value(c, got);
   }, false, 'vault-session');
 
-  r.route('GET', '/api/vault/profiles', () => ({ profiles: profilesUsed(hub.sessions.values()) }));
+  r.route('GET', '/api/vault/profiles', () => ({ profiles: profilesUsed(hub.sessions.values(), hub.db.profiles.all()) }));
+  // The owner opens a browser profile to agents (the supervisor may then start a session with it) or closes it.
+  r.route('POST', '/api/vault/profiles/:nodeId/:name', (c) => {
+    const [nodeId, name] = c.params;
+    if (!hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
+    if (!VaultName.safeParse(name).success) throw new HttpError(400, 'a profile name starts with a letter and has only letters, digits, _ . -, at most 64');
+    if (typeof c.body.agents !== 'boolean') throw new HttpError(400, 'agents is true or false');
+    const p = hub.db.profiles.setAgents(nodeId, profileKey(name), name, c.body.agents);
+    hub.audit(c.actor, 'vault.profile', { nodeId }, { name: p.name, agents: p.agents });
+    return { nodeId: p.nodeId, name: p.name, agents: p.agents };
+  }, true);
 }

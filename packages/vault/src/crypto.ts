@@ -1,6 +1,6 @@
 // The vault's cipher (ADR-009): AES-256-GCM with Node's crypto, a random 96-bit nonce per write and the secret's name
-// as additional data, so a ciphertext copied under another name fails to open. Also what a value may not be (P-3) and
-// the closed reasons the vault refuses with. No I/O.
+// (and, for a secret, its agents flag) as additional data, so a ciphertext copied under another name, or a flag flipped
+// in the file, fails to open. Also what a value may not be (P-3) and the closed reasons the vault refuses with. No I/O.
 import crypto from 'node:crypto';
 import { VaultName } from '@fleet/protocol';
 
@@ -26,24 +26,32 @@ function mustKey(key: Buffer): void {
   if (key.length !== KEY_BYTES) throw new Error(`the vault key must be ${KEY_BYTES} bytes`);
 }
 
-/** Encrypts `value` for `name` under `key`, with a fresh random nonce. */
-export function seal(key: Buffer, name: string, value: string): Sealed {
+/**
+ * The additional data a value is bound to: its name, and its agents flag when given (a name cannot hold a NUL, so the
+ * two never run together).
+ */
+function additionalData(name: string, agents: boolean | undefined): Buffer {
+  return Buffer.from(agents === undefined ? name : `${name}\u0000agents=${agents ? 1 : 0}`, 'utf8');
+}
+
+/** Encrypts `value` for `name` (and its agents flag, when given) under `key`, with a fresh random nonce. */
+export function seal(key: Buffer, name: string, value: string, agents?: boolean): Sealed {
   mustKey(key);
   const nonce = crypto.randomBytes(NONCE_BYTES);
   const c = crypto.createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
-  c.setAAD(Buffer.from(name, 'utf8'));
+  c.setAAD(additionalData(name, agents));
   const ct = Buffer.concat([c.update(value, 'utf8'), c.final(), c.getAuthTag()]);
   return { nonce, ct };
 }
 
-/** Decrypts what `seal` made for `name`; anything changed (ciphertext, nonce, name, key) throws `tampered`. */
-export function open(key: Buffer, name: string, nonce: Buffer, ct: Buffer): string {
+/** Decrypts what `seal` made for `name`; anything changed (ciphertext, nonce, name, agents flag, key) throws `tampered`. */
+export function open(key: Buffer, name: string, nonce: Buffer, ct: Buffer, agents?: boolean): string {
   mustKey(key);
   const bad = () => new VaultRefused('tampered', `the secret ${name} cannot be decrypted: its record was changed, or the key is not the one it was written with`);
   if (nonce.length !== NONCE_BYTES || ct.length < TAG_BYTES) throw bad();
   try {
     const d = crypto.createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
-    d.setAAD(Buffer.from(name, 'utf8'));
+    d.setAAD(additionalData(name, agents));
     d.setAuthTag(ct.subarray(ct.length - TAG_BYTES));
     return Buffer.concat([d.update(ct.subarray(0, ct.length - TAG_BYTES)), d.final()]).toString('utf8');
   } catch {

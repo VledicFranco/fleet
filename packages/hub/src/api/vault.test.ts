@@ -33,8 +33,13 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}) {
     const r = await fetch(`http://${base}${p}`, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
     return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() as Record<string, unknown> };
   };
+  /** A GET with a bearer token, its body as text (a ?raw read). */
+  const text = async (p: string, token: string) => {
+    const r = await fetch(`http://${base}${p}`, { headers: { authorization: `Bearer ${token}` } });
+    return { status: r.status, type: r.headers.get('content-type'), cache: r.headers.get('cache-control'), body: await r.text() };
+  };
   const done = async () => { grants!.stop(); node.close(); vault!.close(); await w.done(); };
-  return { w, node, call, password, apiToken, done };
+  return { w, node, call, text, grants: grants!, password, apiToken, done };
 }
 
 test('the owner adds, lists, reveals and deletes; a list never has a value; the supervisor gets 403 on owner routes', async () => {
@@ -76,11 +81,17 @@ test('the supervisor lists and reads only secrets open to agents', async () => {
     assert.deepEqual([read.status, read.body.value, read.cache], [200, VALUE, 'no-store']);
     assert.equal((await call('GET', '/api/vault/agent/CLOSED', { auth: apiToken })).status, 403);
     assert.equal((await call('GET', '/api/vault/agent/NONE', { auth: apiToken })).status, 404);
+    // The owner's cookie does not read through the agent routes: a value reaches the owner only by reveal (the password).
+    for (const p of ['/api/vault/agent', '/api/vault/agent/OPEN', '/api/vault/agent/CLOSED']) {
+      const got = await call('GET', p);
+      assert.equal(got.status, 403, p);
+      assert.ok(!JSON.stringify(got.body).includes(VALUE) && !JSON.stringify(got.body).includes(CLOSED_VALUE));
+    }
   } finally { await done(); }
 });
 
 test('a grant at spawn: the node gets a token for the names; the token reads only those, on that route only, until the session goes', async () => {
-  const { w, node, call, apiToken, done } = await vaultWorld();
+  const { w, node, call, text, apiToken, done } = await vaultWorld();
   const logged: string[] = [];
   const keep = { log: console.log, error: console.error, warn: console.warn };
   for (const k of ['log', 'error', 'warn'] as const) console[k] = (...a: unknown[]) => { logged.push(a.map(String).join(' ')); };
@@ -105,6 +116,11 @@ test('a grant at spawn: the node gets a token for the names; the token reads onl
     const asSession = (p: string) => call('GET', p, { auth: sent.token });
     const read = await asSession('/api/vault/session/OPEN');
     assert.deepEqual([read.status, read.body.value, read.cache], [200, VALUE, 'no-store']);
+    // ?raw: the bare value as text, for a shell variable; refusals stay JSON errors.
+    const raw = await text('/api/vault/session/OPEN?raw', sent.token);
+    assert.deepEqual([raw.status, raw.body, raw.type, raw.cache], [200, VALUE, 'text/plain; charset=utf-8', 'no-store']);
+    assert.equal((await text('/api/vault/session/OTHER?raw', sent.token)).status, 403);
+    assert.equal((await text('/api/vault/session/OPEN?raw', 'made-up')).status, 401);
     assert.equal((await asSession('/api/vault/session/CLOSED')).body.value, CLOSED_VALUE, 'the owner granted it');
     assert.equal((await asSession('/api/vault/session/OTHER')).status, 403, 'not granted');
     for (const p of ['/api/fleet', '/api/vault/agent', '/api/vault/agent/OPEN', '/api/vault', '/api/audit']) assert.equal((await asSession(p)).status, 401, `${p} refuses a vault token`);
@@ -185,6 +201,86 @@ test('a browser profile is one live session\'s per node: a second spawn with it 
     assert.equal(again.status, 409);
     assert.match(String(again.body.error), /in use by session s-n1/);
     assert.equal((await spawn({ profile: null })).status, 200, 'an isolated browser never conflicts');
-    assert.deepEqual((await call('GET', '/api/vault/profiles')).body, { profiles: [{ nodeId: 'n1', name: 'whatsapp', inUse: 's-n1' }] });
+    assert.deepEqual((await call('GET', '/api/vault/profiles')).body, { profiles: [{ nodeId: 'n1', name: 'whatsapp', inUse: 's-n1', agents: false }] });
   } finally { await done(); }
+});
+
+test('the supervisor uses a named browser profile only once the owner opens it to agents; an isolated one always', async () => {
+  const { w, node, call, apiToken, done } = await vaultWorld({ browser: { profile: 'whatsapp' } });
+  try {
+    const spawn = (browser: unknown, auth?: string) => call('POST', '/api/sessions', { auth, body: { nodeId: 'n1', cwd: '/w', browser } });
+    const spawned = () => node.calls.filter((x) => x.method === 'session.spawn').length;
+    const unknown = await spawn({ profile: 'whatsapp' }, apiToken);
+    assert.equal(unknown.status, 403, 'a profile the hub has no record of');
+    assert.match(String(unknown.body.error), /no browser profile whatsapp/);
+    assert.equal(spawned(), 0, 'refused before any node is asked');
+
+    // The owner's first use records it, closed to agents.
+    assert.equal((await spawn({ profile: 'whatsapp' })).status, 200);
+    assert.deepEqual((await call('GET', '/api/vault/profiles')).body, { profiles: [{ nodeId: 'n1', name: 'whatsapp', inUse: 's-n1', agents: false }] });
+    const closed = await spawn({ profile: 'WhatsApp' }, apiToken);
+    assert.equal(closed.status, 403, 'closed, whatever the case of its name');
+    assert.match(String(closed.body.error), /has not opened the browser profile whatsapp to agents/);
+
+    // Only the owner opens it; a bad body, name or node is refused.
+    const open = (body: unknown, auth?: string, at = 'n1/whatsapp') => call('POST', `/api/vault/profiles/${at}`, { auth, body });
+    assert.equal((await open({ agents: true }, apiToken)).status, 403);
+    assert.equal((await open({ agents: 'yes' })).status, 400);
+    assert.equal((await open({ agents: true }, undefined, 'n1/bad%20name')).status, 400);
+    assert.equal((await open({ agents: true }, undefined, 'nope/whatsapp')).status, 404);
+    const opened = await open({ agents: true }, undefined, 'n1/WhatsApp');
+    assert.deepEqual([opened.status, opened.body], [200, { nodeId: 'n1', name: 'whatsapp', agents: true }], 'the name as first used');
+    assert.deepEqual((await call('GET', '/api/vault/profiles')).body.profiles, [{ nodeId: 'n1', name: 'whatsapp', inUse: 's-n1', agents: true }]);
+    const audit = w.db.auditEvents(100).find((e) => e.kind === 'audit.vault.profile')!;
+    assert.deepEqual([audit.actor, audit.nodeId, audit.data], ['human', 'n1', { name: 'whatsapp', agents: true }]);
+
+    // Open, but held by a live session: the usual 409. Freed: the supervisor may start one with it.
+    assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 409);
+    node.session('exited');
+    await sleep(150);
+    assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 200);
+    node.session('exited');
+    await sleep(150);
+    // Closed again by the owner: refused again. An isolated browser needs no opening.
+    assert.equal((await open({ agents: false })).status, 200);
+    assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 403);
+    assert.equal((await spawn({ profile: null }, apiToken)).status, 200);
+  } finally { await done(); }
+});
+
+test('a session token answers 503, not a value, while its session\'s computer has not reported in', async () => {
+  const { node, call, done } = await vaultWorld();
+  try {
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE } });
+    assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', secrets: ['OPEN'] } })).status, 200);
+    const token = (node.calls.find((x) => x.method === 'session.spawn')!.params.vault as { token: string }).token;
+    assert.equal((await call('GET', '/api/vault/session/OPEN', { auth: token })).status, 200);
+    // The link drops: the hub still remembers the session as running, but cannot tell whether it is.
+    node.close();
+    await sleep(150);
+    const r = await call('GET', '/api/vault/session/OPEN', { auth: token });
+    assert.equal(r.status, 503);
+    assert.match(String(r.body.error), /reconnecting/);
+    assert.equal(r.body.value, undefined);
+  } finally { await done(); }
+});
+
+test('the spawn is audited before its grant is bound: a bind that fails still leaves the spawn on record, and no grant', async () => {
+  const { w, node, call, grants, done } = await vaultWorld();
+  const keep = console.error;
+  console.error = () => undefined;
+  try {
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE } });
+    grants.bind = () => { throw new Error('the grant store is full'); };
+    const r = await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', secrets: ['OPEN'] } });
+    assert.equal(r.status, 500);
+    const kinds = w.db.auditEvents(100).map((e) => e.kind);
+    assert.ok(kinds.includes('audit.spawn'), 'the session the node started is on record');
+    assert.ok(!kinds.includes('audit.vault.grant'), 'no grant is claimed');
+    const token = (node.calls.find((x) => x.method === 'session.spawn')!.params.vault as { token: string }).token;
+    assert.equal((await call('GET', '/api/vault/session/OPEN', { auth: token })).status, 401, 'its token reads nothing');
+  } finally {
+    console.error = keep;
+    await done();
+  }
 });

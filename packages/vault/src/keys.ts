@@ -114,14 +114,19 @@ export interface OpenedKey { key: Buffer; source: 'keychain' | 'file' | 'memory'
 /**
  * The master key, the way `mode` says. keychain: the keychain's key; with none there, an existing key file is kept (the
  * secrets written under it stay readable); with neither, a new key goes to the keychain, or to the file when the
- * keychain cannot take it. file: the file's key, or a new one there.
+ * keychain cannot take it. file: the file's key, or a new one there. `vaultExists` (vault.db is there already): a new
+ * key is never made, since it could not open what is stored; this throws with the reason instead, so a keychain that is
+ * out for a moment cannot leave a second key behind.
  */
-export function openKey(o: { mode: KeyMode; keychain: KeyStore; file: KeyStore }): OpenedKey {
-  const fresh = () => crypto.randomBytes(KEY_BYTES);
+export function openKey(o: { mode: KeyMode; keychain: KeyStore; file: KeyStore; vaultExists?: boolean }): OpenedKey {
+  const fresh = (reason: string) => {
+    if (o.vaultExists) throw new Error(`${reason}, but vault.db exists already: refusing to make a new key that could not open it (bring the key back, or move vault.db away to start a new vault)`);
+    return crypto.randomBytes(KEY_BYTES);
+  };
   const inFile = (reason: string): OpenedKey => {
     const k = o.file.load();
     if (k) return { key: k, source: o.file.kind, reason };
-    const made = fresh();
+    const made = fresh(`${reason}; no key file`);
     o.file.save(made);
     return { key: made, source: o.file.kind, reason: `${reason}; a new key was made` };
   };
@@ -134,7 +139,7 @@ export function openKey(o: { mode: KeyMode; keychain: KeyStore; file: KeyStore }
   if (held) return { key: held, source: o.keychain.kind, reason: 'the OS keychain' };
   const old = o.file.load();
   if (old) return { key: old, source: o.file.kind, reason: 'the OS keychain holds no vault key and a key file exists: kept, so what it encrypted stays readable' };
-  const made = fresh();
+  const made = fresh('the OS keychain holds no vault key and there is no key file');
   try {
     o.keychain.save(made);
   } catch (e) {

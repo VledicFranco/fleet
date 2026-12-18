@@ -25,7 +25,7 @@ test("a session's browser reads as its profile, or isolated, or nothing", () => 
 });
 
 test('a profile held by a live session on that computer blocks Start before submit; elsewhere it does not', () => {
-  const profiles = [{ nodeId: 'n1', name: 'gmail', inUse: 's1' }, { nodeId: 'n2', name: 'gmail', inUse: null }, { nodeId: 'n1', name: 'chat', inUse: null }];
+  const profiles = [{ nodeId: 'n1', name: 'gmail', inUse: 's1', agents: false }, { nodeId: 'n2', name: 'gmail', inUse: null, agents: false }, { nodeId: 'n1', name: 'chat', inUse: null, agents: true }];
   const name = (id: string) => (id === 's1' ? 'mail-bot' : id);
   assert.match(browserProblem({ mode: 'profile', name: 'gmail' }, profiles, 'n1', name) ?? '', /open in mail-bot/);
   assert.equal(browserProblem({ mode: 'profile', name: 'gmail' }, profiles, 'n2', name), null);

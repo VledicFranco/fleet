@@ -46,7 +46,7 @@ and nothing else.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/` (with `grants.ts`, sessions' vault
-grants), `auth/` ← `lysica/` (her
+grants, and `profiles.ts`, the browser profiles on record), `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit, RPC and rotation; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links; `relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the

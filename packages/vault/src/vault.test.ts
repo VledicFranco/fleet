@@ -76,6 +76,33 @@ test('tampering fails closed: a changed ciphertext, nonce or name, or the wrong 
   } finally { v.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the agents flag is sealed with the value: flipped in the file, get() fails closed; a replace re-seals it', () => {
+  const k = key();
+  const s = seal(k, 'K', SECRET, false);
+  assert.equal(open(k, 'K', s.nonce, s.ct, false), SECRET);
+  assert.throws(() => open(k, 'K', s.nonce, s.ct, true), refused('tampered'));
+  assert.throws(() => open(k, 'K', s.nonce, s.ct), refused('tampered'), 'a name alone is not the same additional data');
+
+  const dir = tmp();
+  const v = new Vault(dir, k);
+  try {
+    v.put('CLOSED', SECRET, { agents: false });
+    v.put('OPEN', 'other');
+    const raw = new DatabaseSync(path.join(dir, 'vault.db'));
+    raw.exec("UPDATE secrets SET agents = 1 WHERE name = 'CLOSED'");
+    raw.exec("UPDATE secrets SET agents = 0 WHERE name = 'OPEN'");
+    raw.close();
+    assert.equal(v.entry('CLOSED')?.agents, true, 'the list shows what the file says');
+    assert.throws(() => v.get('CLOSED'), refused('tampered'), 'opened to agents by editing the file: no value');
+    assert.throws(() => v.get('OPEN'), refused('tampered'));
+    // The owner's replace seals the value again under the flag it sets.
+    v.put('CLOSED', SECRET, { agents: false });
+    assert.equal(v.get('CLOSED'), SECRET);
+    v.put('CLOSED', SECRET, { agents: true });
+    assert.equal(v.get('CLOSED'), SECRET);
+  } finally { v.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a vault opened with another key is refused before anything is written under it', () => {
   const dir = tmp();
   try {

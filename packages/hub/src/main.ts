@@ -2,6 +2,7 @@
 // and its server wired together, and a clean shutdown on SIGINT, SIGTERM, SIGHUP or a fatal error. Run by fleet-keeper
 // (ADR-006), it serves the connections the keeper hands it instead of listening on the public port.
 import type { AddressInfo } from 'node:net';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuildId, webDistDir } from '@fleet/web';
@@ -17,7 +18,7 @@ import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
-import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault } from '@fleet/vault';
+import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
 
 const env = process.env;
@@ -94,7 +95,7 @@ function openVault(): VaultDeps {
   const { mode, warning } = keyModeOf(env.FLEET_VAULT_KEY);
   if (warning) console.error(`[fleet-hub] ${warning}`);
   try {
-    const k = openKey({ mode, keychain: keychainKeyStore(KEYCHAIN_SERVICE, dataDir), file: fileKeyStore(path.join(dataDir, 'vault.key')) });
+    const k = openKey({ mode, keychain: keychainKeyStore(KEYCHAIN_SERVICE, dataDir), file: fileKeyStore(path.join(dataDir, 'vault.key')), vaultExists: fs.existsSync(path.join(dataDir, VAULT_FILE)) });
     const v = new Vault(dataDir, k.key);
     console.log(`[fleet-hub] vault key: ${k.source} (${k.reason})`);
     // Node's file modes mean nothing on Windows: there the key file is only as private as the data folder's permissions.

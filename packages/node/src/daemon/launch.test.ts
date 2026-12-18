@@ -57,11 +57,13 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
   assert.deepEqual(resolveLaunch({}, pw), { env: {} });
 });
 
-test('the vault paragraph: the names, how to read one, and never to print a value', () => {
+test('the vault paragraph: the names, how to read one into a variable (?raw) without echoing it, and never to print a value', () => {
   const t = vaultPrompt(['GITHUB_TOKEN']);
   assert.match(t, /GITHUB_TOKEN/);
-  assert.ok(t.includes('printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"'));
-  assert.match(t, /Never print a secret's value in your replies/);
+  assert.ok(t.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")'));
+  assert.match(t, /use "\$NAME_VALUE" where that command needs it/);
+  assert.match(t, /Never echo, print or log a secret's value/);
+  assert.ok(!t.includes('{"value"'), 'the raw read: no JSON with the value to print');
 });
 
 test('a session\'s first record names its browser and secrets, never the token; one live session holds a profile', () => {

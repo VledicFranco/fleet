@@ -100,8 +100,9 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
                                             may read (400 unknown; 403 for the supervisor one whose agents flag is off);
-                                            browser: its Playwright browser (409 the profile is in use by a live session on
-                                            that node).
+                                            browser: its Playwright browser (403 for the supervisor a named profile the owner
+                                            has not opened to agents, or one the hub has no record of on that node; 409 the
+                                            profile is in use by a live session on that node).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
@@ -154,29 +155,46 @@ GET    /api/vault                       (human only) -> {key: 'keychain'|'file',
 PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; 400 a bad name, an empty value, or a Claude credential)
 POST   /api/vault/:name/reveal {password} (human only) -> {value}  (401 wrong password; 404 none; Cache-Control: no-store)
 DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
-GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (those with agents:true)
-GET    /api/vault/agent/:name           -> {value}  (403 its agents flag is off; 404 none)
-GET    /api/vault/session/:name         -> {value}  (a session's vault token only: 403 not granted to it; 404 none)
-GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: session id|null}[]}  (browser profiles sessions have used)
+GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true)
+GET    /api/vault/agent/:name           -> {value}  (the supervisor only, else 403; 403 its agents flag is off; 404 none)
+GET    /api/vault/session/:name         -> {value}; with ?raw, the bare value as text/plain  (a session's vault token
+                                            only: 401 a token of no live session; 503 its node has not reported in; 403 not granted; 404 none)
+GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: session id|null, agents}[]}  (browser profiles
+                                            on record or that sessions have used; agents false without a record)
+POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
+                                            profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
 ```
 
 ### Vault (ADR-009)
 
-- Secrets are encrypted with AES-256-GCM (a random nonce per write, the name as additional data) under a master key in
-  the OS keychain (`@napi-rs/keyring`) or `<data>/vault.key`; ciphertext in `<data>/vault.db`. The OS keychain entry
+- Secrets are encrypted with AES-256-GCM (a random nonce per write, the name and the agents flag as additional data: a
+  flag changed in the file makes the value unreadable) under a master key in the OS keychain (`@napi-rs/keyring`) or
+  `<data>/vault.key`; ciphertext in `<data>/vault.db`. Notes are plain text. Once `vault.db` exists the hub never makes
+  a new key: with the key missing the vault stays closed (its routes answer 503) and the hub says why. The OS keychain entry
   is service `fleet-vault`, account: the hub's data dir.
 - Values and vault tokens are never in events, audit data, logs or error messages. Audited, by name: `vault.put`,
-  `vault.delete`, `vault.reveal` (owner), `vault.read` (supervisor), `vault.use` (a session), `vault.grant` (at spawn).
+  `vault.delete`, `vault.reveal` (owner), `vault.read` (supervisor), `vault.use` (a session), `vault.grant` (at spawn,
+  written after the spawn's own audit), `vault.profile` (the owner opens or closes a browser profile to agents).
 - A value that looks like a Claude credential (starts with `sk-ant-`) is refused (RFC §6.1 P-3).
 - A session's grant: the hub issues a random vault token at spawn (kept hashed), sends it in `SpawnParams.vault` with the
   hub's URL and the names, and drops it when the session is removed. The node keeps it with the session (for resumes),
   sets `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in its environment, and appends to its system prompt which secrets it
-  has and how to read one (`printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>"`).
+  has and how to read one into a shell variable in the command that uses it, never echoed
+  (`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")`).
+  A secret granted to a session is readable by whatever can read that session: its screen and transcript, the
+  supervisor, and other sessions on the same node (the node's `state.json` holds the vault token). The token answers 503
+  while its session's node has not reported in since the hub started or the link last dropped.
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<name>` or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
+- Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
+  ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
+  a session with a named profile only when its row says `agents` (403 otherwise, and for a name with no row); an
+  isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
+  (`POST /api/vault/profiles/:nodeId/:name`).
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
-  (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor; `fleet_spawn` takes
+  (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
+  credential gets 403 there: the owner reveals); `fleet_spawn` takes
   `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
