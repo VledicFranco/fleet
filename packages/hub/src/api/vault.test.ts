@@ -370,3 +370,18 @@ test("who chose a session's profile is forgotten with the session", async () => 
     assert.equal(w.db.profiles.chosenBy('s-n1'), null);
   } finally { await done(); }
 });
+
+test('a spawn the node did not answer: the session that turns up with its profile takes the chooser recorded before the node was asked', async () => {
+  const { w, node, done } = await vaultWorld();
+  try {
+    w.db.profiles.choosing('n1', 'gmail', 'human');
+    node.session('idle', { browser: { profile: 'Gmail' } });
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), 'human');
+    // Adopted once: nothing is left pending for the next session with that profile.
+    w.db.profiles.forgetSession('s-n1');
+    node.session('busy', { browser: { profile: 'gmail' } });
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), null);
+  } finally { await done(); }
+});

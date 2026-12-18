@@ -250,7 +250,7 @@ export class Hub {
     switch (m.t) {
       case 'inventory': {
         for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.db.profiles.forgetSession(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
@@ -265,7 +265,7 @@ export class Hub {
       case 'session.removed': {
         this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
-        this.db.profiles.forgetSession(m.sessionId);
+        this.forgetChoice(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
         this.bus.emit('session.removed', m.sessionId);
@@ -289,9 +289,19 @@ export class Hub {
     this.changed();
   }
 
+  /**
+   * A removed session's browser-profile chooser goes with it, but not on standby: the database is shared with the hub
+   * that replaced this one, which may know the session still (as SessionGrants does for grants).
+   */
+  private forgetChoice(sessionId: string): void {
+    if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
+  }
+
   private setSession(s: SessionInfo): void {
     const prev = this.sessions.get(s.id);
     this.sessions.set(s.id, s);
+    // A spawn the node did not answer, started after all: its chooser, recorded before the node was asked, is its own.
+    if (s.browser?.profile && !this.standingBy) this.db.profiles.adoptChoosing(s.id, s.nodeId, profileKey(s.browser.profile));
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();

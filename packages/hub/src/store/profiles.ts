@@ -2,7 +2,8 @@
 // first uses the profile, with whether the owner opened it to agents (off until the owner says so). Rows are keyed by
 // the folded name the caller gives (rules' profileKey: `Gmail`, `gmail` and `gmail.` are one folder) and keep the name
 // as first used. Also who chose each live session's profile at spawn (the owner or the supervisor), dropped with the
-// session: a profile Lysica chose is not started again on a relaunch once the owner closes it. Pure storage: who may set the flag and what it allows are decided in api/ and rules/.
+// session: a profile Lysica chose is not started again on a relaunch once the owner closes it; and the chooser of a
+// spawn under way (or one the node did not answer), adopted by the session that turns up with that profile. Pure storage: who may set the flag and what it allows are decided in api/ and rules/.
 import type { DatabaseSync } from 'node:sqlite';
 
 type Row = Record<string, unknown>;
@@ -13,6 +14,7 @@ export class ProfileStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec('CREATE TABLE IF NOT EXISTS browser_profiles (node_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, agents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (node_id, key))');
     db.exec('CREATE TABLE IF NOT EXISTS browser_choices (session_id TEXT PRIMARY KEY, node_id TEXT NOT NULL, chosen_by TEXT NOT NULL)');
+    db.exec('CREATE TABLE IF NOT EXISTS browser_choosing (node_id TEXT NOT NULL, key TEXT NOT NULL, chosen_by TEXT NOT NULL, PRIMARY KEY (node_id, key))');
   }
 
   private toRow(r: Row): ProfileRow {
@@ -46,6 +48,28 @@ export class ProfileStore {
   chosenBy(sessionId: string): 'human' | 'supervisor' | null {
     const r = this.db.prepare('SELECT chosen_by FROM browser_choices WHERE session_id = ?').get(sessionId) as Row | undefined;
     return !r ? null : r.chosen_by === 'human' ? 'human' : 'supervisor';
+  }
+
+  /**
+   * Who is starting a session with this profile, recorded before the node is asked: a spawn the node did not answer
+   * (it may still start it) leaves it, and the session that turns up with the profile adopts it (adoptChoosing).
+   */
+  choosing(nodeId: string, key: string, by: 'human' | 'supervisor'): void {
+    this.db.prepare('INSERT INTO browser_choosing (node_id, key, chosen_by) VALUES (?, ?, ?) ON CONFLICT(node_id, key) DO UPDATE SET chosen_by = excluded.chosen_by').run(nodeId, key, by);
+  }
+
+  /** The spawn with this profile is settled (answered, or refused by the node): nothing is left to adopt. */
+  settled(nodeId: string, key: string): void {
+    this.db.prepare('DELETE FROM browser_choosing WHERE node_id = ? AND key = ?').run(nodeId, key);
+  }
+
+  /** A session seen with this profile and no choice on record takes the pending one, if any (one live session per profile). */
+  adoptChoosing(sessionId: string, nodeId: string, key: string): void {
+    if (this.chosenBy(sessionId) !== null) return;
+    const r = this.db.prepare('SELECT chosen_by FROM browser_choosing WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
+    if (!r) return;
+    this.chose(sessionId, nodeId, r.chosen_by === 'human' ? 'human' : 'supervisor');
+    this.settled(nodeId, key);
   }
 
   /** Forgets a removed session's choice. */

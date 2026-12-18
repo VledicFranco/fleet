@@ -188,14 +188,17 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   while its session's node has not reported in since the hub started or the link last dropped.
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<key>` (the key: the name case-folded, a trailing dot dropped, `profileKey` in
-  `@fleet/protocol`, so `Work` and `work` are one folder and one record) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
+  `@fleet/protocol`, so `Work` and `work` are one folder and one record; a folder made under the name before, on a
+  case-sensitive file system, moves to its key at its next use unless the key's folder exists) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
   ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
   otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
   (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
-  session, node, `human` or `supervisor`; dropped with the session). The hub's own relaunches (a rotation, the
+  session, node, `human` or `supervisor`; dropped with the session, never by a hub on standby). It is written before
+  the node is asked (`browser_choosing`, per node and profile key), so a session from a spawn the node did not answer
+  takes it when it turns up. The hub's own relaunches (a rotation, the
   keeper's move) keep a profile the owner chose; one the supervisor chose (or with no record) is not relaunched while
   the profile is closed to agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the
   reason. Closing a profile never stops a live session: the Vault page names the session that still holds it.

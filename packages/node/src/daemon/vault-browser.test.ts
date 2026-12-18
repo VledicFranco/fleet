@@ -14,7 +14,7 @@ import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 import { currentExtras } from './extras.ts';
 import { resolveLaunch } from './launch.ts';
-import { browserServer, playwrightCli, profileDir } from './browser.ts';
+import { adoptLegacyProfile, browserServer, playwrightCli, profileDir } from './browser.ts';
 import { savedSessions } from './saved.ts';
 
 const TOKEN = 'vault-token-that-must-not-leak';
@@ -128,6 +128,26 @@ test('a profile name and its folder are one: Work and work open browser-profiles
     assert.deepEqual(mcpOf(f.spawned[0]).mcpServers.playwright.args.slice(1, 3), ['--user-data-dir', dir]);
     assert.deepEqual(fs.readdirSync(path.join(f.dataDir, 'browser-profiles')), ['work'], 'one folder, named by its key');
   } finally { f.cleanup(); }
+});
+
+test('a profile folder made under its name before folders were keyed moves to its key, logins and all; an existing key wins', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-legacy-profile-'));
+  try {
+    const legacy = path.join(dir, 'browser-profiles', 'Work');
+    fs.mkdirSync(legacy, { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'Cookies'), 'signed-in');
+    browserServer(dir, { profile: 'Work' }, null);
+    assert.equal(fs.readFileSync(path.join(dir, 'browser-profiles', 'work', 'Cookies'), 'utf8'), 'signed-in', 'the logins came along');
+    // One folder (on a case-insensitive system it keeps the case it had: it is the same folder).
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'browser-profiles')).map((n) => n.toLowerCase()), ['work']);
+    // A second legacy folder whose key exists already stays where it is (on a case-insensitive system the two are one).
+    const other = path.join(dir, 'browser-profiles', 'WORK');
+    if (!fs.existsSync(other)) {
+      fs.mkdirSync(other);
+      adoptLegacyProfile(dir, 'WORK');
+      assert.ok(fs.existsSync(other), "never overwrites the key's folder");
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a revive with a new charter keeps the browser and the grant', async () => {

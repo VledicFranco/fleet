@@ -54,6 +54,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const grant = names.length ? vault.grants!.mint() : null;
     if (lock) starting.add(lock);
+    const by = c.actor === 'human' ? 'human' : 'supervisor';
+    if (profile !== null) hub.db.profiles.choosing(nodeId, profileKey(profile), by);
     let s;
     try {
       s = await hub.rpc(nodeId, 'session.spawn', {
@@ -67,7 +69,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       // No answer (a timeout, a link lost): the node may still start it, so the profile stays held until its inventory
       // can show the session. Its vault token is never bound: its reads fail closed.
       if (lock && e instanceof HttpError && (e.status === 503 || e.status === 504)) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
-      else if (lock) starting.delete(lock);
+      else if (lock) { starting.delete(lock); hub.db.profiles.settled(nodeId, profileKey(profile!)); }
       throw e;
     }
     if (lock) starting.delete(lock);
@@ -77,7 +79,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
     if (profile !== null) {
       hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
-      hub.db.profiles.chose(s.id, nodeId, c.actor === 'human' ? 'human' : 'supervisor');
+      hub.db.profiles.chose(s.id, nodeId, by);
+      hub.db.profiles.settled(nodeId, profileKey(profile));
     }
     if (grant) {
       vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');

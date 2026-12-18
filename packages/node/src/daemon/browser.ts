@@ -29,11 +29,24 @@ export function playwrightCli(): string {
   return cli;
 }
 
+/**
+ * A profile folder made under its name before folders were keyed (`browser-profiles/Work` on a case-sensitive file
+ * system) is moved to its key, so its logins are not left behind. Where the key's folder exists already, or the file
+ * system ignores case (the two are one folder), nothing moves.
+ */
+export function adoptLegacyProfile(dataDir: string, profile: string): void {
+  const legacy = path.join(dataDir, 'browser-profiles', profile);
+  const keyed = profileDir(dataDir, profile);
+  if (legacy === keyed || !fs.existsSync(legacy) || fs.existsSync(keyed)) return;
+  fs.renameSync(legacy, keyed);
+}
+
 /** The `playwright` server for one start: its profile folder made (0700) first, or isolated when it has none. */
 export function browserServer(dataDir: string, b: SessionBrowser, browser?: string | null): BrowserEntry {
   let dir: string | null = null;
   if (b.profile) {
     dir = profileDir(dataDir, b.profile);
+    adoptLegacyProfile(dataDir, b.profile);
     for (const d of [path.dirname(dir), dir]) {
       fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       // mkdir leaves a folder that already exists as it was, and the umask applies to a new one.
