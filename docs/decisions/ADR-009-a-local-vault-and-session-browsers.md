@@ -1,0 +1,65 @@
+# ADR-009 · The hub keeps an encrypted vault of the owner's non-Claude secrets, and a session can have a browser with a persistent login
+
+- **Status:** Accepted (2026-12-17, by the owner, «do a SOTA to make a local secrets vault, so that any agent can have access to secrets. Also add the ability of any session to have a playwright browser where it can access with secrets injected to them (e.g. my whatsapp web already open, my different gmail accounts, etc) or access them arbitrarily. All encrypted locally and with access through web so that I can add them too or see what secrets are saved»)
+- **Date:** 2026-12-17
+- **Decided by:** the owner (the goal); the design by Lysica after research (sources below)
+
+## Context
+- Sessions had no way to use the owner's other credentials (an API key for a script, a site login): the owner pasted them
+  into prompts, which puts them in transcripts.
+- Scope rule P-3 (RFC 001 §6.1) forbids Fleet to read, store or forward **Claude** credentials. Other credentials are
+  not Claude's: this ADR scopes them in, and keeps Claude's out by refusing them.
+- Only Lysica gets MCP servers today (`hub/src/fleet/keeper.ts`, `node/src/daemon/launch.ts`); a worker has no
+  credential of its own toward the hub.
+- `hub.audit` events are pushed live to every open browser (`hub/src/fleet/hub.ts`): a value in audit data would leak.
+- Research (Dec 2026): Node's AES-256-GCM is what Infisical and sops use for values
+  ([Infisical](https://infisical.com/docs/internals/security), [sops](https://pkg.go.dev/github.com/getsops/sops/v3));
+  keytar is archived and `@napi-rs/keyring` is the maintained OS-keychain binding
+  ([npm](https://npmjs.com/package/keytar)); WhatsApp Web keeps its pairing in the whole browser profile, not cookies
+  ([whatsapp-web.js LocalAuth](https://wwebjs-website.vercel.app/guide/your-application/authentication/local-auth));
+  Google blocks sign-in from automated browsers, so the owner signs in by hand once in a profile an agent reuses later
+  ([Google](https://support.google.com/accounts/answer/7675428)); Playwright MCP keeps a persistent profile with
+  `--user-data-dir`, or runs `--isolated` ([options](https://playwright.dev/mcp/configuration/options)).
+
+## Decision
+1. **`@fleet/vault`** (level 1): named secrets encrypted with AES-256-GCM (Node's crypto, a random 96-bit nonce per
+   write, the name as additional data) under a 256-bit master key. The key lives in the OS keychain (`@napi-rs/keyring`:
+   DPAPI on Windows, Keychain on macOS, Secret Service on Linux); where there is none, or `FLEET_VAULT_KEY=file`, in
+   `<hub data>/vault.key` (mode 0600), and the hub says so. Ciphertext lives in `<hub data>/vault.db`.
+2. **The owner** adds, lists, reveals and deletes secrets on the web (owner-only routes). A list carries names and notes,
+   never values; a reveal asks for the password again, one value at a time, served `no-store`. A value that looks like a
+   Claude credential (`sk-ant-…`) is refused (P-3).
+3. **Agents.** Each secret has `agents` (default on). The supervisor lists and reads those (`vault_list`, `vault_read`).
+   A worker gets the secrets the owner (or the supervisor, among `agents` ones) grants it at spawn: the hub issues a
+   per-session vault token (stored hashed), the node puts `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in that session's
+   environment and names the secrets in its system prompt, and the session reads one with
+   `GET /api/vault/session/:name`. The token reads only the names granted to that session, and dies with it.
+4. **Never logged:** values and tokens are not in audit data, events, logs or errors; audits carry the name and actor.
+5. **Session browsers.** A session may have a browser: `{profile: name}` (a persistent profile in
+   `<node data>/browser-profiles/<name>/`, for logins such as WhatsApp Web or one per Gmail account) or
+   `{profile: null}` (isolated, nothing kept). The node adds the official `@playwright/mcp` server to that session's
+   MCP config. Its Chromium is a child of the session's `claude`, so stopping the session ends it (O-7). One live session
+   per profile per node: a second is refused before spawn (a profile is locked by its browser).
+6. **Logging in** is the owner's, by hand, once per profile: a session with that profile opens the site headed on the
+   node's screen, the owner signs in (scans the QR), and later sessions reuse the profile.
+
+## Alternatives rejected
+- **Handles only (the model never sees a value):** the safest shape (1Password, Stagehand), but the owner asked that
+  agents can use secrets arbitrarily (scripts, CLIs). The `agents` flag and per-session grants bound it instead.
+- **A passphrase-unlocked vault:** locked after every restart of an always-on hub; the keychain unlocks with the
+  owner's login. A passphrase can be added later as a second wrap of the same key.
+- **Secrets as environment values sent at spawn:** they would cross the protocol and sit in the node's state to survive
+  a resume; a token keeps values on the hub and is revoked by ending the session.
+- **`storageState` files for logins:** WhatsApp's pairing lives in IndexedDB and more; a whole profile is what works.
+
+## Consequences
+- New owner-only routes and a new credential class (the session vault token: reads granted names, nothing else). Both are
+  security-reviewed (Law 2).
+- A session given secrets can print them: grants are the owner's control, and the audit shows every read.
+- Browser profiles are as sensitive as passwords. On Windows Chromium encrypts cookies with DPAPI; on Linux and macOS
+  Playwright's Chromium uses a basic or mock keychain, so a profile at rest is protected only by the node user's file
+  permissions. Encrypting idle profiles is not done here.
+- The node machine needs a browser for `@playwright/mcp` (Chrome by default, or `FLEET_BROWSER`).
+
+**Wrong if:** an audit event, hub log or node log ever contains a secret's value or a vault token; or a session reads a
+secret it was not granted; or the supervisor reads one whose `agents` flag is off.

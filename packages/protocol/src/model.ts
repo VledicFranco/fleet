@@ -1,5 +1,6 @@
 // Domain model shared by node, hub, web and mcp. Plain data only (JSON-serializable).
 import { z } from 'zod';
+import { VAULT_NAME } from './names.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -51,6 +52,23 @@ export type AccountInfo = z.infer<typeof AccountInfo>;
 export const SessionRole = z.enum(['worker', 'supervisor', 'login', 'probe']);
 export type SessionRole = z.infer<typeof SessionRole>;
 
+/** A vault secret's or a browser profile's name (ADR-009, names.ts). */
+export const VaultName = z.string().regex(VAULT_NAME, 'a name starts with a letter and has only letters, digits, _ . -, at most 64');
+
+/** A vault entry as listed: never its value (ADR-009). */
+export const VaultEntry = z.object({
+  name: VaultName,
+  note: z.string(),
+  /** Agents may use it: the supervisor reads it, and it may be granted to a session. */
+  agents: z.boolean(),
+  updatedAt: z.string(),
+});
+export type VaultEntry = z.infer<typeof VaultEntry>;
+
+/** A session's browser (ADR-009): a named persistent profile on its node, or isolated (profile null, nothing kept). */
+export const SessionBrowser = z.object({ profile: VaultName.nullable() });
+export type SessionBrowser = z.infer<typeof SessionBrowser>;
+
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */
 export const SupervisorGrant = z.enum(['observe', 'drive']);
 export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
@@ -85,6 +103,10 @@ export const SessionInfo = z.object({
   previousAccounts: z.array(z.string()).optional(),
   transcriptPath: z.string().nullable().optional(),
   pendingPermission: z.object({ tool: z.string(), summary: z.string() }).nullable().optional(),
+  /** Its browser, if it has one (ADR-009). */
+  browser: SessionBrowser.nullable().optional(),
+  /** Names of the vault secrets granted to it (ADR-009); never values. */
+  secrets: z.array(VaultName).optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

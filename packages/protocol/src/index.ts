@@ -6,4 +6,5 @@ export * from './messages.ts';
 export * from './keeper.ts';
 export * from './frames.ts';
 export * from './keys.ts';
+export * from './names.ts';
 export * from './media.ts';

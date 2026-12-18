@@ -1,7 +1,7 @@
 // Wire messages. Node<->hub over /ws/node, browser<->hub over /ws. JSON text frames; terminal output
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
-import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, type WorkdirItem } from './model.ts';
+import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, VaultName, type WorkdirItem } from './model.ts';
 
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
@@ -46,6 +46,13 @@ export const SpawnParams = z.object({
   mcp: z.object({ hubUrl: z.string(), apiToken: z.string() }).optional(),
   cols: z.number().optional(),
   rows: z.number().optional(),
+  /** A browser for the session: the node adds `@playwright/mcp` with this profile (ADR-009). */
+  browser: SessionBrowser.optional(),
+  /**
+   * Vault secrets granted to the session (ADR-009): the node puts `url` and `token` in the session's environment
+   * (FLEET_VAULT_URL, FLEET_VAULT_TOKEN), keeps them for resumes, and names the secrets in its system prompt.
+   */
+  vault: z.object({ url: z.string(), token: z.string(), names: z.array(VaultName).min(1) }).optional(),
 });
 export type SpawnParams = z.infer<typeof SpawnParams>;
 
