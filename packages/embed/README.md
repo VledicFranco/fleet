@@ -39,7 +39,8 @@ and `client.ts` (the parent's side) ← `index.ts`. `fake-worker.ts` is the test
 
 ## Verification
 `npm --workspace @fleet/embed test`: `embed.test.ts` (the cut and prefixes, the child started on demand and answering
-in order, stopped when idle and started again, a failed batch rejected, a crashed child replaced). The real model is
+in order, stopped when idle and started again, a failed batch rejected, a crashed child replaced, a model that cannot
+load not tried again at once, and the messages of a child stopped for that ignored, not thrown on). The real model is
 measured by the spike, not in CI: CI never downloads it (the e2e harness sets `FLEET_MEMORY_EMBED=off`).
 
 ## Observability

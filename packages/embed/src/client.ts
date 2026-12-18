@@ -68,7 +68,8 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
     ready = false;
     if (c) {
       log(`memory: the local embedder stopped (${why})`);
-      c.removeAllListeners();
+      // Its listeners stay, and ignore it now: Node reads several messages at once and throws, uncaught, on one that
+      // finds no `message` listener after the disconnect; an `error` event with no listener would throw too.
       if (c.connected) c.disconnect(); // the child exits on disconnect
       c.kill();
     }
@@ -83,6 +84,7 @@ export function localEmbedder(o: LocalEmbedderOptions): LocalEmbedder {
     });
     c.stderr?.on('data', (b: Buffer) => log(`memory: embedder: ${b.toString().trim().slice(0, 300)}`));
     c.on('message', (m: FromWorker) => {
+      if (child !== c) return; // a stopped child's late message
       if (m.t === 'ready') { ready = true; log(`memory: the local embedder is ready (${LOCAL_MODEL.name}@${dims})`); return; }
       if (m.t === 'error' && m.id === null) { stop(m.message); return; }
       if (m.id === null) return;

@@ -62,3 +62,15 @@ test('the child sees none of the hub\'s secrets, and a model that cannot load is
   assert.equal(lines.filter((l) => l.includes('starting')).length, 1, 'one heavy start, not one per request');
   off.close();
 });
+
+test('a model that cannot load while a request waits fails the request, and the child\'s last message does not crash the hub', async () => {
+  const lines: string[] = [];
+  const e = localEmbedder({ cacheDir: 'fails-busy', workerPath, retryMs: 60_000, log: (l) => lines.push(l) });
+  await assert.rejects(e.embed(['x'], 'document'), /offline/);
+  // The request's own error comes in the same read as the load error, after the client stopped the child: a throw
+  // there is uncaught (fatal in the hub), so wait inside the test for it to land here.
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(e.running(), false, 'the child that could not load is stopped');
+  assert.equal(lines.filter((l) => l.includes('starting')).length, 1, 'started once');
+  e.close();
+});
