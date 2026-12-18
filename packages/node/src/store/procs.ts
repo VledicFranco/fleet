@@ -11,5 +11,6 @@ export function readProcs(file: string): ProcRegistry {
 }
 
 export function writeProcs(file: string, r: ProcRegistry): void {
-  writeJsonAtomic(file, r);
+  // Command lines can carry what a session typed into its tools (a header with its vault token): the node user only.
+  writeJsonAtomic(file, r, 0o600);
 }
