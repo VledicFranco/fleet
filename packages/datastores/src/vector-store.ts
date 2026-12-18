@@ -10,7 +10,7 @@ import { DatastoreError, pgReason } from './errors.ts';
 import { reciprocalRankFusion } from './fusion.ts';
 import {
   CATALOG_EXISTS, CATALOG_GET, CATALOG_INSERT, LOCK_SQL, MAX_K, SETUP_SQL, checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName,
-  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, reindexSql, scoreOf, searchSql, textSearchSql, upsertSql,
+  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, reindexSql, dropLeftoversSql, INVALID_INDEXES_SQL, scoreOf, searchSql, textSearchSql, upsertSql,
   type CollectionOptions, type CollectionSpec, type IndexKind, type Metric, type SearchOptions,
 } from './sql.ts';
 import { parseStoreUrl, redactError } from './url.ts';
@@ -75,6 +75,8 @@ export interface VectorStoreOptions {
   /** The pool's size (default 5). */
   max?: number;
   application?: string;
+  /** How long reindex may run (default 3600000 ms, an hour); it waits for older transactions, so it is never unbounded. */
+  reindexTimeoutMs?: number;
 }
 
 const UPSERT_BATCH = 500;
@@ -93,6 +95,8 @@ const toItem = (r: Row): VectorItem => {
  */
 export async function openVectorStore(url: string, opts: VectorStoreOptions = {}): Promise<VectorStore> {
   parseStoreUrl(url, ['postgres', 'postgresql']);
+  const reindexTimeoutMs = opts.reindexTimeoutMs ?? 3_600_000;
+  if (!Number.isInteger(reindexTimeoutMs) || reindexTimeoutMs < 1) throw new DatastoreError('bad_argument', 'reindexTimeoutMs is a whole number of milliseconds');
   const fail = (e: unknown): never => {
     if (e instanceof DatastoreError) throw e;
     // Only the server's own errors carry a SQLSTATE; anything else (a socket, a timeout) is the store being unreachable.
@@ -272,12 +276,23 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     reindex: wrap(async (name: string) => {
       const c = await collection(name);
       if (c.index === 'none') return false;
-      // On a large collection the rebuild outlasts the pool's statement timeout: none for this one statement, on one
-      // client, reset before the client goes back to the pool.
+      // On a large collection the rebuild outlasts the pool's statement timeout: its own (an hour by default), on one
+      // client, reset before the client goes back to the pool. A failed REINDEX CONCURRENTLY leaves an invalid
+      // <ann>_ccnew index that every write would keep maintaining: those are dropped before and after.
       const client = await pool.connect();
+      const dropLeftovers = async () => {
+        const invalid = (await client.query<{ relname: string }>(INVALID_INDEXES_SQL, [`vec_${name}`])).rows.map((r) => r.relname);
+        for (const sql of dropLeftoversSql(name, invalid)) await client.query(sql);
+      };
       try {
-        await client.query('SET statement_timeout = 0');
-        await client.query(reindexSql(name));
+        await client.query("SELECT set_config('statement_timeout', $1, false)", [String(reindexTimeoutMs)]);
+        await dropLeftovers();
+        try {
+          await client.query(reindexSql(name));
+        } catch (e) {
+          await dropLeftovers().catch(() => undefined);
+          throw e;
+        }
       } finally {
         await client.query('RESET statement_timeout').catch(() => undefined);
         client.release();

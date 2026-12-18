@@ -12,7 +12,8 @@ export interface StoreUrl {
   database: string;
 }
 
-const URL_RE = /^([a-z][a-z0-9+.-]*):\/\/(?:([^:@/?#]*)(?::([^@/?#]*))?@)?([^/?#]*)(\/[^?#]*)?(\?[^#]*)?$/i;
+// The user info runs to the LAST @ before the path, as the drivers read it: a raw @ in a password stays in the password.
+const URL_RE = /^([a-z][a-z0-9+.-]*):\/\/(?:([^:/?#]*)(?::([^/?#]*))?@)?([^@/?#]*)(\/[^?#]*)?(\?[^#]*)?$/i;
 
 const decode = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 

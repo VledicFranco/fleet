@@ -4,6 +4,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import pg from 'pg';
 import { DatastoreError } from './errors.ts';
 import { cosineSimilarity } from './math.ts';
 import { openMongo, type MongoHandle } from './mongo.ts';
@@ -41,7 +42,7 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
   const name = (s: string) => `t_${run}_${s}`;
   before(async () => { store = await openVectorStore(PG!); });
   after(async () => {
-    for (const s of ['cosine', 'l2', 'inner_product', 'ivf', 'hy', 'up', 'dims']) await store.dropCollection(name(s)).catch(() => undefined);
+    for (const s of ['cosine', 'l2', 'inner_product', 'ivf', 'hy', 'up', 'dims', 'left']) await store.dropCollection(name(s)).catch(() => undefined);
     await store.close();
   });
 
@@ -138,6 +139,26 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
     await other.close();
     assert.equal(await store.upsert(c, [{ id: 'z', embedding: [1, 0, 0] }]), 1, 'the new spec, not a cached one');
     assert.equal(await store.reindex(c), true);
+  });
+
+  test('reindex drops the invalid index a failed concurrent rebuild leaves behind, and only that one', async () => {
+    const c = name('left');
+    await store.ensureCollection(c, { dimensions: 2, metric: 'l2' });
+    await store.upsert(c, [{ id: 'a', embedding: [0, 0], content: 'same' }, { id: 'b', embedding: [1, 1], content: 'same' }]);
+    // A concurrent build that fails (a unique index over duplicates) leaves an invalid index under the name given.
+    const raw = new pg.Client({ connectionString: PG });
+    await raw.connect();
+    const invalid = async () => (await raw.query("SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = to_regclass($1) AND NOT i.indisvalid ORDER BY 1", [`vec_${c}`])).rows.map((r) => r.relname);
+    try {
+      await assert.rejects(raw.query(`CREATE UNIQUE INDEX CONCURRENTLY "vec_${c}_ann_ccnew" ON "vec_${c}" (content)`));
+      await assert.rejects(raw.query(`CREATE UNIQUE INDEX CONCURRENTLY "vec_${c}_other" ON "vec_${c}" (content)`));
+      assert.deepEqual(await invalid(), [`vec_${c}_ann_ccnew`, `vec_${c}_other`]);
+      assert.equal(await store.reindex(c), true);
+      assert.deepEqual(await invalid(), [`vec_${c}_other`], 'the rebuild leftover is gone; an index that is not its own is left alone');
+    } finally {
+      await raw.end();
+    }
+    assert.equal((await store.search(c, [0, 0], { k: 2 })).length, 2);
   });
 
   test('refusals: bad names, wrong dimensions, a changed spec, and an injection attempt that reaches no SQL', async () => {

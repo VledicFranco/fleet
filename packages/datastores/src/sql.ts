@@ -204,6 +204,16 @@ export function checkSearch(o: SearchOptions = {}, iterativeScan = false, rows?:
  */
 export const reindexSql = (name: string) => `REINDEX INDEX CONCURRENTLY ${tableOf(name).ann}`;
 
+/** The invalid indexes on a collection's table ($1: its unquoted table name), such as a failed REINDEX CONCURRENTLY leaves. */
+export const INVALID_INDEXES_SQL = 'SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
+  + 'WHERE i.indrelid = to_regclass($1) AND NOT i.indisvalid';
+
+/** The leftovers of a failed rebuild of `name`'s ANN index (`vec_<name>_ann_ccnew`, `…_ccnew1`, …), as DROP statements. */
+export function dropLeftoversSql(name: string, invalid: string[]): string[] {
+  const re = new RegExp(`^vec_${checkName(name)}_ann_ccnew\\d*$`);
+  return invalid.filter((n) => re.test(n)).map((n) => `DROP INDEX CONCURRENTLY IF EXISTS "${n}"`);
+}
+
 /** Whether pgvector `version` (such as '0.8.0') has iterative index scans (0.8.0 and later). */
 export function hasIterativeScan(version: string | undefined): boolean {
   const m = /^(\d+)\.(\d+)/.exec(version ?? '');

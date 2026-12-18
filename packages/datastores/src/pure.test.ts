@@ -7,7 +7,7 @@ import { reciprocalRankFusion } from './fusion.ts';
 import { cosineSimilarity, normalize } from './math.ts';
 import {
   checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName, checkSearch, createCollectionSql, hasIterativeScan, scoreOf,
-  reindexSql, searchSql, tableOf, textSearchSql, upsertSql,
+  dropLeftoversSql, reindexSql, searchSql, tableOf, textSearchSql, upsertSql,
 } from './sql.ts';
 import { parseStoreUrl, redactError, redactor } from './url.ts';
 
@@ -38,6 +38,9 @@ test('redaction takes out every URL and the credentials, raw and percent-encoded
   const q = redactor('postgres://dbhost/fleet?user=queryuser&password=qu%3Dery-pw&sslmode=require');
   assert.equal(q('failed for user "queryuser" with qu=ery-pw'), 'failed for user "<redacted>" with <redacted>', 'credentials given as query parameters too');
   const odd = redactor('postgres://dbhost/fleet?password=Secret=Tail99&user=my+user');
+  const at = redactor('postgres://fleet:p@ssw0rd99@dbhost/fleet');
+  assert.equal(at('auth p@ssw0rd99 for fleetx'), 'auth <redacted> for <redacted>x', 'a raw @ in a password: the user info runs to the last @');
+  assert.deepEqual(parseStoreUrl('postgres://fleet:p@ss@dbhost/db', ['postgres']), { scheme: 'postgres', user: 'fleet', password: 'p@ss', database: 'db' });
   assert.equal(odd('pw Secret=Tail99 user my user / my+user'), 'pw <redacted> user <redacted> / <redacted>', 'split at the first =, + as a space');
   assert.ok(!redactError(new Error(`connect to ${url}`), url).includes('fleetuser'));
 });
@@ -52,6 +55,8 @@ test('a collection name is a strict identifier: anything else, an injection incl
   refused(() => searchSql("x'; --", 'cosine'), 'bad_name');
   assert.equal(reindexSql('docs'), 'REINDEX INDEX CONCURRENTLY "vec_docs_ann"');
   refused(() => reindexSql('a"b'), 'bad_name');
+  assert.deepEqual(dropLeftoversSql('docs', ['vec_docs_ann_ccnew', 'vec_docs_ann_ccnew2', 'vec_docs_tsv', 'vec_docsx_ann_ccnew', 'vec_docs_ann_ccnew"; x']),
+    ['DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew"', 'DROP INDEX CONCURRENTLY IF EXISTS "vec_docs_ann_ccnew2"'], 'only this collection\'s rebuild leftovers');
 });
 
 test('collection options default to cosine and HNSW, and refuse what pgvector cannot do', () => {
