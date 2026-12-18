@@ -1,0 +1,87 @@
+# Fleet's master (ADR-012): the hub under fleet-keeper, MongoDB and Postgres with pgvector.
+#   docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build
+# Every password comes from .env (.env.example says how to make them); compose refuses to start without them.
+# MongoDB and Postgres are published nowhere: only the hub reaches them, on this project's network
+# (compose.master.dev.yml publishes them on 127.0.0.1 for local tools). More: deploy/docker/README.md.
+name: fleet-master
+
+services:
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: hub
+    restart: unless-stopped
+    # The keeper gives the hub 25 s to stop before it kills it, and needs a moment more for itself.
+    stop_grace_period: 45s
+    ports:
+      - "${FLEET_BIND:-127.0.0.1}:${FLEET_PORT:-7300}:7300"
+    volumes:
+      - fleet-hub-data:/data
+    environment:
+      - FLEET_HUB_PASSWORD=${FLEET_HUB_PASSWORD:?set FLEET_HUB_PASSWORD in .env}
+      - FLEET_NODE_TOKEN=${FLEET_NODE_TOKEN:?set FLEET_NODE_TOKEN in .env}
+      # The URL Lysica's fleet MCP server calls the hub at, from whichever node runs her: by default the hub on this
+      # project's network, which a node on this computer joins with compose.node.local.yml.
+      - FLEET_HUB_PUBLIC_URL=${FLEET_HUB_PUBLIC_URL:-http://hub:7300}
+      - FLEET_REPO_URL=${FLEET_REPO_URL:-https://github.com/VledicFranco/fleet.git}
+      - FLEET_VAULT_KEY=file
+      - FLEET_MONGO_URL=mongodb://${FLEET_MONGO_USER:-fleet}:${FLEET_MONGO_PASSWORD:?set FLEET_MONGO_PASSWORD in .env}@mongo:27017/fleet?authSource=admin
+      - FLEET_PG_URL=postgres://${FLEET_PG_USER:-fleet}:${FLEET_PG_PASSWORD:?set FLEET_PG_PASSWORD in .env}@postgres:5432/fleet
+      # Passed only when .env (or the shell) sets them. Unset tokens are generated into /data/hub/secrets.json;
+      # without GEMINI_API_KEY, Lysica's studio and voice answer 503.
+      - FLEET_API_TOKEN
+      - FLEET_OWNER_TOKEN
+      - GEMINI_API_KEY
+      # Defaults spelled out: an empty value would reach the keeper as "" (a 500 ms canary watch).
+      - FLEET_RELEASE_BRANCH=${FLEET_RELEASE_BRANCH:-origin/main}
+      - FLEET_KEEPER_WATCH_MS=${FLEET_KEEPER_WATCH_MS:-15000}
+    # Started after them, not held back by them: a store that is down never stops the hub (ADR-012).
+    depends_on:
+      mongo:
+        condition: service_started
+      postgres:
+        condition: service_started
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${FLEET_MONGO_USER:-fleet}
+      - MONGO_INITDB_ROOT_PASSWORD=${FLEET_MONGO_PASSWORD:?set FLEET_MONGO_PASSWORD in .env}
+    volumes:
+      - fleet-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${FLEET_PG_USER:-fleet}
+      - POSTGRES_PASSWORD=${FLEET_PG_PASSWORD:?set FLEET_PG_PASSWORD in .env}
+      - POSTGRES_DB=fleet
+    volumes:
+      - fleet-pg-data:/var/lib/postgresql/data
+      # Runs once, on an empty volume: CREATE EXTENSION vector in the fleet database.
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d fleet"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+networks:
+  default:
+    # Named, so a node on this computer can join it (compose.node.local.yml) and reach the hub at ws://hub:7300.
+    name: ${FLEET_MASTER_NETWORK:-fleet-master}
+
+volumes:
+  fleet-hub-data:
+  fleet-mongo-data:
+  fleet-pg-data:

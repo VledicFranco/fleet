@@ -17,3 +17,7 @@ packages/e2e/playwright-report/
 
 # scratch (move what is worth keeping to docs/); hook caches live in tmp/.cache/
 tmp/
+
+# Docker (deploy/docker/README.md): the real settings and the default work folder; the example is committed
+!deploy/docker/.env.example
+deploy/docker/work/
