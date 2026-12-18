@@ -374,6 +374,20 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .table tbody tr:hover { background: rgba(255, 255, 255, .03); }
 .table .chip { margin-left: 0; }
 
+
+/* ---- vault (ADR-009) ---- */
+.vault-page { display: flex; flex-direction: column; gap: 16px; }
+.vault-card { padding: 20px; }
+.masked { -webkit-text-security: disc; }
+.vault-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.vault-steps { margin: 0 0 8px 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.vault-steps b, .vault-steps code { color: var(--text); }
+.chip-on { color: var(--accent-2); background: rgba(255, 142, 99, .12); }
+.pill-mono { font-family: var(--mono); font-size: 12px; }
+.fields-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.fields-2 > .field { min-width: 0; }
+.fields-2 input.grow { min-width: 120px; }
+
 @media (max-width: 1150px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .session-main { grid-template-columns: minmax(0, 1fr); }
@@ -388,7 +402,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
   .btn-key { min-width: 42px; padding: 9px 10px; }
   .overlay { padding: 12px 8px; }
   .shortcuts { grid-template-columns: 1fr; }
-  .fields-3 { grid-template-columns: 1fr; }
+  .fields-3, .fields-2 { grid-template-columns: 1fr; }
   .hero { align-items: flex-start; }
   .stat span { display: none; }
   .controls { width: 100%; }

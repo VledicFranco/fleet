@@ -6,6 +6,10 @@ export type Dialog =
   | { kind: 'new-session'; nodeId?: string }
   | { kind: 'add-account'; nodeId?: string }
   | { kind: 'shortcuts' }
+  /** Add a secret (no name) or replace one. The value lives only in the dialog, never here. */
+  | { kind: 'vault-secret'; name?: string; note?: string; agents?: boolean }
+  /** Reveal one secret's value after the password; the value lives only in the dialog. */
+  | { kind: 'vault-reveal'; name: string }
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';
