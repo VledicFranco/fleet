@@ -45,7 +45,10 @@ test('findExecutable on Windows: only a .exe or .com counts (claude → claude.e
     const cwd = process.cwd();
     process.chdir(root);
     try {
-      assert.equal(findExecutable('claude', 'native', 'win32'), path.join(native, 'claude.exe'), 'a relative PATH entry gives an absolute path (the PTY starts in another folder)');
+      // Compared by real path: on macOS the temp folder is reached through a symlink (/var → /private/var), and cwd is real.
+      const found = findExecutable('claude', 'native', 'win32');
+      assert.ok(found && path.isAbsolute(found), 'a relative PATH entry gives an absolute path (the PTY starts in another folder)');
+      assert.equal(fs.realpathSync(found), fs.realpathSync(path.join(native, 'claude.exe')));
     } finally { process.chdir(cwd); }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
