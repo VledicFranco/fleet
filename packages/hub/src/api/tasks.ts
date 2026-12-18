@@ -25,14 +25,15 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     if (known) return { task: known, existing: true };
     // The gate sees a supervisor's filing before it lands, as it sees a spawn before the node is asked.
     if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
-    // A filing is a start in the supervisor's budget (V-4), held until it is audited; its worker is held by the runner.
-    const spent = hub.budget.hold(c.actor, 'task');
-    try {
-      const out = await runner.create(c.body, c.actor);
-      if (out.existing) return out;
-      hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });
-      return out;
-    } finally { spent?.(); }
+    // A filing is a start in the supervisor's budget (V-4), and holds a worker's place until its worker runs; taken back
+    // if the task is refused or turns out to be one already filed.
+    const spent = hub.budget.start(c.actor, 'task');
+    let out;
+    try { out = await runner.create(c.body, c.actor); } catch (e) { spent?.refused(); throw e; }
+    if (out.existing) { spent?.refused(); return out; }
+    spent?.done();
+    hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });
+    return out;
   });
 
   r.route('GET', '/api/tasks', (c) => ({

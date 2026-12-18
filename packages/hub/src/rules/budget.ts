@@ -1,10 +1,10 @@
 // The supervisor's budget (V-4): how many workers it may have running at once, how many it may start in an hour, and
 // how many Gemini studio calls it may make in a day (ADR-005 leaves her spending to this). Pure: the counts come from
-// the audit log and the starts in flight (fleet/budget.ts). Unset limits cap nothing; the owner is never limited.
+// its own records and the starts in flight (fleet/budget.ts). Unset limits cap nothing; the owner is never limited.
 
 /** The owner's limits on the supervisor; a limit left out caps nothing. */
 export interface SupervisorLimits {
-  /** Worker sessions it started (itself, or through a task it filed) running at once. */
+  /** Worker sessions started for it (a spawn, a restart, a task it filed) running at once, its tasks' waiting included. */
   workers?: number;
   /** Sessions and tasks it starts in any 60 minutes. */
   startsPerHour?: number;
@@ -15,11 +15,6 @@ export interface SupervisorLimits {
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY_MS = 24 * HOUR_MS;
 
-/** The audited actions that count as a start: a session spawned, a task filed (its worker comes later). */
-export const START_ACTIONS = ['spawn', 'task'] as const;
-/** The audited actions that call Gemini for her (her voice is the owner's, and is not hers to spend). */
-export const STUDIO_ACTIONS = ['lysica.image', 'lysica.edit', 'lysica.look', 'lysica.ask'] as const;
-
 /** One limit as the owner and the supervisor see it: how much is used (in flight included) and the cap, or null. */
 export interface BudgetLine { used: number; cap: number | null }
 
@@ -27,8 +22,9 @@ export interface BudgetLine { used: number; cap: number | null }
 export interface BudgetUsage { workers: BudgetLine; startsLastHour: BudgetLine; studioLastDay: BudgetLine }
 
 /**
- * What a request of the supervisor's would spend: a spawn (a start and a worker), a task filed (a start: it waits in
- * the queue for a worker), a filed task's worker (the task runner starting it), or a studio call.
+ * What a request of the supervisor's would spend: a spawn (a start and a worker; a handoff that starts an exited
+ * session again is one), a task filed (a start, and a worker's place it holds until its worker runs), a filed task's
+ * worker (the task runner starting it: its place is the task's own), or a studio call.
  */
 export type BudgetSpend = 'spawn' | 'task' | 'worker' | 'studio';
 
@@ -41,8 +37,8 @@ export interface BudgetRefusal { status: 429; error: string }
 export function budgetRefusal(spend: BudgetSpend, u: BudgetUsage, oldest: { starts: string | null; studio: string | null }): BudgetRefusal | null {
   const full = (l: BudgetLine) => l.cap !== null && l.used >= l.cap;
   const after = (iso: string | null, ms: number) => (iso ? ` (the next place frees at ${new Date(Date.parse(iso) + ms).toISOString()})` : '');
-  if ((spend === 'spawn' || spend === 'worker') && full(u.workers)) {
-    return { status: 429, error: `the supervisor's budget allows ${u.workers.cap} workers of its own at once, and ${u.workers.used} are running or starting: stop one first` };
+  if (spend !== 'studio' && full(u.workers)) {
+    return { status: 429, error: `the supervisor's budget allows ${u.workers.cap} workers of its own at once, and ${u.workers.used} are running, starting or waiting in its tasks: stop one, or let a task end, first` };
   }
   if ((spend === 'spawn' || spend === 'task') && full(u.startsLastHour)) {
     return { status: 429, error: `the supervisor's budget allows ${u.startsLastHour.cap} starts (sessions and tasks) an hour${after(oldest.starts, HOUR_MS)}` };
@@ -51,4 +47,15 @@ export function budgetRefusal(spend: BudgetSpend, u: BudgetUsage, oldest: { star
     return { status: 429, error: `the supervisor's budget allows ${u.studioLastDay.cap} studio calls a day${after(oldest.studio, DAY_MS)}` };
   }
   return null;
+}
+
+/**
+ * A limit as the owner wrote it in the environment: unset (or empty) is none; a whole number from 0 to `max` is that
+ * limit; anything else is 0, with a warning, so a typo never lifts a limit the owner meant to set (fails closed).
+ */
+export function limitFrom(name: string, raw: string | undefined, max: number): { limit?: number; warning?: string } {
+  if (raw === undefined || raw.trim() === '') return {};
+  const n = Number(raw);
+  if (Number.isInteger(n) && n >= 0 && n <= max) return { limit: n };
+  return { limit: 0, warning: `${name}=${raw} is not a whole number from 0 to ${max}: the supervisor is allowed none until it is fixed` };
 }

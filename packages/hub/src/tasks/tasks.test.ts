@@ -37,12 +37,13 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }], ['a2', { id: 'a2', nodeId: 'n1', status: 'ready' }]]),
     pickAccount: () => (o.pick === null ? null : { id: o.pick ?? 'a1' }),
     fullAccounts: () => new Set(o.full ?? []),
-    // The supervisor's budget (V-4): `full` refuses her workers; every hold of one is recorded, and released.
-    budget: { hold: (actor: string, spend: string) => {
-      if (!o.budget || actor !== 'supervisor') return null;
+    // The supervisor's budget (V-4): `full` refuses her tasks' workers; each one let through is recorded by spawn id.
+    budget: { taskWorker: (t: { createdBy: string }) => {
+      if (!o.budget || t.createdBy !== 'supervisor') return null;
       if (o.budget.full) throw new HttpError(429, 'the supervisor\'s budget is spent');
-      o.budget.holds.push(`${spend}+`);
-      return () => o.budget!.holds.push(`${spend}-`);
+      const spawnId = `sp-${o.budget.holds.length + 1}`;
+      o.budget.holds.push(spawnId);
+      return { spawnId, done: () => {}, refused: () => o.budget!.holds.push(`${spawnId} refused`) };
     } },
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
@@ -118,11 +119,13 @@ test("a task Lysica filed waits, uncharged, while her budget has no place for it
   const { task: mine } = await w.runner.create({ ...brief, cwd: '/w/other' }, 'human');
   await w.runner.tick();
   assert.equal(w.store.get(mine.id)!.status, 'working', "the owner's task is not hers to spend");
-  // A place frees: her worker starts, and holds it only until the task records its session (counted from then on).
+  // A place frees: her worker starts, carrying the spawn id that makes it hers whatever becomes of the task.
   budget.full = false;
   await w.runner.tick();
   assert.equal(w.store.get(hers.id)!.status, 'working');
-  assert.deepEqual(budget.holds, ['worker+', 'worker-']);
+  assert.deepEqual(budget.holds, ['sp-1']);
+  assert.equal(w.calls.filter((c) => c.method === 'session.spawn').at(-1)!.params.spawnId, 'sp-1');
+  assert.equal(w.calls.filter((c) => c.method === 'session.spawn')[0].params.spawnId, undefined, "the owner's worker carries none");
 });
 
 test('a worker that says done without doing it is sent back once, then the task ends residual', async () => {

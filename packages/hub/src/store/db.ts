@@ -2,7 +2,7 @@
 // known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
 // (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files), the
 // task records (tasks.ts, RFC 002 A-4), sessions' vault grants (grants.ts, ADR-010) and the browser profiles on record
-// with whether agents may use each (profiles.ts, ADR-010).
+// with whether agents may use each (profiles.ts, ADR-010), and what the supervisor spent (budget.ts, V-4).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,6 +10,7 @@ import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion } from '@fleet/pro
 import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
+import { BudgetStore } from './budget.ts';
 
 type Row = Record<string, unknown>;
 
@@ -19,6 +20,7 @@ export class Db {
   readonly tasks: TaskStore;
   readonly grants: GrantStore;
   readonly profiles: ProfileStore;
+  readonly budget: BudgetStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -40,6 +42,7 @@ export class Db {
     this.tasks = new TaskStore(this.db);
     this.grants = new GrantStore(this.db);
     this.profiles = new ProfileStore(this.db);
+    this.budget = new BudgetStore(this.db);
   }
 
   addEvent(e: NewFleetEvent): FleetEvent {
@@ -63,20 +66,6 @@ export class Db {
 
   auditEvents(limit = 200): FleetEvent[] {
     return (this.db.prepare("SELECT * FROM events WHERE kind LIKE 'audit.%' ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => this.toEvent(r));
-  }
-
-  /** How many of these audited actions this actor did since `since` (ISO), and when the oldest of them was. */
-  auditCount(actions: readonly string[], actor: string, since: string): { count: number; oldest: string | null } {
-    const kinds = actions.map((a) => `audit.${a}`);
-    const r = this.db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest FROM events WHERE kind IN (${kinds.map(() => '?').join(', ')}) AND actor = ? AND at >= ?`).get(...kinds, actor, since) as Row;
-    return { count: Number(r.n), oldest: (r.oldest as string) ?? null };
-  }
-
-  /** Of these sessions, those this actor's audited action names (such as the sessions the supervisor spawned). */
-  auditedSessions(action: string, actor: string, sessionIds: readonly string[]): Set<string> {
-    if (!sessionIds.length) return new Set();
-    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM events WHERE kind = ? AND actor = ? AND session_id IN (${sessionIds.map(() => '?').join(', ')})`).all(`audit.${action}`, actor, ...sessionIds) as Row[];
-    return new Set(rows.map((r) => String(r.session_id)));
   }
 
   saveNode(n: NodeInfo): void {

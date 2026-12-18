@@ -82,10 +82,10 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     return String(v) as AspectRatio;
   };
   const size = (v: unknown): ImageSize | undefined => (v === '1K' || v === '2K' || v === '4K' ? v : undefined);
-  /** A studio call of the supervisor's is held in its budget (V-4) until it is audited (then counted from the log) or fails. */
-  const studio = async <T>(c: Ctx, call: () => Promise<T>): Promise<T> => {
-    const spent = hub.budget.hold(c.actor, 'studio');
-    try { return await call(); } finally { spent?.(); }
+  /** A studio call of the supervisor's is held in its budget (V-4) while Gemini works, and counted once Gemini answered. */
+  const studio = async <T>(c: Ctx, call: (paid: () => void) => Promise<T>): Promise<T> => {
+    const held = hub.budget.studio(c.actor);
+    try { return await call(() => held?.spent()); } finally { held?.done(); }
   };
 
   r.route('GET', '/api/lysica', () => ({
@@ -135,10 +135,11 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   }, true);
 
   r.route('POST', '/api/lysica/images', async (c) => {
-    return studio(c, async () => {
+    return studio(c, async (paid) => {
       const prompt = text(c.body.prompt, 'prompt', MAX_PROMPT);
       const refsIn = pictures(c.body.refs);
       const out = await gem(gemini().image({ prompt, refs: refsIn, aspectRatio: aspect(c.body.aspectRatio), size: size(c.body.size) }));
+      paid();
       const m = keep({ ...out, kind: 'image', prompt, actor: c.actor });
       hub.audit(c.actor, 'lysica.image', {}, { media: m.id, prompt: prompt.slice(0, 500), refs: refsIn.length });
       return m;
@@ -146,11 +147,12 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   });
 
   r.route('POST', '/api/lysica/images/:id/edit', async (c) => {
-    return studio(c, async () => {
+    return studio(c, async (paid) => {
       const base = media().read(c.params[0]);
       if (!base) throw new HttpError(404, 'no such picture');
       const change = text(c.body.change, 'change', MAX_PROMPT);
       const out = await gem(gemini().edit({ image: { mimeType: base.info.mime, data: base.data }, change, refs: pictures(c.body.refs) }));
+      paid();
       const m = keep({ ...out, kind: 'edit', prompt: change, parent: base.info.id, actor: c.actor });
       hub.audit(c.actor, 'lysica.edit', {}, { media: m.id, parent: base.info.id, change: change.slice(0, 500) });
       return m;
@@ -158,20 +160,22 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   });
 
   r.route('POST', '/api/lysica/look', async (c) => {
-    return studio(c, async () => {
+    return studio(c, async (paid) => {
       const question = text(c.body.question, 'question', MAX_PROMPT);
       const images = pictures(c.body.ids);
       if (!images.length) throw new HttpError(400, 'ids names at least one picture');
       const answer = await gem(gemini().look({ images, question }));
+      paid();
       hub.audit(c.actor, 'lysica.look', {}, { ids: c.body.ids, question: question.slice(0, 500) });
       return { text: answer };
     });
   });
 
   r.route('POST', '/api/lysica/ask', async (c) => {
-    return studio(c, async () => {
+    return studio(c, async (paid) => {
       const question = text(c.body.question, 'question', MAX_PROMPT);
       const out = await gem(gemini().ask({ question, search: c.body.search !== false }));
+      paid();
       hub.audit(c.actor, 'lysica.ask', {}, { question: question.slice(0, 500), sources: out.sources.length });
       return out;
     });

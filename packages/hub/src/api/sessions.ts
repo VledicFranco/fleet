@@ -53,9 +53,10 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const holder = profileHolder(hub.sessions.values(), nodeId, profile);
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
-    // The supervisor's budget (V-4): its place is held until the spawn is audited (counted from the log then), or the
-    // node refused it; one the node may still start holds it as long as its browser profile stays held.
-    const spent = hub.budget.hold(c.actor, 'spawn');
+    // The supervisor's budget (V-4): the start and its worker are recorded now (the worker by the spawn id the node
+    // keeps), taken back if the node refuses; one the node may still start holds a worker's place as long as its
+    // browser profile stays held, by when its node has reported it.
+    const spent = hub.budget.start(c.actor, 'spawn');
     let unsure = false;
     try {
       const grant = names.length ? vault.grants!.mint() : null;
@@ -63,7 +64,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
       // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
       // is taken, so a write that fails holds nothing.
-      const spawnId = profile === null ? undefined : crypto.randomUUID();
+      const spawnId = spent?.spawnId ?? (profile === null ? undefined : crypto.randomUUID());
       if (spawnId) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
       if (lock) starting.add(lock);
       let s;
@@ -80,6 +81,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         // timeout, a link lost mid-call) the node may still start it, so the profile stays held, and its chooser pending,
         // until its inventory can show the session. Its vault token is never bound: its reads fail closed.
         if (e instanceof HttpError && e.unsent) {
+          spent?.refused();
           if (lock) starting.delete(lock);
           if (spawnId) hub.db.profiles.settled(spawnId);
         } else {
@@ -104,7 +106,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       }
       return s;
     } finally {
-      if (unsure && spent) setTimeout(spent, UNSURE_SPAWN_MS).unref(); else spent?.();
+      if (unsure && spent) setTimeout(spent.done, UNSURE_SPAWN_MS).unref(); else spent?.done();
     }
   });
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
@@ -193,7 +195,17 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       const refused = held.length ? heldSecretsRefusal(held, needVault(vault).list()) : null;
       if (refused) throw new HttpError(refused.status, refused.error);
     }
-    return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
+    // A handoff starts an exited session again: for the supervisor, a start and a worker of its own (V-4). The session
+    // is its worker from now on; the start is taken back if it is still exited when the handoff fails.
+    const restart = s.state === 'exited' ? hub.budget.start(c.actor, 'restart', s.id) : null;
+    try {
+      const moved = await hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
+      restart?.done();
+      return moved;
+    } catch (e) {
+      if (hub.sessions.get(s.id)?.state === 'exited') restart?.refused(); else restart?.done();
+      throw e;
+    }
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {
     const s = mustSession(hub, c.params[0]);

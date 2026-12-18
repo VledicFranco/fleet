@@ -10,6 +10,7 @@ import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
+import { TaskRunner } from '../tasks/index.ts';
 import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { VaultDeps } from './vault.ts';
@@ -18,11 +19,14 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps) {
+/** `more`: Lysica's routes (her studio) and a task runner, for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
-  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir, lysica?.(hub, db, dir), undefined, null, vault?.(hub, db, dir));
+  // The runner's own timer is an hour away: a test ticks it by hand.
+  const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {} }) : null;
+  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir, more.lysica?.(hub, db, dir), undefined, tasks, vault?.(hub, db, dir));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */
@@ -70,8 +74,8 @@ export async function world(shared?: string, release: string | null = null, vaul
     ws.on('close', (code) => { if (!welcomed) reject(new Error(`the hub closed the stand-in node's link before its welcome (${code})`)); });
   });
   // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
-  const done = async (keep = false) => { hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, hub, db, server, dial, node, done };
+  const done = async (keep = false) => { tasks?.stop(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  return { dir, hub, db, server, dial, node, done, tasks };
 }
 
 /** The owner's cookie for `w`'s hub, and its address. */

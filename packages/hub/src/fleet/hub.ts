@@ -87,7 +87,7 @@ export class Hub {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
-    this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions);
+    this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, () => [...this.nodes.values()].every((n) => !n.online || this.reported.has(n.id)));
     this.rotation = new Rotation({
       sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
       resumePrompt: () => this.cfg.rotateResumePrompt,
