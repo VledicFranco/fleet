@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Actor } from '@fleet/protocol';
-import { browserRefusal, hostAllowed } from './browser.ts';
+import { browserRefusal, hostAllowed, originMatches } from './browser.ts';
 
 export interface Secrets { nodeToken: string; apiToken: string; ownerToken: string; cookieSecret: string }
 
@@ -101,7 +101,7 @@ export class Auth {
   browserWsAllowed(req: IncomingMessage): boolean {
     if (!hostAllowed(req.headers.host, this.hosts)) return false;
     const origin = req.headers.origin;
-    if (origin) { try { if (new URL(origin).host !== req.headers.host) return false; } catch { return false; } }
+    if (origin && !originMatches(origin, req.headers.host)) return false;
     return this.cookieValid(req);
   }
 }

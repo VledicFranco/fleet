@@ -2,7 +2,7 @@
 // bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and the global dialogs. It owns
 // the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, authAfterFailedCheck, get, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -33,16 +33,18 @@ export function App() {
     checking.current = true;
     const me = () => get('/api/me', AbortSignal.timeout(CHECK_TIMEOUT_MS));
     const open = async (): Promise<Auth> => {
-      try { await me(); return { state: 'in' }; } catch (e) { if (authAfterFailedCheck(e) !== 'out') return { state: 'unreachable' }; }
+      const after = (e: unknown, loggedIn: boolean): Auth => {
+        const what = authAfterFailedCheck(e);
+        if (what === 'refused') return { state: 'refused', why: errorText(e) };
+        if (what === 'out' && loggedIn) return { state: 'refused', why: 'This browser did not keep the hub\'s cookie. Allow cookies for this address, then try again.' };
+        return { state: 'unreachable' };
+      };
+      try { await me(); return { state: 'in' }; } catch (e) { if (authAfterFailedCheck(e) !== 'out') return after(e, false); }
       try {
         await api('POST', '/api/login', {}, AbortSignal.timeout(CHECK_TIMEOUT_MS));
         await me();
         return { state: 'in' };
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 403) return { state: 'refused', why: e.message };
-        if (e instanceof ApiError && e.status === 401) return { state: 'refused', why: 'This browser did not keep the hub\'s cookie. Allow cookies for this address, then try again.' };
-        return { state: 'unreachable' };
-      }
+      } catch (e) { return after(e, true); }
     };
     void open().then(setAuth).finally(() => { checking.current = false; });
   }, []);

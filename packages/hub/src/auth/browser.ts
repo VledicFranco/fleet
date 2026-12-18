@@ -10,11 +10,26 @@
 // A request with a bearer token and no cookie is not a browser's (a page cannot learn a token): server.ts checks every
 // other one (login, anything with the cookie, anything without a bearer), so a made-up bearer does not skip the check.
 
-/** The name in a Host header or URL host, lower case, without its port or IPv6 brackets. */
+/** The name in a Host header or URL host, lower case, without its port, IPv6 brackets or a trailing dot. */
 export function hostName(host: string): string {
   const h = host.trim().toLowerCase();
   if (h.startsWith('[')) return h.slice(1, h.indexOf(']') === -1 ? undefined : h.indexOf(']'));
-  return h.replace(/:\d*$/, '');
+  return h.replace(/:\d*$/, '').replace(/\.$/, '');
+}
+
+/** A Host header or URL host as one comparable key: lower case, no trailing dot, no default port (80, 443). */
+export function hostKey(host: string): string {
+  const h = host.trim().toLowerCase();
+  const m = /^(\[[^\]]*\]|[^:]*)(?::(\d*))?$/.exec(h);
+  if (!m) return h;
+  const port = m[2] && m[2] !== '80' && m[2] !== '443' ? `:${m[2]}` : '';
+  return `${m[1].replace(/\.$/, '')}${port}`;
+}
+
+/** Whether a browser's Origin is the page the hub serves at `host` (both sides normalised the same way). */
+export function originMatches(origin: string, host: string | undefined): boolean {
+  if (!host) return false;
+  try { return hostKey(new URL(origin).host) === hostKey(host); } catch { return false; }
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -34,11 +49,7 @@ export interface BrowserRequest { method: string; host?: string; origin?: string
 /** Why the hub refuses this browser request, or null. */
 export function browserRefusal(r: BrowserRequest, extra: readonly string[]): string | null {
   if (!hostAllowed(r.host, extra)) return `this hub does not answer to ${r.host ? hostName(r.host) : 'a request without Host'}: add the name to FLEET_HUB_ALLOWED_HOSTS if it is yours`;
-  if (r.origin !== undefined) {
-    let from: string;
-    try { from = new URL(r.origin).host; } catch { return 'a page from another origin cannot call the hub'; }
-    if (from !== r.host?.trim().toLowerCase()) return 'a page from another origin cannot call the hub';
-  }
+  if (r.origin !== undefined && !originMatches(r.origin, r.host)) return 'a page from another origin cannot call the hub';
   // Only POST can come from a form; PUT and DELETE from another origin always need a preflight.
   if (r.method === 'POST' && !/^application\/json\b/i.test(r.contentType ?? '')) return 'a write from the page is JSON (content-type: application/json)';
   return null;

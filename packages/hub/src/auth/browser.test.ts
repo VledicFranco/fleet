@@ -1,11 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedHosts, browserRefusal, hostAllowed, hostName } from './browser.ts';
+import { allowedHosts, browserRefusal, hostAllowed, hostKey, hostName, originMatches } from './browser.ts';
 
 test('host names lose their port and brackets, in lower case', () => {
   assert.equal(hostName('LocalHost:7300'), 'localhost');
   assert.equal(hostName('[::1]:7300'), '::1');
   assert.equal(hostName('box.tail1.ts.net'), 'box.tail1.ts.net');
+  assert.equal(hostName('box.tail1.ts.net.'), 'box.tail1.ts.net');
+});
+
+test('Origin and Host compare the same however a proxy spells them: case, a trailing dot, a default port', () => {
+  assert.equal(hostKey('LOCALHOST:7300'), 'localhost:7300');
+  assert.equal(hostKey('box.tail1.ts.net.:443'), 'box.tail1.ts.net');
+  assert.equal(hostKey('[::1]:80'), '[::1]');
+  for (const [origin, host] of [['http://localhost:7300', 'LOCALHOST:7300'], ['https://box.tail1.ts.net', 'box.tail1.ts.net:443'], ['https://box.tail1.ts.net', 'box.tail1.ts.net.'], ['http://[::1]:7300', '[::1]:7300']]) {
+    assert.ok(originMatches(origin, host), `${origin} vs ${host}`);
+  }
+  for (const [origin, host] of [['http://127.0.0.1:3000', '127.0.0.1:7300'], ['null', '127.0.0.1:7300'], ['http://evil.example', 'box.tail1.ts.net']]) assert.ok(!originMatches(origin, host), origin);
+  assert.ok(!originMatches('http://127.0.0.1:7300', undefined));
 });
 
 test('the hub answers to addresses, localhost, Tailscale names and the names it was given; never to another name', () => {

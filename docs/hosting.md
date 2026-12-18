@@ -33,8 +33,8 @@ Why this shape:
   resolves that name on the LAN (Tailscale off) would send it in clear to whatever answers there.
 - **Not `FLEET_HUB_HOST=0.0.0.0`, a port forward or `tailscale funnel`:** there is no password (ADR-013), so whoever
   reaches the hub is the owner, vault included. The VPN is the only wall; keep the hub on `127.0.0.1` behind it. The hub
-  answers a browser only by an IP address, `localhost` or a `*.ts.net` name (DNS rebinding); another name of yours goes
-  in `FLEET_HUB_ALLOWED_HOSTS`.
+  answers a browser only by an IP address, `localhost`, a `*.ts.net` name or its `FLEET_HUB_PUBLIC_URL`'s host (DNS
+  rebinding); another name of yours goes in `FLEET_HUB_ALLOWED_HOSTS`, or the page says it can't open there.
 - **Not `FLEET_HUB_HOST=<tailscale IP>`:** `tailscale serve` could not proxy to the computer's own tailnet address here
   (it answered 502), and plain HTTP cannot install the app either.
 - **Not a reverse proxy with files from `tailscale cert`:** those certificates expire after about 90 days.

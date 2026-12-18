@@ -39,8 +39,9 @@ test('the icon PNGs were rendered from the current icon.svg (npm --workspace @fl
   assert.equal(fs.readFileSync(at('../assets/icons/rendered-from.sha256'), 'utf8').trim(), svg);
 });
 
-test('only a 401 asks the hub for a new cookie; no answer, or a proxy answering for a hub that is down, is unreachable', () => {
+test('only a 401 asks the hub for a new cookie; a 403 is the hub refusing this page; no answer, or a proxy answering for a hub that is down, is unreachable', () => {
   assert.equal(authAfterFailedCheck(new ApiError(401, 'not logged in', null)), 'out');
+  assert.equal(authAfterFailedCheck(new ApiError(403, 'this hub does not answer to desktop', null)), 'refused');
   for (const status of [500, 502, 503, 504]) assert.equal(authAfterFailedCheck(new ApiError(status, 'Bad Gateway', null)), 'unreachable', String(status));
   assert.equal(authAfterFailedCheck(new TypeError('Failed to fetch')), 'unreachable');
   assert.equal(authAfterFailedCheck(new DOMException('signal timed out', 'TimeoutError')), 'unreachable');

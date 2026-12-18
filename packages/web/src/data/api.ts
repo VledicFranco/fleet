@@ -38,12 +38,14 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 
 /**
- * What a failed `/api/me` means. Only a 401 is "out": the page has no valid cookie and asks the hub for one (as `ws.ts`
- * treats the socket). Anything else is "unreachable": no answer at all (the computer is off, the tailnet is down) or a
- * proxy's 502/503/504 while the hub process is down behind `tailscale serve`. Asking for a cookie there could not work.
+ * What a failed `/api/me` (or the login after it) means. A 401 is "out": the page has no valid cookie and asks the hub
+ * for one (as `ws.ts` treats the socket). A 403 is "refused": the hub answered but will not serve this page (a name it
+ * does not answer to; ADR-013), and says why. Anything else is "unreachable": no answer at all (the computer is off, the
+ * tailnet is down) or a proxy's 502/503/504 while the hub process is down behind `tailscale serve`.
  */
-export function authAfterFailedCheck(e: unknown): 'out' | 'unreachable' {
-  return e instanceof ApiError && e.status === 401 ? 'out' : 'unreachable';
+export function authAfterFailedCheck(e: unknown): 'out' | 'refused' | 'unreachable' {
+  if (e instanceof ApiError && e.status === 401) return 'out';
+  return e instanceof ApiError && e.status === 403 ? 'refused' : 'unreachable';
 }
 
 export const get = <T = unknown>(path: string, signal?: AbortSignal) => api<T>('GET', path, undefined, signal);

@@ -107,6 +107,7 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 
 ```
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
+                                         The page itself is served with X-Frame-Options: DENY and CSP frame-ancestors 'none'.
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
