@@ -43,7 +43,7 @@ cp deploy/docker/.env.example deploy/docker/.env
 docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build
 ```
 
-The page is at `http://127.0.0.1:7300` (or `FLEET_BIND:FLEET_PORT`); log in with `FLEET_HUB_PASSWORD`. To reach it
+The page is at `http://127.0.0.1:7300` (or `FLEET_BIND:FLEET_PORT`); it opens with no password (ADR-013), so keep `FLEET_BIND` on loopback or a VPN address, never `0.0.0.0`. To reach it
 from a phone, publish it to your tailnet ([`docs/hosting.md`](../../docs/hosting.md) §1), never to the internet.
 
 A node on the master's computer joins the master's network (after the master is up):

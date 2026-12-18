@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { webBuildId, webDistDir } from '@fleet/web';
 import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
-import { loadSecrets, Auth } from './auth/index.ts';
+import { allowedHosts, loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
@@ -34,8 +34,9 @@ const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
 const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
 const { secrets, created, file } = loadSecrets(dataDir, env);
 const db = new Db(dataDir);
+const publicUrl = env.FLEET_HUB_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 const hub = new Hub(db, {
-  publicUrl: env.FLEET_HUB_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`,
+  publicUrl,
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
   // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
   maxSessionsPerAccount: numberEnv('FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),
@@ -50,7 +51,7 @@ const hub = new Hub(db, {
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
 // Lysica, the fleet's one supervisor, is kept awake by the hub (ADR-008); FLEET_LYSICA_KEEP=off is for test fleets.
-const auth = new Auth(secrets);
+const auth = new Auth(secrets, allowedHosts(env, publicUrl));
 const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */
@@ -145,7 +146,7 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 });
 const started = (where: string) => {
   console.log(`[fleet-hub] ${where} · data=${dataDir}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
-  if (created) console.log(`[fleet-hub] secrets written to ${file} (owner password, node token, API token)`);
+  if (created) console.log(`[fleet-hub] secrets written to ${file} (node token, API token, owner token)`);
   keeper.start();
   memory?.start();
   tasks.start();

@@ -14,7 +14,7 @@ export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-
  * Never inherited by a session: Claude credentials (P-3), Claude Code's own nesting markers, and Fleet's own secrets.
  * A session runs the owner's prompts and whatever a page or a file tells it, so it must not hold the node's or the
  * hub's credentials (FLEET_NODE_TOKEN would let it connect as the node; FLEET_API_TOKEN act as the supervisor, whose
- * MCP server gets that token in its own config instead), the owner's password or tokens, the datastores' URLs (they
+ * MCP server gets that token in its own config instead), the owner's tokens (and FLEET_HUB_PASSWORD, unused since ADR-013 but perhaps still set by an old .env), the datastores' URLs (they
  * carry passwords), or another session's vault grant (its own is added back by the node).
  */
 export const STRIPPED_ENV = [

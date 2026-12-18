@@ -25,14 +25,16 @@ tailscale serve --bg --https=443 http://127.0.0.1:7300
 tailscale serve status     # https://<computer>.<tailnet>.ts.net (tailnet only)
 ```
 The configuration survives reboots; `tailscale serve --https=443 off` undoes it. Keep **one** address: an installed app,
-its login cookie and its offline copy all belong to the exact address. If an earlier setup also published another port
+its cookie and its offline copy all belong to the exact address. If an earlier setup also published another port
 (`--https=7443`, `--http=80`), turn it off the same way once the phone has the app from the new address.
 
 Why this shape:
-- **HTTPS only, no `--http=80`:** the login cookie has no `Secure` flag. Over `http://<computer>`, a device that later
+- **HTTPS only, no `--http=80`:** the owner's cookie has no `Secure` flag. Over `http://<computer>`, a device that later
   resolves that name on the LAN (Tailscale off) would send it in clear to whatever answers there.
-- **Not `FLEET_HUB_HOST=0.0.0.0`:** that serves the login page to the whole LAN over plain HTTP. The password crosses the
-  network in clear, and a browser cannot install the app from it.
+- **Not `FLEET_HUB_HOST=0.0.0.0`, a port forward or `tailscale funnel`:** there is no password (ADR-013), so whoever
+  reaches the hub is the owner, vault included. The VPN is the only wall; keep the hub on `127.0.0.1` behind it. The hub
+  answers a browser only by an IP address, `localhost` or a `*.ts.net` name (DNS rebinding); another name of yours goes
+  in `FLEET_HUB_ALLOWED_HOSTS`.
 - **Not `FLEET_HUB_HOST=<tailscale IP>`:** `tailscale serve` could not proxy to the computer's own tailnet address here
   (it answered 502), and plain HTTP cannot install the app either.
 - **Not a reverse proxy with files from `tailscale cert`:** those certificates expire after about 90 days.
@@ -44,7 +46,7 @@ would run as LocalSystem, so Fleet starts from a scheduled task at logon.
 
 Keep both scripts in one folder **outside the repository**, because the start script holds the node token. Use a random
 one, for example `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. The hub reads the same
-variable, so the hub and the node agree on it, while the owner password stays in the hub's `secrets.json`.
+variable, so the hub and the node agree on it.
 
 `<home>\fleet-autostart\start-fleet.ps1` refuses to start if the port is taken. It records the exact process ids it
 starts, and if the hub or the node exits it ends the other and starts both again, waiting 10, 30, 60, then 300 s
@@ -143,11 +145,10 @@ the node without its Ctrl-C cleanup; its sessions resume (`claude --resume`) on 
 written down here because neither has been run.
 
 ## 3. Install it on the phone
-In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. Sign in with the owner password, which is
-`password` in the hub's `secrets.json` (`<home>\.fleet\hub\` by default) unless you set `FLEET_HUB_PASSWORD`. Then
+In Chrome on Android, open `https://<computer>.<tailnet>.ts.net/`. It opens the fleet with no password (ADR-013). Then
 choose **Install app** from the ⋮ menu. On an iPhone (iOS 16.4+, Safari or Chrome) there is no install button: tap
-**Share**, then **Add to Home Screen**. The home-screen app keeps its own cookies, apart from the browser's, so it may
-ask for the password again. When the computer is asleep or off the tailnet, the app opens and says "Can't
+**Share**, then **Add to Home Screen**. The home-screen app keeps its own cookies, apart from the browser's, and gets
+one on its own. When the computer is asleep or off the tailnet, the app opens and says "Can't
 reach the hub", then reconnects on its own.
 
 ## 4. Update
@@ -188,6 +189,6 @@ and add it again to see a new one. Chrome on Android picks up a new icon by itse
 **Not checked:** a reboot and logon end to end, and `Stop-ScheduledTask` without elevation on a task registered from
 an elevated prompt.
 
-**Wrong if:** after a reboot and logon, `https://<computer>.<tailnet>.ts.net/` does not show Fleet's login within a
+**Wrong if:** after a reboot and logon, `https://<computer>.<tailnet>.ts.net/` does not show the fleet within a
 minute; or after `stop-fleet.ps1`, anything still listens on port 7300; or the hub answers on any address other than
 `127.0.0.1`.

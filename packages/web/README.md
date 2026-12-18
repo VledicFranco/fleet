@@ -27,7 +27,7 @@ the hub's `FleetState` and terminal frames; everything it does is a REST call th
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state,
 terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
-`vault.ts` (the vault and browser profiles: names and notes, one value at a time after the password; ADR-010),
+`vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal; ADR-010),
 `store.ts` (UI-only state) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
 call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).
@@ -48,7 +48,7 @@ Tasks panel (running tasks, and Confirm or Reject for one whose check is the own
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`, `kit/vault.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal's wrong password), the install surface against
+`lysica/lysica.test.ts`, `kit/vault.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie), the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.

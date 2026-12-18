@@ -8,9 +8,8 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
-import { loadSecrets } from '../auth/index.ts';
 import { attachKeeper } from '../keeper/index.ts';
-import { sleep, soon, world } from './world.testkit.ts';
+import { owner, sleep, soon, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -268,10 +267,7 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
   w.hub.releases.keeper = { release: async () => ({ release: R, current: false }) };
   try {
     const n1 = await w.node('idle');
-    const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;
-    const { password } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets;
-    const login = await fetch(`http://${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    const { base, cookie } = await owner(w);
     w.hub.releases.allowSupervisor(true);
     const sent = await fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'release main, please' }) });
     assert.equal(sent.status, 200);

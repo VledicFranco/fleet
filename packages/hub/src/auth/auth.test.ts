@@ -25,14 +25,27 @@ test('the token decides the actor: the API token cannot claim to be the owner', 
 test('secrets.json keeps values the owner edited and adds missing ones', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
   const file = path.join(dir, 'secrets.json');
-  fs.writeFileSync(file, JSON.stringify({ password: 'mine', nodeToken: 'n', apiToken: 'a', cookieSecret: 'c' }));
+  fs.writeFileSync(file, JSON.stringify({ nodeToken: 'n', apiToken: 'a', cookieSecret: 'c' }));
   const { secrets } = loadSecrets(dir, {});
-  assert.equal(secrets.password, 'mine');
+  assert.deepEqual([secrets.nodeToken, secrets.apiToken, secrets.cookieSecret], ['n', 'a', 'c']);
   assert.ok(secrets.ownerToken.length >= 24);
   const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.equal(stored.password, 'mine');
   assert.equal(stored.ownerToken, secrets.ownerToken);
   assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
-  assert.equal(loadSecrets(dir, { FLEET_HUB_PASSWORD: 'env' }).secrets.password, 'env');
+  assert.equal(loadSecrets(dir, { FLEET_OWNER_TOKEN: 'env' }).secrets.ownerToken, 'env');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a secrets.json from before ADR-013 loses its owner password and keeps every token', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  const file = path.join(dir, 'secrets.json');
+  const old = { password: 'old-owner-password', nodeToken: 'n', apiToken: 'a', ownerToken: 'o', cookieSecret: 'c' };
+  fs.writeFileSync(file, JSON.stringify(old));
+  const { secrets, created } = loadSecrets(dir, {});
+  assert.ok(created, 'the file is rewritten');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('old-owner-password'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { nodeToken: 'n', apiToken: 'a', ownerToken: 'o', cookieSecret: 'c' });
+  assert.ok(!('password' in secrets));
+  assert.equal(loadSecrets(dir, {}).created, false, 'and left alone after that');
   fs.rmSync(dir, { recursive: true, force: true });
 });

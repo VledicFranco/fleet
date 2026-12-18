@@ -118,8 +118,8 @@ and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to ru
 - **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
   to end; `/auto-release` before asking to push; `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close`
   to end a session; `/auto-fca` and `/auto-boundary` before a new component or a boundary change.
-- **Who may do what is decided by credentials, never by request data.** The browser cookie and the owner token act as
-  the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
+- **Who may do what is decided by credentials, never by request data.** The browser cookie (free inside the VPN, no
+  password: ADR-013) and the owner token act as the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
 - **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC` checks
   routes and variables). The roadmap is the GitHub issues labelled `roadmap` (ADR-009): cite a task's

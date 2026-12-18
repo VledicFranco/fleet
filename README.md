@@ -30,8 +30,9 @@ npm install            # postinstall fixes node-pty's spawn-helper permissions (
 npm run build:web
 
 # The hub (one). Prints nothing secret. On first start it writes <data>/secrets.json (0600) with a random
-# password, node token, supervisor API token and owner token; edit it to change them, then restart.
-# Environment variables override the file: FLEET_HUB_PASSWORD, FLEET_NODE_TOKEN, FLEET_API_TOKEN, FLEET_OWNER_TOKEN.
+# node token, supervisor API token and owner token; edit it to change them, then restart.
+# Environment variables override the file: FLEET_NODE_TOKEN, FLEET_API_TOKEN, FLEET_OWNER_TOKEN.
+# No owner password (ADR-013): keep the hub on 127.0.0.1 behind your VPN, since whoever reaches it is the owner.
 npm run hub
 #   FLEET_HUB_PORT=7300  FLEET_HUB_HOST=127.0.0.1  FLEET_HUB_DATA=~/.fleet/hub
 #   Expose it over Tailscale or behind a TLS reverse proxy; do not bind it to the open internet.
@@ -42,7 +43,7 @@ FLEET_NODE_NAME=laptop FLEET_ROOTS=~/code npm run node
 #   FLEET_NODE_DATA=~/.fleet/node  FLEET_MAX_SESSIONS=8  FLEET_CLAUDE_BIN=claude
 ```
 
-Open the hub URL and sign in with the password. The page leads with whatever needs you; forms are dialogs.
+Open the hub URL: it opens the fleet, no password. The page leads with whatever needs you; forms are dialogs.
 
 **On a phone, as an app.** Browsers install a web app only from HTTPS. With Tailscale (HTTPS certificates enabled for
 the tailnet in its admin console), keep the hub on 127.0.0.1 and let Tailscale add HTTPS for your tailnet only (no

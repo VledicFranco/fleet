@@ -1,5 +1,5 @@
 // The vault and session browsers (ADR-010), in fake mode: the owner keeps secrets on the Vault page (names and notes on
-// screen, a value only after the password), the supervisor reads only what agents may use (and only it reads through
+// screen, a value only on a deliberate Reveal), the supervisor reads only what agents may use (and only it reads through
 // the agent routes), a session started with secrets and a browser shows them, gets a `playwright` MCP server on its
 // profile, and holds that profile alone, and the supervisor starts one with a profile only once the owner opens it.
 // The hub's vault key is a file in its temp data dir (the harness sets FLEET_VAULT_KEY=file): no OS keychain here.
@@ -36,7 +36,7 @@ async function expectNoValuesLeak(extra: string[] = []): Promise<void> {
   }
 }
 
-test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault page; a value shows only after the password', async ({ page }) => {
+test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault page; a value shows only on a deliberate Reveal', async ({ page }) => {
   await login(page, fleet);
   await page.getByTestId('nav-vault').click();
   await expect(page.getByTestId('vault-empty')).toContainText('No secrets yet');
@@ -74,14 +74,12 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   expect(JSON.stringify(listed)).not.toContain(FIRST);
   await shot(page, 'vault-03-listed.png');
 
-  // Reveal: a wrong password says so and keeps the owner logged in; the right one shows the value until Hide.
+  // Reveal: the dialog asks first (no password, ADR-013) and shows nothing until Reveal; then the value until Hide.
   await row.getByTestId('vault-reveal').click();
   const reveal = page.getByTestId('vault-reveal-dialog');
-  await reveal.getByTestId('vault-reveal-password').fill('not-the-password');
-  await reveal.getByTestId('vault-reveal-submit').click();
-  await expect(reveal.getByTestId('vault-reveal-error')).toHaveText('Wrong password.');
-  await expect(page.getByTestId('login-password')).toHaveCount(0);
-  await reveal.getByTestId('vault-reveal-password').fill(fleet.password);
+  await expect(reveal.getByTestId('vault-reveal-value')).toHaveCount(0);
+  await expect(reveal.locator('input[type=password]')).toHaveCount(0);
+  expect(await page.content()).not.toContain(FIRST);
   await reveal.getByTestId('vault-reveal-submit').click();
   await expect(reveal.getByTestId('vault-reveal-value')).toHaveValue(FIRST);
   await shot(page, 'vault-04-revealed.png');
@@ -111,7 +109,6 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   await expect(row).toHaveAttribute('data-agents', 'false');
   await expect(row.getByTestId('vault-agents')).toHaveText('Only you');
   await row.getByTestId('vault-reveal').click();
-  await reveal.getByTestId('vault-reveal-password').fill(fleet.password);
   await reveal.getByTestId('vault-reveal-submit').click();
   await expect(reveal.getByTestId('vault-reveal-value')).toHaveValue(SECOND);
   await page.keyboard.press('Escape');
@@ -138,13 +135,13 @@ test('the hub refuses a bad name, an empty value and a Claude credential', async
   expect((await fleet.api('PUT', '/api/vault/1bad', { value: 'x' })).status).toBe(400);
   expect((await fleet.api('PUT', '/api/vault/EMPTY', { value: '' })).status).toBe(400);
   expect((await fleet.api('PUT', '/api/vault/CLAUDE', { value: 'sk-ant-oat01-e2e' })).status).toBe(400);
-  expect((await fleet.api('POST', '/api/vault/NOPE/reveal', { password: fleet.password })).status).toBe(404);
+  expect((await fleet.api('POST', '/api/vault/NOPE/reveal', {})).status).toBe(404);
 });
 
 test('the supervisor gets 403 on the owner-only routes and reads only what agents may use', async () => {
   await fleet.ok('PUT', '/api/vault/SHARED_KEY', { value: SHARED, note: 'for agents', agents: true });
   for (const [method, p, body] of [
-    ['GET', '/api/vault', undefined], ['PUT', '/api/vault/SNEAKY', { value: 'x' }], ['POST', '/api/vault/SHARED_KEY/reveal', { password: fleet.password }], ['DELETE', '/api/vault/SHARED_KEY', undefined],
+    ['GET', '/api/vault', undefined], ['PUT', '/api/vault/SNEAKY', { value: 'x' }], ['POST', '/api/vault/SHARED_KEY/reveal', {}], ['DELETE', '/api/vault/SHARED_KEY', undefined],
   ] as const) expect((await fleet.api(method, p, body, 'supervisor')).status, `${method} ${p}`).toBe(403);
 
   const agent = await fleet.api<{ secrets: VaultEntry[] }>('GET', '/api/vault/agent', undefined, 'supervisor');
@@ -154,7 +151,7 @@ test('the supervisor gets 403 on the owner-only routes and reads only what agent
   expect((await fleet.api<{ value: string }>('GET', '/api/vault/agent/SHARED_KEY', undefined, 'supervisor')).data.value).toBe(SHARED);
   expect((await fleet.api('GET', '/api/vault/agent/GITHUB_TOKEN', undefined, 'supervisor')).status).toBe(403);
   expect((await fleet.api('GET', '/api/vault/agent/NOPE', undefined, 'supervisor')).status).toBe(404);
-  // The owner's credential does not read through the agent routes: the owner reveals, with the password.
+  // The owner's credential does not read through the agent routes: the owner reveals.
   for (const p of ['/api/vault/agent', '/api/vault/agent/SHARED_KEY']) expect((await fleet.api('GET', p)).status, p).toBe(403);
 
   // The supervisor grants a session only what agents may use.

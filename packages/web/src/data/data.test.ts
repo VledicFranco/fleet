@@ -1,5 +1,5 @@
 // The page's reconnect rule (at once when a new release of the hub took over, patiently otherwise), stale builds, and a
-// vault reveal's 401 that is a wrong password, not a logout.
+// vault reveal that sends no password and, like any route, asks for a new cookie on a 401.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reconnectDelay } from './ws.ts';
@@ -20,23 +20,28 @@ test('a page whose build is not the one the hub serves is stale; when either is 
   assert.equal(staleBuild(null, '0f0f0f0f0f0f'), false, 'a page from before ids has no pill to show anyway');
 });
 
-test("a wrong password on a vault reveal is the caller's to show; an expired cookie there still logs out", async () => {
-  const { ApiError, onUnauthorized } = await import('./api.ts');
+test('a vault reveal sends no password; a 401 anywhere asks for a new cookie, and the login route itself never does', async () => {
+  const { ApiError, api, onUnauthorized } = await import('./api.ts');
   const { vault } = await import('./vault.ts');
   const realFetch = globalThis.fetch;
-  let answer = 'wrong password';
-  let loggedOut = 0;
-  globalThis.fetch = (async () => new Response(JSON.stringify({ error: answer }), { status: 401 })) as typeof fetch;
-  onUnauthorized(() => { loggedOut++; });
+  const sent: Array<{ url: string; body: unknown }> = [];
+  let status = 200;
+  let renewals = 0;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    sent.push({ url, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
+    return new Response(JSON.stringify(status === 200 ? { value: 'v' } : { error: 'not logged in' }), { status });
+  }) as typeof fetch;
+  onUnauthorized(() => { renewals++; });
   try {
-    await assert.rejects(vault.reveal('K', 'nope'), (e) => e instanceof ApiError && e.status === 401);
-    assert.equal(loggedOut, 0, 'the page stays');
-    answer = 'not logged in';
-    await assert.rejects(vault.reveal('K', 'pw'));
-    assert.equal(loggedOut, 1, 'the cookie expired: the login comes back');
-    answer = 'wrong password';
+    assert.equal(await vault.reveal('K'), 'v');
+    assert.deepEqual(sent.at(-1), { url: '/api/vault/K/reveal', body: {} }, 'no password in the body');
+    status = 401;
+    await assert.rejects(vault.reveal('K'), (e) => e instanceof ApiError && e.status === 401);
+    assert.equal(renewals, 1, 'the cookie expired: the page asks for a new one');
     await assert.rejects(vault.list());
-    assert.equal(loggedOut, 2, 'any other 401 logs out as before');
+    assert.equal(renewals, 2);
+    await assert.rejects(api('POST', '/api/login', {}));
+    assert.equal(renewals, 2, 'a refused login does not ask again (no loop)');
   } finally {
     globalThis.fetch = realFetch;
     onUnauthorized(null);

@@ -16,11 +16,6 @@ export interface Ctx {
   params: string[];
   url: URL;
   apiToken: string;
-  /**
-   * The owner's password, compared in constant time (a reveal asks for it again). Wrong guesses share login's limit:
-   * past it, this throws a 429 instead of checking.
-   */
-  checkPassword: (p: unknown) => boolean;
   /** Set only on a 'vault-session' route: the session whose token was presented. */
   vaultSession?: VaultSession;
 }

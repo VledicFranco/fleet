@@ -22,7 +22,7 @@ or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `c
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
-page's or a shell file's response to start (never cutting a download that has started). Only a 401 shows the login. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
+page's or a shell file's response to start (never cutting a download that has started). Only a 401 asks the hub for a new cookie (ADR-013); a 403 at that login (a name the hub does not answer to) or a cookie the browser will not keep says so on a «Fleet can't open here» card, until Try again. Browsers offer to install it only on a secure origin: HTTPS (for example `tailscale serve`, see the
 README) or `localhost`. The page loads `/app.js?v=<content hash>` and `/app.css?v=<content hash>`, so a new page is
 never paired with the build before's bundle from the browser's cache (the worker's cached shell matches them
 without the query). Each build has an id, its code by content, written into `app.js` itself and into
@@ -36,8 +36,8 @@ reloads on its own: a half-typed prompt lives only in the page.
 
 - **Hub**
   - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
-  - `FLEET_HUB_PASSWORD`: owner password. If unset, one is generated into `<data>/secrets.json` (the hub logs that file's path, never the password).
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
+  - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
   - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it. Each node's `FLEET_MAX_SESSIONS` still applies.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
@@ -87,13 +87,15 @@ reloads on its own: a half-typed prompt lives only in the page.
 
 ## Auth (single user, P-1)
 
-- **Browser:** `POST /api/login {password}` sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict). This makes the actor `human`.
+- **No password (ADR-013):** the hub runs only inside the owner's VPN; whoever reaches it is the owner. Never publish it beyond the VPN.
+- **Browser:** `POST /api/login` (no body needed) sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict, 30 days). This makes the actor `human`. The page asks for it on its own when it has none or gets a 401; there is no login screen and no logout. The cookie, not the network, still makes a request the owner's.
+- **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie), and a POST is `content-type: application/json` (no form). A request with a bearer token and no cookie is not checked.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
-- **Browser WebSocket** `/ws` requires the cookie (otherwise 401).
+- **Browser WebSocket** `/ws` requires the cookie, a `Host` the hub answers to and an `Origin` matching it (otherwise 401).
 
 ## REST API (hub)
 
@@ -104,8 +106,7 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 (logged on the hub).
 
 ```
-POST   /api/login {password}            -> {ok:true} + cookie       (401 on wrong password)
-POST   /api/logout                      -> {ok:true}
+POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
@@ -168,7 +169,7 @@ POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's w
 GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
                                             `tampered: true` on a row that does not open with the flag the file shows)
 PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
-POST   /api/vault/:name/reveal {password} (human only) -> {value}  (401 wrong password; 404 none; Cache-Control: no-store)
+POST   /api/vault/:name/reveal (human only) -> {value}  (404 none; Cache-Control: no-store)
 DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
 GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true, not tampered)
 GET    /api/vault/agent/:name           -> {value}  (the supervisor only, else 403; 403 its agents flag is off; 404 none)
