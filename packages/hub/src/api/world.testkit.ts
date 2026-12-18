@@ -1,4 +1,4 @@
-// Test support for the api folder's tests (handover.test.ts, waits.test.ts, vault.test.ts): a real hub and API server
+// Test support for the api folder's tests (handover.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts): a real hub and API server
 // on a temp data dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a
 // source file that imports it.
 import fs from 'node:fs';
@@ -11,17 +11,18 @@ import { Auth, loadSecrets } from '../auth/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { createServer } from './server.ts';
+import type { LysicaDeps } from './lysica.ts';
 import type { VaultDeps } from './vault.ts';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}) {
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
-  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir, undefined, undefined, null, vault?.(hub, db, dir));
+  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir, lysica?.(hub, db, dir), undefined, null, vault?.(hub, db, dir));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */

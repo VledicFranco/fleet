@@ -6,7 +6,8 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
+import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
 import { Rotation } from './rotation.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
@@ -18,6 +19,8 @@ export interface HubConfig {
   allowedPermissionModes: string[];
   /** How many worker and supervisor sessions one account may run at once (H-3); undefined: no cap per account. */
   maxSessionsPerAccount?: number;
+  /** The supervisor's budget (V-4): its workers at once, its starts an hour, its studio calls a day; unset caps nothing. */
+  supervisor?: SupervisorLimits;
   rotateResumePrompt: string;
   humanActiveMs: number;
   /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
@@ -76,12 +79,15 @@ export class Hub {
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
   private readonly caps: AccountCaps;
+  /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
+  readonly budget: SupervisorBudget;
   private readonly rotation: Rotation;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
+    this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions);
     this.rotation = new Rotation({
       sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
       resumePrompt: () => this.cfg.rotateResumePrompt,

@@ -39,6 +39,12 @@ const hub = new Hub(db, {
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
   // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
   maxSessionsPerAccount: numberEnv('FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),
+  // The supervisor's budget (V-4); 0 forbids it. Unset or a bad value (which warns): that limit caps nothing.
+  supervisor: {
+    workers: numberEnv('FLEET_SUPERVISOR_MAX_WORKERS', 0, 1000, true),
+    startsPerHour: numberEnv('FLEET_SUPERVISOR_STARTS_PER_HOUR', 0, 10_000, true),
+    studioPerDay: numberEnv('FLEET_SUPERVISOR_STUDIO_PER_DAY', 0, 100_000, true),
+  },
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),

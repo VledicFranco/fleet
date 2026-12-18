@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Actor, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { GeminiError, type Gemini } from '@fleet/gemini';
-import type { Hub } from '../fleet/index.ts';
+import { SupervisorBudget, type Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { MediaStore } from '../lysica/index.ts';
@@ -29,8 +29,9 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     ['off', { id: 'off', name: 'old', online: false, roots: ['/r0'] } as unknown as NodeInfo],
     ['n1', { id: 'n1', name: 'desk', online: true, roots: ['/r1', '/r2'] } as unknown as NodeInfo],
   ]);
+  const sessions = new Map((opts.sessions ?? []).map((s) => [s.id, s]));
   const hub = {
-    db, nodes, sessions: new Map((opts.sessions ?? []).map((s) => [s.id, s])), cfg: { publicUrl: 'http://hub' },
+    db, nodes, sessions, cfg: { publicUrl: 'http://hub' }, budget: new SupervisorBudget({}, db, sessions),
     pickAccount: (nodeId: string) => (nodeId === 'n1' ? { id: 'acc-best' } : null),
     audit: (_a: Actor, kind: string, _r: unknown, data: unknown) => { audits.push({ kind, data }); },
     rpc: async (_n: string, _m: string, p: Record<string, unknown>) => { spawns.push(p); return { id: 'lys', name: p.name, role: p.role, model: null } as unknown as SessionInfo; },

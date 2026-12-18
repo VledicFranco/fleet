@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { TaskStore } from '../store/index.ts';
 import { TaskRunner } from './index.ts';
@@ -10,7 +11,7 @@ import { TaskRunner } from './index.ts';
 type Call = { method: string; params: Record<string, unknown> };
 
 /** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns. */
-function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null } = {}) {
+function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -36,6 +37,13 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }], ['a2', { id: 'a2', nodeId: 'n1', status: 'ready' }]]),
     pickAccount: () => (o.pick === null ? null : { id: o.pick ?? 'a1' }),
     fullAccounts: () => new Set(o.full ?? []),
+    // The supervisor's budget (V-4): `full` refuses her workers; every hold of one is recorded, and released.
+    budget: { hold: (actor: string, spend: string) => {
+      if (!o.budget || actor !== 'supervisor') return null;
+      if (o.budget.full) throw new HttpError(429, 'the supervisor\'s budget is spent');
+      o.budget.holds.push(`${spend}+`);
+      return () => o.budget!.holds.push(`${spend}-`);
+    } },
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
@@ -97,6 +105,24 @@ test('a task whose own account is at its session cap runs on the picked one; wit
   assert.equal(waiting.reason, 'no_account');
   assert.equal(waiting.attempts, 0, 'no attempt charged');
   assert.equal(w.store.get(task.id)!.status, 'working');
+});
+
+test("a task Lysica filed waits, uncharged, while her budget has no place for its worker; the owner's task does not", async () => {
+  const budget = { full: true, holds: [] as string[] };
+  const w = world({ budget });
+  const { task: hers } = await w.runner.create(brief, 'supervisor');
+  await w.runner.tick();
+  assert.ok(!w.calls.some((c) => c.method === 'session.spawn'), 'no worker past her budget');
+  const waiting = w.store.get(hers.id)!;
+  assert.deepEqual([waiting.status, waiting.reason, waiting.attempts], ['queued', 'supervisor_budget', 0]);
+  const { task: mine } = await w.runner.create({ ...brief, cwd: '/w/other' }, 'human');
+  await w.runner.tick();
+  assert.equal(w.store.get(mine.id)!.status, 'working', "the owner's task is not hers to spend");
+  // A place frees: her worker starts, and holds it only until the task records its session (counted from then on).
+  budget.full = false;
+  await w.runner.tick();
+  assert.equal(w.store.get(hers.id)!.status, 'working');
+  assert.deepEqual(budget.holds, ['worker+', 'worker-']);
 });
 
 test('a worker that says done without doing it is sent back once, then the task ends residual', async () => {

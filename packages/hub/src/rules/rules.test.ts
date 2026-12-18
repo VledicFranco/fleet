@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -126,3 +126,24 @@ test('a wait asks for a known condition and a timeout of 0 ms or more; anything 
   for (const t of ['soon', '-5', '5e3', ' 5', '', -5, Number.NaN, Number.POSITIVE_INFINITY, true, {}] as unknown[]) assert.ok('error' in waitRequest('idle', t), `timeoutMs ${String(t)}`);
 });
 
+
+test("the supervisor's budget (V-4): each spend meets only its own limits, a full one says when it frees, no cap never refuses", () => {
+  const u = (workers: number | null, starts: number | null, studio: number | null): BudgetUsage => ({
+    workers: { used: 2, cap: workers }, startsLastHour: { used: 3, cap: starts }, studioLastDay: { used: 4, cap: studio },
+  });
+  const oldest = { starts: '2026-12-18T10:00:00.000Z', studio: '2026-12-18T09:00:00.000Z' };
+  const none = u(null, null, null);
+  for (const s of ['spawn', 'task', 'worker', 'studio'] as const) assert.equal(budgetRefusal(s, none, oldest), null, `${s} with no cap`);
+  const workersFull = u(2, null, null);
+  assert.match(budgetRefusal('spawn', workersFull, oldest)!.error, /allows 2 workers of its own at once, and 2 are running or starting/);
+  assert.equal(budgetRefusal('worker', workersFull, oldest)!.status, 429);
+  assert.equal(budgetRefusal('task', workersFull, oldest), null, 'a task filed waits in the queue for its worker');
+  assert.equal(budgetRefusal('studio', workersFull, oldest), null);
+  const startsFull = u(null, 3, null);
+  assert.equal(budgetRefusal('spawn', startsFull, oldest)!.error, `the supervisor's budget allows 3 starts (sessions and tasks) an hour (the next place frees at ${new Date(Date.parse(oldest.starts) + HOUR_MS).toISOString()})`);
+  assert.equal(budgetRefusal('task', startsFull, oldest)!.status, 429);
+  assert.equal(budgetRefusal('worker', startsFull, oldest), null, "a filed task's worker was counted as a start when it was filed");
+  assert.match(budgetRefusal('studio', u(null, null, 4), oldest)!.error, /allows 4 studio calls a day \(the next place frees at 2026-12-19T09:00:00\.000Z\)/);
+  assert.equal(budgetRefusal('studio', u(null, null, 5), oldest), null, 'under the cap');
+  assert.match(budgetRefusal('spawn', u(0, null, null), oldest)!.error, /allows 0 workers/, '0 forbids');
+});

@@ -65,6 +65,20 @@ export class Db {
     return (this.db.prepare("SELECT * FROM events WHERE kind LIKE 'audit.%' ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => this.toEvent(r));
   }
 
+  /** How many of these audited actions this actor did since `since` (ISO), and when the oldest of them was. */
+  auditCount(actions: readonly string[], actor: string, since: string): { count: number; oldest: string | null } {
+    const kinds = actions.map((a) => `audit.${a}`);
+    const r = this.db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest FROM events WHERE kind IN (${kinds.map(() => '?').join(', ')}) AND actor = ? AND at >= ?`).get(...kinds, actor, since) as Row;
+    return { count: Number(r.n), oldest: (r.oldest as string) ?? null };
+  }
+
+  /** Of these sessions, those this actor's audited action names (such as the sessions the supervisor spawned). */
+  auditedSessions(action: string, actor: string, sessionIds: readonly string[]): Set<string> {
+    if (!sessionIds.length) return new Set();
+    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM events WHERE kind = ? AND actor = ? AND session_id IN (${sessionIds.map(() => '?').join(', ')})`).all(`audit.${action}`, actor, ...sessionIds) as Row[];
+    return new Set(rows.map((r) => String(r.session_id)));
+  }
+
   saveNode(n: NodeInfo): void {
     this.db.prepare('INSERT INTO nodes (id, info) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET info = excluded.info').run(n.id, JSON.stringify(n));
   }

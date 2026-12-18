@@ -47,6 +47,7 @@ reloads on its own: a half-typed prompt lives only in the page.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
+  - `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR`, `FLEET_SUPERVISOR_STUDIO_PER_DAY` (each unset by default: that limit caps nothing; a whole number, `0` forbids): the supervisor's budget (V-4, «Arbitration»). Workers at once: the live worker sessions it spawned, or that work a task it filed while the task is under way. Starts an hour: its spawns and task filings in any 60 minutes. Studio calls a day: its Gemini paint, edit, look and ask calls in any 24 hours (a call Gemini failed is not counted). The owner is never limited. A bad value warns and leaves that limit off.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
   - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
@@ -142,7 +143,7 @@ GET    /api/audit?limit=                -> {events}  (events whose kind starts w
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web}  (web: the id of the UI build it serves, or null)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported}
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported, budget: {workers, startsLastHour, studioLastDay: {used, cap: number|null}}}
 POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -290,6 +291,14 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
   accepts them); a failure inside the gate is logged and
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
+- **The supervisor's budget (V-4).** With `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR` or
+  `FLEET_SUPERVISOR_STUDIO_PER_DAY` set, a supervisor spawn, task filing or studio call past its limit is refused with
+  429 before anything is asked of a node or of Gemini (`the supervisor's budget allows <n> …`; a windowed limit says
+  when its next place frees). The counts come from the audit log (`audit.spawn`, `audit.task`, `audit.lysica.image`,
+  `.edit`, `.look`, `.ask` by the supervisor), so a restart or a release forgets nothing, plus what is in flight on this
+  hub: a spawn holds its place until the node answers, and one that timed out or lost its link 120 s more. A task it
+  filed waits `queued` with reason `supervisor_budget`, uncharged, while its worker would pass the workers limit. The
+  owner's spawns, tasks and studio calls never count. `GET /api/lysica` shows `budget`.
 
 ## Lysica (ADR-005, ADR-008)
 
