@@ -1,7 +1,7 @@
 // The supervisor's budget state (V-4): her workers are the live ones started for her (by spawn id or, restarted, by
 // session id) or working her active tasks, plus a place for each task of hers still waiting; a start is recorded at once
 // and taken back when refused (twice is once); a task's worker does not count against itself; a studio call costs once
-// Gemini answered; windows end; the counts never read the events table; the owner holds nothing; and while a node has
+// it was sent (refunded if Gemini billed nothing); windows end; the counts never read the events table; the owner holds nothing; and while a node has
 // not reported, her workers cannot be counted (503).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ function setup(limits = {}, reported = { all: true }) {
   const sessions = new Map<string, SessionInfo>();
   let clock = Date.UTC(2026, 11, 18, 12, 0);
   const budget = new SupervisorBudget(limits, db, sessions, () => reported.all, () => clock);
-  const task = (sessionId: string | null, createdBy: string, status: 'queued' | 'working' | 'solved' = 'working') => {
+  const task = (sessionId: string | null, createdBy: string, status: 'queued' | 'working' | 'verifying' | 'suspended' | 'solved' = 'working') => {
     const { task: t } = db.tasks.add({ key: `k-${sessionId}-${createdBy}-${status}`, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: new Date(clock + 60_000).toISOString(), createdBy });
     if (status !== 'queued' || sessionId) db.tasks.update(t.id, { attempts: 0 }, { status, sessionId });
     return db.tasks.get(t.id)!;
@@ -43,6 +43,8 @@ test('her workers: started for her (spawn id, restart), or working her active ta
     sessions.set('owner-task', w('owner-task'));
     sessions.set('lysica', w('lysica', { role: 'supervisor' }));
     task('her-task', 'supervisor'); task('owner-task', 'human'); task(null, 'supervisor', 'queued'); task(null, 'human', 'queued');
+    assert.deepEqual([...budget.workers().live], ['her-task'], 'before n1 reports, its sessions in the map are not counted by key');
+    budget.inventory('n1');
     const mine = budget.workers();
     assert.deepEqual([...mine.live].sort(), ['her-task', 'hers', 'restarted']);
     assert.equal(mine.waiting, 1, 'her queued task holds a place; the owner\'s does not');
@@ -65,18 +67,19 @@ test('a start is recorded at once and taken back when refused (twice is once); i
     assert.deepEqual([budget.usage().workers.used, budget.usage().startsLastHour.used], [0, 1], 'answered: no longer in flight, still a start');
     assert.equal(budget.start('human', 'spawn'), null);
     const free = budget.studio('supervisor')!;
-    free.spent(); free.done();
+    free.sent(); free.done();
     assert.equal(budget.usage().studioLastDay.used, 1, 'no studio limit: never refused, still recorded for a limit set later');
   } finally { done(); }
 });
 
 test("a task's own worker does not count against itself, another's does; the owner's task holds nothing", () => {
-  const { sessions, budget, task, done } = setup({ workers: 1 });
+  const { sessions, budget, task, done, db } = setup({ workers: 1 });
   try {
     const waiting = task(null, 'supervisor', 'queued');
     assert.equal(budget.usage().workers.used, 1);
     const held = budget.taskWorker(waiting)!;
-    assert.equal(typeof held.spawnId, 'string');
+    assert.equal(typeof held, 'string');
+    assert.ok(db.budget.workers([`spawn:${held}`]).size, 'its worker is recorded before the node is asked');
     assert.equal(budget.taskWorker(task(null, 'human', 'queued')), null);
     sessions.set('other', w('other'));
     task('other', 'supervisor');
@@ -91,7 +94,11 @@ test('a studio call costs once Gemini answered, holds its place meanwhile; windo
     assert.throws(() => budget.studio('supervisor'), is429(/1 studio calls a day$/), 'in flight: no time to name');
     failed.done();
     const paid = budget.studio('supervisor')!;
-    paid.spent(); paid.spent(); paid.done();
+    paid.sent(); paid.sent(); paid.done();
+    paid.refund(); paid.refund();
+    assert.equal(budget.usage().studioLastDay.used, 0, 'refunded once: Gemini billed nothing');
+    const billed = budget.studio('supervisor')!;
+    billed.sent(); billed.done();
     assert.equal(budget.usage().studioLastDay.used, 1);
     assert.throws(() => budget.studio('supervisor'), is429(/the next place frees at 2026-12-19T12:00:00\.000Z/));
     budget.start('supervisor', 'task')!.done();
@@ -101,7 +108,10 @@ test('a studio call costs once Gemini answered, holds its place meanwhile; windo
     assert.deepEqual([budget.usage().startsLastHour.used, budget.usage().studioLastDay.used], [1, 1]);
     advance(60 * 60_000 + 1);
     assert.equal(budget.usage().startsLastHour.used, 0);
-    advance(23 * 60 * 60_000);
+    advance(22 * 60 * 60_000);
+    budget.start('supervisor', 'task')!.done(); // a spend: records past the keep go
+    assert.equal(budget.usage().studioLastDay.used, 1, '23 hours on, a studio call still counts');
+    advance(60 * 60_000);
     assert.equal(budget.usage().studioLastDay.used, 0);
   } finally { done(); }
 });
@@ -114,5 +124,59 @@ test('while an online node has not reported, her workers cannot be counted: a st
     assert.ok(budget.studio('supervisor'), 'a studio call does not need them');
     reported.all = true;
     assert.ok(budget.start('supervisor', 'spawn'));
+  } finally { done(); }
+});
+
+test('after a hub restart her workers on a node not heard from yet count as last recorded; its inventory settles them', () => {
+  const { db, sessions, budget, done } = setup({ workers: 2 });
+  try {
+    db.budget.worker('spawn:a'); db.budget.worker('spawn:b'); db.budget.worker('session:wc');
+    budget.seen(w('wa', { spawnId: 'a', nodeId: 'n2' }));
+    budget.seen(w('wb', { spawnId: 'b', nodeId: 'n2', state: 'exited' }));
+    budget.seen(w('wc', { nodeId: 'n3' }));
+    budget.seen(w('owners', { spawnId: 'zz', nodeId: 'n2' }));
+    // A fresh hub (as after a release): nothing in its map yet, but the records say where her workers ran.
+    const fresh = new SupervisorBudget({ workers: 2 }, db, new Map(), () => true);
+    assert.deepEqual([...fresh.workers().live].sort(), ['wa', 'wc']);
+    assert.throws(() => fresh.start('supervisor', 'spawn'), is429(/2 workers of its own/));
+    // n2 reports: wa is gone (exited while the hub was away), so only what it reports now counts.
+    fresh.inventory('n2');
+    assert.deepEqual([...fresh.workers().live], ['wc']);
+    assert.deepEqual([...new SupervisorBudget({}, db, new Map(), () => true).workers().live], ['wc'], 'recorded: n2 runs none of hers now');
+    sessions.set('wa', w('wa', { spawnId: 'a', nodeId: 'n2' }));
+    budget.inventory('n2'); budget.seen(sessions.get('wa')!);
+    assert.deepEqual([...fresh.workers().live].sort(), ['wc'], 'the fresh hub has not seen it in its own map');
+    budget.gone('wc');
+    assert.deepEqual([...new SupervisorBudget({}, db, new Map(), () => true).workers().live], ['wa'], 'removed: no longer live');
+  } finally { done(); }
+});
+
+test('a refused restart forgets its worker only if this start recorded it; finished and canceled tasks hold no place', () => {
+  const { db, budget, task, done } = setup({ workers: 5 });
+  try {
+    db.budget.worker('session:old');
+    budget.start('supervisor', 'restart', 'old')!.refused();
+    assert.equal(db.budget.workers(['session:old']).size, 1, 'hers before: still hers');
+    budget.start('supervisor', 'restart', 'new')!.refused();
+    assert.equal(db.budget.workers(['session:new']).size, 0);
+    task(null, 'supervisor', 'solved'); task(null, 'supervisor', 'suspended'); task(null, 'supervisor', 'verifying');
+    assert.equal(budget.workers().waiting, 0, 'a finished task waits for nothing, nor one suspended or being checked');
+    task(null, 'supervisor', 'queued');
+    assert.equal(budget.workers().waiting, 1);
+  } finally { done(); }
+});
+
+test('spends older than two days go, and so do workers last seen not running; live ones stay', () => {
+  const { db, done } = setup();
+  try {
+    const t0 = new Date(Date.UTC(2026, 0, 1));
+    db.budget.spend('start', t0);
+    db.budget.worker('spawn:dead', t0); db.budget.seen(['spawn:dead'], 'n1', 'd', false, t0);
+    db.budget.worker('spawn:alive', t0); db.budget.seen(['spawn:alive'], 'n1', 'l', true, t0);
+    const later = new Date(t0.getTime() + 2 * 24 * 60 * 60_000 + 1);
+    db.budget.spend('studio', later);
+    assert.equal(db.budget.since('start', '2000-01-01').count, 0);
+    assert.equal(db.budget.since('studio', '2000-01-01').count, 1);
+    assert.deepEqual([...db.budget.workers(['spawn:dead', 'spawn:alive'])], ['spawn:alive']);
   } finally { done(); }
 });

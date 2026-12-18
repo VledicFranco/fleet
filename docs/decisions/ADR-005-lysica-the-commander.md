@@ -65,8 +65,8 @@
 ## Consequences
 - New: `packages/gemini`, `hub/src/lysica/`, `hub/src/api/lysica.ts`, `mcp/src/studio.ts`, `web/src/lysica/`, the
   hub's `settings` and `media` tables, and about 8 MB of committed art.
-- Gemini usage spends the owner's credit; the audit log shows each studio call. There is no spending cap yet (it is
-  RFC V-4's per-supervisor budget); a picture is at most 16 MiB and stored pictures are kept until the owner deletes
+- Gemini usage spends the owner's credit; the audit log shows each studio call. Since V-4 the owner may cap the supervisor's
+  studio calls a day (`FLEET_SUPERVISOR_STUDIO_PER_DAY`, docs/spec.md «Arbitration»); a picture is at most 16 MiB and stored pictures are kept until the owner deletes
   them from `<hub data>/lysica/media/`. Without a key, Lysica still works, without her studio and voice.
 - A supervisor (any supervisor, not only Lysica) now has the studio tools and, with the switch on, drive on every
   worker; a prompt-injected supervisor could do more. The owner typing, the login and probe refusals and the audit log

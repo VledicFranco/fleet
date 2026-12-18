@@ -47,7 +47,7 @@ reloads on its own: a half-typed prompt lives only in the page.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
-  - `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR`, `FLEET_SUPERVISOR_STUDIO_PER_DAY` (each unset by default: that limit caps nothing; a whole number, `0` forbids; any other value warns and counts as `0`, so a typo never lifts a limit): the supervisor's budget (V-4, «Arbitration»). The owner is never limited.
+  - `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR`, `FLEET_SUPERVISOR_STUDIO_PER_DAY` (each unset by default: that limit caps nothing; a whole number up to 1000 workers, 10000 starts and 100000 studio calls, `0` forbids; any other value warns and counts as `0`, so a typo never lifts a limit): the supervisor's budget (V-4, «Arbitration»). The owner is never limited.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
   - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
@@ -129,7 +129,7 @@ POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
-POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, «Arbitration»)
+POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 while an online node has not reported, «Arbitration»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
 POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo (adoptConfigDir: use an existing, already logged-in CLAUDE_CONFIG_DIR such as ~/.claude; never deleted)
@@ -162,7 +162,7 @@ GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (def
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
-POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget)
+POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 while an online node has not reported, «Arbitration»)
 GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200)
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
@@ -298,16 +298,21 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   task, plus one place for each of its active tasks still without a live worker, plus its spawns the node has not
   answered; **starts an hour** (`FLEET_SUPERVISOR_STARTS_PER_HOUR`): its spawns, task filings and handoffs of an exited
   session in any 60 minutes; **studio calls a day** (`FLEET_SUPERVISOR_STUDIO_PER_DAY`): its Gemini paint, edit, look
-  and ask calls in any 24 hours, counted once Gemini answered (a refused one is not). Past one, the spawn, filing,
+  and ask calls in any 24 hours, counted as each is sent to Gemini and given back only when Gemini billed nothing (a
+  refusal before any work: 400, 402, 429, or unreachable, 502); a reply without what was asked (422) or a timeout (504)
+  still counts. Past one, the spawn, filing,
   handoff or studio call is refused with 429 before the session is started or Gemini is asked (a windowed limit says
   when its next place frees); with a workers limit, a start waits (503) until every online node has reported its
-  sessions. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
+  sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
+  restart or a release of the hub, its workers on a node that has not linked again yet still count as last recorded,
+  until that node's inventory says what runs there now. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout is still counted once its node reports it, and its place stays
   held 120 s meanwhile. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
-  and nothing waits holding a folder; a task it filed waits `queued` with reason `supervisor_budget`, uncharged, only
-  when a spawn of its own took the place meanwhile. A task's retries start new workers without a new start. Not counted:
+  and nothing waits holding a folder; a filing in flight holds its place too. A task it filed waits `queued` with
+  reason `supervisor_budget`, uncharged, when its budget has no worker free at its start (a spawn of its own took the
+  place, a limit was lowered, or a node has not reported yet). A task's retries start new workers without a new start. Not counted:
   Gemini embeddings when the owner chose `FLEET_MEMORY_EMBED=gemini` (memory searches and facts). `GET /api/lysica`
   shows `budget`.
 

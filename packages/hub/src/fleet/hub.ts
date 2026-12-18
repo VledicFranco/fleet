@@ -250,6 +250,8 @@ export class Hub {
         for (const a of m.accounts) this.setAccount(a);
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
         const prevs = m.sessions.map((s) => this.sessions.get(s.id));
+        // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
+        if (!this.standingBy) this.budget.inventory(nodeId);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
@@ -268,6 +270,7 @@ export class Hub {
         this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
         this.forgetChoice(m.sessionId);
+        if (!this.standingBy) this.budget.gone(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
         this.bus.emit('session.removed', m.sessionId);
@@ -306,6 +309,7 @@ export class Hub {
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
     // answer, started after all) gives it its chooser; with no such spawn it counts as the supervisor's (fails closed).
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
+    if (!this.standingBy) this.budget.seen(s);
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();

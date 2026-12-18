@@ -59,3 +59,12 @@ export function limitFrom(name: string, raw: string | undefined, max: number): {
   if (Number.isInteger(n) && n >= 0 && n <= max) return { limit: n };
   return { limit: 0, warning: `${name}=${raw} is not a whole number from 0 to ${max}: the supervisor is allowed none until it is fixed` };
 }
+
+/**
+ * Whether a Gemini call that failed with this status (GeminiError's) still cost the owner: a refusal before any work
+ * (400 a bad request, 402 no credit, 429 rate limited) and an unreachable or failing service (502) did not; a reply
+ * without what was asked (422, a safety stop) and a timeout (504, the work usually finishes and is billed) did.
+ */
+export function geminiBilled(status: number): boolean {
+  return ![400, 402, 429, 502].includes(status);
+}

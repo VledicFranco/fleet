@@ -217,24 +217,23 @@ export class TaskRunner {
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
     // A task the supervisor filed starts its worker only while its budget has a place (V-4); it waits queued till then.
     // Its worker is recorded as the supervisor's by the spawn id the node keeps, whatever becomes of the task.
-    let spent: ReturnType<Hub['budget']['taskWorker']>;
-    try { spent = this.hub.budget.taskWorker(t); } catch (e) {
+    let spawnId: string | null;
+    try { spawnId = this.hub.budget.taskWorker(t); } catch (e) {
       if (!(e instanceof HttpError)) throw e;
       this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'supervisor_budget' }, this.iso());
       return;
     }
     const attempts = t.attempts + 1;
     const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso() }, this.iso());
-    if (!claimed) { spent?.refused(); return; }
+    if (!claimed) return;
     let s: SessionInfo;
     try {
       s = await this.hub.rpc(t.nodeId, 'session.spawn', {
         // autoRotate: a task outlives an account that runs out (P-5).
         accountId, cwd: t.cwd, name, model: t.model ?? undefined, role: 'worker', grant: 'observe', autoRotate: true,
-        prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t), ...(spent ? { spawnId: spent.spawnId } : {}),
+        prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t), ...(spawnId ? { spawnId } : {}),
       });
     } catch (e) {
-      if (e instanceof HttpError && e.unsent) spent?.refused();
       const why = e instanceof Error ? e.message : String(e);
       this.log(`task ${t.id}: spawn failed (${why})`);
       if (attempts >= t.maxAttempts) this.finish(claimed, 'residual', { reason: 'spawn_failed' });

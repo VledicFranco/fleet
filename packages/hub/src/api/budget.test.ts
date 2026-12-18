@@ -1,8 +1,9 @@
 // The supervisor's budget (V-4) on a real hub and server with a stand-in node: its workers at once (spawned, restarted
 // by a handoff, its tasks' own; a spawn the node answers late still counted), its starts an hour (spawns, filings and
-// restarts, counted across a restart of the hub) and its studio calls a day (paint, edit, look, ask; only once Gemini
-// answered). A spend in flight holds its place, a refused one gives it back; the owner is never limited, and with no
-// limits nothing changes.
+// restarts, counted across a restart of the hub) and its studio calls a day (paint, edit, look, ask; counted once sent,
+// given back only if Gemini billed nothing). A spend in flight holds its place, a refused one gives it back; while a
+// linked computer has not reported its sessions, a start that needs them counted waits (503); the owner is never
+// limited, and with no limits nothing changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -31,9 +32,9 @@ async function call(w: World, as: 'owner' | 'supervisor', p: string, body?: Reco
 }
 const spawn = (w: World, as: 'owner' | 'supervisor') => call(w, as, '/api/sessions', { nodeId: 'n1', cwd: '/w' });
 
-/** A studio whose calls answer, or fail with Gemini's 503 while `fail.on` is set. */
-function studio(fail = { on: false }) {
-  const answer = async <T>(v: T): Promise<T> => { if (fail.on) throw new GeminiError(503, 'Gemini is busy'); return v; };
+/** A studio whose calls answer, or fail with `fail.status` (as GeminiError) while it is set. */
+function studio(fail: { status: number | null } = { status: null }) {
+  const answer = async <T>(v: T): Promise<T> => { if (fail.status !== null) throw new GeminiError(fail.status, 'Gemini failed'); return v; };
   const gemini = {
     ask: () => answer({ text: 'an answer', sources: [] }), look: () => answer('a cat'),
     image: () => answer({ mimeType: 'image/png', data: PNG }), edit: () => answer({ mimeType: 'image/png', data: PNG }),
@@ -53,6 +54,7 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     // The node reports her session with that id: it is hers by it.
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string }) });
     await sleep(100);
+    assert.deepEqual(w.db.budget.liveElsewhere(new Set()), [{ nodeId: 'n1', sessionId: 's-new' }], 'where it runs is recorded, for a hub that restarts');
     const refused = await spawn(w, 'supervisor');
     assert.equal(refused.status, 429);
     assert.match(String(refused.body.error), /allows 1 workers of its own at once, and 1 are running, starting or waiting in its tasks/);
@@ -170,20 +172,24 @@ test('a handoff that starts an exited worker again is a start and a worker of he
   } finally { await w.done(); }
 });
 
-test("studio calls a day: paint, edit, look and ask count once Gemini answered; the owner's do not; her status shows the budget", async () => {
-  const fail = { on: false };
+test("studio calls a day: paint, edit, look and ask count once sent, a failure Gemini billed too; the owner's do not; her status shows the budget", async () => {
+  const fail: { status: number | null } = { status: null };
   const w = await world(undefined, null, undefined, { supervisor: { studioPerDay: 4 } }, studio(fail));
   try {
     w.db.budget.spend('studio', new Date(Date.now() - 25 * 60 * 60_000));
-    fail.on = true;
-    assert.equal((await call(w, 'supervisor', '/api/lysica/ask', { question: 'why?' })).status, 503);
-    fail.on = false;
+    // Refused before any work (unreachable, 502): free. Timed out (504): Gemini usually finishes and bills it.
+    fail.status = 502;
+    assert.equal((await call(w, 'supervisor', '/api/lysica/ask', { question: 'why?' })).status, 502);
+    assert.equal(w.hub.budget.usage().studioLastDay.used, 0);
+    fail.status = 504;
+    assert.equal((await call(w, 'supervisor', '/api/lysica/ask', { question: 'why?' })).status, 504);
+    assert.equal(w.hub.budget.usage().studioLastDay.used, 1);
+    fail.status = null;
     const pic = await call(w, 'supervisor', '/api/lysica/images', { prompt: 'a cat' });
     assert.equal(pic.status, 200);
     assert.equal((await call(w, 'supervisor', `/api/lysica/images/${String(pic.body.id)}/edit`, { change: 'a hat' })).status, 200);
     assert.equal((await call(w, 'supervisor', '/api/lysica/look', { ids: [pic.body.id], question: 'what?' })).status, 200);
     assert.equal((await call(w, 'owner', '/api/lysica/ask', { question: 'mine' })).status, 200, "the owner's calls are the owner's");
-    assert.equal((await call(w, 'supervisor', '/api/lysica/ask', { question: 'why?' })).status, 200);
     for (const [p, body] of [['/api/lysica/images', { prompt: 'x' }], ['/api/lysica/look', { ids: [pic.body.id], question: 'q' }], ['/api/lysica/ask', { question: 'q' }]] as const) {
       const refused = await call(w, 'supervisor', p, body);
       assert.equal(refused.status, 429, p);
@@ -201,5 +207,63 @@ test('with no limits the supervisor is not held back, and what it spends is stil
     await sleep(100);
     for (let i = 0; i < 3; i++) assert.equal((await spawn(w, 'supervisor')).status, 200);
     assert.equal(w.hub.budget.usage().startsLastHour.used, 3);
+  } finally { await w.done(); }
+});
+
+test('until a linked computer has reported its sessions, a start of hers that needs her workers counted waits (503)', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 2 } });
+  try {
+    await w.node('exited', { nodeId: 'n2', accounts, results: { 'session.spawn': worker('s-new', { nodeId: 'n2' }) } });
+    // n1 is linked at once and sends its inventory 400 ms later (the stand-in is ready once it sent it).
+    const linking = w.node('exited', { accounts: [{ id: 'b1', status: 'ready' }], inventoryDelayMs: 400 });
+    await sleep(150);
+    const onN2 = () => call(w, 'supervisor', '/api/sessions', { nodeId: 'n2', cwd: '/w' });
+    const early = await onN2();
+    assert.equal(early.status, 503, JSON.stringify(early.body));
+    assert.match(String(early.body.error), /every online computer has reported its sessions/);
+    assert.equal(w.hub.budget.usage().startsLastHour.used, 0, 'nothing recorded');
+    await linking;
+    await sleep(50);
+    assert.equal((await onN2()).status, 200);
+  } finally { await w.done(); }
+});
+
+test('a filing and a spawn at once, one place: one is refused; a filing refused, or one already filed, gives its start back', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 10 } }, { tasks: true });
+  try {
+    await w.node('exited', { accounts, delayMs: 300, results: { 'session.spawn': worker('s-new'), 'workdirs.resolve': { cwd: '/w/a' } } });
+    await sleep(100);
+    const both = await Promise.all([
+      call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } }),
+      (async () => { await sleep(20); return spawn(w, 'supervisor'); })(),
+    ]);
+    assert.deepEqual(both.map((r) => r.status), [200, 429], JSON.stringify(both.map((r) => r.body)));
+  } finally { await w.done(); }
+  const v = await world(undefined, null, undefined, { supervisor: { workers: 5, startsPerHour: 10 } }, { tasks: true });
+  try {
+    for (const nodeId of ['n1', 'n2']) await v.node('exited', { nodeId, accounts: [{ id: `${nodeId}-a`, status: 'ready' }], delayMs: 200, results: { 'workdirs.resolve': { cwd: '/w/a' } } });
+    await sleep(100);
+    const bad = await call(v, 'supervisor', '/api/tasks', { output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
+    assert.equal(bad.status, 400);
+    assert.deepEqual([v.hub.budget.usage().workers.used, v.hub.budget.usage().startsLastHour.used], [0, 0], 'a refused filing holds nothing');
+    // The same key filed twice at once (on two computers, so no folder is busy): the second is the first.
+    const file = (nodeId: string) => call(v, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId, cwd: '/w/a', done: { kind: 'owner' }, key: 'same' });
+    const twice = await Promise.all([file('n1'), file('n2')]);
+    assert.deepEqual(twice.map((r) => r.status), [200, 200], JSON.stringify(twice.map((r) => r.body)));
+    assert.equal(twice.filter((r) => r.body.existing).length, 1, 'the second is the first');
+    assert.deepEqual([v.hub.budget.usage().workers.used, v.hub.budget.usage().startsLastHour.used], [1, 1], 'one task filed: one start, one place');
+  } finally { await v.done(); }
+});
+
+test('a handoff of hers that fails while the session is still exited gives its start back, and the session is not hers', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 10 } });
+  try {
+    w.db.setSetting(DRIVE_ALL, 'true');
+    await w.node('exited', { accounts, refuse: { 'session.handoff': 'the account is gone' } });
+    await sleep(100);
+    const failed = await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
+    assert.notEqual(failed.status, 200);
+    assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [0, 0]);
+    assert.equal(w.db.budget.workers(['session:s-n1']).size, 0);
   } finally { await w.done(); }
 });

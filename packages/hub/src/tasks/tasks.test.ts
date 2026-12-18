@@ -43,7 +43,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       if (o.budget.full) throw new HttpError(429, 'the supervisor\'s budget is spent');
       const spawnId = `sp-${o.budget.holds.length + 1}`;
       o.budget.holds.push(spawnId);
-      return { spawnId, done: () => {}, refused: () => o.budget!.holds.push(`${spawnId} refused`) };
+      return spawnId;
     } },
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {

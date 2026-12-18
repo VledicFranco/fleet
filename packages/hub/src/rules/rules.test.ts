@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { nodeError } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -158,4 +158,9 @@ test("a supervisor limit from the environment: unset is none, 0 to max is that l
     assert.equal(r.limit, 0, bad);
     assert.match(r.warning!, /^X=.* is not a whole number from 0 to 10: the supervisor is allowed none until it is fixed$/);
   }
+});
+
+test('a Gemini failure costs the owner unless Gemini refused before any work or could not be reached', () => {
+  for (const free of [400, 402, 429, 502]) assert.equal(geminiBilled(free), false, String(free));
+  for (const billed of [422, 504, 500]) assert.equal(geminiBilled(billed), true, String(billed));
 });

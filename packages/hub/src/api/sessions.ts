@@ -65,7 +65,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
       // is taken, so a write that fails holds nothing.
       const spawnId = spent?.spawnId ?? (profile === null ? undefined : crypto.randomUUID());
-      if (spawnId) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
+      if (spawnId && profile !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
       if (lock) starting.add(lock);
       let s;
       try {
@@ -83,7 +83,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         if (e instanceof HttpError && e.unsent) {
           spent?.refused();
           if (lock) starting.delete(lock);
-          if (spawnId) hub.db.profiles.settled(spawnId);
+          if (spawnId && profile !== null) hub.db.profiles.settled(spawnId);
         } else {
           unsure = true;
           if (lock) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
