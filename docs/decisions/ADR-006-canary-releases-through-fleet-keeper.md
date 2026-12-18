@@ -30,6 +30,8 @@
    must be relative and inside it, or a release would run another tree's packages; npm makes absolute junctions on
    Windows, so the keeper refuses to start there (the hub and node themselves run, `docs/hosting.md`). The checkout is never what a release runs, so
    a session editing it cannot change running code.
+   *Amended by [ADR-010](ADR-010-releases-share-their-dependencies.md):* a release shares its dependency files
+   (read-only) with the built release it takes them from; never with the checkout.
 2. **A new package, `@fleet/keeper` (level 1, a process).** It runs the hub or a node as a child and imports neither:
    it runs them by path and talks to them over Node's IPC channel (messages in `@fleet/protocol`'s `keeper.ts`).
    Running without it stays supported: a hub or node without a keeper behaves exactly as before.

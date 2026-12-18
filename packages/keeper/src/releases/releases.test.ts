@@ -26,7 +26,19 @@ function world() {
   fs.copyFileSync(path.join(repo, 'package-lock.json'), path.join(source, 'package-lock.json'));
   const lines: string[] = [];
   const releases = new Releases({ repo, dir: path.join(dir, 'keeper', 'releases'), source, log: (l) => lines.push(l) });
-  return { dir, repo, git, releases, lines, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, repo, git, releases, lines, done: () => { openFolders(dir); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/** Gives every folder under `dir` back its owner's rwx, so a test that made one read-only can still be cleaned up. */
+function openFolders(dir: string): void {
+  try { fs.chmodSync(dir, 0o755); } catch { return; }
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) openFolders(path.join(dir, e.name));
+}
+
+/** Makes a release look built `days` ago, which is how cleanup orders them (it keeps the newest three). */
+function age(root: string, days: number): void {
+  const t = new Date(Date.now() - days * 86_400_000);
+  fs.utimesSync(root, t, t);
 }
 
 test('a release is the commit, its dependencies and its built web UI, built once and complete', async () => {
@@ -245,12 +257,13 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
   const blocked = path.join(w.dir, 'keeper', 'releases', 'f'.repeat(40));
   try {
     // A built release with the same lockfile, first in line, whose node_modules fails to copy halfway (a folder that
-    // cannot be read: a file that cannot be read is still hard-linked).
-    fs.mkdirSync(path.join(blocked, 'node_modules', 'a'), { recursive: true });
-    fs.mkdirSync(path.join(blocked, 'node_modules', 'b'), { recursive: true });
+    // cannot be read: a file that cannot be read is still hard-linked). Its only entry is `a`, and the unreadable
+    // folder is inside it, so whatever order readdir gives, `a` is made in the new release before the walk fails:
+    // the half-made copy always exists, and the assertion below proves it is removed.
+    fs.mkdirSync(path.join(blocked, 'node_modules', 'a', 'b'), { recursive: true });
     fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'ok.js'), '1\n');
-    fs.writeFileSync(path.join(blocked, 'node_modules', 'b', 'hidden.js'), '2\n');
-    fs.chmodSync(path.join(blocked, 'node_modules', 'b'), 0o000);
+    fs.writeFileSync(path.join(blocked, 'node_modules', 'a', 'b', 'hidden.js'), '2\n');
+    fs.chmodSync(path.join(blocked, 'node_modules', 'a', 'b'), 0o000);
     const lock = (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(path.join(w.repo, 'package-lock.json'))).digest('hex');
     fs.writeFileSync(path.join(blocked, '.fleet-release.json'), JSON.stringify({ release: 'f'.repeat(40), lock, builtAt: new Date().toISOString() }));
     const sha = await w.releases.resolve('main');
@@ -258,7 +271,7 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
     assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n', 'cloned from the checkout');
     assert.equal(fs.existsSync(path.join(root, 'node_modules', 'a')), false, 'nothing left of the failed copy');
     assert.ok(w.lines.some((l) => /could not copy the dependencies of ffffffffffff/.test(l)), w.lines.join('\n'));
-  } finally { try { fs.chmodSync(path.join(blocked, 'node_modules', 'b'), 0o755); } catch { /* gone */ } w.done(); }
+  } finally { w.done(); }
 });
 
 test('a release shares its dependencies with the release they come from, never with the checkout', async () => {
@@ -274,9 +287,67 @@ test('a release shares its dependencies with the release they come from, never w
     assert.equal(fs.readFileSync(path.join(second, 'node_modules', 'dep', 'index.js'), 'utf8'), 'export default 1;\n');
     assert.equal(fs.readlinkSync(path.join(second, 'node_modules', 'link')), '../../repo-pkg', 'workspace links stay relative');
     // Without copy-on-write (ext4, tmpfs) the file is the first release's own: the same bytes, not a second copy.
+    // On a copy-on-write filesystem (APFS, btrfs, XFS) the file is a clone with its own inode, so this check is
+    // skipped there: only an ext4-style runner (WSL, GitHub's Linux runners) proves the files are shared.
     let cow = true;
     try { fs.copyFileSync(path.join(first, 'package-lock.json'), path.join(w.dir, 'cow-probe'), fs.constants.COPYFILE_FICLONE_FORCE); } catch { cow = false; }
     if (!cow) assert.equal(ino(second), ino(first), 'hard-linked to the release before');
+  } finally { w.done(); }
+});
+
+test('shared dependency files are read-only: a write in place fails, and the release before keeps its bytes', async () => {
+  const w = world();
+  try {
+    const first = await w.releases.prepare(await w.releases.resolve('main'));
+    fs.writeFileSync(path.join(w.repo, 'x.txt'), 'x\n');
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'second');
+    const second = await w.releases.prepare(await w.releases.resolve('main'));
+    const file = (root: string) => path.join(root, 'node_modules', 'dep', 'index.js');
+    assert.equal(fs.statSync(file(second)).mode & 0o222, 0, 'no write permission for anyone');
+    assert.throws(() => fs.writeFileSync(file(second), 'export default 2;\n'), { code: 'EACCES' }, 'a write in place into the new release fails');
+    // A hard link (ext4) is the first release's file itself; a clone (APFS, btrfs) is the second's own.
+    if (fs.statSync(file(second)).ino === fs.statSync(file(first)).ino) {
+      assert.throws(() => fs.appendFileSync(file(first), '// changed\n'), { code: 'EACCES' }, 'and into the release it shares with');
+    }
+    assert.equal(fs.readFileSync(file(first), 'utf8'), 'export default 1;\n', 'the rollback target is unchanged');
+    assert.equal(fs.statSync(path.join(w.dir, 'source', 'node_modules', 'dep', 'index.js')).mode & 0o200, 0o200, 'the checkout is never touched');
+    // Cleanup still deletes both: unlinking needs the folder's write permission, not the file's.
+    age(first, 2); age(second, 2);
+    for (const r of ['1', '2', '3'].map((c) => c.repeat(40))) {
+      fs.mkdirSync(path.join(path.dirname(first), r));
+      fs.writeFileSync(path.join(path.dirname(first), r, '.fleet-release.json'), '{}');
+    }
+    await w.releases.gc(new Set());
+    assert.equal(fs.existsSync(first), false, 'the first release is deleted');
+    assert.equal(fs.existsSync(second), false, 'the second release is deleted');
+  } finally { w.done(); }
+});
+
+test('a package\'s read-only folder (0o555) is shared with its mode, and cleanup still deletes it', async () => {
+  const w = world();
+  const ro = path.join(w.dir, 'source', 'node_modules', 'ro');
+  try {
+    fs.mkdirSync(ro);
+    fs.writeFileSync(path.join(ro, 'inside.js'), 'export default 3;\n');
+    fs.chmodSync(ro, 0o555);
+    const first = await w.releases.prepare(await w.releases.resolve('main'));
+    fs.writeFileSync(path.join(w.repo, 'x.txt'), 'x\n');
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'second');
+    const second = await w.releases.prepare(await w.releases.resolve('main'));
+    assert.ok(!w.lines.some((l) => l.includes('could not copy')), w.lines.join('\n'));
+    assert.equal(fs.readFileSync(path.join(second, 'node_modules', 'ro', 'inside.js'), 'utf8'), 'export default 3;\n', 'shared from the first release');
+    assert.equal(fs.statSync(path.join(second, 'node_modules', 'ro')).mode & 0o777, 0o555, 'the folder keeps its mode');
+    age(first, 2); age(second, 2);
+    for (const r of ['1', '2', '3'].map((c) => c.repeat(40))) {
+      fs.mkdirSync(path.join(path.dirname(first), r));
+      fs.writeFileSync(path.join(path.dirname(first), r, '.fleet-release.json'), '{}');
+    }
+    await w.releases.gc(new Set());
+    assert.equal(fs.existsSync(first), false, 'deleted, read-only folder and all');
+    assert.equal(fs.existsSync(second), false, 'deleted, read-only folder and all');
+    assert.equal(fs.readdirSync(path.dirname(first)).filter((n) => n.startsWith('.tmp-')).length, 0, 'nothing left aside');
   } finally { w.done(); }
 });
 
