@@ -22,7 +22,7 @@ async function call(w: Awaited<ReturnType<typeof world>>, path: string, body: Re
 }
 
 test('an account at its cap: spawns on it are refused, the pick skips it, and so do a handoff to it and a revive on it', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     // The stand-in's own session (s-n1) is on a2 and exited; every spawn it answers puts s-new on a1.
     const node = await w.node('exited', { accounts, results: { 'session.spawn': session('s-new', 'a1') } });
@@ -58,7 +58,7 @@ test('an account at its cap: spawns on it are refused, the pick skips it, and so
 });
 
 test('a start the node has not answered holds its place, also past a timeout; one the node refused gives it back', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     await w.node('exited', { accounts, hold: ['session.spawn'] });
     await sleep(100);
@@ -74,7 +74,7 @@ test('a start the node has not answered holds its place, also past a timeout; on
     assert.match(await slow, /timed out/);
     assert.deepEqual([...w.hub.fullAccounts()], ['a1'], 'the node may have started it: its place stays until the node can report it');
   } finally { await w.done(); }
-  const r = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const r = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     await r.node('exited', { accounts, refuse: { 'session.spawn': 'account a1 needs login' } });
     await sleep(100);
@@ -86,7 +86,7 @@ test('a start the node has not answered holds its place, also past a timeout; on
 type Trigger = 'exit' | 'removed' | 'inventory' | 'failed start';
 /** s-n1 (on a2, autoRotate) runs out while a1, the only other account, is full; then `trigger` frees a1's place. */
 async function blockedRotation(trigger: Trigger) {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   const results = { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } };
   const node = await w.node('idle', trigger === 'failed start' ? { accounts, results, delayMs: 300, refuse: { 'session.spawn': 'account a1 needs login' } } : { accounts, results });
   await sleep(100);
@@ -122,7 +122,7 @@ for (const trigger of ['exit', 'removed', 'inventory', 'failed start'] as const)
 }
 
 test('handoffs the node keeps refusing do not set each other off: each blocked rotation is retried once', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     const node = await w.node('idle', { accounts, refuse: { 'session.handoff': 'handoff failed: could not copy the conversation to a1: ENOSPC' } });
     await sleep(100);
@@ -143,7 +143,7 @@ test('handoffs the node keeps refusing do not set each other off: each blocked r
 });
 
 test('a hub learning a node\'s sessions counts them all before any rotates: no handoff onto an account its own list fills', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     const node = await w.node('idle', { accounts, results: { 'session.handoff': session('s-n1', 'a1') } });
     await sleep(100);
@@ -161,7 +161,7 @@ test('a hub learning a node\'s sessions counts them all before any rotates: no h
 });
 
 test('a session that runs out again after it recovered is announced again', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     const node = await w.node('idle', { accounts });
     await sleep(100);
@@ -178,7 +178,7 @@ test('a session that runs out again after it recovered is announced again', asyn
 });
 
 test('a place freed while the hub was on standby is acted on when it gets the port back (a rollback)', async () => {
-  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
     const node = await w.node('idle', { accounts, hold: ['session.spawn'], results: { 'session.handoff': session('s-n1', 'a1', { autoRotate: true }), 'session.submit': { accepted: true } } });
     await sleep(100);

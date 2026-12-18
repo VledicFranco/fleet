@@ -1,6 +1,6 @@
 // The node's persisted state, <data>/state.json: its id, its accounts and the sessions to resume after a restart
-// (with their launch extras), always written atomically. An unreadable file stops the node with a plain message
-// rather than starting it empty and overwriting the real state.
+// (with their launch extras, which may hold tokens), always written atomically and readable by the node's user only.
+// An unreadable file stops the node with a plain message rather than starting it empty and overwriting the real state.
 import fs from 'node:fs';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import type { LaunchExtras } from '../session/index.ts';
@@ -21,5 +21,6 @@ export function loadState(file: string): PersistedState {
 }
 
 export function saveState(file: string, st: PersistedState): void {
-  writeJsonAtomic(file, st);
+  // It holds tokens (a supervisor's API token, a session's vault token: ADR-010): readable by the node's user only.
+  writeJsonAtomic(file, st, 0o600);
 }

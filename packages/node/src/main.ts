@@ -30,6 +30,7 @@ const cfg = {
   maxSessions: Number(env.FLEET_MAX_SESSIONS ?? 8),
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+  browser: env.FLEET_BROWSER?.trim() || null,
   version: '0.1.0',
   release,
   keeper,

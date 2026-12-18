@@ -11,7 +11,7 @@ package builds its command line, environment and per-session settings, and reads
   statusline relay and its chaining), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), idle prompt, limit notice,
-  permission dialog, `/usage` panel; `parseUsagePanel(text)`. The only screen-text logic in Fleet (RFC §6.3).
+  permission dialog, `/usage` panel; `parseUsagePanel(text)`. The only screen-text logic in Fleet.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).
@@ -43,6 +43,6 @@ Nothing logged here; `authStatus` returns an `error` instead of throwing, so cal
 run without calling a logged-in account logged out.
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) «Session lifecycle» and «Screens fake-claude must reproduce», RFC 001 §4.1 and
-§6.3. A new screen from real Claude Code: copy it verbatim into a classifier fixture, teach `classifyScreen`, and teach
+[`docs/spec.md`](../../docs/spec.md) «Session lifecycle» and «Screens fake-claude must reproduce».
+A new screen from real Claude Code: copy it verbatim into a classifier fixture, teach `classifyScreen`, and teach
 fake-claude to show it (`.claude/rules/claude-tui.md`).

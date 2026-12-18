@@ -1,5 +1,6 @@
 // Domain model shared by node, hub, web and mcp. Plain data only (JSON-serializable).
 import { z } from 'zod';
+import { VAULT_NAME } from './names.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -51,6 +52,31 @@ export type AccountInfo = z.infer<typeof AccountInfo>;
 export const SessionRole = z.enum(['worker', 'supervisor', 'login', 'probe']);
 export type SessionRole = z.infer<typeof SessionRole>;
 
+/** A vault secret's or a browser profile's name (ADR-010, names.ts). */
+export const VaultName = z.string().regex(VAULT_NAME, 'a name starts with a letter and has only letters, digits, _ . -, at most 64');
+
+/** A vault entry as listed: never its value (ADR-010). */
+export const VaultEntry = z.object({
+  name: VaultName,
+  note: z.string(),
+  /** Agents may use it: the supervisor reads it, and it may be granted to a session. */
+  agents: z.boolean(),
+  updatedAt: z.string(),
+  /**
+   * Its record does not open with the flag the file shows (the flag, the value or the nonce was changed in the file):
+   * `agents` is then the flag sealed with the value, or false when none opens, and no one can read it until replaced.
+   */
+  tampered: z.literal(true).optional(),
+});
+export type VaultEntry = z.infer<typeof VaultEntry>;
+
+/** A session's browser (ADR-010): a named persistent profile on its node, or isolated (profile null, nothing kept). */
+export const SessionBrowser = z.object({ profile: VaultName.nullable() });
+export type SessionBrowser = z.infer<typeof SessionBrowser>;
+
+/** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7): a spawn's session is matched to it by this alone. */
+export const SpawnId = z.string().min(1).max(64);
+
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */
 export const SupervisorGrant = z.enum(['observe', 'drive']);
 export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
@@ -85,6 +111,12 @@ export const SessionInfo = z.object({
   previousAccounts: z.array(z.string()).optional(),
   transcriptPath: z.string().nullable().optional(),
   pendingPermission: z.object({ tool: z.string(), summary: z.string() }).nullable().optional(),
+  /** Its browser, if it has one (ADR-010). */
+  browser: SessionBrowser.nullable().optional(),
+  /** Names of the vault secrets granted to it (ADR-010); never values. */
+  secrets: z.array(VaultName).optional(),
+  /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
+  spawnId: SpawnId.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

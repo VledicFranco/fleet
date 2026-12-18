@@ -5,7 +5,8 @@
 Run Claude Code on several computers and drive all of it from one web page. Each computer has its own
 Claude subscription accounts; when one runs out, its work moves to another.
 
-- Design and roadmap: [`docs/rfcs/001-fleet.md`](docs/rfcs/001-fleet.md)
+- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
+- Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)
 - UI design rules: [`packages/web/UX.md`](packages/web/UX.md)
 - The feasibility spike against real Claude Code: [`docs/spikes/tui-web/`](docs/spikes/tui-web/README.md)
@@ -16,7 +17,7 @@ browser ──HTTPS/WS──▶ fleet-hub (one, any computer) ◀──WS (outbo
                          supervisor MCP API                              headless screen model, hooks, usage
 ```
 
-**Scope (RFC 001, D-2).** One owner, their own accounts, each logged in by the owner through Claude Code's own
+**Scope ([ADR-009](docs/decisions/ADR-009-the-roadmap-lives-in-github-issues.md), D-2).** One owner, their own accounts, each logged in by the owner through Claude Code's own
 `/login`. Fleet never reads, stores or forwards credentials or tokens; it runs the official `claude` binary
 and asks it (`claude auth status`, `/usage`, hooks, statusline) for everything it knows.
 

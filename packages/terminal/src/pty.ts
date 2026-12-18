@@ -1,6 +1,7 @@
 // PTY port + node-pty adapter. The rest of the system depends on PtySpawner, never on node-pty.
 import pty from 'node-pty';
 import { processTable, terminateTree, treeOf, type ProcInfo } from './proctree.ts';
+import { windowsCommandLine } from './winargs.ts';
 
 export interface PtyOptions {
   file: string;
@@ -26,8 +27,17 @@ export interface PtyProcess {
 
 export type PtySpawner = (opts: PtyOptions) => PtyProcess;
 
+/**
+ * What node-pty gets as args. On Windows the command line is ours (winargs.ts), never node-pty's quoting: free text
+ * (a session name, a system prompt) must stay one argument; node-pty passes a string through as it is.
+ */
+export function ptyArgs(args: string[], platform: NodeJS.Platform = process.platform): string[] | string {
+  // No arguments: the list, so node-pty quotes the program path itself (an empty string would leave a spaced path bare).
+  return platform === 'win32' && args.length > 0 ? windowsCommandLine(args) : args;
+}
+
 export const nodePtySpawner: PtySpawner = (o) => {
-  const p = pty.spawn(o.file, o.args, { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env });
+  const p = pty.spawn(o.file, ptyArgs(o.args), { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env });
   let exit: PtyExit | null = null;
   p.onExit((e) => { exit = { exitCode: e.exitCode, signal: e.signal }; });
   const alive = () => exit === null;

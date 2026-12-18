@@ -1,16 +1,23 @@
-// The session routes: spawn, read, kill, forget, trust (owner only), prompt (or a suggestion), keys, interrupt,
-// answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every supervisor write goes through
-// arbitration first, and every write is audited.
+// The session routes: spawn (with vault secrets and a browser, ADR-010), read, kill, forget, trust (owner only), prompt
+// (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
+// supervisor write goes through arbitration first, and every write is audited.
+import crypto from 'node:crypto';
 import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { waitPredicate, waitRequest } from '../rules/index.ts';
-import { guard, mustSession, refs, shadowGate, str } from './common.ts';
+import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
+import { guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
+import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
 
-export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null): void {
+/** How long a browser profile stays held, and its spawn's chooser pending, after a spawn the node did not answer: past a node's redial and inventory. */
+const UNSURE_SPAWN_MS = 120_000;
+
+export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): void {
+  /** Browser profiles a spawn is starting with right now, by node: a second spawn with one is refused like a live one. */
+  const starting = new Set<string>();
   r.route('POST', '/api/sessions', async (c) => {
     const nodeId = str(c.body.nodeId, 'nodeId');
     if (!hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
@@ -27,13 +34,66 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const cwd = str(c.body.cwd, 'cwd');
     const task = tasks?.hasActive(nodeId) ? tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd)) : undefined;
     if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
+    // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (the supervisor only a
+    // profile the owner opened to agents; the profile free on that node).
+    const asked = secretsAsked(c.body.secrets);
+    if ('status' in asked) throw new HttpError(asked.status, asked.error);
+    const wants = browserAsked(c.body.browser);
+    if ('status' in wants) throw new HttpError(wants.status, wants.error);
+    const names = asked.names;
+    if (names.length) {
+      const refused = grantRefusal(c.actor, names, needVault(vault).list());
+      if (refused) throw new HttpError(refused.status, refused.error);
+      if (!vault.grants) throw new HttpError(503, 'the vault is not open');
+    }
+    const profile = wants.browser?.profile ?? null;
+    const closed = profileRefusal(c.actor, profile, profile === null ? null : hub.db.profiles.get(nodeId, profileKey(profile)));
+    if (closed) throw new HttpError(closed.status, closed.error);
+    const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
+    const holder = profileHolder(hub.sessions.values(), nodeId, profile);
+    if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
-    const s = await hub.rpc(nodeId, 'session.spawn', {
-      accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
-      permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
-      grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
-    });
-    hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode });
+    const grant = names.length ? vault.grants!.mint() : null;
+    const by = c.actor === 'human' ? 'human' : 'supervisor';
+    // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
+    // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
+    // is taken, so a write that fails holds nothing.
+    const spawnId = profile === null ? undefined : crypto.randomUUID();
+    if (spawnId) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
+    if (lock) starting.add(lock);
+    let s;
+    try {
+      s = await hub.rpc(nodeId, 'session.spawn', {
+        accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
+        permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
+        grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
+        browser: wants.browser, spawnId,
+        vault: grant ? { token: grant.token, names } : undefined,
+      });
+    } catch (e) {
+      // Never reached the node (offline), or the node refused it (`unsent`): settled, nothing will turn up. Otherwise (a
+      // timeout, a link lost mid-call) the node may still start it, so the profile stays held, and its chooser pending,
+      // until its inventory can show the session. Its vault token is never bound: its reads fail closed.
+      if (e instanceof HttpError && e.unsent) {
+        if (lock) starting.delete(lock);
+        if (spawnId) hub.db.profiles.settled(spawnId);
+      } else if (lock) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
+      throw e;
+    }
+    if (lock) starting.delete(lock);
+    // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
+    hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
+    // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
+    // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
+    if (profile !== null) {
+      hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+      hub.db.profiles.chose(s.id, nodeId, by);
+      hub.db.profiles.settled(spawnId!);
+    }
+    if (grant) {
+      vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
+      hub.audit(c.actor, 'vault.grant', refs(s), { names });
+    }
     return s;
   });
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
@@ -99,7 +159,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
-  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, Number(c.url.searchParams.get('limit') ?? 100)) }));
+  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
   r.route('POST', '/api/sessions/:id/wait', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const asked = waitRequest(c.body.until, c.body.timeoutMs);
@@ -114,7 +174,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
   });
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    if (c.actor === 'supervisor') guard(hub, c, s, 'act', 'handoff');
+    if (c.actor === 'supervisor') {
+      guard(hub, c, s, 'act', 'handoff');
+      // A relaunch of a session holding a secret the owner closed to agents is the owner's alone (the vault closed:
+      // which ones it holds cannot be told, so it is refused too).
+      const held = hub.db.grants.namesOf(s.id);
+      const refused = held.length ? heldSecretsRefusal(held, needVault(vault).list()) : null;
+      if (refused) throw new HttpError(refused.status, refused.error);
+    }
     return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {

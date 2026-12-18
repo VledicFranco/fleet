@@ -1,10 +1,11 @@
-// Releases (ADR-006): an immutable copy of one commit of the keeper's repository, ready to run, in <dir>/<sha>/. It holds
-// the commit's files (git archive), its dependencies and its built web UI. The dependencies are cloned from a release
-// or the source checkout with the same package-lock.json (a copy-on-write clone where the filesystem has one), else
-// installed with `npm ci`. A release is built once, under a temporary name, and renamed into place only when complete,
-// so a half-built one is never run. Its tools run without credentials and end when the keeper stops (procs.ts). A ref is
-// checked (validRef) before git sees it. Whether a commit is on a remote branch is asked of the remote itself, at the URL
-// it had when the keeper first looked (pinRemotes), from outside the repository: its config is anyone's to change.
+// Releases (ADR-006): an immutable copy of one commit of the keeper's repository, ready to run, in <dir>/<sha>/. It
+// holds the commit's files (git archive), its dependencies and its built web UI. The dependencies come from a built
+// release with the same package-lock.json, their files shared and made read-only (ADR-011: a copy-on-write clone, else
+// a hard link), else from the source checkout as a copy (copy-on-write where the filesystem has it), else `npm ci`. A
+// release is built once, under a temporary name, and renamed into place only when complete, so a half-built one is
+// never run. Its tools run without credentials and end when the keeper stops (procs.ts). A ref is checked (validRef)
+// before git sees it. Whether a commit is on a remote branch is asked of the remote itself, at the URL it had when the
+// keeper first looked (pinRemotes), from outside the repository: its config is anyone's to change.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -178,7 +179,7 @@ export class Releases {
       const full = path.join(this.cfg.dir, name);
       try {
         const st = fs.statSync(full);
-        if (name.startsWith('.tmp-') && Date.now() - st.mtimeMs > 3600_000) await fs.promises.rm(full, { recursive: true, force: true });
+        if (name.startsWith('.tmp-') && Date.now() - st.mtimeMs > 3600_000) await removeTree(full);
         else if (RELEASE_ID.test(name) && this.ready(name)) dirs.push({ name, mtimeMs: st.mtimeMs });
       } catch { /* gone meanwhile */ }
     }
@@ -187,7 +188,7 @@ export class Releases {
       // Moved aside first: a delete cut short leaves a .tmp- folder (cleaned up later), never half a release.
       const gone = path.join(this.cfg.dir, `.tmp-gone-${name.slice(0, 12)}-${process.pid}-${Date.now()}`);
       try { fs.renameSync(path.join(this.cfg.dir, name), gone); } catch { continue; }
-      await fs.promises.rm(gone, { recursive: true, force: true });
+      await removeTree(gone);
     }
   }
 
@@ -224,18 +225,18 @@ export class Releases {
       fs.writeFileSync(path.join(tmp, MARKER), JSON.stringify(marker, null, 1));
       const done = this.root(release);
       // A folder there without its marker is half of one (a cleanup cut short): it goes, and this build takes its place.
-      if (fs.existsSync(done) && !this.ready(release)) await fs.promises.rm(done, { recursive: true, force: true });
+      if (fs.existsSync(done) && !this.ready(release)) await removeTree(done);
       try {
         fs.renameSync(tmp, done);
       } catch (e) {
         // Another keeper on this computer built the same release meanwhile: use theirs.
         if (!this.ready(release)) throw e;
-        fs.rmSync(tmp, { recursive: true, force: true });
+        await removeTree(tmp);
       }
       this.cfg.log(`release ${label(release)} built in ${((Date.now() - t0) / 1000).toFixed(1)}s (dependencies ${from ? 'cloned' : 'installed'})`);
       return done;
     } catch (e) {
-      await fs.promises.rm(tmp, { recursive: true, force: true });
+      await removeTree(tmp);
       throw e;
     } finally {
       fs.rmSync(`${tmp}.tar`, { force: true });
@@ -243,7 +244,8 @@ export class Releases {
   }
 
   /**
-   * Clones into `to` the node_modules of a tree whose lockfile is `lock`: the built releases, then the source checkout.
+   * Fills `to` with the node_modules of a tree whose lockfile is `lock`: shared with a built release (read-only,
+   * ADR-011), else copied from the source checkout.
    * One that cannot be copied (a cleanup deleting it meanwhile, by this keeper or another) is passed over. Returns the
    * tree cloned from, or null: none, and `npm ci` installs them.
    */
@@ -260,13 +262,14 @@ export class Releases {
     for (const tree of trees) {
       if (!fs.existsSync(path.join(tree, 'node_modules'))) continue;
       try {
-        await cloneTree(path.join(tree, 'node_modules'), to);
+        // From the checkout, a copy: a session editing the checkout's files must never change a release's.
+        await (tree === this.cfg.source ? copyTree : shareTree)(path.join(tree, 'node_modules'), to);
         const outside = linksLeavingRelease(path.dirname(to));
         if (outside.length) throw new Error(`its workspace links leave the release: ${outside.join(', ')}`);
         return tree;
       } catch (e) {
         this.cfg.log(`could not copy the dependencies of ${tree === this.cfg.source ? 'the checkout' : label(path.basename(tree))} (${e instanceof Error ? e.message : e}); trying the next`);
-        await fs.promises.rm(to, { recursive: true, force: true });
+        await removeTree(to);
       }
     }
     return null;
@@ -297,8 +300,84 @@ function lockHash(dir: string): string {
 }
 
 /** Copies a tree, symlinks as they are (workspace links stay relative), cloning file data where the filesystem can. */
-function cloneTree(from: string, to: string): Promise<void> {
+function copyTree(from: string, to: string): Promise<void> {
   return fs.promises.cp(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+}
+
+/**
+ * Shares a built release's tree with a new one: folders made anew, symlinks as they are (workspace links stay
+ * relative), each file cloned where the filesystem can (copy-on-write) and hard-linked where it cannot, a plain copy
+ * only if neither works. A full copy is about 1 GB here (onnxruntime alone is 700 MB): on a filesystem without clones
+ * (ext4), every release wrote that much, and the disk's flush stalled the running hub's and node's writes for seconds
+ * (seen: a hub blocked 32 s on an event insert, failing its canary; packages/e2e/tests/release.spec.ts).
+ * Each shared file is made read-only (ADR-011): a hard link is the other release's file itself, so a write in place
+ * would change both, the rollback target included; read-only, it fails with EACCES instead. Nothing Fleet runs writes
+ * into a release's node_modules once it is built (the embedder's model goes to <hub data>/models).
+ */
+async function shareTree(from: string, to: string): Promise<void> {
+  // stat, not lstat: a node_modules that is itself a link gets its folder's mode, never the link's 0o777.
+  const mode = (await fs.promises.stat(from)).mode & 0o7777;
+  // Open to us while it is filled (a package may ship a read-only folder, 0o555), then given the source's mode.
+  await fs.promises.mkdir(to, { mode: 0o700 });
+  // One entry at a time: a failure stops the walk, so nothing is still being written when the caller removes `to`.
+  for (const e of await fs.promises.readdir(from, { withFileTypes: true })) {
+    const a = path.join(from, e.name);
+    const b = path.join(to, e.name);
+    if (e.isSymbolicLink()) await fs.promises.symlink(await fs.promises.readlink(a), b);
+    else if (e.isDirectory()) await shareTree(a, b);
+    else if (e.isFile()) await shareFile(a, b);
+    else throw new Error(`${a} is not a file, a folder or a link`);
+  }
+  await fs.promises.chmod(to, mode);
+}
+
+async function shareFile(from: string, to: string): Promise<void> {
+  try { await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE); } catch {
+    // No copy-on-write here.
+    try { await fs.promises.link(from, to); } catch { await fs.promises.copyFile(from, to); }
+  }
+  try { await readOnly(to); } catch {
+    // A hard link to a file the keeper does not own (one built with sudo) cannot be made read-only: that file alone is
+    // copied, so it is the keeper's own, rather than the whole tree falling back to a 1 GB copy.
+    await fs.promises.unlink(to);
+    await fs.promises.copyFile(from, to);
+    await readOnly(to);
+  }
+}
+
+async function readOnly(file: string): Promise<void> {
+  const { mode } = await fs.promises.stat(file);
+  if (mode & 0o222) await fs.promises.chmod(file, mode & 0o7555);
+}
+
+/**
+ * Deletes a tree (a release, a half-built one, a failed copy). Unlinking needs write permission on the folder, not on
+ * the file, so read-only shared files go as they are; a folder a package ships read-only (0o555) is opened first.
+ */
+export async function removeTree(dir: string): Promise<void> {
+  // Node's rm stops at the first EACCES (a read-only folder) and answers while its sibling deletes still run, so the
+  // folders are opened and the delete runs again; openFolders skips what those leftover deletes remove meanwhile.
+  for (let pass = 1; ; pass++) {
+    try { await fs.promises.rm(dir, { recursive: true, force: true }); return; } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (pass >= 5 || (code !== 'EACCES' && code !== 'EPERM')) throw e;
+      await openFolders(dir);
+    }
+  }
+}
+
+/** Gives the owner write permission on every folder under `dir`, so its entries can be unlinked; a folder gone meanwhile is skipped. */
+async function openFolders(dir: string): Promise<void> {
+  try {
+    const st = await fs.promises.lstat(dir);
+    if (!st.isDirectory()) return;
+    if ((st.mode & 0o700) !== 0o700) await fs.promises.chmod(dir, (st.mode & 0o7777) | 0o700);
+    for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) await openFolders(path.join(dir, e.name));
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
 }
 
 /** The commit's files into `dest`: `git archive` to a file, then `tar -x`. */

@@ -52,14 +52,23 @@ export async function claudeVersion(bin: string): Promise<string | null> {
 /**
  * Absolute path of an executable: `bin` itself if it contains a slash, else the first match on PATH.
  * null if there is none (a missing binary would otherwise only show up as a PTY that exits with code 1).
+ *
+ * On Windows only a `.exe` or `.com` counts, and a name without one is tried with each (`claude` → `claude.exe`):
+ * that is what CreateProcess starts directly (libuv's rule, the one `execFile` follows). npm's shims next to it
+ * never count: the extensionless sh script does not start in a PTY, and a `.cmd` would hand the session's free-text
+ * arguments (its name, the appended system prompt) to cmd.exe, whose quoting is not the C runtime's.
  */
-export function findExecutable(bin: string, pathEnv = process.env.PATH ?? ''): string | null {
+export function findExecutable(bin: string, pathEnv = process.env.PATH ?? '', platform: NodeJS.Platform = process.platform): string | null {
+  const win = platform === 'win32';
+  const candidates = (base: string) => !win ? [base] : /^\.(exe|com)$/i.test(path.extname(base)) ? [base] : [`${base}.com`, `${base}.exe`];
   const ok = (f: string) => { try { return fs.statSync(f).isFile() && (fs.accessSync(f, fs.constants.X_OK), true); } catch { return false; } };
-  if (bin.includes('/') || bin.includes(path.sep)) return ok(path.resolve(bin)) ? path.resolve(bin) : null;
-  for (const dir of pathEnv.split(path.delimiter)) {
+  const first = (base: string) => candidates(base).find(ok) ?? null;
+  if (bin.includes('/') || bin.includes(path.sep)) return first(path.resolve(bin));
+  for (const entry of pathEnv.split(win ? ';' : path.delimiter)) {
+    const dir = win ? entry.replace(/^"(.*)"$/, '$1') : entry; // Windows allows a quoted PATH entry
     if (!dir) continue;
-    const f = path.join(dir, bin);
-    if (ok(f)) return f;
+    const f = first(path.resolve(dir, bin)); // absolute: the PTY starts it in the session's folder, not ours
+    if (f) return f;
   }
   return null;
 }

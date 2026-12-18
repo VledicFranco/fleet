@@ -13,7 +13,8 @@ turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the own
 
 ## Boundary
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
-ports. It never reads or writes `~/.fleet` or `~/.claude` in fake mode, and never clicks "use this computer's Claude
+ports. The hub keeps its vault key in a file there (`FLEET_VAULT_KEY=file`), never in the OS keychain. It never reads or
+writes `~/.fleet` or `~/.claude` in fake mode, and never clicks "use this computer's Claude
 login" (that adopts `~/.claude`).
 
 ## Ports
@@ -23,14 +24,15 @@ WebSocket with the owner token; `src/ui.ts` holds the browser helpers (login, op
 ## Domain
 The owner's journeys: log in, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
-supervisor under grants and arbitration, and leave no process behind.
+supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, and leave no process
+behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, ux, hygiene, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, ux, vault, hygiene, live), `playwright.config.ts`.
 
 ## Verification
-It is the verification. 45 tests in about 3 minutes on one worker; `tools/ci-local.sh` runs it before anything
+It is the verification: 78 tests (`live.spec.ts` aside) on one worker; `tools/ci-local.sh` runs it before anything
 reaches main, and GitHub's CI again after.
 
 ## Observability
@@ -38,7 +40,7 @@ Each spec's hub and node logs are in its temp dir (kept with `FLEET_E2E_KEEP=1`)
 trace in `test-results/` (`npx playwright show-trace …`).
 
 ## Documentation
-RFC 001 §9 names what each area covers. A behaviour change gets a test here or a unit test in its package
+Each spec's first lines say what it covers. A behaviour change gets a test here or a unit test in its package
 (CLAUDE.md, Working rules); a new real Claude Code screen is first taught to fake-claude (`packages/fake-claude`).
 Test processes are found and ended only by exact pid or by their `fleet-e2e-*` / `fake-claude-helper-*` marker, never
 by a pattern that could match the owner's live Fleet.

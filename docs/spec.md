@@ -1,7 +1,7 @@
 # Fleet: implementation spec (v0.1)
 
-This is the contract between the packages in `packages/`. The design rationale is in
-[`docs/rfcs/001-fleet.md`](rfcs/001-fleet.md). The types live in
+This is the contract between the packages in `packages/`. The decisions behind it are in
+[`docs/decisions/`](decisions/README.md). The types live in
 `packages/protocol/src/` (`model.ts`, `messages.ts`, `frames.ts`, `keys.ts`). **The protocol package
 is the source of truth. If this file and the protocol disagree, the protocol wins.**
 
@@ -49,32 +49,50 @@ reloads on its own: a half-typed prompt lives only in the page.
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
+  - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
+  - `FLEET_MONGO_URL` (a `mongodb://` URL; the database is its path, `fleet` when it names none; a root user of the `mongo` image needs `?authSource=admin`) and `FLEET_PG_URL` (a `postgres://` URL to Postgres with pgvector): the master's datastores (see «Datastores»). Both optional; unset, `GET /api/datastores` says so. Never logged or returned.
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
-  - `FLEET_CLAUDE_BIN` (default `claude`), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
   - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
+  - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
+  - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
 - **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
   - `FLEET_KEEPER_DATA` (default `~/.fleet/keeper`): `releases/<sha>/` and the state files (`hub.json`, `node-<name>.json`).
   - `FLEET_KEEPER_REPO` (default the checkout the keeper runs from): the git repository releases are built from.
   - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
   - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout), `TSX_TSCONFIG_PATH` (the release's own `tsconfig.json`, which tsx would otherwise find above the keeper's working folder, the checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session whose process dies stays saved as it was, so a rollback resumes it).
+- **Docker** (`deploy/docker/`, ADR-012; read by the compose files and the image's entrypoint, never by Fleet's code)
+  - `FLEET_REPO_URL` (default the public repository): the release repository's `origin`, set at every start. Refused by
+    the image's build and at every start (exit 2, the value not printed; `deploy/docker/repo-url.sh`) when it is empty,
+    has a user name over http(s), a password (also scp-style), a query or fragment, or any space or control character.
+  - `FLEET_BIND` (default 127.0.0.1) and `FLEET_PORT` (default 7300): where the hub's port is published on the host.
+  - `FLEET_WORK` (default `deploy/docker/work`): the host folder a node container mounts at `/work` (its `FLEET_ROOTS`).
+  - `FLEET_SECCOMP` (default `deploy/docker/seccomp-chrome.json`): the node container's seccomp profile.
+  - `FLEET_MASTER_NETWORK` (default `fleet-master`): the master's network, which `compose.node.local.yml` joins (a node
+    on the master's computer dials `ws://hub:7300`; the hub's `FLEET_HUB_PUBLIC_URL` defaults to `http://hub:7300`).
+  - `FLEET_MONGO_USER`, `FLEET_MONGO_PASSWORD`, `FLEET_PG_USER`, `FLEET_PG_PASSWORD`: the master's MongoDB and Postgres
+    users, from which compose builds the hub's `FLEET_MONGO_URL` and `FLEET_PG_URL`; `FLEET_MONGO_PORT` and
+    `FLEET_PG_PORT`: their loopback ports with `compose.master.dev.yml` (otherwise not published).
 
 ### Node data dir
 
-- `state.json`: node id, accounts, resumable sessions (written atomically). Unreadable: the node refuses to start and says so.
+- `state.json`: node id, accounts, resumable sessions with their launch extras (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
-- `procs.json`: per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
+- `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
+- `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
 
-## Auth (single user, RFC §6.1 P-1)
+## Auth (single user, P-1)
 
 - **Browser:** `POST /api/login {password}` sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict). This makes the actor `human`.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
+- **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
 - **Browser WebSocket** `/ws` requires the cookie (otherwise 401).
 
 ## REST API (hub)
@@ -92,9 +110,13 @@ GET    /api/me                          -> {actor}                  (401 if not 
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
-                                            with the most headroom; 409 if there is none.
+                                            with the most headroom; 409 if there is none. secrets: vault secrets the session
+                                            may read (400 unknown; 409 a tampered one; 403 for the supervisor one whose agents flag is off);
+                                            browser: its Playwright browser (403 for the supervisor a named profile the owner
+                                            has not opened to agents, or one the hub has no record of on that node; 409 the
+                                            profile is in use by a live session on that node).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
@@ -103,9 +125,9 @@ POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
-GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
+GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
-POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way)
+POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
 POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo (adoptConfigDir: use an existing, already logged-in CLAUDE_CONFIG_DIR such as ~/.claude; never deleted)
@@ -116,7 +138,7 @@ DELETE /api/accounts/:id                (human only) -> {ok:true}
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
-GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit.")
+GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web}  (web: the id of the UI build it serves, or null)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
@@ -129,27 +151,121 @@ POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to pi
 POST   /api/lysica/look {ids: id[], question}      -> {text}
 POST   /api/lysica/ask {question, search?}         -> {text, sources: {title, url}[]}  (grounded in Google Search unless search:false)
 POST   /api/lysica/media {mimeType, data(base64), name?} -> Picture  (an uploaded picture: png, jpeg, webp, gif)
-GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first)
+GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; default limit 60, at most 200)
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
-GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}
-GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}
+GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
+GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
 POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}
-GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first)
+GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200)
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
+GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
+                                            `tampered: true` on a row that does not open with the flag the file shows)
+PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
+POST   /api/vault/:name/reveal {password} (human only) -> {value}  (401 wrong password; 404 none; Cache-Control: no-store)
+DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
+GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true, not tampered)
+GET    /api/vault/agent/:name           -> {value}  (the supervisor only, else 403; 403 its agents flag is off; 404 none)
+GET    /api/vault/session/:name         -> {value}; with ?raw, the bare value as text/plain  (a session's vault token
+                                            only: 401 a token of no live session; 503 its node has not reported in; 403 not granted; 404 none)
+GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: session id|null, agents}[]}  (browser profiles
+                                            on record or that sessions have used; agents false without a record)
+POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
+                                            profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
+GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
+                                            (see «Datastores»; never a URL, user or password)
 ```
+
+### Vault (ADR-010)
+
+- Secrets are encrypted with AES-256-GCM (a random nonce per write, the name and the agents flag as additional data: a
+  flag changed in the file makes the value unreadable) under a master key in the OS keychain (`@napi-rs/keyring`) or
+  `<data>/vault.key`; ciphertext in `<data>/vault.db`. Notes are plain text. Once `vault.db` exists the hub never makes
+  a new key: with the key missing the vault stays closed (its routes answer 503) and the hub says why. The OS keychain entry
+  is service `fleet-vault`, account: the hub's data dir.
+- Values and vault tokens are never in events, audit data, logs or error messages. Audited, by name: `vault.put`,
+  `vault.delete`, `vault.reveal` (owner), `vault.read` (supervisor), `vault.use` (a session), `vault.grant` (at spawn,
+  written after the spawn's own audit), `vault.profile` (the owner opens or closes a browser profile to agents).
+- A value that looks like a Claude credential (starts with `sk-ant-`) is refused (RFC §6.1 P-3).
+- A session's grant: the hub issues a random vault token at spawn (kept hashed), sends it in `SpawnParams.vault` with the
+  hub's URL and the names, and drops it when the session is removed. The node keeps it with the session (for resumes),
+  sets `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in its environment, and appends to its system prompt which secrets it
+  has and how to read one into a shell variable in the command that uses it, never echoed
+  (`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>`;
+  `-f` makes an error answer fail the read, and the paragraph says to stop then, never to use a failed read's output).
+  A secret granted to a session is readable by whatever can read that session: its screen and transcript, the
+  supervisor, and other sessions on the same node (the node's `state.json` holds the vault token). The token answers 503
+  while its session's node has not reported in since the hub started or the link last dropped.
+- A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
+  <data>/browser-profiles/<key>` (the key: the name case-folded, a trailing dot dropped, `profileKey` in
+  `@fleet/protocol`, so `Work` and `work` are one folder and one record; a folder made under the name before, on a
+  case-sensitive file system, moves to its key at its next use in any case (the one named as asked, else the only one
+  whose key matches; with several none moves) unless something is at the key; a case-variant folder left is named in the
+  node log; something at the key that is no folder, such as a link to nothing, refuses the start by name) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
+  `mcp__playwright`. The browser is the session's child: stopping the session ends it.
+- Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
+  ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
+  a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
+  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
+  (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
+  session, node, `human` or `supervisor`; dropped with the session, or once its node's inventory no longer lists it,
+  never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
+  that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
+  chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
+  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
+  never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
+  row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
+  one, one past its time: an older node sends none) is recorded as the supervisor's (fails closed). The table
+  `browser_choosing` of an earlier build of this design is left unused in databases that have it, so a rollback still
+  opens them; nothing reads it. `SpawnParams.vault` carries `{token, names}` only: no node release ever read a `url`
+  there (the field existed only before ADR-010 reached `main`), so `PROTOCOL_VERSION` is unchanged. The hub's own
+  relaunches keep a profile the owner chose; one the supervisor chose is not relaunched while the profile is closed to
+  agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the reason. The hub's own
+  relaunches are a rotation's handoff and the keeper's move; a node restart resuming a session that was already running
+  is not one (the session keeps running, with no new access). Closing a profile never stops a live session: the Vault
+  page names the session that still holds it.
+- A supervisor handoff of a session that holds a vault secret closed to agents (granted by the owner) is refused (403,
+  naming it); with the vault closed it answers 503. The owner may hand it off.
+- A row of `vault.db` whose agents flag does not match the one sealed with its value is listed with `tampered: true`
+  and the sealed flag (false when the value opens under neither); it reads nothing (500) and is granted to no session (409) until the owner replaces it,
+  and a replace starts from the sealed flag.
+- **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
+  (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
+  credential gets 403 there: the owner reveals); `fleet_spawn` takes
+  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
 name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the credential is checked.
 
-### Arbitration (RFC §4.2)
+### Datastores (ADR-012)
+
+- **What:** the master's MongoDB and Postgres with pgvector, for the owner's and the agents' own work (nothing of Fleet
+  moves to them; the hub keeps its SQLite files). The library is `@fleet/datastores` (`packages/datastores`): `openMongo`
+  and `openVectorStore` (collections of `{id, embedding, content, metadata}`, exact or HNSW/IVFFlat search under cosine,
+  L2 or inner product, metadata filters, hybrid full-text plus vector search fused by reciprocal rank); its README is the
+  API's reference.
+- **The hub** opens each store whose variable is set (`FLEET_MONGO_URL`, `FLEET_PG_URL`) in the background at start, and
+  again on the next `GET /api/datastores` after a failure. Opening and each ping get 3 s; a store that is down, slow or
+  misconfigured never stops the hub: the route says so. The log says only when a store goes up or down.
+- `GET /api/datastores` (owner only) answers `{mongo: {configured, ok, version?, error?}, postgres: {configured, ok,
+  version?, vector?, error?}}`: `configured` whether its variable is set, `ok` whether it answered a ping, `version` the
+  server's, `vector` pgvector's (absent until a first collection creates the extension), `error` why not.
+- **Never shown:** connection strings, user names and passwords are never logged, returned or put in an error: every
+  error text has each URL replaced by `<scheme>://<redacted>` and both URLs' users and passwords (before the `@` or as
+  `user`/`password` query parameters; raw and
+  percent-encoded, 3 characters or more) by `<redacted>`.
+- **Tests** against real servers run when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` point at throwaway ones
+  (`pgvector/pgvector:pg17`, `mongo:8`), and are skipped, saying so, otherwise.
+
+### Arbitration
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
 - Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
@@ -341,8 +457,8 @@ in `store/tasks.ts` (the hub's SQLite file).
 
 Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
-(`git archive`), its `node_modules` (cloned from a release or checkout with the same `package-lock.json`, else
-`npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
+(`git archive`), its `node_modules` (with the same `package-lock.json`: shared with a built release, each file a
+copy-on-write clone or else a hard link, made read-only (ADR-011), or copied from the checkout, never linked to it; else `npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
 relative and stay inside the release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not
 cloned, and `npm ci` making such links fails the build. fleet-keeper refuses to start on Windows for that reason. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or
@@ -460,6 +576,22 @@ folder without its marker).
 - **Running it:** `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`.
   `FLEET_HUB_DATA` and `FLEET_NODE_DATA` are unchanged, so an existing Fleet keeps its data. The first release moves
   it from the checkout to a release.
+- **Docker** (`deploy/docker/README.md`, ADR-012): each container's main process is the keeper (`hub` or `node` target
+  of one image, under tini, so `docker stop`'s SIGTERM reaches it). On first start the entrypoint clones the image's
+  checkout (`/opt/fleet`, root's, the keeper's source: a clone of the committed HEAD it was built from) into `/data/repo`, the `FLEET_KEEPER_REPO`; at every start it
+  sets that repository's `origin` to `FLEET_REPO_URL`, fetches it and the image's own commit into `refs/fleet/image` (git with
+  no container variable), then runs the keeper with `FLEET_KEEPER_DATA=/data/keeper` and `FLEET_HUB_DATA=/data/hub`
+  (`FLEET_HUB_HOST=0.0.0.0`, `FLEET_VAULT_KEY=file`) or `FLEET_NODE_DATA=/data/node`, all in the container's volume. A
+  release is built inside the container, as on any computer; a new image is needed only for what a release cannot
+  replace (the keeper, Node, Claude Code, the browser). The node image sets `FLEET_ROOTS=/work`,
+  `PLAYWRIGHT_MCP_HEADLESS=true` and `PLAYWRIGHT_MCP_SANDBOX=true` (the browser's sandbox, whose user namespaces the
+  node's seccomp profile allows); the node's entrypoint sets `FLEET_BROWSER`, unless it is set, to the browser the
+  image installed (`/etc/fleet/browser`: `chrome` on amd64, `chromium` on arm64). Sessions and their `@playwright/mcp`
+  inherit them. The node container runs with `no-new-privileges` and every capability dropped but `SYS_CHROOT` (Chrome's
+  sandbox); MongoDB and Postgres are only on the master's internal `stores` network, with the hub, out of every node's
+  reach (`tools/docker/compose.test.mjs` checks the compose files say so); `compose.master.dev.yml` on Docker Desktop
+  is the exception: its loopback ports are reachable through `host.docker.internal` from every container there, node
+  sessions included, so their passwords are the only guard.
 
 ## Session lifecycle (node)
 
@@ -469,7 +601,12 @@ folder without its marker).
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
   and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
-- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the hub's `GEMINI_API_KEY` are removed.
+- Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT` and the hub's `GEMINI_API_KEY` are removed, and so are Fleet's own secrets: `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` (the supervisor's MCP server gets it in its own config), `FLEET_OWNER_TOKEN`, `FLEET_HUB_PASSWORD`, `FLEET_MONGO_URL` and `FLEET_PG_URL` (they carry passwords), and any inherited `FLEET_VAULT_URL`/`FLEET_VAULT_TOKEN` (a granted session gets its own).
+  This strip guards against careless leaks (a printed environment, a log, a transcript), **not against a hostile
+  session**: a session runs as the node's own uid, so it can read the node's token from the node's (or, in Docker,
+  tini's `/proc/1/`) `environ`, the supervisor's API token from its fleet MCP server's, every account's login under the
+  node's data dir, and the keeper's releases and repository. A session has the node's full rights; sessions under
+  their own uid are tracked debt (ADR-012, Consequences).
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.

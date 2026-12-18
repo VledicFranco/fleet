@@ -169,3 +169,24 @@ test('fleet_wait asks the hub for at most WAIT_MAX_SEC and waits a little longer
   assert.ok(WAIT_MAX_SEC * 1000 + WAIT_CALL_SLACK_MS < 300_000, `${WAIT_MAX_SEC} s + slack: past fetch's own 300 s`);
 });
 
+
+test('vault tools: vault_list and vault_read call the agent routes as the supervisor; a bad name never reaches the hub', async () => {
+  const { registerVaultTools } = await import('./index.ts');
+  const { tools, server } = fakeServer();
+  const calls: Array<[string, string, unknown]> = [];
+  registerVaultTools(server as never, stubClient(calls, (_m, p) => ({ status: 200, data: p.endsWith('/agent') ? { secrets: [{ name: 'GITHUB_TOKEN', note: '', agents: true, updatedAt: 't' }] } : { value: 'v' } })));
+  assert.deepEqual([...tools.keys()].sort(), ['vault_list', 'vault_read']);
+  assert.deepEqual(JSON.parse((await tools.get('vault_list')!({})).content[0].text).secrets.map((s: { name: string }) => s.name), ['GITHUB_TOKEN']);
+  assert.deepEqual(JSON.parse((await tools.get('vault_read')!({ name: 'GITHUB_TOKEN' })).content[0].text), { value: 'v' });
+  assert.deepEqual(calls.map(([m, p]) => `${m} ${p}`), ['GET /api/vault/agent', 'GET /api/vault/agent/GITHUB_TOKEN']);
+});
+
+test('fleet_spawn passes vault secrets and a browser to the hub', async () => {
+  const { tools, server } = fakeServer();
+  const calls: Array<[string, string, unknown]> = [];
+  registerFleetTools(server as never, stubClient(calls, () => ({ status: 200, data: session() })));
+  await tools.get('fleet_spawn')!({ node: 'alpha', cwd: '/w', secrets: ['GITHUB_TOKEN'], browser: { profile: 'whatsapp' } });
+  const [, p, body] = calls.find(([m, path]) => m === 'POST' && path === '/api/sessions')!;
+  assert.equal(p, '/api/sessions');
+  assert.deepEqual([(body as Record<string, unknown>).secrets, (body as Record<string, unknown>).browser], [['GITHUB_TOKEN'], { profile: 'whatsapp' }]);
+});

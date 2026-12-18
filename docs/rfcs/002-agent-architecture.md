@@ -151,7 +151,7 @@ that reliable: the brief, the single writer, the verifier, and an outcome nobody
   a person merges.
 
 ## 7. Tasks
-IDs are stable; RFC 001 §9 keeps its own. ✅ built on this branch.
+IDs are stable; the `roadmap` issues (ADR-009) keep their own. ✅ built on this branch.
 
 - ✅ **A-0** Port the harness library (`@fleet/harness`), its tests and the invariant suite.
 - ✅ **A-1** Memory: `@fleet/memory`, the hub's feed and routes, Gemini embeddings behind the port (opt-in), Lysica's

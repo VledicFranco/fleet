@@ -8,7 +8,7 @@ import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import { lowest } from '../rules/index.ts';
-import { mustCountReads, recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
+import { limitParam, mustCountReads, recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 const author = (c: Ctx) => (c.actor === 'human' ? 'owner' as const : 'lysica' as const);
@@ -48,7 +48,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const only = c.url.searchParams.get('only');
     if (only && only !== 'facts' && only !== 'episodes') throw new HttpError(400, 'only is facts or episodes');
     return search(m.store, m.embedder, q, {
-      limit: Number(c.url.searchParams.get('limit') ?? 8) || 8,
+      limit: limitParam(c, 8),
       sessionId: c.url.searchParams.get('session') ?? undefined,
       since: c.url.searchParams.get('since') ?? undefined,
       only: (only as 'facts' | 'episodes' | null) ?? undefined,
@@ -59,7 +59,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
   r.route('GET', '/api/memory/facts', (c) => {
     const m = need(memory);
     const kind = kindOf(c.url.searchParams.get('kind'));
-    const facts = m.store.facts({ kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: Number(c.url.searchParams.get('limit') ?? 100) || 100 });
+    const facts = m.store.facts({ kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: limitParam(c, 100) });
     // What she read is counted when it is served, so forgetting a fact later cannot make her conversation trusted again.
     if (c.actor === 'supervisor') recordMemoryRead(hub, lowest(facts.map((f) => f.integrity)));
     return { facts };

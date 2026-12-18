@@ -2,6 +2,11 @@
 // checkout. A good release reaches the hub and the node with no request dropped, the page still connected and no
 // session lost. A hub that will not start, a hub that dies after the switch and a node that fails its canary are each
 // rolled back. The supervisor may release only once the owner allows it, and only what is on the release branch.
+// Seen under WSL (ext4, no copy-on-write): each release copied all of node_modules (~1 GB), and the disk's flush then
+// held the running hub's SQLite writes and the node's file writes for seconds (a hub blocked 32 s on one event insert).
+// A new hub missed its 5 s health check, a hub waiting 5 s on the other's lock died of SQLITE_BUSY, a node answered no
+// ping within 2 s, and the lost-resume and canary tests timed out waiting for their rollout. A release now shares its
+// dependencies with the release it comes from (keeper releases.ts, shareTree).
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import http from 'node:http';

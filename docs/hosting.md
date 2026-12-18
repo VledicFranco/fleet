@@ -5,11 +5,10 @@ or the internet. On Windows, a logon task runs a small supervisor that starts th
 restarts them if either exits. On the phone, Chrome installs the page as an app (`docs/spec.md`: «The web UI is an
 installable app»).
 
-**Windows is outside v1's scope** (`docs/rfcs/001-fleet.md`: "Windows (ConPTY) is out of scope for v1"). The hub and the
-node run on Windows, but the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`). Stopping a
+**Windows is outside v1's scope.** The hub and the node run on Windows, but the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`). Stopping a
 session, or the node, does not end what `claude` started in it (a dev server, an MCP server), and a restarted node does
 not clean up after the previous run either. Check for such leftovers yourself. Making Windows supported is an owner
-decision (an ADR and an RFC change); this guide does not make it.
+decision (an ADR); this guide does not make it.
 
 ```
 phone, laptop (tailnet) ──https :443──▶ tailscale serve ──▶ 127.0.0.1:7300  fleet-hub
@@ -161,7 +160,8 @@ This is the update by hand. The dashboard's **Release** button needs `fleet-keep
 `docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the
 workspace packages there with absolute junctions, so a release would run the checkout's code. On Windows the button
 does not appear (the hub runs without a keeper; the keeper refuses to start there), and the scripts above run the hub
-and node from the checkout. After an update that changed the UI, an app left open says «Fleet was updated» with Reload
+and node from the checkout. To have the button on a Windows computer, run Fleet in Docker (Docker Desktop's Linux
+containers: [`deploy/docker/README.md`](../deploy/docker/README.md)), where the keeper runs. After an update that changed the UI, an app left open says «Fleet was updated» with Reload
 once it has reconnected.
 
 A new build changes the service worker, so the phone picks up the new version the next time the app opens. The

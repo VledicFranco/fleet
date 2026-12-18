@@ -7,9 +7,21 @@ import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', import.meta.url));
 export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
 
-/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, and Fleet's own Gemini
- *  key, which belongs to the hub alone (ADR-005): a session never inherits it from the shell that started the node. */
-export const STRIPPED_ENV = [...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY'];
+/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, Fleet's own Gemini
+ *  key, which belongs to the hub alone (ADR-005), and a vault grant, which belongs to one session (ADR-010: the node
+ *  passes it in `extra` for the session it was granted to): a session never inherits them from the node's shell. */
+/**
+ * Never inherited by a session: Claude credentials (P-3), Claude Code's own nesting markers, and Fleet's own secrets.
+ * A session runs the owner's prompts and whatever a page or a file tells it, so it must not hold the node's or the
+ * hub's credentials (FLEET_NODE_TOKEN would let it connect as the node; FLEET_API_TOKEN act as the supervisor, whose
+ * MCP server gets that token in its own config instead), the owner's password or tokens, the datastores' URLs (they
+ * carry passwords), or another session's vault grant (its own is added back by the node).
+ */
+export const STRIPPED_ENV = [
+  ...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY',
+  'FLEET_VAULT_URL', 'FLEET_VAULT_TOKEN', 'FLEET_NODE_TOKEN', 'FLEET_API_TOKEN', 'FLEET_OWNER_TOKEN', 'FLEET_HUB_PASSWORD',
+  'FLEET_MONGO_URL', 'FLEET_PG_URL',
+];
 
 /** Claude Code's default config dir (used when CLAUDE_CONFIG_DIR is unset). */
 export const DEFAULT_CONFIG_DIR = path.join(os.homedir(), '.claude');

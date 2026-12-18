@@ -1,0 +1,26 @@
+# Optional override: publishes MongoDB and Postgres on this computer's loopback, for local tools (mongosh, psql, an
+# agent's script). Never on another address: they hold the owner's data behind a password only.
+#   docker compose -f deploy/docker/compose.master.yml -f deploy/docker/compose.master.dev.yml --env-file deploy/docker/.env up -d
+# Docker publishes no port of a container that is only on an internal network, so the stores also join `published`,
+# a network of their own (never the master's network, where nodes are). `published` is an ordinary bridge: with this
+# override the stores also get outbound internet, which they need none of.
+# On Docker Desktop (Windows, macOS) every container on this computer reaches the host's loopback through
+# host.docker.internal, node sessions included: with this override up there, a node's sessions can reach MongoDB and
+# Postgres, and their passwords are the only guard. Do not run it beside a node on the same Docker Desktop (Docker
+# Desktop for Linux included: it runs a VM). On Docker Engine on Linux, loopback ports are not reachable from host-gateway.
+services:
+  mongo:
+    ports:
+      - "127.0.0.1:${FLEET_MONGO_PORT:-27017}:27017"
+    networks:
+      - stores
+      - published
+  postgres:
+    ports:
+      - "127.0.0.1:${FLEET_PG_PORT:-5432}:5432"
+    networks:
+      - stores
+      - published
+
+networks:
+  published: {}

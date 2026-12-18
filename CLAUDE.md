@@ -30,7 +30,7 @@ reverts and switches the lane off. If unclear: **pause, don't refuse**: prepare 
 will do, against what, what can go wrong, and how it is undone. Stays on your machine or a branch, touches no one, and
 one command undoes it → do it; otherwise ask first.
 
-## Scope rules (RFC 001 §6.1, decision D-2). Do not re-open them.
+## Scope rules (decision D-2, [ADR-009](docs/decisions/ADR-009-the-roadmap-lives-in-github-issues.md)). Do not re-open them.
 - **P-1** One human user, the owner. No multi-user features, sharing, invitations or hosted mode.
 - **P-2** Only the owner's own accounts, each logged in by the owner through Claude Code's own `/login`.
 - **P-3** Fleet never reads, stores or forwards Claude credentials or tokens. Login state comes from
@@ -75,10 +75,13 @@ one command undoes it → do it; otherwise ask first.
 | `packages/mcp/`, `packages/web/` | L1: the supervisor's `fleet` MCP tools and studio; the React + xterm.js UI, Lysica's page included (rules in [`UX.md`](packages/web/UX.md)) | [`web.md`](.claude/rules/web.md) |
 | `packages/gemini/` | L1: the Gemini REST adapter (pictures, look, search, speech, transcription) the hub uses for Lysica ([ADR-005](docs/decisions/ADR-005-lysica-the-commander.md)); the key is `GEMINI_API_KEY`, hub only | |
 | `packages/harness/`, `packages/memory/`, `packages/embed/` | L1: CreditComex's harness library (kernel rules, provenance lattice, evals; Effect), the fleet-wide memory (episodes, facts, hybrid search) and its local embedder ([RFC 002](docs/rfcs/002-agent-architecture.md), ADR-007) | |
+| `packages/vault/` | L1: the owner's non-Claude secrets, AES-256-GCM on SQLite under a key in the OS keychain or a 0600 file ([ADR-010](docs/decisions/ADR-010-a-local-vault-and-session-browsers.md)); the hub serves and grants them | |
+| `packages/datastores/` | L1: MongoDB and Postgres with pgvector (exact, HNSW, IVFFlat and hybrid search) for the master ([ADR-012](docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md)); the hub reports their health | |
 | `packages/keeper/` | L1: `fleet-keeper` runs the hub and the nodes from releases, with canaries and rollbacks ([ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)); it owns the hub's port | [`processes.md`](.claude/rules/processes.md) |
 | `packages/node/`, `packages/hub/` | L2: the node daemon (accounts, sessions, hooks, hub link, durability); the hub (HTTP + WS, auth, arbitration, rotation, SQLite) | [`processes.md`](.claude/rules/processes.md) |
 | `packages/e2e/` | L3: Playwright suites; the harness starts real hub and node processes | [`e2e.md`](.claude/rules/e2e.md) |
-| `docs/` | `rfcs/001-fleet.md` (design and roadmap; task IDs such as N-7, H-3, O-1 are stable: cite them), `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
+| `docs/` | `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `rfcs/` (proposals), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
+| `deploy/docker/` | The image (targets `hub`, `node`), `compose.master.yml` (hub, MongoDB, Postgres with pgvector), `compose.node.yml`, `.env.example` ([README](deploy/docker/README.md), ADR-012) | |
 | `tools/`, `.claude/`, `.github/` | Gates, local CI, hooks, the lane's classifier; rules, skills, agents, settings; GitHub CI | [`tooling.md`](.claude/rules/tooling.md) |
 | `scripts/`, `tmp/` | `fix-node-pty.mjs` (postinstall); `lysica/` (her art and sticker kit, Python + Gemini, `README.md` there); scratch (gitignored: move what is worth keeping to `docs/`) | |
 
@@ -100,15 +103,27 @@ sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's
 One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps temp dirs
 and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to run, never an agent's.
 
+## Deploying with Docker ([ADR-012](docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md), [README](deploy/docker/README.md))
+- **First deploy**, from a git clone (the image needs `.git`): `cp deploy/docker/.env.example deploy/docker/.env`, fill it
+  in, then the master: `docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build`
+  (hub, MongoDB, Postgres with pgvector); a node: the same with `compose.node.yml` (plus `-f compose.node.local.yml`
+  on the master's computer, to join its network).
+- **Redeploy = the canary release**, never a new image: «Release» on the page, or `curl -X POST
+  <hub>/api/release -H "authorization: Bearer $FLEET_OWNER_TOKEN" -H 'content-type: application/json' -d
+  '{"ref":"origin/main"}'`. The keeper builds it inside the container, canaries the hub, then rolls the nodes.
+- **Rebuild the image** (`up -d --build`) only for the keeper, Node, Claude Code, the browser or system packages.
+- **Data** is in each project's `/data` volume (release repo, releases, hub or node data); `down -v` deletes it all.
+
 ## Working rules
-- **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a §9 task end
+- **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
   to end; `/auto-release` before asking to push; `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close`
   to end a session; `/auto-fca` and `/auto-boundary` before a new component or a boundary change.
 - **Who may do what is decided by credentials, never by request data.** The browser cookie and the owner token act as
   the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
 - **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC` checks
-  routes and variables). Finishing or starting a roadmap task means updating its line in `docs/rfcs/001-fleet.md` §9.
+  routes and variables). The roadmap is the GitHub issues labelled `roadmap` (ADR-009): cite a task's
+  stable ID (N-8), and close its issue with `Closes #<number>` in the commit that finishes it.
   A decision someone could question in six months gets an ADR (`docs/decisions/`).
 - **No secrets or personal data in the repo** (it is public): no emails, account names, tokens, home paths or time zones
   in fixtures, screenshots or docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
@@ -117,4 +132,5 @@ and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to ru
 ## History
 This repository used to be `method`, a runtime for formal methodologies. That code, its docs and its governance are at
 the tag `archive/methodology-final` (`git checkout archive/methodology-final -- <path>` restores any path). The
-published `@methodts/*` packages stay on npm; `t1-cortex` depends on them.
+published `@methodts/*` packages stay on npm; `t1-cortex` depends on them. «RFC 001», or «RFC §…» in a code comment, is
+Fleet's first design, removed: ADR-009 links its last version.

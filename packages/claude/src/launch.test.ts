@@ -9,6 +9,23 @@ test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-beari
   for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'GEMINI_API_KEY']) assert.equal(env[k], undefined, k);
 });
 
+test('a session never inherits Fleet\'s own secrets: the node and API tokens, the owner\'s, the datastores\' URLs', () => {
+  const secret = { FLEET_NODE_TOKEN: 'n', FLEET_API_TOKEN: 'a', FLEET_OWNER_TOKEN: 'o', FLEET_HUB_PASSWORD: 'p', FLEET_MONGO_URL: 'mongodb://u:p@m/fleet', FLEET_PG_URL: 'postgres://u:p@pg/fleet' };
+  const env = buildClaudeEnv({ PATH: '/bin', FLEET_HUB_URL: 'ws://hub:7300', ...secret }, '/data/accounts/acc_1', {}, '/home/me');
+  for (const k of Object.keys(secret)) assert.equal(env[k], undefined, k);
+  assert.equal(env.FLEET_HUB_URL, 'ws://hub:7300', 'where the hub is stays: it is no secret');
+});
+
+test('a vault grant is never inherited from the node, only passed for the session it was granted to (ADR-010)', () => {
+  const base = { PATH: '/bin', FLEET_VAULT_URL: 'http://inherited', FLEET_VAULT_TOKEN: 'inherited' };
+  const plain = buildClaudeEnv(base, '/data/accounts/acc_1', {}, '/home/me');
+  assert.equal(plain.FLEET_VAULT_URL, undefined);
+  assert.equal(plain.FLEET_VAULT_TOKEN, undefined);
+  const granted = buildClaudeEnv(base, '/data/accounts/acc_1', { FLEET_VAULT_URL: 'http://hub/api/vault/session', FLEET_VAULT_TOKEN: 'mine' }, '/home/me');
+  assert.equal(granted.FLEET_VAULT_URL, 'http://hub/api/vault/session');
+  assert.equal(granted.FLEET_VAULT_TOKEN, 'mine');
+});
+
 test('the default ~/.claude dir runs with CLAUDE_CONFIG_DIR unset (its login is keyed to the unset variable)', () => {
   assert.equal(isDefaultConfigDir('/home/me/.claude/', '/home/me'), true);
   assert.equal(isDefaultConfigDir('/home/me/.claude-work', '/home/me'), false);
@@ -23,6 +40,34 @@ test('findExecutable resolves PATH lookups and explicit paths, and reports a mis
   assert.equal(findExecutable('definitely-not-a-fleet-binary', '/bin:/usr/bin'), null);
   assert.equal(findExecutable('/nonexistent/claude'), null);
   assert.equal(findExecutable('/etc/hosts'), null, 'not executable');
+});
+
+test('findExecutable on Windows: only a .exe or .com counts (claude → claude.exe); npm shims never do', async () => {
+  const { findExecutable } = await import('./cli.ts');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-findexe-'));
+  const make = (dir: string, ...names: string[]) => { fs.mkdirSync(dir, { recursive: true }); for (const n of names) fs.writeFileSync(path.join(dir, n), '', { mode: 0o755 }); return dir; };
+  try {
+    const npm = make(path.join(root, 'npm'), 'claude', 'claude.cmd', 'claude.ps1');
+    const native = make(path.join(root, 'native'), 'claude.exe');
+    assert.equal(findExecutable('claude', npm, 'win32'), null, "npm's sh script and .cmd are not something a PTY may start");
+    assert.equal(findExecutable('claude', `${npm};nonexistent-dir;${native}`, 'win32'), path.join(native, 'claude.exe'), 'a later .exe is found');
+    assert.equal(findExecutable('claude', `"${native}"`, 'win32'), path.join(native, 'claude.exe'), 'a quoted PATH entry');
+    assert.equal(findExecutable(path.join(native, 'claude'), '', 'win32'), path.join(native, 'claude.exe'), 'an explicit path without its .exe');
+    assert.equal(findExecutable(path.join(native, 'claude.exe'), '', 'win32'), path.join(native, 'claude.exe'), 'an explicit .exe');
+    assert.equal(findExecutable(path.join(npm, 'claude.cmd'), '', 'win32'), null, 'an explicit .cmd is refused');
+    assert.equal(findExecutable('claude', native, 'linux'), null, 'elsewhere no extension is added');
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      // Compared by real path: on macOS the temp folder is reached through a symlink (/var → /private/var), and cwd is real.
+      const found = findExecutable('claude', 'native', 'win32');
+      assert.ok(found && path.isAbsolute(found), 'a relative PATH entry gives an absolute path (the PTY starts in another folder)');
+      assert.equal(fs.realpathSync(found), fs.realpathSync(path.join(native, 'claude.exe')));
+    } finally { process.chdir(cwd); }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('authStatus: "logged out" only when claude says so; a missing or garbled claude is an error, not a logout', async () => {

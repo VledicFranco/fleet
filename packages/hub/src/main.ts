@@ -2,6 +2,7 @@
 // and its server wired together, and a clean shutdown on SIGINT, SIGTERM, SIGHUP or a fatal error. Run by fleet-keeper
 // (ADR-006), it serves the connections the keeper hands it instead of listening on the public port.
 import type { AddressInfo } from 'node:net';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuildId, webDistDir } from '@fleet/web';
@@ -9,7 +10,7 @@ import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
-import { closeServer, createServer } from './api/index.ts';
+import { closeServer, createServer, type VaultDeps } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
 import { MediaStore } from './lysica/index.ts';
 import { gateModeOf } from './rules/index.ts';
@@ -17,6 +18,9 @@ import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
+import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
+import { SessionGrants } from './vault/index.ts';
+import { Datastores } from './datastores/index.ts';
 
 const env = process.env;
 const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
@@ -86,7 +90,30 @@ const memory = memoryOn
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
-const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks);
+// The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
+// this data dir) or <data>/vault.key. A vault that cannot open leaves the hub up and its routes answering 503 with why.
+const vault = openVault();
+function openVault(): VaultDeps {
+  const grants = new SessionGrants(hub, db.grants);
+  const { mode, warning } = keyModeOf(env.FLEET_VAULT_KEY);
+  if (warning) console.error(`[fleet-hub] ${warning}`);
+  try {
+    const k = openKey({ mode, keychain: keychainKeyStore(KEYCHAIN_SERVICE, dataDir), file: fileKeyStore(path.join(dataDir, 'vault.key')), vaultExists: fs.existsSync(path.join(dataDir, VAULT_FILE)) });
+    const v = new Vault(dataDir, k.key);
+    console.log(`[fleet-hub] vault key: ${k.source} (${k.reason})`);
+    // Node's file modes mean nothing on Windows: there the key file is only as private as the data folder's permissions.
+    if (k.source === 'file' && process.platform === 'win32') console.error(`[fleet-hub] vault: on Windows ${path.join(dataDir, 'vault.key')} is protected only by its folder's permissions; keep that folder the owner's alone`);
+    return { vault: v, key: k.source, grants };
+  } catch (e) {
+    const problem = e instanceof Error ? e.message : String(e);
+    console.error(`[fleet-hub] the vault is not open: ${problem}`);
+    return { vault: null, key: null, grants, problem };
+  }
+}
+// The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health at
+// GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
+const datastores = new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL });
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault, datastores);
 
 /** A response still being sent when the hub stops gets this long to finish (a second signal stops it at once). */
 const DRAIN_MS = 5000;
@@ -99,12 +126,15 @@ const stop = (why: string, code: number) => {
   keeper.stop();
   memory?.stop();
   tasks.stop();
+  vault.grants?.stop();
   local?.close();
   try { hub.closeAll(); } catch { /* best effort */ }
   void closeServer(server, DRAIN_MS).finally(() => {
     try { db.close(); } catch { /* already closed */ }
     try { memory?.store.close(); } catch { /* already closed */ }
-    process.exit(code);
+    try { vault.vault?.close(); } catch { /* already closed */ }
+    // The stores' connections are closed politely, for at most a second: a store that hangs does not hold the exit.
+    void Promise.race([datastores.close(), new Promise((r) => setTimeout(r, 1000).unref())]).finally(() => process.exit(code));
   });
 };
 
@@ -119,6 +149,8 @@ const started = (where: string) => {
   keeper.start();
   memory?.start();
   tasks.start();
+  vault.grants?.start();
+  datastores.start();
   if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);
   if (!gemini) console.log('[fleet-hub] no GEMINI_API_KEY: Lysica works, without her studio and voice');
 };

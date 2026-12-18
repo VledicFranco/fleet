@@ -63,3 +63,24 @@ test('memory routes: off answers 503 except stats; search needs q', async () => 
   const on = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 60_000 }) });
   await assert.rejects(async () => on.match('GET', '/api/memory/search')!.route.h(ctx('human')), (e: unknown) => e instanceof HttpError && e.status === 400);
 });
+
+test('memory routes: a ?limit= that is not a positive whole number falls back to the default instead of failing or reading everything', async () => {
+  const { hub } = fakeHub();
+  const store = new MemoryStore(':memory:');
+  // One fact a day: the store takes at most 60 new facts a day from one author.
+  for (let i = 0; i < 120; i++) store.remember({ kind: 'project', subject: `deploy ${i}`, text: `Deploy step ${i} runs the gates first`, author: 'owner' }, new Date(Date.UTC(2026, 0, 1 + i)).toISOString());
+  const router = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, store, null, { retentionDays: 180, tickMs: 60_000 }) });
+  const count = async (route: string, query: string) => {
+    const out = await router.match('GET', route)!.route.h(ctx('human', { query })) as { facts?: unknown[]; hits?: unknown[] };
+    return (out.facts ?? out.hits)!.length;
+  };
+  for (const limit of ['abc', '2.5x', '-1', '0', '']) {
+    assert.equal(await count('/api/memory/facts', `?limit=${limit}`), 100, `facts, limit=${limit}`);
+    assert.equal(await count('/api/memory/search', `?q=deploy&limit=${limit}`), 8, `search, limit=${limit}`);
+  }
+  assert.equal(await count('/api/memory/facts', '?limit=2.5'), 2, 'a fraction is rounded down, not a 500');
+  assert.equal(await count('/api/memory/search', '?q=deploy&limit=2.5'), 2);
+  assert.equal(await count('/api/memory/facts', '?limit=7'), 7);
+  assert.equal(await count('/api/memory/facts', '?limit=1e20'), 120, 'a number past what SQLite takes reads every fact (up to the cap of 500), not a 500');
+  assert.equal(await count('/api/memory/search', '?q=deploy&limit=1e20'), 25, 'search caps at 25');
+});

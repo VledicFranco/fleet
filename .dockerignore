@@ -1,0 +1,24 @@
+# The build context of deploy/docker/Dockerfile: the repository with its .git (the image's checkout is a real clone,
+# which the release repository in the data volume is cloned from), minus what is built, local or secret.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/.DS_Store
+tmp
+packages/e2e/test-results
+packages/e2e/playwright-report
+.fleet-data
+.claude/settings.local.json
+.claude/worktrees
+deploy/docker/work
+**/.env
+**/.env.*
+.npmrc
+**/.npmrc
+**/secrets.json
+*.pem
+*.key
+**/*.pem
+**/*.key
+.fleet/

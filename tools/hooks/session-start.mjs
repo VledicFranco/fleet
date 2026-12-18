@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SessionStart hook: a few lines of context an agent needs before it touches anything here: where the branch stands
 // against origin/main, whether local CI passed this tree, whether the owner's live Fleet runs on this machine (so no
-// process is ever killed by pattern), the open roadmap tasks and the next free ADR number. Reads only; no network;
+// process is ever killed by pattern), where the roadmap is and the next free ADR number. Reads only; no network;
 // always exits 0 (docs/standards/agent-tooling.md §3).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ export function summaryLines(f) {
   if (f.ci) lines.push(`- Local CI for HEAD's tree: ${f.ci.verdict}, ${f.ci.minutesAgo} min ago${f.ci.verdict === 'pass' ? '' : ' (not green: fix and rerun bash tools/ci-local.sh)'}.`);
   else lines.push("- Local CI has not run on HEAD's tree: bash tools/ci-local.sh before anything goes to main (Law 7).");
   if (f.liveNode) lines.push(`- The owner's live Fleet runs here (fleet-node pid ${f.liveNode}, data in ~/.fleet): never kill by pattern, never touch ~/.fleet or ~/.claude; tests use temp dirs.`);
-  if (f.openTasks !== null) lines.push(`- Roadmap: ${f.openTasks} open task(s) in docs/rfcs/001-fleet.md §9 (/auto-roadmap). Next free ADR: ${f.nextAdr}.`);
+  lines.push(`- Roadmap: gh issue list --label roadmap --limit 200 (/auto-roadmap). Next free ADR: ${f.nextAdr}.`);
   if (!f.hooksPath) lines.push('- Git hooks are off in this clone: sh tools/hooks/install.sh runs the gates before every push.');
   return lines;
 }
@@ -52,15 +52,13 @@ export function gather(root, home = os.homedir(), env = process.env) {
       if ((lock.command && cmd === lock.command) || /fleet-node|node\/src\/main\.ts/.test(cmd)) liveNode = lock.pid;
     }
   } catch { /* none, not running, or another program now has that pid */ }
-  let openTasks = null;
-  try { openTasks = (fs.readFileSync(path.join(root, 'docs/rfcs/001-fleet.md'), 'utf8').match(/^- \[ \] \*\*[A-Z]+-\d+\*\*/gm) ?? []).length; } catch { /* no RFC */ }
   let nextAdr = 'ADR-001';
   try {
     const nums = fs.readdirSync(path.join(root, 'docs/decisions')).map((f) => /^ADR-(\d{3})/.exec(f)?.[1]).filter(Boolean).map(Number);
     if (nums.length) nextAdr = `ADR-${String(Math.max(...nums) + 1).padStart(3, '0')}`;
   } catch { /* none yet */ }
   const hooksPath = git(root, ['config', '--get', 'core.hooksPath']) === 'tools/hooks';
-  return { branch, ahead, behind, dirty, ci, liveNode, openTasks, nextAdr, hooksPath };
+  return { branch, ahead, behind, dirty, ci, liveNode, nextAdr, hooksPath };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

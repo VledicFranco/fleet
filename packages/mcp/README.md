@@ -3,7 +3,7 @@
 The `fleet` MCP server: the tools the supervisor (a Claude Code session the owner starts; Lysica is one, ADR-005) uses
 to see and drive the other sessions, and her studio (pictures and search through the hub's Gemini). Every tool is a call
 to the hub's REST API with the API token, so the hub's policy, grants, arbitration and audit apply, and the supervisor
-can never widen its own permissions (RFC §4.5, D-3). Level 1
+can never widen its own permissions (D-3). Level 1
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
@@ -14,7 +14,8 @@ can never widen its own permissions (RFC §4.5, D-3). Level 1
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
   `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
   `fleet_task_cancel`; RFC 002 A-4). `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
-  `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3);
+  `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
+  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
   `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session (stdin closes).
@@ -36,7 +37,8 @@ How a supervisor's intent maps onto the hub: a session is named by id, id prefix
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
-current tip (403).
+current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
+`secrets` grants a worker only those; the hub audits each by name (ADR-010).
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),
@@ -44,7 +46,8 @@ current tip (403).
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, and the client's bearer token and error text; `studio.test.ts`: references and `saveTo` refused
+probe sessions hidden, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
+browser; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
@@ -54,6 +57,6 @@ Every write a supervisor makes lands in the hub's audit log (`/api/audit`, actor
 startup errors to stderr.
 
 ## Documentation
-RFC 001 §4.5 and [`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
+[`docs/spec.md`](../../docs/spec.md) «Arbitration». A new tool: add it to `tools.ts` on an existing hub
 route (or add the route first, with its spec line), extend `tools.test.ts`, and name it in the supervisor charter
 (`packages/hub/src/lysica/persona.ts`) if Lysica, the supervisor, should reach for it.

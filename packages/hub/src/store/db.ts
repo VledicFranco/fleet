@@ -1,12 +1,15 @@
 // Hub persistence: node:sqlite (built into Node 24; no native dependency). Events (incl. audit),
 // known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
-// (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files) and the
-// task records (tasks.ts, RFC 002 A-4).
+// (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files), the
+// task records (tasks.ts, RFC 002 A-4), sessions' vault grants (grants.ts, ADR-010) and the browser profiles on record
+// with whether agents may use each (profiles.ts, ADR-010).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion } from '@fleet/protocol';
 import { TaskStore } from './tasks.ts';
+import { GrantStore } from './grants.ts';
+import { ProfileStore } from './profiles.ts';
 
 type Row = Record<string, unknown>;
 
@@ -14,6 +17,8 @@ export class Db {
   private readonly db: DatabaseSync;
   private inserts = 0;
   readonly tasks: TaskStore;
+  readonly grants: GrantStore;
+  readonly profiles: ProfileStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -33,6 +38,8 @@ export class Db {
     // A suggestion left `sending` by a hub that stopped mid-delivery may have reached its worker: it counts as accepted.
     this.db.prepare("UPDATE suggestions SET status = 'accepted', resolved_at = ? WHERE status = 'sending'").run(new Date().toISOString());
     this.tasks = new TaskStore(this.db);
+    this.grants = new GrantStore(this.db);
+    this.profiles = new ProfileStore(this.db);
   }
 
   addEvent(e: NewFleetEvent): FleetEvent {
