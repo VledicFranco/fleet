@@ -46,3 +46,14 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   const off = setup(false);
   await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
 });
+
+test('task routes: a ?limit= that is not a positive whole number falls back to the default instead of failing', async () => {
+  const { r } = setup();
+  for (let i = 0; i < 3; i++) {
+    await r.match('POST', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks', [], { objective: `Write notes ${i}`, output: 'NOTES.md', nodeId: 'n1', cwd: `/w${i}`, done: { kind: 'owner' }, key: `k${i}` }));
+  }
+  const count = async (query: string) => (await r.match('GET', '/api/tasks')!.route.h(ctx('human', `/api/tasks${query}`)) as { tasks: unknown[] }).tasks.length;
+  for (const limit of ['abc', '2.5x', '-1', '0', '']) assert.equal(await count(`?limit=${limit}`), 3, `limit=${limit}`);
+  assert.equal(await count('?limit=2.5'), 2, 'a fraction is rounded down, not a 500');
+  assert.equal(await count('?limit=1'), 1);
+});
