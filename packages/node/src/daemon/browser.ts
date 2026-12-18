@@ -39,22 +39,29 @@ const nodeLog = (m: string) => console.error(`[fleet-node] ${m}`);
 
 /**
  * A profile folder made under its name before folders were keyed (`browser-profiles/Work` on a case-sensitive file
- * system) is moved to its key, so its logins are not left behind. Where anything is at the key already (a folder, or a
- * link even to nothing: never replaced), or the file system ignores case (the two are one folder), nothing moves. A
- * folder under another case of the name that stays (`WORK` beside `work`) is not used: `log` names it (names only, no
- * paths) at each start, so the owner can merge or delete it.
+ * system) is moved to its key, so its logins are not left behind, whatever case the spawn asks with: the folder named
+ * as asked if there is one, else the only folder whose key matches (with several, which one holds the logins is the
+ * owner's call: none moves). Where anything is at the key already (a folder, or a link even to nothing: never
+ * replaced), or the file system ignores case (the two are one folder), nothing moves. A folder under another case of
+ * the name that stays (`WORK` beside `work`) is not used: `log` names it (names only, no paths) at each start, so the
+ * owner can merge or delete it.
  */
 export function adoptLegacyProfile(dataDir: string, profile: string, log: (m: string) => void = nodeLog): void {
   const root = path.join(dataDir, 'browser-profiles');
   const key = profileKey(profile);
   const keyed = profileDir(dataDir, profile);
-  const legacy = path.join(root, profile);
-  if (legacy !== keyed && !fs.lstatSync(keyed, { throwIfNoEntry: false }) && fs.lstatSync(legacy, { throwIfNoEntry: false })?.isDirectory()) fs.renameSync(legacy, keyed);
   let names: string[];
   try { names = fs.readdirSync(root); } catch { return; }
+  let variants = names.filter((n) => n !== key && profileKey(n) === key && fs.lstatSync(path.join(root, n), { throwIfNoEntry: false })?.isDirectory());
+  if (!fs.lstatSync(keyed, { throwIfNoEntry: false })) {
+    const legacy = variants.includes(profile) ? profile : variants.length === 1 ? variants[0] : null;
+    if (legacy) {
+      fs.renameSync(path.join(root, legacy), keyed);
+      variants = variants.filter((n) => n !== legacy);
+    }
+  }
   const keyedId = folderId(keyed);
-  for (const n of names) {
-    if (n === key || profileKey(n) !== key) continue;
+  for (const n of variants) {
     // The key's own folder under the case it was made with (a case-insensitive file system): the same folder.
     if (keyedId !== null && folderId(path.join(root, n)) === keyedId) continue;
     log(`browser profile ${key}: the folder ${n} is the same name in another case and is not used (its logins stay there); merge it into ${key} or delete it`);

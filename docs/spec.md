@@ -189,7 +189,9 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<key>` (the key: the name case-folded, a trailing dot dropped, `profileKey` in
   `@fleet/protocol`, so `Work` and `work` are one folder and one record; a folder made under the name before, on a
-  case-sensitive file system, moves to its key at its next use unless the key's folder exists) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
+  case-sensitive file system, moves to its key at its next use in any case (the one named as asked, else the only one
+  whose key matches; with several none moves) unless something is at the key; a case-variant folder left is named in the
+  node log; something at the key that is no folder, such as a link to nothing, refuses the start by name) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
   ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start

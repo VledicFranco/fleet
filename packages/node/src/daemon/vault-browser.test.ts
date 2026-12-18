@@ -156,6 +156,25 @@ test('a profile folder made under its name before folders were keyed moves to it
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('an old profile folder moves to its key whatever case the spawn asks with; with several candidates none moves and each is named', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-legacy-case-'));
+  try {
+    const root = path.join(dir, 'browser-profiles');
+    fs.mkdirSync(path.join(root, 'Work'), { recursive: true });
+    if (fs.existsSync(path.join(root, 'work'))) { t.skip('a case-insensitive file system: Work and work are one folder'); return; }
+    fs.writeFileSync(path.join(root, 'Work', 'Cookies'), 'signed-in');
+    browserServer(dir, { profile: 'work' }, null);
+    assert.equal(fs.readFileSync(path.join(root, 'work', 'Cookies'), 'utf8'), 'signed-in', 'asked as work, the logins of Work came along');
+    assert.deepEqual(fs.readdirSync(root), ['work']);
+    fs.mkdirSync(path.join(root, 'Mail'));
+    fs.mkdirSync(path.join(root, 'MAIL'));
+    const logged: string[] = [];
+    adoptLegacyProfile(dir, 'mail', (m) => logged.push(m));
+    assert.equal(fs.existsSync(path.join(root, 'mail')), false, 'two candidates: which holds the logins is the owner\'s call');
+    assert.deepEqual(logged.map((m) => m.split(' is ')[0]).sort(), ['browser profile mail: the folder MAIL', 'browser profile mail: the folder Mail']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("something at a profile's key that is no folder (a link to nothing, a file) is refused by name, never moved onto or replaced", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-profile-link-'));
   try {
