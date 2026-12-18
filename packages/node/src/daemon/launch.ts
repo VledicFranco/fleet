@@ -2,7 +2,7 @@
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-009) resolved into its MCP config, prompt and environment at each start,
 // the session's first record, and whether an exited session may be started again.
-import type { SessionBrowser, SessionInfo, SpawnParams } from '@fleet/protocol';
+import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
 /** How to run the `fleet` MCP server: this node binary, tsx, and the server's entry file. */
@@ -53,8 +53,9 @@ export function vaultPrompt(names: string[]): string {
   return [
     `Vault secrets granted to this session by the owner, through Fleet: ${names.join(', ')}.`,
     'Read one only when a task needs it, into a variable, in the same shell command that uses it:',
-    '`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")`',
-    'then use "$NAME_VALUE" where that command needs it.',
+    '`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>`',
+    'with "$NAME_VALUE" where that command needs it (`&&`: it runs only if the read succeeded).',
+    'If the read fails (curl exits non-zero: the secret is not granted, is closed, or the hub cannot be reached), stop: never use the output of a failed read as a value, and tell the owner which secret could not be read.',
     "Never echo, print or log a secret's value (it would show on this session's screen), never repeat it in your replies, and do not write it to files or commit it.",
   ].join(' ');
 }
@@ -87,14 +88,6 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
     ...(p.browser ? { browser: { profile: p.browser.profile } } : {}),
     ...(p.vault ? { secrets: [...p.vault.names] } : {}),
   };
-}
-
-/**
- * The folder a profile name opens, as the file system compares it: Windows and macOS ignore case, and Windows drops a
- * trailing dot, so `Gmail`, `gmail` and `gmail.` are one profile.
- */
-export function profileKey(profile: string): string {
-  return profile.toLowerCase().replace(/\.+$/, '');
 }
 
 /**

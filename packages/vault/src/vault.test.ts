@@ -76,7 +76,7 @@ test('tampering fails closed: a changed ciphertext, nonce or name, or the wrong 
   } finally { v.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the agents flag is sealed with the value: flipped in the file, get() fails closed; a replace re-seals it', () => {
+test('the agents flag is sealed with the value: flipped in the file, the list shows it tampered, get() fails closed, a replace keeps the sealed flag', () => {
   const k = key();
   const s = seal(k, 'K', SECRET, false);
   assert.equal(open(k, 'K', s.nonce, s.ct, false), SECRET);
@@ -92,9 +92,21 @@ test('the agents flag is sealed with the value: flipped in the file, get() fails
     raw.exec("UPDATE secrets SET agents = 1 WHERE name = 'CLOSED'");
     raw.exec("UPDATE secrets SET agents = 0 WHERE name = 'OPEN'");
     raw.close();
-    assert.equal(v.entry('CLOSED')?.agents, true, 'the list shows what the file says');
+    // The list shows the flip: each row tampered, with the flag sealed with its value, never the file's.
+    assert.deepEqual(v.list().map((x) => [x.name, x.agents, x.tampered]), [['CLOSED', false, true], ['OPEN', true, true]]);
+    assert.deepEqual([v.entry('CLOSED')?.agents, v.entry('CLOSED')?.tampered], [false, true]);
     assert.throws(() => v.get('CLOSED'), refused('tampered'), 'opened to agents by editing the file: no value');
     assert.throws(() => v.get('OPEN'), refused('tampered'));
+    // A replace that does not set the flag starts from the sealed one: the flipped flag is not kept.
+    v.put('CLOSED', 'new-value');
+    assert.deepEqual([v.entry('CLOSED')?.agents, v.entry('CLOSED')?.tampered, v.get('CLOSED')], [false, undefined, 'new-value']);
+    v.put('OPEN', 'other-2');
+    assert.equal(v.entry('OPEN')?.agents, true, 'closed in the file, it stays open as sealed');
+    // A row whose value does not open under either flag: tampered and closed to agents.
+    const raw2 = new DatabaseSync(path.join(dir, 'vault.db'));
+    raw2.exec("UPDATE secrets SET ct = zeroblob(length(ct)) WHERE name = 'OPEN'");
+    raw2.close();
+    assert.deepEqual([v.entry('OPEN')?.agents, v.entry('OPEN')?.tampered], [false, true]);
     // The owner's replace seals the value again under the flag it sets.
     v.put('CLOSED', SECRET, { agents: false });
     assert.equal(v.get('CLOSED'), SECRET);

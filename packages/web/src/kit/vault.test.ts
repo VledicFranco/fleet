@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { browserLabel, browserProblem, keySourceText, profilesOn, vaultNameProblem, vaultSpawnFields } from './vault.ts';
+import { browserLabel, browserProblem, keySourceText, profilesOn, profileSwitchText, vaultNameProblem, vaultSpawnFields } from './vault.ts';
 
 test('a secret or profile name is checked before submit, with the reason in plain words', () => {
   for (const ok of ['GITHUB_TOKEN', 'gmail.work', 'whatsapp-main', 'a', 'x'.repeat(64)]) assert.equal(vaultNameProblem(ok), null, ok);
@@ -42,4 +42,16 @@ test('the New session body carries secrets and browser only when set', () => {
   assert.deepEqual(vaultSpawnFields(['A', 'B', 'A'], { mode: 'none' }), { secrets: ['A', 'B'] });
   assert.deepEqual(vaultSpawnFields([], { mode: 'isolated' }), { browser: { profile: null } });
   assert.deepEqual(vaultSpawnFields(['K'], { mode: 'profile', name: ' whatsapp ' }), { secrets: ['K'], browser: { profile: 'whatsapp' } });
+});
+
+test('switching a profile for Lysica says what it means, and closed, which live session still has it open', () => {
+  const name = (id: string) => (id === 's1' ? 'mail-bot' : id);
+  assert.deepEqual(profileSwitchText({ name: 'gmail', inUse: null }, true, name), { title: 'Lysica may use gmail', body: 'She can start a session signed in with this profile.' });
+  assert.deepEqual(profileSwitchText({ name: 'gmail', inUse: null }, false, name), { title: 'gmail is yours alone', body: 'Lysica can no longer start a session with it, nor restart or move a session she started with it.' });
+  assert.equal(profileSwitchText({ name: 'gmail', inUse: 's1' }, false, name).body, 'Lysica can no longer start a session with it, nor restart or move a session she started with it. mail-bot still has it open: stop that session to end its use now.');
+});
+
+test('a profile held under another case of its name is the same profile', () => {
+  const profiles = [{ nodeId: 'n1', name: 'Work', inUse: 's1', agents: false }];
+  assert.match(browserProblem({ mode: 'profile', name: 'work' }, profiles, 'n1', () => 'one') ?? '', /open in one/);
 });

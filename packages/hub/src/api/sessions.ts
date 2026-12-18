@@ -5,7 +5,7 @@ import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { browserAsked, grantRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
+import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
 import { guard, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
@@ -73,8 +73,12 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (lock) starting.delete(lock);
     // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
     hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
-    // A profile's first use puts it on record, closed to agents until the owner opens it.
-    if (profile !== null) hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+    // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
+    // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
+    if (profile !== null) {
+      hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+      hub.db.profiles.chose(s.id, nodeId, c.actor === 'human' ? 'human' : 'supervisor');
+    }
     if (grant) {
       vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
       hub.audit(c.actor, 'vault.grant', refs(s), { names });
@@ -159,7 +163,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
   });
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
-    if (c.actor === 'supervisor') guard(hub, c, s, 'act', 'handoff');
+    if (c.actor === 'supervisor') {
+      guard(hub, c, s, 'act', 'handoff');
+      // A relaunch of a session holding a secret the owner closed to agents is the owner's alone (the vault closed:
+      // which ones it holds cannot be told, so it is refused too).
+      const held = hub.db.grants.namesOf(s.id);
+      const refused = held.length ? heldSecretsRefusal(held, needVault(vault).list()) : null;
+      if (refused) throw new HttpError(refused.status, refused.error);
+    }
     return hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
   });
   r.route('POST', '/api/sessions/:id/grant', async (c) => {

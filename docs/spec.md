@@ -113,7 +113,7 @@ POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
-POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way)
+POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
 POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo (adoptConfigDir: use an existing, already logged-in CLAUDE_CONFIG_DIR such as ~/.claude; never deleted)
@@ -151,11 +151,12 @@ GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first)
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
-GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values)
-PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; 400 a bad name, an empty value, or a Claude credential)
+GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
+                                            `tampered: true` on a row that does not open with the flag the file shows)
+PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
 POST   /api/vault/:name/reveal {password} (human only) -> {value}  (401 wrong password; 404 none; Cache-Control: no-store)
 DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
-GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true)
+GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true, not tampered)
 GET    /api/vault/agent/:name           -> {value}  (the supervisor only, else 403; 403 its agents flag is off; 404 none)
 GET    /api/vault/session/:name         -> {value}; with ?raw, the bare value as text/plain  (a session's vault token
                                             only: 401 a token of no live session; 503 its node has not reported in; 403 not granted; 404 none)
@@ -180,18 +181,29 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   hub's URL and the names, and drops it when the session is removed. The node keeps it with the session (for resumes),
   sets `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in its environment, and appends to its system prompt which secrets it
   has and how to read one into a shell variable in the command that uses it, never echoed
-  (`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")`).
+  (`NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>`;
+  `-f` makes an error answer fail the read, and the paragraph says to stop then, never to use a failed read's output).
   A secret granted to a session is readable by whatever can read that session: its screen and transcript, the
   supervisor, and other sessions on the same node (the node's `state.json` holds the vault token). The token answers 503
   while its session's node has not reported in since the hub started or the link last dropped.
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
-  <data>/browser-profiles/<name>` or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
+  <data>/browser-profiles/<key>` (the key: the name case-folded, a trailing dot dropped, `profileKey` in
+  `@fleet/protocol`, so `Work` and `work` are one folder and one record) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
   ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
-  otherwise, and for a name with no row; the hub's own rotations keep the owner's choice); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
-  (`POST /api/vault/profiles/:nodeId/:name`).
+  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
+  (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
+  session, node, `human` or `supervisor`; dropped with the session). The hub's own relaunches (a rotation, the
+  keeper's move) keep a profile the owner chose; one the supervisor chose (or with no record) is not relaunched while
+  the profile is closed to agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the
+  reason. Closing a profile never stops a live session: the Vault page names the session that still holds it.
+- A supervisor handoff of a session that holds a vault secret closed to agents (granted by the owner) is refused (403,
+  naming it); with the vault closed it answers 503. The owner may hand it off.
+- A row of `vault.db` whose agents flag does not match the one sealed with its value is listed with `tampered: true`
+  and the sealed flag (false when the value opens under neither); it reads nothing (500) until the owner replaces it,
+  and a replace starts from the sealed flag.
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
   credential gets 403 there: the owner reveals); `fleet_spawn` takes

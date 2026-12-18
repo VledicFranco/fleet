@@ -39,7 +39,8 @@ function vaultCall<T>(name: string, f: () => T): T {
 }
 
 export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
-  const agentsOnly = (xs: VaultEntry[]) => xs.filter((x) => x.agents);
+  // A tampered row is no one's to read until the owner replaces it: Lysica is not shown it.
+  const agentsOnly = (xs: VaultEntry[]) => xs.filter((x) => x.agents && !x.tampered);
   const value = (c: Ctx, v: string) => { c.res.setHeader('cache-control', 'no-store'); return { value: v }; };
   /** The agent routes serve the supervisor alone: the owner reads a value through reveal, which asks the password again. */
   const supervisorOnly = (c: Ctx) => { if (c.actor !== 'supervisor') throw new HttpError(403, 'these routes are the supervisor\'s; the owner reveals a value on the Vault page'); };

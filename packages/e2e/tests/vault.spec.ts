@@ -249,6 +249,8 @@ test('a session started with secrets and a browser profile shows them, gets Play
   await expect(prow.getByTestId('vault-profile-session')).toHaveText('browser-bot');
   await expect(prow).toHaveAttribute('data-agents', 'false');
   await expect(prow.getByTestId('vault-profile-agents')).not.toBeChecked();
+  // Closed to Lysica while a session holds it: the row says that session keeps it until it is stopped.
+  await expect(prow.getByTestId('vault-profile-still-open')).toHaveText('Closed to Lysica: this session keeps it open until it is stopped.');
   await shot(page, 'vault-07-profiles.png');
 
   // A second live session on the same profile: Start is disabled with the reason, and the hub refuses it with 409.

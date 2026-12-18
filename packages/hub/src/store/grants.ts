@@ -25,6 +25,12 @@ export class GrantStore {
     return { sessionId: String(r.session_id), nodeId: String(r.node_id), names: JSON.parse(String(r.names)) as string[], by: r.granted_by === 'human' ? 'human' : 'supervisor' };
   }
 
+  /** Every secret name granted to this session, by anyone. */
+  namesOf(sessionId: string): string[] {
+    const rows = this.db.prepare('SELECT names FROM vault_grants WHERE session_id = ?').all(sessionId) as Row[];
+    return [...new Set(rows.flatMap((r) => JSON.parse(String(r.names)) as string[]))];
+  }
+
   /** Every session that holds a grant, with its node. */
   sessions(): Array<{ sessionId: string; nodeId: string }> {
     return (this.db.prepare('SELECT DISTINCT session_id, node_id FROM vault_grants').all() as Row[]).map((r) => ({ sessionId: String(r.session_id), nodeId: String(r.node_id) }));

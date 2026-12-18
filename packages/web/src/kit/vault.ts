@@ -1,7 +1,8 @@
 // The vault's pure rules for the page (ADR-009): the name rule in the owner's words, what a session's browser reads as,
-// whether a browser choice can start, and the vault part of a New session body (sent only when set).
+// whether a browser choice can start, what switching a profile for Lysica means, and the vault part of a New session
+// body (sent only when set).
 import type { SessionBrowser } from '@fleet/protocol';
-import { VAULT_NAME } from '@fleet/protocol/browser';
+import { profileKey, VAULT_NAME } from '@fleet/protocol/browser';
 import type { BrowserProfile, VaultKeySource } from '../data/index.ts';
 
 /** Why a secret's or a profile's name would be refused, before it is sent; null when it is fine. */
@@ -43,8 +44,22 @@ export function browserProblem(choice: BrowserChoice, profiles: BrowserProfile[]
   const name = choice.name.trim();
   const bad = vaultNameProblem(name);
   if (bad) return `Profile name: ${bad}`;
-  const held = profiles.find((p) => p.nodeId === nodeId && p.name === name && p.inUse);
+  const held = profiles.find((p) => p.nodeId === nodeId && profileKey(p.name) === profileKey(name) && p.inUse);
   return held?.inUse ? `The profile ${name} is open in ${sessionName(held.inUse)}. Stop that session first, or pick another profile.` : null;
+}
+
+/**
+ * What switching a profile for Lysica did, in the owner's words (ADR-009 §7): opened, she may start a session with it;
+ * closed, she can no longer start one with it, nor restart or move a session she started with it, and a session open
+ * now keeps it until it is stopped (`sessionName` names the one that holds it, if any).
+ */
+export function profileSwitchText(p: Pick<BrowserProfile, 'name' | 'inUse'>, agents: boolean, sessionName: (id: string) => string): { title: string; body: string } {
+  if (agents) return { title: `Lysica may use ${p.name}`, body: 'She can start a session signed in with this profile.' };
+  const rule = 'Lysica can no longer start a session with it, nor restart or move a session she started with it.';
+  return {
+    title: `${p.name} is yours alone`,
+    body: p.inUse ? `${rule} ${sessionName(p.inUse)} still has it open: stop that session to end its use now.` : rule,
+  };
 }
 
 /** The vault fields of POST /api/sessions: each only when set, so a plain session's body is unchanged. */

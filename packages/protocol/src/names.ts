@@ -6,3 +6,13 @@
  * drops) are refused everywhere.
  */
 export const VAULT_NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))(?!.*\.$)[A-Za-z][A-Za-z0-9_.-]{0,63}$/i;
+
+/**
+ * A browser profile's key (ADR-009): the folder its name opens on the node (`<node data>/browser-profiles/<key>`) and
+ * the hub's record of it. Windows and macOS file systems ignore case, and Windows drops a trailing dot, so `Gmail`,
+ * `gmail` and `gmail.` are one profile, one folder and one record on every system. The one home of this rule: the hub
+ * and the node both use it.
+ */
+export function profileKey(name: string): string {
+  return name.toLowerCase().replace(/\.+$/, '');
+}

@@ -4,13 +4,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VAULT_NAME, type SessionBrowser } from '@fleet/protocol';
+import { profileKey, VAULT_NAME, type SessionBrowser } from '@fleet/protocol';
 import { playwrightServer, type BrowserEntry } from './launch.ts';
 
-/** Where a named profile lives: `<data>/browser-profiles/<name>`. A name is never a path (VAULT_NAME). */
+/**
+ * Where a named profile lives: `<data>/browser-profiles/<profileKey(name)>`, so `Work` and `work` are one folder on
+ * every file system, as they are one record on the hub. A name is never a path (VAULT_NAME).
+ */
 export function profileDir(dataDir: string, profile: string): string {
   if (!VAULT_NAME.test(profile)) throw new Error(`not a browser profile name: ${JSON.stringify(profile)}`);
-  return path.join(dataDir, 'browser-profiles', profile);
+  return path.join(dataDir, 'browser-profiles', profileKey(profile));
 }
 
 let cli: string | null = null;

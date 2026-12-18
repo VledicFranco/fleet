@@ -62,6 +62,11 @@ export const VaultEntry = z.object({
   /** Agents may use it: the supervisor reads it, and it may be granted to a session. */
   agents: z.boolean(),
   updatedAt: z.string(),
+  /**
+   * Its record does not open with the flag the file shows (the flag, the value or the nonce was changed in the file):
+   * `agents` is then the flag sealed with the value, or false when none opens, and no one can read it until replaced.
+   */
+  tampered: z.literal(true).optional(),
 });
 export type VaultEntry = z.infer<typeof VaultEntry>;
 

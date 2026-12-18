@@ -14,7 +14,7 @@ import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 import { currentExtras } from './extras.ts';
 import { resolveLaunch } from './launch.ts';
-import { browserServer, playwrightCli } from './browser.ts';
+import { browserServer, playwrightCli, profileDir } from './browser.ts';
 import { savedSessions } from './saved.ts';
 
 const TOKEN = 'vault-token-that-must-not-leak';
@@ -75,7 +75,7 @@ test('a vault grant goes into that session\'s environment alone and its prompt b
     const prompt = argAfter(g.opts.args, '--append-system-prompt');
     assert.ok(prompt.startsWith('be brief\n\n'), 'the charter comes first, the vault paragraph after it');
     assert.match(prompt, /GITHUB_TOKEN, gmail\.work/);
-    assert.ok(prompt.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")'));
+    assert.ok(prompt.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>'));
     assert.match(prompt, /Never echo, print or log a secret's value/);
     assert.equal(p.opts.args.includes('--append-system-prompt'), false);
     assert.ok(!g.opts.args.join(' ').includes(TOKEN), 'the token is never on the command line (ps shows it)');
@@ -114,6 +114,19 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     f.d.forget(info.id);
     assert.equal(fs.existsSync(sessionDir), false);
     assert.ok(fs.statSync(profile).isDirectory(), 'a profile outlives its sessions');
+  } finally { f.cleanup(); }
+});
+
+test('a profile name and its folder are one: Work and work open browser-profiles/work, as the hub keeps one record', async () => {
+  assert.equal(profileDir('/d', 'Work'), path.join('/d', 'browser-profiles', 'work'));
+  assert.equal(profileDir('/d', 'work'), profileDir('/d', 'WORK'));
+  assert.throws(() => profileDir('/d', '../x'), /not a browser profile name/);
+  const f = fixture();
+  try {
+    await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'Work' } });
+    const dir = path.join(f.dataDir, 'browser-profiles', 'work');
+    assert.deepEqual(mcpOf(f.spawned[0]).mcpServers.playwright.args.slice(1, 3), ['--user-data-dir', dir]);
+    assert.deepEqual(fs.readdirSync(path.join(f.dataDir, 'browser-profiles')), ['work'], 'one folder, named by its key');
   } finally { f.cleanup(); }
 });
 

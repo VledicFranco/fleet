@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VAULT_NAME } from './names.ts';
+import { profileKey, VAULT_NAME } from './names.ts';
 import { SessionInfo, SpawnParams, VaultEntry } from './index.ts';
 
 test('a vault or profile name: a letter first, then letters, digits, _ . -, at most 64', () => {
@@ -16,4 +16,12 @@ test('a vault entry carries no value, and a session names its secrets and its br
   assert.equal(SessionInfo.safeParse({ ...base, browser: { profile: null } }).success, true, 'isolated');
   assert.equal(SessionInfo.safeParse({ ...base, browser: { profile: '../etc' } }).success, false, 'a profile name is a name, not a path');
   assert.equal(SpawnParams.safeParse({ accountId: 'a', cwd: '/x', vault: { url: 'http://h', token: 't', names: [] } }).success, false, 'a grant names at least one secret');
+});
+
+test('a profile key: case folded and a trailing dot dropped, so a name and its folder are one on every system', () => {
+  assert.equal(profileKey('Work'), 'work');
+  assert.equal(profileKey('work'), 'work');
+  assert.equal(profileKey('Gmail.Work.'), 'gmail.work');
+  assert.equal(profileKey('WhatsApp-Main'), 'whatsapp-main');
+  for (const n of ['Work', 'GMAIL.x', 'a_B-c']) assert.ok(VAULT_NAME.test(profileKey(n)), 'a valid name keys to a valid name');
 });

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, profileKey, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
+import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
@@ -60,8 +60,11 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
 test('the vault paragraph: the names, how to read one into a variable (?raw) without echoing it, and never to print a value', () => {
   const t = vaultPrompt(['GITHUB_TOKEN']);
   assert.match(t, /GITHUB_TOKEN/);
-  assert.ok(t.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -s -H @- "$FLEET_VAULT_URL/<name>?raw")'));
-  assert.match(t, /use "\$NAME_VALUE" where that command needs it/);
+  // -f: an error answer (401, 403, 404, 503) fails the read instead of handing its body over as the value.
+  assert.ok(t.includes('NAME_VALUE=$(printf "Authorization: Bearer %s" "$FLEET_VAULT_TOKEN" | curl -sf -H @- "$FLEET_VAULT_URL/<name>?raw") && <the command>'));
+  assert.ok(!/curl -s -H/.test(t), 'never a read that hides a failure');
+  assert.match(t, /with "\$NAME_VALUE" where that command needs it/);
+  assert.match(t, /If the read fails .* stop: never use the output of a failed read/);
   assert.match(t, /Never echo, print or log a secret's value/);
   assert.ok(!t.includes('{"value"'), 'the raw read: no JSON with the value to print');
 });
@@ -82,7 +85,6 @@ test('a session\'s first record names its browser and secrets, never the token; 
 });
 
 test('profiles compare as their folders do: case and a trailing dot ignored; a session never holds against itself', () => {
-  assert.equal(profileKey('Gmail.'), 'gmail');
   const info = { id: 'a', name: 'one', browser: { profile: 'gmail' } } as SessionInfo;
   assert.equal(profileHolder('GMail', [{ info, running: true }])?.name, 'one');
   assert.equal(profileHolder('gmail.', [{ info, running: true }])?.name, 'one');

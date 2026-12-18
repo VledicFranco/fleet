@@ -12,8 +12,8 @@ import { owner, sleep, world } from './world.testkit.ts';
 const VALUE = 'ghp_known-test-value-7f3a9c';
 const CLOSED_VALUE = 'closed-test-value-41b2';
 
-/** A hub with a vault on its data dir, and the stand-in node `n1` (one account, a2). */
-async function vaultWorld(spawned: Partial<SessionInfo> = {}) {
+/** A hub with a vault on its data dir, and the stand-in node `n1` (account a2, and a3 when `spare`: a rotation has somewhere to go). */
+async function vaultWorld(spawned: Partial<SessionInfo> = {}, spare = false) {
   let grants: SessionGrants | null = null;
   let vault: Vault | null = null;
   const w = await world(undefined, null, (hub, db, dir) => {
@@ -24,7 +24,8 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}) {
   });
   const t = new Date().toISOString();
   const result: SessionInfo = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: 'idle', createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: false, grant: 'observe', ...spawned };
-  const node = await w.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], results: { 'session.spawn': result } });
+  const accounts = [{ id: 'a2', status: 'ready' }, ...(spare ? [{ id: 'a3', status: 'ready' }] : [])];
+  const node = await w.node('idle', { accounts, results: { 'session.spawn': result, 'session.handoff': { ...result, accountId: 'a3' } } });
   const { base, cookie } = await owner(w);
   const { password, apiToken } = loadSecrets(w.dir, {}).secrets;
   const call = async (method: string, p: string, o: { auth?: string; body?: unknown } = {}) => {
@@ -303,5 +304,69 @@ test('a supervisor handoff, which relaunches a session on its browser profile, n
     const opened = await handoff();
     assert.equal(opened.status, 409);
     assert.match(String(opened.body.error), /no ready account/);
+  } finally { await done(); }
+});
+
+test('a supervisor handoff of a session holding a secret the owner closed to agents is refused; the owner may hand it off', async () => {
+  const { call, node, apiToken, done } = await vaultWorld({}, true);
+  try {
+    assert.equal((await call('POST', '/api/lysica/drive', { body: { drive: true } })).status, 200);
+    await call('PUT', '/api/vault/OPEN', { body: { value: VALUE } });
+    await call('PUT', '/api/vault/CLOSED', { body: { value: CLOSED_VALUE, agents: false } });
+    assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', secrets: ['OPEN', 'CLOSED'] } })).status, 200);
+    const handoffs = () => node.calls.filter((x) => x.method === 'session.handoff').length;
+    const refused = await call('POST', '/api/sessions/s-n1/handoff', { auth: apiToken, body: {} });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.error, 'only the owner can hand off a session that holds a secret closed to agents: CLOSED');
+    assert.equal(handoffs(), 0, 'refused before the node is asked');
+    // Opened to agents by the owner: Lysica may hand it off.
+    await call('PUT', '/api/vault/CLOSED', { body: { value: CLOSED_VALUE, agents: true } });
+    assert.equal((await call('POST', '/api/sessions/s-n1/handoff', { auth: apiToken, body: {} })).status, 200);
+    await call('PUT', '/api/vault/CLOSED', { body: { value: CLOSED_VALUE, agents: false } });
+    assert.equal((await call('POST', '/api/sessions/s-n1/handoff', { body: { accountId: 'a2' } })).status, 200, 'the owner always');
+    assert.equal(handoffs(), 2);
+  } finally { await done(); }
+});
+
+test("a rotation leaves a session Lysica started on a profile the owner closed since as it is, and says why; the owner's session still rotates", async () => {
+  for (const by of ['supervisor', 'human'] as const) {
+    const { w, call, node, apiToken, done } = await vaultWorld({ browser: { profile: 'gmail' } }, true);
+    try {
+      await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: true } });
+      node.session('exited');
+      await sleep(150);
+      assert.equal((await call('POST', '/api/sessions', { auth: by === 'supervisor' ? apiToken : undefined, body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
+      // The owner closes the profile while the session runs: it keeps running (nothing stops it).
+      await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: false } });
+      assert.equal(node.calls.filter((x) => x.method === 'session.kill').length, 0);
+      node.session('limited', { browser: { profile: 'gmail' } });
+      for (let i = 0; i < 30 && !w.db.sessionEvents('s-n1').some((e) => e.kind.startsWith('rotation.')) && !node.calls.some((x) => x.method === 'session.handoff'); i++) await sleep(100);
+      const handoffs = node.calls.filter((x) => x.method === 'session.handoff').length;
+      const unavailable = w.db.sessionEvents('s-n1').find((e) => e.kind === 'rotation.unavailable');
+      if (by === 'supervisor') {
+        assert.equal(handoffs, 0, 'Lysica chose it: not started again there');
+        assert.match(String(unavailable?.data.reason), /Lysica chose this session.s browser profile gmail, which the owner has not opened to agents/);
+        // The keeper's own move (actor system) is refused the same way.
+        await assert.rejects(w.hub.handoff('s-n1', 'a3', 'system'), /Lysica chose/);
+        assert.equal((await call('POST', '/api/sessions/s-n1/handoff', { body: { accountId: 'a3' } })).status, 200, 'the owner may still move it');
+      } else {
+        assert.equal(handoffs, 1, "the owner chose it: the rotation keeps the owner's choice");
+        assert.equal(unavailable, undefined);
+      }
+    } finally { await done(); }
+  }
+});
+
+test("who chose a session's profile is forgotten with the session", async () => {
+  const { w, call, node, done } = await vaultWorld({ browser: { profile: 'gmail' } });
+  try {
+    assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: null } } })).status, 200);
+    node.session('exited');
+    await sleep(150);
+    assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), 'human');
+    node.removed();
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), null);
   } finally { await done(); }
 });
