@@ -1,0 +1,150 @@
+# Fleet in Docker
+
+The hub and the nodes as containers, each run by **fleet-keeper**, so Fleet keeps releasing itself with canaries and
+rollbacks inside them ([ADR-012](../../docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md),
+[ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)). The **master** runs the hub, MongoDB
+and Postgres with pgvector; a **node** runs Claude Code sessions. A computer that is both runs both compose files.
+
+Redeploying Fleet is a **release**, not a new image. Rebuild the image only when something a release cannot replace
+changes (below).
+
+## The files
+
+| File | What it is |
+|---|---|
+| `Dockerfile` | One image, two targets. `hub`: fleet-keeper running the hub, port 7300. `node`: fleet-keeper running a node, with Claude Code (pinned by `CLAUDE_CODE_VERSION`) and the browser for `@playwright/mcp` (Google Chrome on amd64, Chromium on arm64), sandboxed and headless. Both: Node 24 on Debian bookworm, git, tini, the build tools `npm ci` needs; in `/opt/fleet` (root's), a fresh clone of the context's **committed** HEAD (its branch's history; uncommitted edits, stashes and other branches stay out), dependencies installed and the web UI built; everything runs as `fleet` (uid 1000). |
+| `entrypoint.sh` | The container's main process (under tini). First start: clones `/opt/fleet` into `/data/repo`, the release repository. Every start: sets its `origin` to `FLEET_REPO_URL`, fetches it and the image's own commit, then `exec`s fleet-keeper with its data in `/data`. |
+| `compose.master.yml` | `hub` (published on `${FLEET_BIND}:${FLEET_PORT}`, default `127.0.0.1:7300`), `mongo` (mongo:8) and `postgres` (pgvector/pgvector:pg17), on the network `fleet-master` (`FLEET_MASTER_NETWORK`). MongoDB and Postgres are reachable only on that network; the hub gets `FLEET_MONGO_URL` and `FLEET_PG_URL`, and starts whether or not they are up. |
+| `compose.master.dev.yml` | Optional override: publishes MongoDB and Postgres on `127.0.0.1` (`FLEET_MONGO_PORT`, `FLEET_PG_PORT`) for local tools. |
+| `compose.node.yml` | One `node`, its data volume, the host folder `FLEET_WORK` mounted at `/work` (the only folder its sessions may use), and `seccomp-chrome.json`. |
+| `compose.node.local.yml` | Override for a node on the master's computer: joins the master's network and dials `ws://hub:7300`. |
+| `seccomp-chrome.json`, `make-seccomp.mjs` | Docker's default seccomp profile (29.5.3) plus one rule allowing `clone`, `unshare` and `setns`, so Chrome's sandbox can make its user namespaces without giving the container `CAP_SYS_ADMIN`; the script that makes it from Docker's. |
+| `postgres-init/01-vector.sql` | `CREATE EXTENSION IF NOT EXISTS vector` in the `fleet` database, run once on an empty Postgres volume. |
+| `.env.example` | Every setting of both compose files, with how to make the secrets. Copy it to `.env` (gitignored). |
+
+`.dockerignore` (at the repository root) keeps `node_modules`, builds, `tmp/` and every `.env` out of the image; it
+keeps `.git`.
+
+## First deploy
+
+From a **git clone** of Fleet, at the commit you want (the image is built from the committed HEAD; a worktree's `.git`
+file or a downloaded archive will not build). Docker with the Linux engine (Docker Desktop on Windows and macOS).
+
+```bash
+cp deploy/docker/.env.example deploy/docker/.env
+# fill it in; make each secret with:  openssl rand -hex 32
+docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build
+```
+
+The page is at `http://127.0.0.1:7300` (or `FLEET_BIND:FLEET_PORT`); log in with `FLEET_HUB_PASSWORD`. To reach it
+from a phone, publish it to your tailnet ([`docs/hosting.md`](../../docs/hosting.md) §1), never to the internet.
+
+A node on the master's computer joins the master's network (after the master is up):
+
+```bash
+mkdir -p deploy/docker/work          # or FLEET_WORK; on Linux: sudo chown 1000:1000 <it>
+docker compose -f deploy/docker/compose.node.yml -f deploy/docker/compose.node.local.yml --env-file deploy/docker/.env up -d --build
+```
+
+A node on another computer: the same `FLEET_NODE_TOKEN`, `FLEET_HUB_URL` the hub as that computer reaches it (its
+tailnet address, say), and `compose.node.yml` alone.
+
+Then add an account on the page and log it in there: Claude Code's own `/login` runs in the node container (P-2). No
+Claude credential is ever given to a container, mounted into it or read from your computer (P-3); each account's
+login lives in the node's volume.
+
+## Redeploy: the canary release
+
+A new version of Fleet goes in through the keeper, exactly as outside Docker ([`docs/spec.md`](../../docs/spec.md)
+«Releases»): the keeper fetches the commit into `/data/repo`, builds it under `/data/keeper/releases/`, starts a second
+hub beside the running one, switches over once it answers, watches it, commits (or rolls back), and then the nodes
+move one at a time.
+
+- **On the page:** «Release» (it releases `origin/main`).
+- **From a shell**, with the owner token (`FLEET_OWNER_TOKEN`; if you left it unset, it is in the hub's
+  `/data/hub/secrets.json`):
+
+  ```bash
+  curl -X POST http://127.0.0.1:7300/api/release \
+    -H "authorization: Bearer $FLEET_OWNER_TOKEN" -H 'content-type: application/json' \
+    -d '{"ref":"origin/main"}'          # or a full commit sha
+  curl -H "authorization: Bearer $FLEET_OWNER_TOKEN" http://127.0.0.1:7300/api/release   # its progress
+  docker compose -p fleet-master logs -f hub                                              # the keeper's log
+  ```
+
+A release is fetched from `FLEET_REPO_URL`: push the commit there first, or release a full sha the repository already
+has (the image's own commit always is).
+
+## Upgrade: rebuild the image
+
+Only for what a release cannot replace: **the keeper** (`packages/keeper`), **Node**, **Claude Code**
+(`--build-arg CLAUDE_CODE_VERSION=…`), **the browser** (a release that moves `@playwright/mcp` to a Playwright whose
+Chromium the arm64 image lacks; amd64's Chrome follows its own channel), or the **system packages**.
+
+```bash
+git pull
+docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build
+docker compose -f deploy/docker/compose.node.yml --env-file deploy/docker/.env up -d --build   # + -f compose.node.local.yml on the master's computer
+```
+
+A recreated container keeps its volume: the keeper starts the release it had committed (not the image's checkout),
+so a rebuild changes the keeper and the tools, not the Fleet that runs. Release again to move Fleet too. A node
+restarted this way stops its sessions first and resumes them when it starts again.
+
+## Where the data lives
+
+| Volume (compose project `fleet-master` / `fleet-node`) | Holds |
+|---|---|
+| `fleet-hub-data` → `/data` | `repo/` (the release repository), `keeper/` (releases, `hub.json`), `hub/` (`fleet.db`, `memory.db`, `secrets.json`, `vault.db` and its key `vault.key`, the embedding model) |
+| `fleet-node-data` → `/data` | `repo/`, `keeper/` (releases, `node-<name>.json`), `node/` (`state.json`, each account's `CLAUDE_CONFIG_DIR` with its login, browser profiles) |
+| `fleet-mongo-data`, `fleet-pg-data` | MongoDB's and Postgres's databases |
+| `FLEET_WORK` (a host folder) | the sessions' work, at `/work` |
+
+`docker compose … down` keeps the volumes; **`down -v` deletes them**: the vault, every account's login, the
+releases and the databases. The vault's key sits in the same volume as the vault (no OS keychain in a container): it
+protects a copied `vault.db`, not a copied volume.
+
+## Back up
+
+Stop what writes, copy the volumes, start again:
+
+```bash
+docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env stop hub
+docker run --rm -v fleet-master_fleet-hub-data:/data:ro -v "$PWD":/backup debian:bookworm-slim \
+  tar -czf /backup/fleet-hub-data.tgz -C /data hub keeper/hub.json
+docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env start hub
+docker compose -p fleet-master exec mongo sh -c 'mongodump --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > mongo.archive.gz
+docker compose -p fleet-master exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
+```
+
+The archive holds the vault and its key, the hub's tokens and passwords: keep it where your secrets go. A node's
+volume is backed up the same way (`fleet-node_fleet-node-data`, folder `node`); its account logins can always be
+redone from the page instead.
+
+## Troubleshooting
+
+- **The build stops at "build from a git clone".** The context has no `.git` folder: build from a real clone.
+- **`set FLEET_… in .env`.** A required setting is empty; compose refuses to start without it.
+- **The hub restarts in a loop.** `docker compose -p fleet-master logs hub`: lines from `[fleet-entrypoint]`,
+  `[fleet-keeper]` and `[fleet-hub]` say which step failed. A release that keeps dying is rolled back by the keeper.
+- **A release fails with "could not read origin/main" or "not in /data/repo".** The container cannot reach
+  `FLEET_REPO_URL` (a proxy, DNS), or the commit is not pushed there. Release a full sha the repository has, or fix
+  the network.
+- **The node never appears on the page.** Check `FLEET_HUB_URL` and `FLEET_NODE_TOKEN` (the node's log says what the
+  hub answered). On the master's computer, use `compose.node.local.yml`: `host.docker.internal` reaches a hub
+  published on `127.0.0.1` on Docker Desktop, but not on Linux. `network fleet-master declared as external, but could
+  not be found`: start the master first (or set `FLEET_MASTER_NETWORK` to its network's name).
+- **Lysica's fleet tools cannot reach the hub.** Her MCP server calls `FLEET_HUB_PUBLIC_URL`, by default
+  `http://hub:7300`, right for a node started with `compose.node.local.yml`. If she runs on a node elsewhere, set it to
+  the hub's address as that node reaches it.
+- **Sessions cannot write in `/work`.** The host folder must be writable by uid 1000 (`sudo chown 1000:1000 <folder>`
+  on Linux; Docker Desktop maps it for you). The node's log warns at start.
+- **The browser does not start** ("Failed to move to new namespace", "No usable sandbox"). Chrome's sandbox is on
+  (`PLAYWRIGHT_MCP_SANDBOX=true`) and needs user namespaces: the container must run with `seccomp-chrome.json`
+  (compose.node.yml does; `docker run` needs `--security-opt seccomp=deploy/docker/seccomp-chrome.json`), and the host
+  must allow unprivileged user namespaces (some Linux hosts restrict them with AppArmor:
+  `kernel.apparmor_restrict_unprivileged_userns`). If you cannot allow them, `PLAYWRIGHT_MCP_SANDBOX=false` in the
+  node's environment runs the browser without its sandbox: a page that exploits it then has the node's rights,
+  every account's login included. A Chromium build missing after a release (arm64) means rebuilding the image.
+- **Disk.** Each release holds its own `node_modules` (shared with the release before when the lockfile is the same);
+  the keeper keeps the three newest and those in use.

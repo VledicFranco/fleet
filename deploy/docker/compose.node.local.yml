@@ -1,0 +1,12 @@
+# Override for a node on the master's own computer: it joins the master's network and reaches the hub there
+# (ws://hub:7300), whatever FLEET_BIND publishes, on Docker Desktop and on Linux alike. Start the master first.
+#   docker compose -f deploy/docker/compose.node.yml -f deploy/docker/compose.node.local.yml --env-file deploy/docker/.env up -d --build
+services:
+  node:
+    environment:
+      - FLEET_HUB_URL=ws://hub:7300
+
+networks:
+  default:
+    name: ${FLEET_MASTER_NETWORK:-fleet-master}
+    external: true

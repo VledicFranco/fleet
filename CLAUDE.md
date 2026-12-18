@@ -81,6 +81,7 @@ one command undoes it → do it; otherwise ask first.
 | `packages/node/`, `packages/hub/` | L2: the node daemon (accounts, sessions, hooks, hub link, durability); the hub (HTTP + WS, auth, arbitration, rotation, SQLite) | [`processes.md`](.claude/rules/processes.md) |
 | `packages/e2e/` | L3: Playwright suites; the harness starts real hub and node processes | [`e2e.md`](.claude/rules/e2e.md) |
 | `docs/` | `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `rfcs/` (proposals), `spikes/` (evidence from real Claude Code) | [`docs.md`](.claude/rules/docs.md) |
+| `deploy/docker/` | The image (targets `hub`, `node`), `compose.master.yml` (hub, MongoDB, Postgres with pgvector), `compose.node.yml`, `.env.example` ([README](deploy/docker/README.md), ADR-012) | |
 | `tools/`, `.claude/`, `.github/` | Gates, local CI, hooks, the lane's classifier; rules, skills, agents, settings; GitHub CI | [`tooling.md`](.claude/rules/tooling.md) |
 | `scripts/`, `tmp/` | `fix-node-pty.mjs` (postinstall); `lysica/` (her art and sticker kit, Python + Gemini, `README.md` there); scratch (gitignored: move what is worth keeping to `docs/`) | |
 
@@ -101,6 +102,17 @@ sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's
 ```
 One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps temp dirs
 and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to run, never an agent's.
+
+## Deploying with Docker ([ADR-012](docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md), [README](deploy/docker/README.md))
+- **First deploy**, from a git clone (the image needs `.git`): `cp deploy/docker/.env.example deploy/docker/.env`, fill it
+  in, then the master: `docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build`
+  (hub, MongoDB, Postgres with pgvector); a node: the same with `compose.node.yml` (plus `-f compose.node.local.yml`
+  on the master's computer, to join its network).
+- **Redeploy = the canary release**, never a new image: «Release» on the page, or `curl -X POST
+  <hub>/api/release -H "authorization: Bearer $FLEET_OWNER_TOKEN" -H 'content-type: application/json' -d
+  '{"ref":"origin/main"}'`. The keeper builds it inside the container, canaries the hub, then rolls the nodes.
+- **Rebuild the image** (`up -d --build`) only for the keeper, Node, Claude Code, the browser or system packages.
+- **Data** is in each project's `/data` volume (release repo, releases, hub or node data); `down -v` deletes it all.
 
 ## Working rules
 - **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
