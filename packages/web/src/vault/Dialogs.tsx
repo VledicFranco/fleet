@@ -46,7 +46,7 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
         {!replacing && (
           <div className="field">
             <label className="field-label" htmlFor="vault-name">Name</label>
-            <input id="vault-name" className="mono" value={name} autoFocus autoComplete="off" spellCheck={false} placeholder="GITHUB_TOKEN" maxLength={80}
+            <input id="vault-name" className="mono" value={name} autoFocus autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="GITHUB_TOKEN" maxLength={80}
               onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)} data-testid="vault-name-input" />
             {touched && nameProblem
               ? <span className="field-hint hint-warn" data-testid="vault-name-problem">{nameProblem}</span>
@@ -56,9 +56,9 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
         <div className="field">
           <label className="field-label" htmlFor="vault-value">{replacing ? 'New value' : 'Value'}</label>
           {/* Masked text, not type=password: a password field next to the name would make the browser offer to save the
-              value in its own (synced) password manager. The data-* attributes keep password-manager extensions off. */}
+              value in its own (synced) password manager. The data-* attributes keep password-manager extensions off; phones must not capitalise, correct or learn it. */}
           <div className="row gap">
-            <input id="vault-value" type="text" className={`mono grow${shown ? '' : ' masked'}`} value={value} autoFocus={replacing} autoComplete="off" spellCheck={false}
+            <input id="vault-value" type="text" className={`mono grow${shown ? '' : ' masked'}`} value={value} autoFocus={replacing} autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
               data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"
               onChange={(e) => setValue(e.target.value)} data-testid="vault-value-input" />
             <button type="button" className="btn btn-small" aria-pressed={shown} onClick={() => setShown((v) => !v)} data-testid="vault-value-show">{shown ? 'Hide' : 'Show'}</button>

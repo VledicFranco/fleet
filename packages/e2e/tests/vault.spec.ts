@@ -53,6 +53,10 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   await dialog.getByTestId('vault-name-input').fill('GITHUB_TOKEN');
   await dialog.getByTestId('vault-note-input').fill('CI token');
   await expect(dialog.getByTestId('vault-agents-input')).toBeChecked();
+  // The value is masked text that no password manager is offered and no phone keyboard changes.
+  const valueInput = dialog.getByTestId('vault-value-input');
+  for (const [attr, v] of [['type', 'text'], ['autocomplete', 'off'], ['autocapitalize', 'off'], ['autocorrect', 'off'], ['spellcheck', 'false']]) await expect(valueInput).toHaveAttribute(attr, v);
+  await expect(valueInput).toHaveClass(/masked/);
   await shot(page, 'vault-02-add.png');
   await dialog.getByTestId('vault-save').click();
   await expect(dialog).toHaveCount(0);
@@ -199,7 +203,10 @@ test('a session started with secrets and a browser profile shows them, gets Play
   const i = args.findIndex((a) => a === '--user-data-dir' || a.startsWith('--user-data-dir='));
   expect(i, `--user-data-dir in ${JSON.stringify(args)}`).toBeGreaterThanOrEqual(0);
   const dir = args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : args[i + 1];
-  expect(fs.realpathSync(path.resolve(dir))).toBe(path.join(fs.realpathSync(node.dataDir), 'browser-profiles', 'whatsapp'));
+  // The browser makes the profile folder when it first runs (fake-claude starts no MCP server): resolve its parent only.
+  const resolved = path.resolve(dir);
+  expect(path.join(fs.realpathSync(path.dirname(path.dirname(resolved))), path.basename(path.dirname(resolved)), path.basename(resolved)))
+    .toBe(path.join(fs.realpathSync(node.dataDir), 'browser-profiles', 'whatsapp'));
 
   // Its vault token reads only what it was granted; a wrong token reads nothing.
   expect([401, 403]).toContain((await fetch(`${fleet.url}/api/vault/session/GITHUB_TOKEN`, { headers: { authorization: 'Bearer not-a-vault-token' } })).status);
