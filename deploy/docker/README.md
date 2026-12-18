@@ -14,16 +14,20 @@ changes (below).
 |---|---|
 | `Dockerfile` | One image, two targets. `hub`: fleet-keeper running the hub, port 7300. `node`: fleet-keeper running a node, with Claude Code (pinned by `CLAUDE_CODE_VERSION`) and the browser for `@playwright/mcp` (Google Chrome on amd64, Chromium on arm64), sandboxed and headless. Both: Node 24 on Debian bookworm, git, tini, the build tools `npm ci` needs; in `/opt/fleet` (root's), a fresh clone of the context's **committed** HEAD (its branch's history; uncommitted edits, stashes and other branches stay out), dependencies installed and the web UI built; everything runs as `fleet` (uid 1000). |
 | `entrypoint.sh` | The container's main process (under tini). First start: clones `/opt/fleet` into `/data/repo`, the release repository. Every start: sets its `origin` to `FLEET_REPO_URL`, fetches it and the image's own commit, then `exec`s fleet-keeper with its data in `/data`. |
-| `compose.master.yml` | `hub` (published on `${FLEET_BIND}:${FLEET_PORT}`, default `127.0.0.1:7300`), `mongo` (mongo:8) and `postgres` (pgvector/pgvector:pg17), on the network `fleet-master` (`FLEET_MASTER_NETWORK`). MongoDB and Postgres are reachable only on that network; the hub gets `FLEET_MONGO_URL` and `FLEET_PG_URL`, and starts whether or not they are up. |
-| `compose.master.dev.yml` | Optional override: publishes MongoDB and Postgres on `127.0.0.1` (`FLEET_MONGO_PORT`, `FLEET_PG_PORT`) for local tools. |
-| `compose.node.yml` | One `node`, its data volume, the host folder `FLEET_WORK` mounted at `/work` (the only folder its sessions may use), and `seccomp-chrome.json`. |
+| `compose.master.yml` | `hub` (published on `${FLEET_BIND}:${FLEET_PORT}`, default `127.0.0.1:7300`), `mongo` (mongo:8) and `postgres` (pgvector/pgvector:pg17): MongoDB and Postgres only on `stores`, an internal network the hub alone joins; the hub also on the network `fleet-master` (`FLEET_MASTER_NETWORK`), where nodes on this computer dial it. No node, and so no session, can reach the stores; the hub gets `FLEET_MONGO_URL` and `FLEET_PG_URL`, and starts whether or not they are up. |
+| `compose.master.dev.yml` | Optional override: publishes MongoDB and Postgres on `127.0.0.1` (`FLEET_MONGO_PORT`, `FLEET_PG_PORT`) for local tools (they also join a network of their own, `published`: Docker publishes no port of a container that is only on an internal network). |
+| `compose.node.yml` | One `node`, its data volume, the host folder `FLEET_WORK` mounted at `/work` (the only folder its sessions may use), `seccomp-chrome.json`, `no-new-privileges`, and every capability dropped but `SYS_CHROOT` (below, «Security»). |
 | `compose.node.local.yml` | Override for a node on the master's computer: joins the master's network and dials `ws://hub:7300`. |
 | `seccomp-chrome.json`, `make-seccomp.mjs` | Docker's default seccomp profile (29.5.3) plus one rule allowing `clone`, `unshare` and `setns`, so Chrome's sandbox can make its user namespaces without giving the container `CAP_SYS_ADMIN`; the script that makes it from Docker's. |
 | `postgres-init/01-vector.sql` | `CREATE EXTENSION IF NOT EXISTS vector` in the `fleet` database, run once on an empty Postgres volume. |
 | `.env.example` | Every setting of both compose files, with how to make the secrets. Copy it to `.env` (gitignored). |
 
-`.dockerignore` (at the repository root) keeps `node_modules`, builds, `tmp/` and every `.env` out of the image; it
-keeps `.git`.
+`.dockerignore` (at the repository root) keeps `node_modules`, builds, `tmp/`, every `.env`, `.npmrc`,
+`secrets.json`, `*.pem` and `*.key`, and `.fleet/` out of the build context; it keeps `.git`.
+
+`FLEET_REPO_URL` must never carry a credential (no `https://user:token@…`): it is written into `/data/repo`'s git
+config, which every session on a node can read. Use a public URL; the entrypoint warns when it finds one and prints
+it with its user info removed.
 
 ## First deploy
 
@@ -120,6 +124,31 @@ docker compose -p fleet-master exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" 
 The archive holds the vault and its key, the hub's tokens and passwords: keep it where your secrets go. A node's
 volume is backed up the same way (`fleet-node_fleet-node-data`, folder `node`); its account logins can always be
 redone from the page instead.
+
+## Security
+
+What the containers guarantee, and what they do not (`tools/docker/compose.test.mjs` checks the first four):
+
+- **The stores are the hub's alone.** MongoDB and Postgres publish no port and sit only on the internal `stores`
+  network; nodes, even on the master's own network, cannot resolve or reach them.
+- **The hub's page is on loopback** (`FLEET_BIND` defaults to `127.0.0.1`); reach it from elsewhere through your
+  tailnet, never by binding it to every address.
+- **No privilege in the node.** Everything runs as uid 1000 with `no-new-privileges` (no setuid binary works) and every
+  capability dropped but `SYS_CHROOT`: Docker's seccomp profile allows `chroot` only to a container that keeps it, and
+  Chrome's sandbox chroots its zygote inside its own user namespace (without it: `Check failed: sys_chroot`). No process
+  holds it in the container's namespace.
+- **The trade-off of Chrome's sandbox.** `seccomp-chrome.json` lets any process in the node container make user
+  namespaces (`clone`, `unshare`, `setns`), not only Chrome: a sandboxed renderer (a page that exploits it does not
+  get the accounts' logins) in exchange for the user-namespace kernel surface, open to all session code in that
+  container. Keep the host's kernel patched. The alternative: `PLAYWRIGHT_MCP_SANDBOX=false` in the node's environment
+  and `FLEET_SECCOMP` set to Docker's own default profile (`make-seccomp.mjs` says where to get it; never
+  `unconfined`): that closes the surface, and the browser runs without its sandbox (Troubleshooting says what that
+  costs).
+- **A session has the node's full rights.** Fleet strips its secrets from a session's environment, but a session runs
+  as the node's own uid: it can read the node's token in `/proc/1/environ`, every account's login and the releases in
+  `/data`. The strip guards against careless leaks (a printed environment, a log), not a hostile session
+  ([ADR-012](../../docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md), Consequences).
+- **`FLEET_REPO_URL` carries no credential** (above).
 
 ## Troubleshooting
 

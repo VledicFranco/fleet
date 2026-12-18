@@ -581,9 +581,12 @@ folder without its marker).
   (`FLEET_HUB_HOST=0.0.0.0`, `FLEET_VAULT_KEY=file`) or `FLEET_NODE_DATA=/data/node`, all in the container's volume. A
   release is built inside the container, as on any computer; a new image is needed only for what a release cannot
   replace (the keeper, Node, Claude Code, the browser). The node image sets `FLEET_ROOTS=/work`,
-  `PLAYWRIGHT_MCP_HEADLESS=true`, `PLAYWRIGHT_MCP_SANDBOX=true` (the browser's sandbox, whose user namespaces the
-  node's seccomp profile allows) and `FLEET_BROWSER` (`chrome` on amd64, `chromium` on arm64), which sessions and their `@playwright/mcp`
-  inherit.
+  `PLAYWRIGHT_MCP_HEADLESS=true` and `PLAYWRIGHT_MCP_SANDBOX=true` (the browser's sandbox, whose user namespaces the
+  node's seccomp profile allows); the node's entrypoint sets `FLEET_BROWSER`, unless it is set, to the browser the
+  image installed (`/etc/fleet/browser`: `chrome` on amd64, `chromium` on arm64). Sessions and their `@playwright/mcp`
+  inherit them. The node container runs with `no-new-privileges` and every capability dropped but `SYS_CHROOT` (Chrome's
+  sandbox); MongoDB and Postgres are only on the master's internal `stores` network, with the hub, out of every node's
+  reach (`tools/docker/compose.test.mjs` checks the compose files say so).
 
 ## Session lifecycle (node)
 
@@ -594,6 +597,11 @@ folder without its marker).
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
   and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
 - Environment: `TERM=xterm-256color`, `COLORTERM=truecolor`, `CLAUDE_CONFIG_DIR=<account dir>`. `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT` and the hub's `GEMINI_API_KEY` are removed, and so are Fleet's own secrets: `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` (the supervisor's MCP server gets it in its own config), `FLEET_OWNER_TOKEN`, `FLEET_HUB_PASSWORD`, `FLEET_MONGO_URL` and `FLEET_PG_URL` (they carry passwords), and any inherited `FLEET_VAULT_URL`/`FLEET_VAULT_TOKEN` (a granted session gets its own).
+  This strip guards against careless leaks (a printed environment, a log, a transcript), **not against a hostile
+  session**: a session runs as the node's own uid, so it can read the node's token from the node's (or, in Docker,
+  tini's `/proc/1/`) `environ`, the supervisor's API token from its fleet MCP server's, every account's login under the
+  node's data dir, and the keeper's releases and repository. A session has the node's full rights; sessions under
+  their own uid are tracked debt (ADR-012, Consequences).
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.

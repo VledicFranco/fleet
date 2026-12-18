@@ -29,7 +29,9 @@
 3. **Two compose files:** `compose.master.yml` (the hub, MongoDB, Postgres with pgvector) and `compose.node.yml` (one
    node). The master machine runs both when it also runs sessions.
 4. **Safe defaults:** the hub is published on `127.0.0.1` unless `FLEET_BIND` says otherwise; MongoDB and Postgres are
-   published nowhere (only the hub's network reaches them); every password comes from `.env`, and compose refuses to
+   published nowhere and sit on an internal network only the hub joins (`stores`; a node on the master's network
+   cannot reach them); the node container runs with `no-new-privileges` and every capability dropped but
+   `SYS_CHROOT` (Chrome's sandbox chroots inside its user namespace); every password comes from `.env`, and compose refuses to
    start without them. The hub's vault uses `FLEET_VAULT_KEY=file` in a container (no OS keychain there).
 5. **`@fleet/datastores` (level 1, adapter):** `openMongo(url)` (the official driver) and `openVectorStore(url)`
    (`pg` and `pgvector`): collections of `{id, embedding, content, metadata}` with exact and approximate (HNSW,
@@ -56,6 +58,19 @@
 - MongoDB and Postgres are new things to back up; nothing in Fleet moves to them by this decision (the hub keeps its
   SQLite files); they are there for the owner's and the agents' own work.
 - A Playwright upgrade in a release may need a browser the image does not have: rebuild the image then.
+- **Chrome's sandbox costs kernel surface.** `seccomp-chrome.json` allows `clone`, `unshare` and `setns` to every
+  process in the node container, not only Chrome: a sandboxed renderer (a page that exploits it does not reach the
+  accounts' logins) in exchange for the user-namespace kernel surface, open to all session code there. Keep the host's
+  kernel patched. The alternative is `PLAYWRIGHT_MCP_SANDBOX=false` with Docker's default seccomp (`FLEET_SECCOMP`):
+  no added surface, an unsandboxed browser (`deploy/docker/README.md`, «Security»).
+- **A session has the node's full rights.** Fleet strips its own secrets from a session's environment (`docs/spec.md`
+  «Session lifecycle»), which guards against careless leaks (a printed environment, a log), not a hostile session:
+  sessions run as the node's uid, so they can read `FLEET_NODE_TOKEN` from `/proc/1/environ` (tini) or the node's
+  `environ`, the API token from the fleet MCP server's, every account's login, and the keeper's releases and
+  `/data/repo`.
+- **Debt: sessions under their own uid.** Closing that needs each session (or each account) to run as a uid of its own,
+  with the account's config dir owned by it and the node's data, token and other accounts unreadable to it: a
+  privileged launcher in the node (or a uid-mapped user namespace per session), and `/work` writable by those uids.
 
 **Wrong if:** a commit pushed to `main` cannot reach a running container's hub through «Release» without rebuilding
 the image, or `GET /api/datastores` reports either store down on a freshly started `compose.master.yml`.

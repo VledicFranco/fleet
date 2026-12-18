@@ -32,9 +32,20 @@ services:
       - "host.docker.internal:host-gateway"
     # Chrome uses shared memory; Docker's default 64 MB is too little for real pages.
     shm_size: 1gb
-    # Docker's default seccomp profile plus the user namespaces Chrome's sandbox needs (make-seccomp.mjs).
+    # Docker's default seccomp profile plus the user namespaces Chrome's sandbox needs (make-seccomp.mjs). The price:
+    # every session in this container can make user namespaces too, more kernel surface (README, «Security»). Nothing
+    # here may gain a privilege (no setuid binary works), and every capability is dropped but one: the node, the
+    # keeper's git and npm ci, and Claude Code need none. SYS_CHROOT: Chrome's sandbox chroots its zygote inside its
+    # own user namespace, and Docker's seccomp profile allows chroot only to a container that keeps CAP_SYS_CHROOT
+    # (without it: "Check failed: sys_chroot", no browser). Everything runs as uid 1000, so it stays out of reach in
+    # the container's own namespace: no process holds it, and no-new-privileges stops a setuid or file-cap binary.
     security_opt:
       - seccomp=${FLEET_SECCOMP:-./seccomp-chrome.json}
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_CHROOT
 
 volumes:
   fleet-node-data:

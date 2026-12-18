@@ -21,6 +21,15 @@ fi
 # by anything running as this user, as the keeper's own builds assume (packages/keeper, buildEnv).
 g() { env -i PATH="$PATH" HOME="${HOME:-/tmp}" GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 "$@"; }
 
+# FLEET_REPO_URL must never carry a credential: it lands in /data/repo's config, which every session on a node can
+# read. Printed with any user info (user:password@) taken out, in case.
+repo_shown="$(printf '%s' "$FLEET_REPO_URL" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1#')"
+# A user name over http(s), or a password over anything, is a credential (ssh://git@host is not).
+if printf '%s' "$FLEET_REPO_URL" | grep -Eq '^(https?://[^/]*@|[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/]*@)'; then
+  echo "[fleet-entrypoint] FLEET_REPO_URL carries a credential: take it out (it is stored in /data/repo, which every session can read)" >&2
+fi
+echo "[fleet-entrypoint] releases come from $repo_shown"
+
 repo=/data/repo
 if [ ! -d "$repo/.git" ]; then
   echo "[fleet-entrypoint] first start: cloning the image's checkout into $repo"
@@ -34,7 +43,7 @@ g git -C "$repo" remote set-url origin "$FLEET_REPO_URL"
 g git -C "$repo" fetch --quiet --no-tags /opt/fleet +HEAD:refs/fleet/image || echo "[fleet-entrypoint] could not fetch the image's commit" >&2
 # Best effort: the keeper fetches again when a release asks for a commit it does not have.
 if ! g timeout 60 git -C "$repo" fetch --quiet --prune origin; then
-  echo "[fleet-entrypoint] could not fetch $FLEET_REPO_URL now (offline?); releases fetch it again" >&2
+  echo "[fleet-entrypoint] could not fetch $repo_shown now (offline?); releases fetch it again" >&2
 fi
 
 export FLEET_KEEPER_REPO="$repo"

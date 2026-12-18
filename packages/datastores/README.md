@@ -39,7 +39,9 @@ kind adapter: it wraps two outside servers and imports no other Fleet package. D
 - `DatastoreError` with `reason` one of `REASONS` (`bad_url`, `bad_name`, `bad_argument`, `bad_dimensions`,
   `no_collection`, `mismatch`, `unreachable`, `failed`).
 - `redactor(url)` → `(text) => text` and `redactError(e, url)`: what every error goes through (every URL becomes
-  `<scheme>://<redacted>`; the URL's user and password, raw and percent-encoded, become `<redacted>`, as do `user`/`password` given as query parameters). `parseStoreUrl`.
+  `<scheme>://<redacted>`; the URL's user and password, raw and percent-encoded, become `<redacted>`, as do `user`/`password` given as query parameters). The user name is masked wherever it appears, as a word or
+  inside one: with the compose files' default user `fleet`, every `fleet` in an error's text (a database name, a path)
+  reads `<redacted>`. `parseStoreUrl`.
 - Pure helpers: `reciprocalRankFusion(lists, k?)`, `cosineSimilarity(a, b)`, `normalize(v)`, `scoreOf(metric, d)`,
   and the limits `NAME_RE`, `MAX_DIMENSIONS` (16,000), `MAX_INDEXED_DIMENSIONS` (2,000), `MAX_K` (1,000).
 

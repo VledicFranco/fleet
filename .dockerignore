@@ -14,3 +14,11 @@ packages/e2e/playwright-report
 deploy/docker/work
 **/.env
 **/.env.*
+.npmrc
+**/.npmrc
+**/secrets.json
+*.pem
+*.key
+**/*.pem
+**/*.key
+.fleet/
