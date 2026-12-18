@@ -63,7 +63,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     node: z.string().describe('node id or name'), cwd: z.string().describe('working directory on that node (must be under its roots)'),
     account: z.string().optional(), name: z.string().optional(), model: z.string().optional(), permissionMode: z.string().optional(), prompt: z.string().optional().describe('initial prompt, sent once the session is ready'),
     secrets: z.array(z.string().regex(VAULT_NAME)).optional().describe('names of vault secrets the worker may read (only those open to agents)'),
-    browser: z.object({ profile: z.string().regex(VAULT_NAME).nullable() }).optional().describe('a browser: {profile: "name"} keeps its logins on that node (one session at a time), {profile: null} is isolated'),
+    browser: z.object({ profile: z.string().regex(VAULT_NAME).nullable() }).optional().describe('a browser: {profile: "name"} keeps its logins on that node (one session at a time; only a profile the owner opened to agents on the Vault page, else 403), {profile: null} is isolated and always allowed'),
   }, async (a) => {
     const nodeId = await c.resolveNode(a.node);
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;

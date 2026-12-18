@@ -284,3 +284,24 @@ test('the spawn is audited before its grant is bound: a bind that fails still le
     await done();
   }
 });
+
+test('a supervisor handoff, which relaunches a session on its browser profile, needs that profile opened to agents too', async () => {
+  const { call, node, apiToken, done } = await vaultWorld({ browser: { profile: 'gmail' } });
+  try {
+    // Lysica drives every worker (the owner's switch), so arbitration lets her hand this one off.
+    assert.equal((await call('POST', '/api/lysica/drive', { body: { drive: true } })).status, 200);
+    assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
+    node.session('exited', { browser: { profile: 'gmail' } });
+    await sleep(150);
+    const handoff = () => call('POST', '/api/sessions/s-n1/handoff', { auth: apiToken, body: {} });
+    const closed = await handoff();
+    assert.equal(closed.status, 403, 'the owner never opened gmail to agents');
+    assert.match(String(closed.body.error), /has not opened the browser profile gmail to agents/);
+    assert.equal(node.calls.filter((x) => x.method === 'session.handoff').length, 0);
+    await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: true } });
+    // Opened: past the profile check (this stand-in node has no second account, hence the 409).
+    const opened = await handoff();
+    assert.equal(opened.status, 409);
+    assert.match(String(opened.body.error), /no ready account/);
+  } finally { await done(); }
+});

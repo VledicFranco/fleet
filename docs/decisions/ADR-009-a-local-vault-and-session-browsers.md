@@ -49,8 +49,8 @@
    node's screen, the owner signs in (scans the QR), and later sessions reuse the profile.
 7. **Profiles and agents** (after the security review, 2026-12-17): a profile holds live logins, so the hub keeps a
    record per node and profile (names case-folded, as folders compare), made on first use with `agents` off. The
-   supervisor may start a session with a named profile only when the owner has opened that profile to agents on the
-   Vault page (one click, UX rule 9); an unknown profile is refused too, an isolated browser is always allowed.
+   supervisor may start a session with a named profile, or hand off (relaunch) one that has it, only when the owner has
+   opened that profile to agents on the Vault page (one click, UX rule 9); an unknown profile is refused too, an isolated browser is always allowed.
 
 ## Alternatives rejected
 - **Handles only (the model never sees a value):** the safest shape (1Password, Stagehand), but the owner asked that

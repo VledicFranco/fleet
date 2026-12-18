@@ -189,8 +189,8 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
   ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
-  a session with a named profile only when its row says `agents` (403 otherwise, and for a name with no row); an
-  isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
+  a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
+  otherwise, and for a name with no row; the hub's own rotations keep the owner's choice); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
   (`POST /api/vault/profiles/:nodeId/:name`).
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's

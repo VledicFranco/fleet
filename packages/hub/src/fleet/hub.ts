@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, typingHoldsRelease } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, profileRefusal, typingHoldsRelease } from '../rules/index.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -318,9 +318,16 @@ export class Hub {
     if (!s) throw new HttpError(404, 'no such session');
     const refused = this.handoffRefusal(s);
     if (refused) throw new HttpError(409, refused);
-    // A handoff relaunches the session, an exited one too: its browser profile must not be another live session's (ADR-009).
-    const holder = profileHolder(this.sessions.values(), s.nodeId, s.browser?.profile ?? null, s.id);
-    if (holder) throw new HttpError(409, `its browser profile ${s.browser?.profile} is in use by session ${holder} on that node`);
+    // A handoff relaunches the session, an exited one too, on its browser profile: the supervisor may do that only with a
+    // profile the owner opened to agents, as at spawn (the hub's own rotations, actor 'system', keep the owner's choice).
+    const profile = s.browser?.profile ?? null;
+    if (actor === 'supervisor') {
+      const closed = profileRefusal(actor, profile, profile === null ? null : this.db.profiles.get(s.nodeId, profileKey(profile)));
+      if (closed) throw new HttpError(closed.status, closed.error);
+    }
+    // Its browser profile must not be another live session's (ADR-009).
+    const holder = profileHolder(this.sessions.values(), s.nodeId, profile, s.id);
+    if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`);
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');

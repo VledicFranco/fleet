@@ -35,7 +35,7 @@ export async function world(shared?: string, release: string | null = null, vaul
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`) and remembers the calls.
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
-  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state']): void; forget(): void; removed(): void; close(): void };
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; forget(): void; removed(): void; close(): void };
   const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; accounts?: Array<{ id: string; status: string }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
@@ -50,7 +50,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         welcomed = true;
         const inventory = () => {
           ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
-          resolve({ calls, welcome: m, session: (st) => ws.send(JSON.stringify({ t: 'session', session: info(st) })),
+          resolve({ calls, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })),
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
         };
