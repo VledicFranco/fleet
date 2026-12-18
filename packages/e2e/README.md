@@ -42,5 +42,10 @@ trace in `test-results/` (`npx playwright show-trace …`).
 ## Documentation
 Each spec's first lines say what it covers. A behaviour change gets a test here or a unit test in its package
 (CLAUDE.md, Working rules); a new real Claude Code screen is first taught to fake-claude (`packages/fake-claude`).
-Test processes are found and ended only by exact pid or by their `fleet-e2e-*` / `fake-claude-helper-*` marker, never
-by a pattern that could match the owner's live Fleet.
+Test processes are ended only as CLAUDE.md ⛔ says. `Fleet.stop()` ends the hub and nodes through their child handles;
+`leftovers()` only lists the processes whose command line names the run's `fleet-e2e-XXXXXX` folder, and ends nothing;
+`hygiene.spec.ts` reads fake-claude's recorded pids (`.fake-claude-procs.json`) to check that they ended. A run killed
+before `Fleet.stop()` can leave its hub and nodes running (under fleet-keeper, the keepers; their children run from the
+run's folder), and `leftovers()` misses them, since their command line names no folder of the run: tell the owner the
+run was killed and when (`/auto-close`'s report), and never end one by guess. The `fake-claude-helper-*` markers are the
+same in every run, so they never name a run's processes; the helpers exit on their own after 120 s.

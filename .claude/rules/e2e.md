@@ -9,5 +9,5 @@ paths:
 - A test that waits on the hub's "human is typing" window uses `humanWindowPassed()`, never a bare sleep.
 - A flaky test is a bug: find the race and fix it (or the code), never add a retry. Record what you saw in the test's
   comment.
-- Leftover processes are ended by exact pid or by their marker (`fleet-e2e-*`, `fake-claude-helper-*`), never
-  `pkill -f claude`.
+- Leftover processes are ended only as CLAUDE.md ⛔ says (by exact pid, only your own run's), never `pkill -f claude`:
+  the harness's `leftovers()` only lists them (README).

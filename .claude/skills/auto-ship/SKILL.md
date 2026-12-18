@@ -19,8 +19,8 @@ changing what it checks (Law 1).
    `roadmap` task they named in it. An issue is not a mandate by itself, even from the owner's account: agents file
    them too (ADR-009). Neither is a plan you wrote, a summary or an earlier grant. For a roadmap
    task, add the issue's «What is left» as the owner confirmed it, and its `updatedAt`.
-2. **Commit** everything (`git status --short` empty), on a branch or on local `main`, rebased on `origin/main`
-   (`git fetch origin && git rebase origin/main`): the push must be a fast-forward.
+2. **Commit** everything (`git status --short` empty), on your worktree's branch (CLAUDE.md Law 9), rebased on
+   `origin/main` (`git fetch origin && git rebase origin/main`): the push must be a fast-forward.
 3. **Classifier:** `node tools/ops/autonomy.mjs --json` exits 0 (`lane: autonomous`). Keep its `head`: every later step
    is for exactly that commit. Exit 1 → `/auto-release` with its reasons in the ask. Its `attention` lines (paths in
    the lane that a reviewer checks as rules) go into the review brief of §2.1.
@@ -42,10 +42,11 @@ changing what it checks (Law 1).
 ## 4. Validate, and roll back on red
 1. `/auto-verify <sha>` run by a **separate evaluator** (a fresh subagent): GitHub's CI on the pushed commit, and the
    gates on `origin/main`.
-2. **Red:** `git revert --no-edit <first>^..<head>` on `main`, `bash tools/ci-local.sh`, push the revert (it only puts
-   back what was on `main`), then **switch the lane off**: `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue
-   the reverted commits closed (`gh issue reopen <number>`; GitHub does not). Tell the owner what happened; the forward
-   fix is theirs.
+2. **Red:** in your worktree, `git fetch origin && git switch -c revert-<sha7> origin/main` (never check out local
+   `main` in a worktree), `git revert --no-edit <first>^..<head>`, `bash tools/ci-local.sh`, then
+   `git push origin HEAD:main` (the revert only puts back what was on `main`), then **switch the lane off**:
+   `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue the reverted commits closed
+   (`gh issue reopen <number>`; GitHub does not). Tell the owner what happened; the forward fix is theirs.
 3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one.
 
 ## Never, in this lane
