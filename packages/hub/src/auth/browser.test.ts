@@ -24,6 +24,8 @@ test('Origin and Host compare the same however a proxy spells them, and a port i
     ['http://127.0.0.1:3000', '127.0.0.1:7300'], ['null', '127.0.0.1:7300'], ['http://evil.example', 'box.tail1.ts.net'],
     // A page on :80 must not match a hub on :443, nor the other way round.
     ['http://127.0.0.1', '127.0.0.1:443'], ['https://127.0.0.1', '127.0.0.1:80'], ['http://box.tail1.ts.net:443', 'box.tail1.ts.net'], ['https://box.tail1.ts.net:80', 'box.tail1.ts.net'],
+    // A Host without a port is tailscale serve's https on 443: a page on http port 80 of the same name is not it.
+    ['http://box.tail1.ts.net', 'box.tail1.ts.net'], ['http://127.0.0.1', '127.0.0.1'], ['https://box.tail1.ts.net:443', 'box.tail1.ts.net:8443'],
     ['file:///x', 'localhost'], ['chrome-extension://abc', 'abc'],
   ]) assert.ok(!originMatches(origin, host), `${origin} vs ${host}`);
   assert.ok(!originMatches('http://127.0.0.1:7300', undefined));
@@ -46,7 +48,13 @@ test('a browser request needs the hub\'s own Origin when it sends one, and JSON 
   assert.match(browserRefusal({ ...ok, host: 'evil.example:7300', origin: 'http://evil.example:7300' }, []) ?? '', /FLEET_HUB_ALLOWED_HOSTS/);
 });
 
-test('FLEET_HUB_ALLOWED_HOSTS and the public URL add names', () => {
-  assert.deepEqual(allowedHosts({ FLEET_HUB_ALLOWED_HOSTS: ' fleet.lan , box ' }, 'http://hub:7300'), ['fleet.lan', 'box', 'hub:7300']);
-  assert.deepEqual(allowedHosts({}, 'not a url'), []);
+test('FLEET_HUB_ALLOWED_HOSTS and the public URL add names; a URL gives its host, a Unicode name its punycode, nonsense is reported', () => {
+  assert.deepEqual(allowedHosts({ FLEET_HUB_ALLOWED_HOSTS: ' fleet.lan , box ' }, 'http://hub:7300'), { hosts: ['fleet.lan', 'box', 'hub:7300'], unreadable: [] });
+  const odd = allowedHosts({ FLEET_HUB_ALLOWED_HOSTS: 'http://box.lan:8080,bücher.lan,a b' }, 'not a url');
+  assert.deepEqual(odd, { hosts: ['box.lan:8080', 'xn--bcher-kva.lan'], unreadable: ['a b'] });
+  assert.ok(hostAllowed('xn--bcher-kva.lan', odd.hosts));
+});
+
+test('a Host the hub cannot read is named in the refusal', () => {
+  assert.match(browserRefusal({ method: 'GET', host: 'evil.com:abc' }, []) ?? '', /a Host it cannot read \(evil\.com:abc\)/);
 });

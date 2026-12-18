@@ -41,7 +41,8 @@ test('the icon PNGs were rendered from the current icon.svg (npm --workspace @fl
 
 test('only a 401 asks the hub for a new cookie; a 403 is the hub refusing this page; no answer, or a proxy answering for a hub that is down, is unreachable', () => {
   assert.equal(authAfterFailedCheck(new ApiError(401, 'not logged in', null)), 'out');
-  assert.equal(authAfterFailedCheck(new ApiError(403, 'this hub does not answer to desktop', { error: 'this hub does not answer to desktop' })), 'refused');
+  assert.equal(authAfterFailedCheck(new ApiError(403, 'this hub does not answer to desktop', { error: 'this hub does not answer to desktop', refused: true })), 'refused');
+  assert.equal(authAfterFailedCheck(new ApiError(403, 'only the owner can do this', { error: 'only the owner can do this' })), 'unreachable', 'any other 403 of the hub, or a proxy\'s JSON one');
   assert.equal(authAfterFailedCheck(new ApiError(403, '403 Forbidden', '<html>blocked</html>')), 'unreachable', 'a proxy\'s page, not the hub');
   for (const status of [500, 502, 503, 504]) assert.equal(authAfterFailedCheck(new ApiError(status, 'Bad Gateway', null)), 'unreachable', String(status));
   assert.equal(authAfterFailedCheck(new TypeError('Failed to fetch')), 'unreachable');

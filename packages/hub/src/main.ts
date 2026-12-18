@@ -51,7 +51,9 @@ const hub = new Hub(db, {
 // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
 const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
 // Lysica, the fleet's one supervisor, is kept awake by the hub (ADR-008); FLEET_LYSICA_KEEP=off is for test fleets.
-const auth = new Auth(secrets, allowedHosts(env, publicUrl));
+const browserHosts = allowedHosts(env, publicUrl);
+for (const e of browserHosts.unreadable) console.warn(`[fleet-hub] FLEET_HUB_ALLOWED_HOSTS: "${e}" names no host; ignored`);
+const auth = new Auth(secrets, browserHosts.hosts);
 const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */

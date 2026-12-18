@@ -28,9 +28,13 @@ export function parseHost(host: string | undefined): { name: string; port: strin
 export const hostName = (host: string): string => parseHost(host)?.name ?? '';
 
 /**
- * Whether a browser's Origin is the page the hub serves at `host`: http or https, the same name, and the same port,
- * an unwritten one on either side being the Origin's scheme's default (so `http://x` is never `x:443`). The scheme
- * itself is not compared: behind `tailscale serve` the hub sees http for an https page.
+ * Whether a browser's Origin is the page the hub serves at `host`: http or https and the same name, and then:
+ * - Host with a port (`127.0.0.1:7300`, how the hub is reached directly): the Origin's port, an unwritten one being its
+ *   scheme's default, is that port.
+ * - Host without one: browsers never write a default port, so it was 80 or 443, and the hub cannot tell which. Only
+ *   `tailscale serve` reaches it that way (https on 443, forwarded as http with the name as Host), so only an https
+ *   Origin without a port matches: a page on http port 80 of the same name never does. A hub served on plain port 80
+ *   is not supported.
  */
 export function originMatches(origin: string, host: string | undefined): boolean {
   let u: URL;
@@ -38,7 +42,9 @@ export function originMatches(origin: string, host: string | undefined): boolean
   const fallback = u.protocol === 'http:' ? '80' : u.protocol === 'https:' ? '443' : null;
   if (!fallback) return false;
   const o = parseHost(u.host), h = parseHost(host);
-  return !!o && !!h && o.name === h.name && (o.port ?? fallback) === (h.port ?? fallback);
+  if (!o || !h || o.name !== h.name) return false;
+  if (h.port === null) return u.protocol === 'https:' && o.port === null;
+  return (o.port ?? fallback) === h.port;
 }
 
 /** Whether the hub answers a browser that calls it `host` (a Host header). `extra`: names the owner allowed. */
@@ -54,16 +60,28 @@ export interface BrowserRequest { method: string; host?: string; origin?: string
 
 /** Why the hub refuses this browser request, or null. */
 export function browserRefusal(r: BrowserRequest, extra: readonly string[]): string | null {
-  if (!hostAllowed(r.host, extra)) return `this hub does not answer to ${r.host ? hostName(r.host) : 'a request without Host'}: add the name to FLEET_HUB_ALLOWED_HOSTS if it is yours`;
+  if (!hostAllowed(r.host, extra)) {
+    const called = !r.host ? 'a request without Host' : hostName(r.host) || `a Host it cannot read (${r.host.slice(0, 40)})`;
+    return `this hub does not answer to ${called}: add the name to FLEET_HUB_ALLOWED_HOSTS if it is yours`;
+  }
   if (r.origin !== undefined && !originMatches(r.origin, r.host)) return 'a page from another origin cannot call the hub';
   // Only POST can come from a form; PUT and DELETE from another origin always need a preflight.
   if (r.method === 'POST' && !/^application\/json\b/i.test(r.contentType ?? '')) return 'a write from the page is JSON (content-type: application/json)';
   return null;
 }
 
-/** The names FLEET_HUB_ALLOWED_HOSTS (comma-separated) and the public URL add to the defaults. */
-export function allowedHosts(env: NodeJS.ProcessEnv, publicUrl: string): string[] {
-  const out = (env.FLEET_HUB_ALLOWED_HOSTS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  try { out.push(new URL(publicUrl).host); } catch { /* a bad public URL adds nothing */ }
-  return out;
+/**
+ * The names FLEET_HUB_ALLOWED_HOSTS (comma-separated; a URL is taken for its host, a Unicode name in its punycode form)
+ * and the public URL add to the defaults, and the entries that name no host, for the hub to warn about.
+ */
+export function allowedHosts(env: NodeJS.ProcessEnv, publicUrl: string): { hosts: string[]; unreadable: string[] } {
+  const hosts: string[] = [], unreadable: string[] = [];
+  const add = (raw: string) => {
+    let host = raw;
+    try { host = new URL(raw.includes('://') ? raw : `http://${raw}`).host; } catch { /* left as written: refused below */ }
+    if (parseHost(host)) hosts.push(host); else unreadable.push(raw);
+  };
+  for (const e of (env.FLEET_HUB_ALLOWED_HOSTS ?? '').split(',').map((s) => s.trim()).filter(Boolean)) add(e);
+  try { hosts.push(new URL(publicUrl).host); } catch { /* a bad public URL adds nothing */ }
+  return { hosts, unreadable };
 }

@@ -68,7 +68,7 @@ export function createServer(
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
-      if (refused) return json(403, { error: refused });
+      if (refused) return json(403, { error: refused, refused: true });
       // Lysica's routes carry pictures and recordings; everything else stays at 1 MiB. A large body is read only for a
       // caller with a credential, so nobody else can make the hub buffer 24 MiB.
       const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;

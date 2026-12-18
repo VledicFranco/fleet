@@ -45,8 +45,9 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
  */
 export function authAfterFailedCheck(e: unknown): 'out' | 'refused' | 'unreachable' {
   if (e instanceof ApiError && e.status === 401) return 'out';
-  // Only the hub's own refusal ({error}): a proxy's or a network's 403 page in front of it is "unreachable", and retried.
-  const hubs = e instanceof ApiError && !!e.body && typeof e.body === 'object' && 'error' in e.body;
+  // Only the hub's own refusal of the page ({error, refused: true}): a proxy's or a network's 403 in front of it is
+  // "unreachable", and retried.
+  const hubs = e instanceof ApiError && !!e.body && typeof e.body === 'object' && (e.body as { refused?: unknown }).refused === true;
   return hubs && e.status === 403 ? 'refused' : 'unreachable';
 }
 
