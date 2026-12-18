@@ -85,10 +85,25 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
   };
 }
 
-/** The running session that holds a browser profile (one live session per profile per node, ADR-009), if any. */
-export function profileHolder(profile: string | null | undefined, sessions: Iterable<{ info: SessionInfo; running: boolean }>): SessionInfo | null {
+/**
+ * The folder a profile name opens, as the file system compares it: Windows and macOS ignore case, and Windows drops a
+ * trailing dot, so `Gmail`, `gmail` and `gmail.` are one profile.
+ */
+export function profileKey(profile: string): string {
+  return profile.toLowerCase().replace(/\.+$/, '');
+}
+
+/**
+ * The live session (other than `exceptId`) that holds a browser profile (one live session per profile per node,
+ * ADR-009), if any.
+ */
+export function profileHolder(profile: string | null | undefined, sessions: Iterable<{ info: SessionInfo; running: boolean }>, exceptId?: string): SessionInfo | null {
   if (!profile) return null;
-  for (const s of sessions) if (s.running && s.info.browser?.profile === profile) return s.info;
+  const key = profileKey(profile);
+  for (const s of sessions) {
+    const held = s.info.browser?.profile;
+    if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
+  }
   return null;
 }
 

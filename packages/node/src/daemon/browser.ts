@@ -31,8 +31,11 @@ export function browserServer(dataDir: string, b: SessionBrowser, browser?: stri
   let dir: string | null = null;
   if (b.profile) {
     dir = profileDir(dataDir, b.profile);
-    fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const d of [path.dirname(dir), dir]) {
+      fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      // mkdir leaves a folder that already exists as it was, and the umask applies to a new one.
+      if (process.platform !== 'win32') fs.chmodSync(d, 0o700);
+    }
   }
   return playwrightServer({ node: process.execPath, cli: playwrightCli() }, dir, browser);
 }

@@ -310,7 +310,8 @@ export class Daemon implements RpcTarget {
     s.start(resume);
   }
 
-  private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null })); }
+  /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
+  private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null || s.handingOff })); }
 
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
@@ -410,6 +411,8 @@ export class Daemon implements RpcTarget {
     if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
     if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
     if (this.shuttingDown) throw new Error('node is shutting down');
+    const holder = profileHolder(s.info.browser?.profile, this.liveSessions(), s.id);
+    if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     const wasRunning = s.pty !== null;
     await s.stop({ replacing: true });
     // Someone stopped the session while we waited, or the node is going down: do not bring it back.

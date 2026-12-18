@@ -14,6 +14,8 @@ export function writeJsonAtomic(file: string, data: unknown, mode?: number): voi
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 1), mode === undefined ? undefined : { mode });
+  // A tmp file a crash left behind keeps its old mode through writeFileSync.
+  if (mode !== undefined && process.platform !== 'win32') fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, file);
 }
 

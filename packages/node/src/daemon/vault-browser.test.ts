@@ -48,7 +48,10 @@ function fixture() {
   const dataDir = path.join(dir, 'data');
   const d = new Daemon({ name: 't', dataDir, hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: claude, maxSessions: 8, version: '0', browser: 'msedge' }, stubSpawner(spawned));
   d.nodeId = 'node_t';
-  d.accounts.load([{ id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc'), status: 'ready', usage: null, adopted: false }]);
+  d.accounts.load([
+    { id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc'), status: 'ready', usage: null, adopted: false },
+    { id: 'acc_2', nodeId: 'node_t', name: 'second', configDir: path.join(dir, 'acc2'), status: 'ready', usage: null, adopted: false },
+  ]);
   const sent: NodeToHub[] = [];
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => sent.push(m);
   return { dir, work, dataDir, d, spawned, sent, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -99,6 +102,7 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     if (process.platform !== 'win32') assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
     assert.deepEqual(w.opts.args.slice(w.opts.args.indexOf('--allowedTools') + 1), ['mcp__playwright']);
     await assert.rejects(f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'whatsapp' } }), /browser profile whatsapp is in use by session/);
+    await assert.rejects(f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'WhatsApp' } }), /in use/, 'the same folder on Windows and macOS');
     const iso = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: null } });
     assert.deepEqual(iso.browser, { profile: null });
     assert.deepEqual(mcpOf(f.spawned[1]).mcpServers.playwright.args.slice(1), ['--isolated', '--browser', 'msedge']);
@@ -124,6 +128,19 @@ test('a revive with a new charter keeps the browser and the grant', async () => 
     assert.equal(r.opts.env.FLEET_VAULT_TOKEN, TOKEN);
     assert.ok(argAfter(r.opts.args, '--append-system-prompt').startsWith('new charter\n\nVault secrets granted'));
     assert.ok(mcpOf(r).mcpServers.playwright.args.includes(path.join(f.dataDir, 'browser-profiles', 'gmail')));
+  } finally { f.cleanup(); }
+});
+
+test('a handoff never restarts a session onto a profile another live session holds', async () => {
+  const f = fixture();
+  try {
+    const a = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'a', browser: { profile: 'wa' } });
+    f.spawned[0].end(1);
+    await tick();
+    await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'b', browser: { profile: 'wa' } });
+    await assert.rejects(f.d.handoff({ sessionId: a.id, toAccountId: 'acc_2' }), /browser profile wa is in use by session b/);
+    assert.equal(f.spawned.length, 2, 'a was not started again');
+    assert.throws(() => f.d.revive({ sessionId: a.id }), /browser profile wa is in use by session b/);
   } finally { f.cleanup(); }
 });
 

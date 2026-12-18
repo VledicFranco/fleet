@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
+import { launchExtras, newSessionInfo, playwrightServer, profileHolder, profileKey, resolveLaunch, reviveRefusal, vaultPrompt } from './launch.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
@@ -77,4 +77,12 @@ test('a session\'s first record names its browser and secrets, never the token; 
   assert.equal(profileHolder(null, live), null, 'isolated browsers never collide');
   const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, running: 1, maxSessions: 8 };
   assert.equal(reviveRefusal({ ...ok, profileHeldBy: 'one' }), 'browser profile wa is in use by session one');
+});
+
+test('profiles compare as their folders do: case and a trailing dot ignored; a session never holds against itself', () => {
+  assert.equal(profileKey('Gmail.'), 'gmail');
+  const info = { id: 'a', name: 'one', browser: { profile: 'gmail' } } as SessionInfo;
+  assert.equal(profileHolder('GMail', [{ info, running: true }])?.name, 'one');
+  assert.equal(profileHolder('gmail.', [{ info, running: true }])?.name, 'one');
+  assert.equal(profileHolder('gmail', [{ info, running: true }], 'a'), null);
 });
