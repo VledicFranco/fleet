@@ -47,7 +47,8 @@ docker run --rm --init --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwrigh
   apt-get update -qq && apt-get install -y -qq build-essential python3 >/dev/null   # node-pty may compile
   cd /opt && curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt -o SUMS
   t=$(grep -o "node-v24[^ ]*-linux-x64.tar.xz" SUMS | head -1); curl -fsSL "https://nodejs.org/dist/latest-v24.x/$t" -o "$t"
-  grep " $t\$" SUMS | sha256sum -c - && tar -xJf "$t" && N="/opt/${t%.tar.xz}/bin"
+  grep " $t\$" SUMS | sha256sum -c -
+  tar -xJf "$t"; N="/opt/${t%.tar.xz}/bin"
   runuser -u pwuser -- env HOME="$(getent passwd pwuser | cut -d: -f6)" PATH="$N:$PATH" bash -c \
     "git config --global --add safe.directory \"*\" && cd /repo && bash tools/ci-local.sh <ref>"'
 ```

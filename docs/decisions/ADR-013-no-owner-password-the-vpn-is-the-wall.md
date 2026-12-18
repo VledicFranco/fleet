@@ -41,7 +41,7 @@
 
 ## Consequences
 - **Anyone who can reach the hub's port is the owner.** On the tailnet that is the owner's devices, and also every
-  process on them, Fleet's own sessions included: a supervisor or worker that runs `curl -X POST <hub>/api/login` gets
+  process on them, Fleet's own sessions included: a supervisor or worker that runs `curl -X POST <hub>/api/login -H 'content-type: application/json' -d '{}'` gets
   the owner's cookie and can call owner-only routes (grants, vault reveal, account removal). Before, it needed the
   password from `secrets.json`, which a session on the hub's computer could read anyway; on another computer it could
   not. The supervisor's owner-only 403 is now a guard against mistakes, not against a session that sets out to get round it.

@@ -124,7 +124,7 @@ docker compose -p fleet-master exec mongo sh -c 'mongodump --archive --gzip -u "
 docker compose -p fleet-master exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
 ```
 
-The archive holds the vault and its key, the hub's tokens and passwords: keep it where your secrets go. A node's
+The archive holds the vault and its key, the hub's tokens: keep it where your secrets go. A node's
 volume is backed up the same way (`fleet-node_fleet-node-data`, folder `node`); its account logins can always be
 redone from the page instead.
 
