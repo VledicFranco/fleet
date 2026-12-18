@@ -78,7 +78,10 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   return out;
 }
 
-/** A new session's first record: its browser and the names of its secrets, never the vault token. */
+/**
+ * A new session's first record: its browser, the names of its secrets (never the vault token) and the hub's id for the
+ * spawn (it matches a session the hub got no answer for to the spawn that asked, ADR-009 §7).
+ */
 export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string }): SessionInfo {
   return {
     id: o.id, nodeId: o.nodeId, accountId: o.accountId, name: p.name || o.name, cwd: o.cwd,
@@ -87,6 +90,7 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
     grant: p.grant ?? 'observe', previousAccounts: [], lastMessage: null, lastPrompt: null, limitHit: null, preview: '',
     ...(p.browser ? { browser: { profile: p.browser.profile } } : {}),
     ...(p.vault ? { secrets: [...p.vault.names] } : {}),
+    ...(p.spawnId ? { spawnId: p.spawnId } : {}),
   };
 }
 

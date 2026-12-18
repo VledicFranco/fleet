@@ -1,6 +1,7 @@
 // The session routes: spawn (with vault secrets and a browser, ADR-009), read, kill, forget, trust (owner only), prompt
 // (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
 // supervisor write goes through arbitration first, and every write is audited.
+import crypto from 'node:crypto';
 import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
@@ -11,7 +12,7 @@ import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
 
-/** How long a browser profile stays held after a spawn the node did not answer: past a node's redial and inventory. */
+/** How long a browser profile stays held, and its spawn's chooser pending, after a spawn the node did not answer: past a node's redial and inventory. */
 const UNSURE_SPAWN_MS = 120_000;
 
 export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): void {
@@ -53,23 +54,30 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     const grant = names.length ? vault.grants!.mint() : null;
-    if (lock) starting.add(lock);
     const by = c.actor === 'human' ? 'human' : 'supervisor';
-    if (profile !== null) hub.db.profiles.choosing(nodeId, profileKey(profile), by);
+    // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
+    // before the node is asked: only the session carrying it takes that chooser (ADR-009 §7). Written before the lock
+    // is taken, so a write that fails holds nothing.
+    const spawnId = profile === null ? undefined : crypto.randomUUID();
+    if (spawnId) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
+    if (lock) starting.add(lock);
     let s;
     try {
       s = await hub.rpc(nodeId, 'session.spawn', {
         accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
         permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
         grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
-        browser: wants.browser,
+        browser: wants.browser, spawnId,
         vault: grant ? { url: `${hub.cfg.publicUrl.replace(/\/+$/, '')}/api/vault/session`, token: grant.token, names } : undefined,
       });
     } catch (e) {
-      // No answer (a timeout, a link lost): the node may still start it, so the profile stays held until its inventory
-      // can show the session. Its vault token is never bound: its reads fail closed.
-      if (lock && e instanceof HttpError && (e.status === 503 || e.status === 504)) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
-      else if (lock) { starting.delete(lock); hub.db.profiles.settled(nodeId, profileKey(profile!)); }
+      // Never reached the node (offline), or the node refused it (`unsent`): settled, nothing will turn up. Otherwise (a
+      // timeout, a link lost mid-call) the node may still start it, so the profile stays held, and its chooser pending,
+      // until its inventory can show the session. Its vault token is never bound: its reads fail closed.
+      if (e instanceof HttpError && e.unsent) {
+        if (lock) starting.delete(lock);
+        if (spawnId) hub.db.profiles.settled(spawnId);
+      } else if (lock) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
       throw e;
     }
     if (lock) starting.delete(lock);
@@ -80,7 +88,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (profile !== null) {
       hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
       hub.db.profiles.chose(s.id, nodeId, by);
-      hub.db.profiles.settled(nodeId, profileKey(profile));
+      hub.db.profiles.settled(spawnId!);
     }
     if (grant) {
       vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');

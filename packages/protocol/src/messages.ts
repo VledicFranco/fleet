@@ -1,7 +1,7 @@
 // Wire messages. Node<->hub over /ws/node, browser<->hub over /ws. JSON text frames; terminal output
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
-import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, VaultName, type WorkdirItem } from './model.ts';
+import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
 
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
@@ -48,6 +48,11 @@ export const SpawnParams = z.object({
   rows: z.number().optional(),
   /** A browser for the session: the node adds `@playwright/mcp` with this profile (ADR-009). */
   browser: SessionBrowser.optional(),
+  /**
+   * The hub's random id for this one spawn, sent with a named browser profile (ADR-009 §7): the node keeps it in the
+   * session's SessionInfo, so a session from a spawn the hub got no answer to is matched to that spawn's chooser alone.
+   */
+  spawnId: SpawnId.optional(),
   /**
    * Vault secrets granted to the session (ADR-009): the node puts `url` and `token` in the session's environment
    * (FLEET_VAULT_URL, FLEET_VAULT_TOKEN), keeps them for resumes, and names the secrets in its system prompt.

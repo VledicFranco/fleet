@@ -29,7 +29,7 @@
    `<hub data>/vault.key` (mode 0600), and the hub says so. Ciphertext lives in `<hub data>/vault.db`; once it exists
    no new key is ever made (a keychain out for a moment must not leave a second key): the vault stays closed and says why.
    A row whose flag does not match the sealed one is listed as tampered, with the sealed flag, and reads nothing until
-   the owner replaces it; a replace starts from the sealed flag. A `vault.db` written before the flag was sealed (only
+   the owner replaces it, nor is granted to a session; a replace starts from the sealed flag. A `vault.db` written before the flag was sealed (only
    on the `vault` branch, never on main) does not open: each of its rows lists as tampered.
 2. **The owner** adds, lists, reveals and deletes secrets on the web (owner-only routes). A list carries names and notes,
    never values; a reveal asks for the password again, one value at a time, served `no-store`. A value that looks like a
@@ -55,11 +55,16 @@
    record per node and profile (names case-folded, as folders compare), made on first use with `agents` off. The
    supervisor may start a session with a named profile, or hand off (relaunch) one that has it, only when the owner has
    opened that profile to agents on the Vault page (one click, UX rule 9); an unknown profile is refused too, an isolated browser is always allowed.
-   The hub records who chose each session's profile (the owner or the supervisor). A session the supervisor chose a
-   profile for is never relaunched onto it while that profile is closed: not by her handoff, and not by the hub's own
-   rotation or move, which leave the session as it is and log why. A profile the owner chose is the owner's choice,
-   kept by rotations. Closing a profile does not stop a live session: it keeps running with the profile until stopped,
-   and the Vault page names that session (a link) so the owner can stop it.
+   The hub records who chose each session's profile (the owner or the supervisor), tied to the one spawn that asked
+   for it: the hub gives that spawn a random id, the node keeps it with the session, and a session from a spawn the
+   hub got no answer to takes that spawn's chooser only by that id (within the 120 s the profile stays held); one with
+   no match counts as the supervisor's (after the second review, 2026-12-17: a record per profile let one spawn's
+   chooser pass to another's session). A session the supervisor chose a profile for is never relaunched onto it while
+   that profile is closed: not by her handoff, and not by the hub's own relaunches (a rotation's handoff, the keeper's
+   move), which leave the session as it is and log why. A profile the owner chose is the owner's choice, kept by
+   rotations. Closing a profile does not stop a live session: it keeps running with the profile until stopped (a node
+   restart that resumes it counts as running on, as it gains no new access), and the Vault page names that session (a
+   link) so the owner can stop it.
    The supervisor may not hand off a session that holds a secret closed to agents either (the owner granted it).
    A drive grant on a session (or "Lysica drives every worker") lets the supervisor drive any live owner session, its
    browser profile included: that is the owner's decision to make on that switch, not something these rules stop.
@@ -93,5 +98,5 @@
 **Wrong if:** an audit event, hub log or node log ever contains a secret's value or a vault token; or the supervisor's
 own routes (`vault_read`, `GET /api/vault/agent/:name`) return a secret whose `agents` flag is off; or a session token
 reads a name not granted to its session; or the supervisor starts a session with a named browser profile the owner has
-not opened to agents, or the hub relaunches a session the supervisor started onto a profile the owner has closed since. (What a granted session does with a value, and who reads that session, is outside this: see
+not opened to agents, or the hub relaunches a session the supervisor started onto a profile the owner has closed since (by a rotation's handoff or the keeper's move; a node restart resuming a session that was running is not a relaunch). (What a granted session does with a value, and who reads that session, is outside this: see
 Consequences.)

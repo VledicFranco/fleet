@@ -29,16 +29,36 @@ export function playwrightCli(): string {
   return cli;
 }
 
+/** A folder's identity (device and inode), or null when nothing is there: two names for one folder have the same. */
+function folderId(p: string): string | null {
+  const st = fs.statSync(p, { bigint: true, throwIfNoEntry: false });
+  return st ? `${st.dev}:${st.ino}` : null;
+}
+
+const nodeLog = (m: string) => console.error(`[fleet-node] ${m}`);
+
 /**
  * A profile folder made under its name before folders were keyed (`browser-profiles/Work` on a case-sensitive file
- * system) is moved to its key, so its logins are not left behind. Where the key's folder exists already, or the file
- * system ignores case (the two are one folder), nothing moves.
+ * system) is moved to its key, so its logins are not left behind. Where anything is at the key already (a folder, or a
+ * link even to nothing: never replaced), or the file system ignores case (the two are one folder), nothing moves. A
+ * folder under another case of the name that stays (`WORK` beside `work`) is not used: `log` names it (names only, no
+ * paths) at each start, so the owner can merge or delete it.
  */
-export function adoptLegacyProfile(dataDir: string, profile: string): void {
-  const legacy = path.join(dataDir, 'browser-profiles', profile);
+export function adoptLegacyProfile(dataDir: string, profile: string, log: (m: string) => void = nodeLog): void {
+  const root = path.join(dataDir, 'browser-profiles');
+  const key = profileKey(profile);
   const keyed = profileDir(dataDir, profile);
-  if (legacy === keyed || !fs.existsSync(legacy) || fs.existsSync(keyed)) return;
-  fs.renameSync(legacy, keyed);
+  const legacy = path.join(root, profile);
+  if (legacy !== keyed && !fs.lstatSync(keyed, { throwIfNoEntry: false }) && fs.lstatSync(legacy, { throwIfNoEntry: false })?.isDirectory()) fs.renameSync(legacy, keyed);
+  let names: string[];
+  try { names = fs.readdirSync(root); } catch { return; }
+  const keyedId = folderId(keyed);
+  for (const n of names) {
+    if (n === key || profileKey(n) !== key) continue;
+    // The key's own folder under the case it was made with (a case-insensitive file system): the same folder.
+    if (keyedId !== null && folderId(path.join(root, n)) === keyedId) continue;
+    log(`browser profile ${key}: the folder ${n} is the same name in another case and is not used (its logins stay there); merge it into ${key} or delete it`);
+  }
 }
 
 /** The `playwright` server for one start: its profile folder made (0700) first, or isolated when it has none. */
@@ -47,6 +67,10 @@ export function browserServer(dataDir: string, b: SessionBrowser, browser?: stri
   if (b.profile) {
     dir = profileDir(dataDir, b.profile);
     adoptLegacyProfile(dataDir, b.profile);
+    // Something at the key that is no folder (a file, a link to nothing): refused by name, rather than an mkdir error.
+    if (fs.lstatSync(dir, { throwIfNoEntry: false }) && !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`browser profile ${profileKey(b.profile)}: its folder under browser-profiles is not a folder (a file, or a link to nothing); move it aside`);
+    }
     for (const d of [path.dirname(dir), dir]) {
       fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       // mkdir leaves a folder that already exists as it was, and the umask applies to a new one.

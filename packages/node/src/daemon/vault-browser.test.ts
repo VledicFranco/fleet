@@ -142,11 +142,37 @@ test('a profile folder made under its name before folders were keyed moves to it
     assert.deepEqual(fs.readdirSync(path.join(dir, 'browser-profiles')).map((n) => n.toLowerCase()), ['work']);
     // A second legacy folder whose key exists already stays where it is (on a case-insensitive system the two are one).
     const other = path.join(dir, 'browser-profiles', 'WORK');
+    const logged: string[] = [];
+    adoptLegacyProfile(dir, 'Work', (m) => logged.push(m));
+    assert.equal(logged.length, 0, 'the key\'s own folder, whatever case it keeps, is never named as left behind');
     if (!fs.existsSync(other)) {
       fs.mkdirSync(other);
-      adoptLegacyProfile(dir, 'WORK');
+      adoptLegacyProfile(dir, 'WORK', (m) => logged.push(m));
       assert.ok(fs.existsSync(other), "never overwrites the key's folder");
+      assert.equal(logged.length, 1, 'the folder left behind is named in the node log');
+      assert.match(logged[0], /^browser profile work: the folder WORK is the same name in another case and is not used/);
+      assert.ok(!logged[0].includes(dir), 'names only, no paths');
     }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("something at a profile's key that is no folder (a link to nothing, a file) is refused by name, never moved onto or replaced", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-profile-link-'));
+  try {
+    const root = path.join(dir, 'browser-profiles');
+    const gone = path.join(dir, 'gone');
+    fs.mkdirSync(gone);
+    fs.mkdirSync(root);
+    // A junction on Windows needs no privilege; a symlink elsewhere. Its target removed: a link to nothing.
+    fs.symlinkSync(gone, path.join(root, 'work'), process.platform === 'win32' ? 'junction' : 'dir');
+    fs.rmdirSync(gone);
+    const logged: string[] = [];
+    adoptLegacyProfile(dir, 'Work', (m) => logged.push(m));
+    assert.ok(fs.lstatSync(path.join(root, 'work')).isSymbolicLink(), 'the link is left as it is');
+    assert.throws(() => browserServer(dir, { profile: 'Work' }, null), (e: Error) => /^browser profile work: its folder under browser-profiles is not a folder/.test(e.message) && !e.message.includes(dir));
+    fs.rmSync(path.join(root, 'work'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(root, 'mail'), 'not a folder');
+    assert.throws(() => browserServer(dir, { profile: 'mail' }, null), /browser profile mail: its folder under browser-profiles is not a folder/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -161,6 +187,21 @@ test('a revive with a new charter keeps the browser and the grant', async () => 
     assert.equal(r.opts.env.FLEET_VAULT_TOKEN, TOKEN);
     assert.ok(argAfter(r.opts.args, '--append-system-prompt').startsWith('new charter\n\nVault secrets granted'));
     assert.ok(mcpOf(r).mcpServers.playwright.args.includes(path.join(f.dataDir, 'browser-profiles', 'gmail')));
+  } finally { f.cleanup(); }
+});
+
+test("the hub's spawn id stays in the session's SessionInfo: on a handoff, and through state.json for a node restart", async () => {
+  const f = fixture();
+  try {
+    const info = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'gmail' }, spawnId: 'sp-7' });
+    assert.equal(info.spawnId, 'sp-7');
+    assert.equal((await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' })).spawnId, undefined, 'none sent, none kept');
+    f.spawned[0].end(1);
+    await tick();
+    assert.equal((await f.d.handoff({ sessionId: info.id, toAccountId: 'acc_2' })).spawnId, 'sp-7');
+    const file = path.join(f.dir, 'state.json');
+    saveState(file, { nodeId: 'n', accounts: [], sessions: savedSessions([{ id: info.id, info: { ...info }, killRequested: false }], new Map(), new Map()) });
+    assert.equal(loadState(file).sessions[0].info.spawnId, 'sp-7');
   } finally { f.cleanup(); }
 });
 

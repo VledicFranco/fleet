@@ -20,11 +20,16 @@ export function browserAsked(v: unknown): { browser: SessionBrowser | undefined 
   return p.success ? { browser: { profile: p.data.profile } } : { status: 400, error: 'browser is {profile: a name, or null for an isolated one}' };
 }
 
-/** Whether `actor` may grant these secrets: 400 one that does not exist, 403 the supervisor and one closed to agents. */
+/**
+ * Whether `actor` may grant these secrets: 400 one that does not exist, 409 a tampered one (it reads nothing until the
+ * owner replaces it: granting it would hand the session a name that fails), 403 the supervisor and one closed to agents.
+ */
 export function grantRefusal(actor: Actor, names: readonly string[], entries: readonly VaultEntry[]): SpawnRefusal | null {
   const byName = new Map(entries.map((e) => [e.name, e]));
   const missing = names.filter((n) => !byName.has(n));
   if (missing.length) return { status: 400, error: `no such secret: ${missing.join(', ')}` };
+  const tampered = names.filter((n) => byName.get(n)!.tampered);
+  if (tampered.length) return { status: 409, error: `a secret was changed outside Fleet and reads nothing until the owner replaces it: ${tampered.join(', ')}` };
   if (actor !== 'human') {
     const closed = names.filter((n) => !byName.get(n)!.agents);
     if (closed.length) return { status: 403, error: `only the owner can grant a secret closed to agents: ${closed.join(', ')}` };

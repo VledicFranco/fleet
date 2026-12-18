@@ -99,7 +99,7 @@ POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
-                                            may read (400 unknown; 403 for the supervisor one whose agents flag is off);
+                                            may read (400 unknown; 409 a tampered one; 403 for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
                                             profile is in use by a live session on that node).
@@ -196,16 +196,24 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
   otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
   (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
-  session, node, `human` or `supervisor`; dropped with the session, never by a hub on standby). It is written before
-  the node is asked (`browser_choosing`, per node and profile key), so a session from a spawn the node did not answer
-  takes it when it turns up. The hub's own relaunches (a rotation, the
-  keeper's move) keep a profile the owner chose; one the supervisor chose (or with no record) is not relaunched while
-  the profile is closed to agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the
-  reason. Closing a profile never stops a live session: the Vault page names the session that still holds it.
+  session, node, `human` or `supervisor`; dropped with the session, or once its node's inventory no longer lists it,
+  never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
+  that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
+  chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
+  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
+  never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
+  row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
+  one, one past its time: an older node sends none) is recorded as the supervisor's (fails closed). The hub's own
+  relaunches keep a profile the owner chose; one the supervisor chose is not relaunched while the profile is closed to
+  agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the reason. The hub's own
+  relaunches are a rotation's handoff and the keeper's move; a node restart resuming a session that was already running
+  is not one (the session keeps running, with no new access). Closing a profile never stops a live session: the Vault
+  page names the session that still holds it.
 - A supervisor handoff of a session that holds a vault secret closed to agents (granted by the owner) is refused (403,
   naming it); with the vault closed it answers 503. The owner may hand it off.
 - A row of `vault.db` whose agents flag does not match the one sealed with its value is listed with `tampered: true`
-  and the sealed flag (false when the value opens under neither); it reads nothing (500) until the owner replaces it,
+  and the sealed flag (false when the value opens under neither); it reads nothing (500) and is granted to no session (409) until the owner replaces it,
   and a replace starts from the sealed flag.
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's

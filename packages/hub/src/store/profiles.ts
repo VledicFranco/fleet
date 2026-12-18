@@ -2,8 +2,10 @@
 // first uses the profile, with whether the owner opened it to agents (off until the owner says so). Rows are keyed by
 // the folded name the caller gives (rules' profileKey: `Gmail`, `gmail` and `gmail.` are one folder) and keep the name
 // as first used. Also who chose each live session's profile at spawn (the owner or the supervisor), dropped with the
-// session: a profile Lysica chose is not started again on a relaunch once the owner closes it; and the chooser of a
-// spawn under way (or one the node did not answer), adopted by the session that turns up with that profile. Pure storage: who may set the flag and what it allows are decided in api/ and rules/.
+// session or once its node's inventory no longer lists it: a profile Lysica chose is not started again on a relaunch
+// once the owner closes it; and the chooser of each spawn under way (or one the node did not answer), by the hub's id
+// for that spawn, adopted only by the session that carries that id. Pure storage: who may set the flag and what it
+// allows are decided in api/ and rules/.
 import type { DatabaseSync } from 'node:sqlite';
 
 type Row = Record<string, unknown>;
@@ -14,7 +16,7 @@ export class ProfileStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec('CREATE TABLE IF NOT EXISTS browser_profiles (node_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, agents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (node_id, key))');
     db.exec('CREATE TABLE IF NOT EXISTS browser_choices (session_id TEXT PRIMARY KEY, node_id TEXT NOT NULL, chosen_by TEXT NOT NULL)');
-    db.exec('CREATE TABLE IF NOT EXISTS browser_choosing (node_id TEXT NOT NULL, key TEXT NOT NULL, chosen_by TEXT NOT NULL, PRIMARY KEY (node_id, key))');
+    db.exec('CREATE TABLE IF NOT EXISTS browser_spawns (spawn_id TEXT PRIMARY KEY, node_id TEXT NOT NULL, chosen_by TEXT NOT NULL, expires_at INTEGER NOT NULL)');
   }
 
   private toRow(r: Row): ProfileRow {
@@ -51,30 +53,45 @@ export class ProfileStore {
   }
 
   /**
-   * Who is starting a session with this profile, recorded before the node is asked: a spawn the node did not answer
-   * (it may still start it) leaves it, and the session that turns up with the profile adopts it (adoptChoosing).
+   * Who is starting a session with a named profile, by the hub's id for that one spawn (SpawnParams.spawnId), recorded
+   * before the node is asked and kept until `until` (ms since the epoch): a spawn the node did not answer (it may
+   * still start it) leaves it, and only the session that turns up with that spawn id adopts it (adopt). Rows past
+   * their time are dropped here.
    */
-  choosing(nodeId: string, key: string, by: 'human' | 'supervisor'): void {
-    this.db.prepare('INSERT INTO browser_choosing (node_id, key, chosen_by) VALUES (?, ?, ?) ON CONFLICT(node_id, key) DO UPDATE SET chosen_by = excluded.chosen_by').run(nodeId, key, by);
+  pending(spawnId: string, nodeId: string, by: 'human' | 'supervisor', until: number, now = Date.now()): void {
+    this.db.prepare('DELETE FROM browser_spawns WHERE expires_at <= ?').run(now);
+    this.db.prepare('INSERT INTO browser_spawns (spawn_id, node_id, chosen_by, expires_at) VALUES (?, ?, ?, ?)').run(spawnId, nodeId, by, until);
   }
 
-  /** The spawn with this profile is settled (answered, or refused by the node): nothing is left to adopt. */
-  settled(nodeId: string, key: string): void {
-    this.db.prepare('DELETE FROM browser_choosing WHERE node_id = ? AND key = ?').run(nodeId, key);
+  /** The spawn is settled (answered, or never reached the node): nothing is left to adopt. */
+  settled(spawnId: string): void {
+    this.db.prepare('DELETE FROM browser_spawns WHERE spawn_id = ?').run(spawnId);
   }
 
-  /** A session seen with this profile and no choice on record takes the pending one, if any (one live session per profile). */
-  adoptChoosing(sessionId: string, nodeId: string, key: string): void {
-    if (this.chosenBy(sessionId) !== null) return;
-    const r = this.db.prepare('SELECT chosen_by FROM browser_choosing WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
-    if (!r) return;
-    this.chose(sessionId, nodeId, r.chosen_by === 'human' ? 'human' : 'supervisor');
-    this.settled(nodeId, key);
+  /**
+   * A session seen with a named profile and no choice on record: it takes the chooser of the spawn whose id it carries,
+   * on its node and in time; else (no id, an id the hub does not know, or one past its time) it is recorded as the
+   * supervisor's, so the hub never relaunches it onto a profile the owner has closed (ADR-009 §7: it fails closed).
+   */
+  adopt(s: { id: string; nodeId: string; spawnId?: string }, now = Date.now()): void {
+    if (this.chosenBy(s.id) !== null) return;
+    const r = s.spawnId
+      ? this.db.prepare('SELECT chosen_by FROM browser_spawns WHERE spawn_id = ? AND node_id = ? AND expires_at > ?').get(s.spawnId, s.nodeId, now) as Row | undefined
+      : undefined;
+    this.chose(s.id, s.nodeId, r?.chosen_by === 'human' ? 'human' : 'supervisor');
+    if (r) this.settled(s.spawnId!);
   }
 
   /** Forgets a removed session's choice. */
   forgetSession(sessionId: string): void {
     this.db.prepare('DELETE FROM browser_choices WHERE session_id = ?').run(sessionId);
+  }
+
+  /** Drops the choices of this node's sessions that its inventory (`live`, every session it has) no longer lists. */
+  prune(nodeId: string, live: ReadonlySet<string>): void {
+    const rows = this.db.prepare('SELECT session_id FROM browser_choices WHERE node_id = ?').all(nodeId) as Row[];
+    const del = this.db.prepare('DELETE FROM browser_choices WHERE session_id = ?');
+    for (const r of rows) if (!live.has(String(r.session_id))) del.run(String(r.session_id));
   }
 
   all(): ProfileRow[] {

@@ -48,6 +48,16 @@ test('a grant: each secret exists (400); the supervisor only those open to agent
   assert.equal(grantRefusal('supervisor', ['GONE', 'CLOSED'], entries)?.status, 400, 'an unknown name first');
 });
 
+test('a tampered secret is granted to no one, the owner included, until the owner replaces it (409)', () => {
+  const entries = [entry('OPEN', true), { ...entry('BENT', true), tampered: true as const }, { ...entry('BENT_CLOSED', false), tampered: true as const }];
+  for (const actor of ['human', 'supervisor'] as const) {
+    assert.deepEqual(grantRefusal(actor, ['OPEN', 'BENT'], entries), { status: 409, error: 'a secret was changed outside Fleet and reads nothing until the owner replaces it: BENT' }, actor);
+  }
+  assert.equal(grantRefusal('supervisor', ['BENT_CLOSED'], entries)?.status, 409, 'tampered is said before closed');
+  assert.equal(grantRefusal('human', ['GONE', 'BENT'], entries)?.status, 400, 'an unknown name first');
+  assert.equal(grantRefusal('human', ['OPEN'], entries), null);
+});
+
 test('what a spawn asks: secrets a list of names (deduplicated), browser {profile: name|null}', () => {
   assert.deepEqual(secretsAsked(undefined), { names: [] });
   assert.deepEqual(secretsAsked(['A', 'B', 'A']), { names: ['A', 'B'] });

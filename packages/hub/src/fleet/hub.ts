@@ -255,6 +255,8 @@ export class Hub {
         for (const s of m.sessions) this.setSession(s);
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
+        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
+        if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotateMissed(nodeId);
         this.changed();
         break;
@@ -300,8 +302,9 @@ export class Hub {
   private setSession(s: SessionInfo): void {
     const prev = this.sessions.get(s.id);
     this.sessions.set(s.id, s);
-    // A spawn the node did not answer, started after all: its chooser, recorded before the node was asked, is its own.
-    if (s.browser?.profile && !this.standingBy) this.db.profiles.adoptChoosing(s.id, s.nodeId, profileKey(s.browser.profile));
+    // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
+    // answer, started after all) gives it its chooser; with no such spawn it counts as the supervisor's (fails closed).
+    if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();

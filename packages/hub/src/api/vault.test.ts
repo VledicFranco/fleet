@@ -371,17 +371,110 @@ test("who chose a session's profile is forgotten with the session", async () => 
   } finally { await done(); }
 });
 
-test('a spawn the node did not answer: the session that turns up with its profile takes the chooser recorded before the node was asked', async () => {
+test("a spawn the node did not answer: only the session carrying that spawn's id takes its chooser, once and in time; any other counts as Lysica's", async () => {
   const { w, node, done } = await vaultWorld();
   try {
-    w.db.profiles.choosing('n1', 'gmail', 'human');
-    node.session('idle', { browser: { profile: 'Gmail' } });
+    w.db.profiles.pending('sp-1', 'n1', 'human', Date.now() + 60_000);
+    node.session('idle', { browser: { profile: 'Gmail' }, spawnId: 'sp-1' });
     await sleep(150);
     assert.equal(w.db.profiles.chosenBy('s-n1'), 'human');
-    // Adopted once: nothing is left pending for the next session with that profile.
+    // Adopted once: the same id again finds nothing pending, so it fails closed.
     w.db.profiles.forgetSession('s-n1');
-    node.session('busy', { browser: { profile: 'gmail' } });
+    node.session('busy', { browser: { profile: 'gmail' }, spawnId: 'sp-1' });
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), 'supervisor');
+    // An owner's pending spawn with the same profile is not taken by a session without its id, nor by another id, nor
+    // on another node, nor once its time is up.
+    w.db.profiles.pending('sp-2', 'n1', 'human', Date.now() + 60_000);
+    w.db.profiles.pending('sp-3', 'n2', 'human', Date.now() + 60_000);
+    for (const spawnId of [undefined, 'sp-9', 'sp-3']) {
+      w.db.profiles.forgetSession('s-n1');
+      w.db.profiles.adopt({ id: 's-n1', nodeId: 'n1', ...(spawnId ? { spawnId } : {}) });
+      assert.equal(w.db.profiles.chosenBy('s-n1'), 'supervisor', String(spawnId));
+    }
+    w.db.profiles.forgetSession('s-n1');
+    w.db.profiles.adopt({ id: 's-n1', nodeId: 'n1', spawnId: 'sp-2' }, Date.now() + 61_000);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), 'supervisor', 'past its time');
+    // An isolated browser has no chooser to record.
+    w.db.profiles.forgetSession('s-n1');
+    node.session('idle', { browser: { profile: null } });
     await sleep(150);
     assert.equal(w.db.profiles.chosenBy('s-n1'), null);
   } finally { await done(); }
+});
+
+test("the race: Lysica's spawn goes unanswered, the owner's spawn to the offline node is settled, and Lysica's session that turns up stays hers", async () => {
+  const a = await world();
+  const { apiToken } = loadSecrets(a.dir, {}).secrets;
+  let b: Awaited<ReturnType<typeof world>> | null = null;
+  try {
+    const accounts = [{ id: 'a2', status: 'ready' }];
+    const na = await a.node('exited', { accounts, hold: ['session.spawn'] });
+    a.db.profiles.setAgents('n1', 'gmail', 'gmail', true);
+    const lysica = fetch(`http://${(await owner(a)).base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` }, body: JSON.stringify({ nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } }) });
+    for (let i = 0; i < 50 && !na.calls.some((x) => x.method === 'session.spawn'); i++) await sleep(20);
+    const spawnId = String(na.calls.find((x) => x.method === 'session.spawn')!.params.spawnId);
+    assert.ok(spawnId.length > 8, 'a named profile\'s spawn carries the hub\'s id for it');
+    na.close();
+    assert.equal((await lysica).status, 503, 'the link dropped before an answer: the node may still start it');
+    // The hub restarts (its in-memory lock goes; the pending chooser, on disk, stays). The node reports in before it
+    // started that session (its accounts are known again), and drops again.
+    await a.done(true);
+    b = await world(a.dir);
+    const { base, cookie } = await owner(b);
+    (await b.node('exited', { accounts })).close();
+    await sleep(150);
+    const ownerSpawn = () => fetch(`http://${base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ nodeId: 'n1', accountId: 'a2', cwd: '/w', browser: { profile: 'gmail' } }) });
+    const first = await ownerSpawn();
+    assert.equal(first.status, 503);
+    assert.match(String((await first.json() as { error: string }).error), /offline/);
+    // Never sent: settled at once, nothing held (a second try is not refused as "a session starting").
+    assert.equal((await ownerSpawn()).status, 503);
+    // The node comes back with the session Lysica's spawn started.
+    const nb = await b.node('idle', { accounts });
+    nb.session('idle', { browser: { profile: 'gmail' }, spawnId });
+    await sleep(150);
+    assert.equal(b.db.profiles.chosenBy('s-n1'), 'supervisor', "recorded as Lysica's choice, not the owner's");
+    // So once the owner closes the profile, the hub does not start it there again.
+    b.db.profiles.setAgents('n1', 'gmail', 'gmail', false);
+    assert.match(String(b.hub.relaunchRefused(b.hub.sessions.get('s-n1')!, 'system')?.error), /Lysica chose/);
+    nb.close();
+  } finally {
+    if (b) await b.done(); else await a.done();
+  }
+});
+
+test('a spawn whose pending chooser cannot be written holds nothing: the next spawn with that profile is not refused as starting', async () => {
+  const { w, call, done } = await vaultWorld();
+  const keep = console.error;
+  console.error = () => undefined;
+  try {
+    const pending = w.db.profiles.pending.bind(w.db.profiles);
+    w.db.profiles.pending = () => { throw new Error('the database is busy'); };
+    const spawn = () => call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } });
+    assert.equal((await spawn()).status, 500);
+    w.db.profiles.pending = pending;
+    assert.equal((await spawn()).status, 200, 'no lock was left behind');
+  } finally {
+    console.error = keep;
+    await done();
+  }
+});
+
+test("a node's inventory drops the choices of its sessions it no longer has, as grants are; other nodes' stay", async () => {
+  const w = await world();
+  try {
+    w.db.profiles.chose('s-n1', 'n1', 'human');
+    w.db.profiles.chose('s-gone', 'n1', 'human');
+    w.db.profiles.chose('s-n2', 'n2', 'human');
+    const node = await w.node('idle');
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), 'human', 'still in its inventory');
+    assert.equal(w.db.profiles.chosenBy('s-gone'), null, 'gone while the hub was not listening');
+    assert.equal(w.db.profiles.chosenBy('s-n2'), 'human', 'its node has not reported');
+    node.forget();
+    await sleep(150);
+    assert.equal(w.db.profiles.chosenBy('s-n1'), null);
+    node.close();
+  } finally { await w.done(); }
 });

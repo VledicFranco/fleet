@@ -74,6 +74,9 @@ export type VaultEntry = z.infer<typeof VaultEntry>;
 export const SessionBrowser = z.object({ profile: VaultName.nullable() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
+/** The hub's id for one spawn (SpawnParams.spawnId, ADR-009 §7): a spawn's session is matched to it by this alone. */
+export const SpawnId = z.string().min(1).max(64);
+
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */
 export const SupervisorGrant = z.enum(['observe', 'drive']);
 export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
@@ -112,6 +115,8 @@ export const SessionInfo = z.object({
   browser: SessionBrowser.nullable().optional(),
   /** Names of the vault secrets granted to it (ADR-009); never values. */
   secrets: z.array(VaultName).optional(),
+  /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
+  spawnId: SpawnId.optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
