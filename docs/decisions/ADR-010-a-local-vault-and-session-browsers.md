@@ -1,4 +1,4 @@
-# ADR-009 · The hub keeps an encrypted vault of the owner's non-Claude secrets, and a session can have a browser with a persistent login
+# ADR-010 · The hub keeps an encrypted vault of the owner's non-Claude secrets, and a session can have a browser with a persistent login
 
 - **Status:** Accepted (2026-12-17, by the owner, «do a SOTA to make a local secrets vault, so that any agent can have access to secrets. Also add the ability of any session to have a playwright browser where it can access with secrets injected to them (e.g. my whatsapp web already open, my different gmail accounts, etc) or access them arbitrarily. All encrypted locally and with access through web so that I can add them too or see what secrets are saved»)
 - **Date:** 2026-12-17

@@ -31,7 +31,7 @@ to its own end (`releases/procs.ts`). The hub or node it runs gets the
 keeper's environment minus the Claude credentials (`childEnv`): they need their own settings. Everything it writes is under `FLEET_KEEPER_DATA`: its state files and `releases/`.
 What it cannot stop: anything running as the same user can write to `releases/`, to the checkout the keeper runs from
 (and clones dependencies from), or to the keeper itself. The release branch check holds the API, not the disk.
-Dependency files shared between releases are read-only (ADR-010): a stray write in place fails with `EACCES` instead
+Dependency files shared between releases are read-only (ADR-011): a stray write in place fails with `EACCES` instead
 of changing the release a rollback would go back to.
 
 ## Ports

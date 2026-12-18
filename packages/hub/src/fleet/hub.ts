@@ -328,7 +328,7 @@ export class Hub {
   }
 
   /**
-   * Why `actor` may not relaunch this session on its browser profile (ADR-009 §7), or null: a handoff relaunches it, an
+   * Why `actor` may not relaunch this session on its browser profile (ADR-010 §7), or null: a handoff relaunches it, an
    * exited one too. The supervisor only onto a profile the owner opened to agents, as at spawn; the hub itself (a
    * rotation, the keeper's move) onto one the owner chose for the session, or one open to agents. A live session keeps
    * running: this only decides whether it is started again there.
@@ -347,7 +347,7 @@ export class Hub {
     const closed = this.relaunchRefused(s, actor);
     if (closed) throw new HttpError(closed.status, closed.error);
     const profile = s.browser?.profile ?? null;
-    // Its browser profile must not be another live session's (ADR-009).
+    // Its browser profile must not be another live session's (ADR-010).
     const holder = profileHolder(this.sessions.values(), s.nodeId, profile, s.id);
     if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`);
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);

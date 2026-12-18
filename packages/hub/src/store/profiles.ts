@@ -1,4 +1,4 @@
-// Browser profiles on record (ADR-009), on the hub's SQLite file: one row per node and profile, made when a session
+// Browser profiles on record (ADR-010), on the hub's SQLite file: one row per node and profile, made when a session
 // first uses the profile, with whether the owner opened it to agents (off until the owner says so). Rows are keyed by
 // the folded name the caller gives (rules' profileKey: `Gmail`, `gmail` and `gmail.` are one folder) and keep the name
 // as first used. Also who chose each live session's profile at spawn (the owner or the supervisor), dropped with the
@@ -71,7 +71,7 @@ export class ProfileStore {
   /**
    * A session seen with a named profile and no choice on record: it takes the chooser of the spawn whose id it carries,
    * on its node and in time; else (no id, an id the hub does not know, or one past its time) it is recorded as the
-   * supervisor's, so the hub never relaunches it onto a profile the owner has closed (ADR-009 §7: it fails closed).
+   * supervisor's, so the hub never relaunches it onto a profile the owner has closed (ADR-010 §7: it fails closed).
    */
   adopt(s: { id: string; nodeId: string; spawnId?: string }, now = Date.now()): void {
     if (this.chosenBy(s.id) !== null) return;

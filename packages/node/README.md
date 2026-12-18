@@ -21,7 +21,7 @@ P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environme
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (by `@fleet/claude`); login state comes from `claude auth status`,
 usage from the statusline and `/usage`; no credential is read. Sessions run only inside `FLEET_ROOTS`. Its own data
 lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`,
-`browser-profiles/`). A session's vault grant (ADR-009) goes into that session's environment alone and into
+`browser-profiles/`). A session's vault grant (ADR-010) goes into that session's environment alone and into
 `state.json` (mode 0600) for resumes, never into its `SessionInfo`, an event, a log or its command line; a browser
 profile outlives its sessions.
 

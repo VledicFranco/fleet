@@ -1,4 +1,4 @@
-// Sessions' vault grants (ADR-009), on the hub's SQLite file: which secret names a session may read with its vault
+// Sessions' vault grants (ADR-010), on the hub's SQLite file: which secret names a session may read with its vault
 // token, and who granted them (the owner, or the supervisor, whose grants hold only while a secret stays open to
 // agents). Only the token's SHA-256 is kept, never the token; a grant is dropped when its session is removed, and a
 // name added anew (after a delete) leaves every grant. Pure storage: issuing and checking tokens is done in vault/.

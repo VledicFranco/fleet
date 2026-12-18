@@ -8,7 +8,7 @@ export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', 
 export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
 
 /** Variables that would silently change which account a worker uses (P-3) or confuse nesting, Fleet's own Gemini
- *  key, which belongs to the hub alone (ADR-005), and a vault grant, which belongs to one session (ADR-009: the node
+ *  key, which belongs to the hub alone (ADR-005), and a vault grant, which belongs to one session (ADR-010: the node
  *  passes it in `extra` for the session it was granted to): a session never inherits them from the node's shell. */
 export const STRIPPED_ENV = [...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY', 'FLEET_VAULT_URL', 'FLEET_VAULT_TOKEN'];
 

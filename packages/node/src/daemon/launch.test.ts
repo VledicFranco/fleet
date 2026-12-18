@@ -1,6 +1,6 @@
 // A supervisor's launch extras (the fleet MCP server with the hub URL and API token, the charter, only mcp__fleet
 // allowed without asking), a plain charter alone, nothing at all; the revive guards in their order; and a session's
-// browser and vault grant (ADR-009) resolved into its MCP config, prompt and environment.
+// browser and vault grant (ADR-010) resolved into its MCP config, prompt and environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';

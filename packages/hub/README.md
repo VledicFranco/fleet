@@ -6,7 +6,7 @@ the event and audit log, moves a session to another account when its own runs ou
 the fleet's only supervisor, awake, with her studio and voice on the owner's Gemini key (ADR-005, ADR-008). Under
 `fleet-keeper` it serves the connections the keeper hands it, takes part in canary releases and rolls them out to the
 nodes (ADR-006). It keeps the owner's vault of non-Claude secrets and the grants that let a session read some of them
-(ADR-009). Level 2
+(ADR-010). Level 2
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`, `@fleet/gemini`, `@fleet/vault` and
 `@fleet/web` (to find the built UI), never `@fleet/node`.
 
@@ -25,7 +25,7 @@ The hub never runs `claude` and never sees a Claude credential (P-3): it holds o
 (`<data>/secrets.json`: owner password, cookie key, node, API and owner tokens) and, when set, `GEMINI_API_KEY`, which
 it sends only to Gemini and never to a node, a session, an MCP config, a log or a response. Vault values leave it only
 in the answer to a reveal or a read by a credential allowed it, and a session's vault token only in that session's
-spawn; neither is ever in an event, an audit, a log or an error (ADR-009). It reaches nodes only
+spawn; neither is ever in an event, an audit, a log or an error (ADR-010). It reaches nodes only
 through the messages of `@fleet/protocol`, over the links nodes dial in.
 
 ## Ports
@@ -52,7 +52,7 @@ audit, RPC and rotation; `keeper.ts` keeps Lysica awake; `nodes.ts` the node lin
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
-dropped with their session; ADR-009) and `keeper/` (`channel.ts` the hub's end of the keeper
+dropped with their session; ADR-010) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
 `lysica.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
 

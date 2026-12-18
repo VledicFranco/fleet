@@ -1,4 +1,4 @@
-// The vault's routes (ADR-009, docs/spec.md «Vault»): the owner lists, adds or replaces, reveals (password again, one
+// The vault's routes (ADR-010, docs/spec.md «Vault»): the owner lists, adds or replaces, reveals (password again, one
 // value, no-store) and deletes secrets; the supervisor (only it: the owner reveals) lists and reads those open to
 // agents; a session reads the ones granted to it with its vault token (server.ts decides that credential), as JSON or,
 // with ?raw, the bare value; anyone logged in lists the browser profiles on record or used, and the owner opens or

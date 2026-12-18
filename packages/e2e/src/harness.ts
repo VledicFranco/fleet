@@ -84,7 +84,7 @@ export class Fleet {
       env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS),
         // Lysica is kept awake on a real hub (ADR-008); a spec about her turns the keeper on, every other spec counts
         // only the sessions it starts.
-        // The vault's key goes in a file in the temp hub data dir: a test never touches the OS keychain (ADR-009).
+        // The vault's key goes in a file in the temp hub data dir: a test never touches the OS keychain (ADR-010).
         FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', FLEET_VAULT_KEY: 'file', ...this.keeperEnv(), ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });

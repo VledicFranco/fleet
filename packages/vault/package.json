@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Fleet's vault: the owner's non-Claude secrets, AES-256-GCM on node:sqlite under a master key from the OS keychain or a key file (ADR-009).",
+  "description": "Fleet's vault: the owner's non-Claude secrets, AES-256-GCM on node:sqlite under a master key from the OS keychain or a key file (ADR-010).",
   "exports": {
     ".": "./src/index.ts"
   },

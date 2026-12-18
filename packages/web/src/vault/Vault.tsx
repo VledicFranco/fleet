@@ -1,4 +1,4 @@
-// The Vault page (ADR-009): the owner's secrets as names and notes (never values), where their key lives, adding,
+// The Vault page (ADR-010): the owner's secrets as names and notes (never values), where their key lives, adding,
 // replacing, revealing (after the password) and deleting one, and the browser profiles sessions keep their logins in,
 // each with a one-click switch for whether Lysica may use it (off until the owner opens it; closed, the session still
 // holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.

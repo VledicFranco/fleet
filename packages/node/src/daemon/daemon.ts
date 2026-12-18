@@ -46,7 +46,7 @@ export interface DaemonConfig {
    * was, so that the release before, started again on a rollback, resumes it.
    */
   onTrial?: boolean;
-  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-009); null for its default. */
+  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
   browser?: string | null;
 }
 

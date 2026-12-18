@@ -1,4 +1,4 @@
-// What a spawn may ask of the vault and of a browser (ADR-009), pure: which secrets a session may be granted (each must
+// What a spawn may ask of the vault and of a browser (ADR-010), pure: which secrets a session may be granted (each must
 // exist; the supervisor only those open to agents), whether a browser profile is free on that node (one live session
 // per profile per node: a profile is locked by its browser), whether the supervisor may use a named profile (only one
 // the owner opened to agents), and the browser profiles sessions have used.

@@ -1,4 +1,4 @@
-// The vault's pure rules for the page (ADR-009): the name rule in the owner's words, what a session's browser reads as,
+// The vault's pure rules for the page (ADR-010): the name rule in the owner's words, what a session's browser reads as,
 // whether a browser choice can start, what switching a profile for Lysica means, and the vault part of a New session
 // body (sent only when set).
 import type { SessionBrowser } from '@fleet/protocol';
@@ -49,7 +49,7 @@ export function browserProblem(choice: BrowserChoice, profiles: BrowserProfile[]
 }
 
 /**
- * What switching a profile for Lysica did, in the owner's words (ADR-009 §7): opened, she may start a session with it;
+ * What switching a profile for Lysica did, in the owner's words (ADR-010 §7): opened, she may start a session with it;
  * closed, she can no longer start one with it, nor restart or move a session she started with it, and a session open
  * now keeps it until it is stopped (`sessionName` names the one that holds it, if any).
  */

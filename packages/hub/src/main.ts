@@ -87,7 +87,7 @@ const memory = memoryOn
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
-// The vault (ADR-009): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
+// The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
 // this data dir) or <data>/vault.key. A vault that cannot open leaves the hub up and its routes answering 503 with why.
 const vault = openVault();
 function openVault(): VaultDeps {

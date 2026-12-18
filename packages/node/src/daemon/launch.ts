@@ -1,6 +1,6 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
-// ADR-008), a browser and vault secrets (ADR-009) resolved into its MCP config, prompt and environment at each start,
+// ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
 // the session's first record, and whether an exited session may be started again.
 import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
@@ -21,7 +21,7 @@ export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): 
 
 /**
  * `@playwright/mcp` run by this node binary: a persistent profile (`profileDir`) or an isolated one (null), and the
- * browser FLEET_BROWSER names, if any (ADR-009).
+ * browser FLEET_BROWSER names, if any (ADR-010).
  */
 export function playwrightServer(cmd: { node: string; cli: string }, profileDir: string | null, browser?: string | null): BrowserEntry {
   const args = [cmd.cli, ...(profileDir ? ['--user-data-dir', profileDir] : ['--isolated'])];
@@ -90,7 +90,7 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
 
 /**
  * A new session's first record: its browser, the names of its secrets (never the vault token) and the hub's id for the
- * spawn (it matches a session the hub got no answer for to the spawn that asked, ADR-009 §7).
+ * spawn (it matches a session the hub got no answer for to the spawn that asked, ADR-010 §7).
  */
 export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string }): SessionInfo {
   return {
@@ -106,7 +106,7 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
 
 /**
  * The live session (other than `exceptId`) that holds a browser profile (one live session per profile per node,
- * ADR-009), if any.
+ * ADR-010), if any.
  */
 export function profileHolder(profile: string | null | undefined, sessions: Iterable<{ info: SessionInfo; running: boolean }>, exceptId?: string): SessionInfo | null {
   if (!profile) return null;

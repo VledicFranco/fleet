@@ -27,7 +27,7 @@ the hub's `FleetState` and terminal frames; everything it does is a REST call th
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state,
 terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
-`vault.ts` (the vault and browser profiles: names and notes, one value at a time after the password; ADR-009),
+`vault.ts` (the vault and browser profiles: names and notes, one value at a time after the password; ADR-010),
 `store.ts` (UI-only state) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
 call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).

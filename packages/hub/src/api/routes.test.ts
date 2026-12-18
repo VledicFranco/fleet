@@ -31,7 +31,7 @@ const OWNER_ONLY = [
   'POST /api/vault/profiles/:nodeId/:name',
 ].sort();
 
-// The routes a session's vault token opens (ADR-009): this one alone. Every other route takes an actor's credential.
+// The routes a session's vault token opens (ADR-010): this one alone. Every other route takes an actor's credential.
 const SESSION_TOKEN_ONLY = ['GET /api/vault/session/:name'];
 
 function stubHub(session: Partial<SessionInfo>) {

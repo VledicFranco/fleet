@@ -69,7 +69,7 @@ reloads on its own: a half-typed prompt lives only in the page.
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
-- `browser-profiles/<name>/`: a session browser's persistent profile (ADR-009); kept when sessions end, as sensitive as a password.
+- `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
 
 ## Auth (single user, RFC §6.1 P-1)
 
@@ -166,7 +166,7 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
                                             profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
 ```
 
-### Vault (ADR-009)
+### Vault (ADR-010)
 
 - Secrets are encrypted with AES-256-GCM (a random nonce per write, the name and the agents flag as additional data: a
   flag changed in the file makes the value unreadable) under a master key in the OS keychain (`@napi-rs/keyring`) or
@@ -209,7 +209,7 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
   one, one past its time: an older node sends none) is recorded as the supervisor's (fails closed). The table
   `browser_choosing` of an earlier build of this design is left unused in databases that have it, so a rollback still
   opens them; nothing reads it. `SpawnParams.vault` carries `{token, names}` only: no node release ever read a `url`
-  there (the field existed only before ADR-009 reached `main`), so `PROTOCOL_VERSION` is unchanged. The hub's own
+  there (the field existed only before ADR-010 reached `main`), so `PROTOCOL_VERSION` is unchanged. The hub's own
   relaunches keep a profile the owner chose; one the supervisor chose is not relaunched while the profile is closed to
   agents: a rotation leaves the session as it is and logs `rotation.unavailable` with the reason. The hub's own
   relaunches are a rotation's handoff and the keeper's move; a node restart resuming a session that was already running
@@ -422,7 +422,7 @@ in `store/tasks.ts` (the hub's SQLite file).
 Fleet changes itself without cutting anyone off: `fleet-keeper` runs the hub and every node from **releases**, which
 are commits of `FLEET_KEEPER_REPO` built under `<FLEET_KEEPER_DATA>/releases/<sha>/`. A release holds the commit's files
 (`git archive`), its `node_modules` (with the same `package-lock.json`: shared with a built release, each file a
-copy-on-write clone or else a hard link, made read-only (ADR-010), or copied from the checkout, never linked to it; else `npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
+copy-on-write clone or else a hard link, made read-only (ADR-011), or copied from the checkout, never linked to it; else `npm ci`), the built web UI and a `.fleet-release.json` marker. Its `node_modules/@fleet/*` workspace links must be
 relative and stay inside the release: a tree whose links are absolute (npm's junctions on Windows) or leave it is not
 cloned, and `npm ci` making such links fails the build. fleet-keeper refuses to start on Windows for that reason. It is built in a temp dir and renamed into place only when
 complete. Cleanup keeps every release a state file names, and the three newest (preparing a release, built or

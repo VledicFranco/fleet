@@ -1,4 +1,4 @@
-// Sessions' vault tokens (ADR-009): a random token minted at spawn, kept only as its SHA-256, bound to the session the
+// Sessions' vault tokens (ADR-010): a random token minted at spawn, kept only as its SHA-256, bound to the session the
 // node started, checked when the session reads a secret (refused while the session is exited: ending a session ends
 // its token; a resume brings it back), and dropped when the session is removed (the node said so, or its inventory no
 // longer lists it). A hub on standby during a release prunes nothing: the database is shared with the

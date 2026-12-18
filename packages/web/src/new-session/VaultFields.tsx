@@ -1,4 +1,4 @@
-// The New session dialog's vault part (ADR-009): which secrets the session may read, and whether it gets a browser
+// The New session dialog's vault part (ADR-010): which secrets the session may read, and whether it gets a browser
 // (none, isolated, or a named profile that keeps its logins). Nothing here is remembered between sessions: a grant is
 // the owner's decision each time (UX rule 9).
 import { useEffect, useState } from 'react';

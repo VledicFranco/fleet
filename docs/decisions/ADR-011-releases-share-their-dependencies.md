@@ -1,4 +1,4 @@
-# ADR-010 · A release shares its dependencies' files with the release it is built from (hard links where no clone exists)
+# ADR-011 · A release shares its dependencies' files with the release it is built from (hard links where no clone exists)
 
 - **Status:** Accepted (2026-12-17, by the owner's goal, «fix the release test race … merged pushed to main»; the design
   by Lysica, open to the owner's veto).

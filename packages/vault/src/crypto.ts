@@ -1,4 +1,4 @@
-// The vault's cipher (ADR-009): AES-256-GCM with Node's crypto, a random 96-bit nonce per write and the secret's name
+// The vault's cipher (ADR-010): AES-256-GCM with Node's crypto, a random 96-bit nonce per write and the secret's name
 // (and, for a secret, its agents flag) as additional data, so a ciphertext copied under another name, or a flag flipped
 // in the file, fails to open. Also what a value may not be (P-3) and the closed reasons the vault refuses with. No I/O.
 import crypto from 'node:crypto';

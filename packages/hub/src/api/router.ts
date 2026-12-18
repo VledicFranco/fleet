@@ -1,6 +1,6 @@
 // The API's route table. A route is a method, a path pattern with :params, a handler, whether only the owner may call
 // it (an owner-only route answers the supervisor's API token with 403), and which credential it takes: an actor's (the
-// owner's cookie or token, the supervisor's API token), or a session's vault token (ADR-009), accepted on that route
+// owner's cookie or token, the supervisor's API token), or a session's vault token (ADR-010), accepted on that route
 // alone. Who is calling (Ctx.actor, Ctx.vaultSession) is decided by server.ts from the credential before any route runs.
 import type http from 'node:http';
 import type { Actor } from '@fleet/protocol';

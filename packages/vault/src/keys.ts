@@ -1,4 +1,4 @@
-// Where the vault's master key lives (ADR-009): the OS keychain through @napi-rs/keyring (DPAPI on Windows, Keychain on
+// Where the vault's master key lives (ADR-010): the OS keychain through @napi-rs/keyring (DPAPI on Windows, Keychain on
 // macOS, Secret Service on Linux), a 0600 key file, or memory (tests); and openKey, which picks one the way
 // FLEET_VAULT_KEY says and reports why. A stored key of the wrong size is refused, never replaced: replacing it would
 // make every secret written under it unreadable.

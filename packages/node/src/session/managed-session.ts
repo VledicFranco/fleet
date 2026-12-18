@@ -25,12 +25,12 @@ export interface SessionHost {
   usage(s: ManagedSession, u: Usage): void;
   limit(s: ManagedSession, message: string): void;
   exited(s: ManagedSession): void;
-  /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-009). */
+  /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
   launch(extras: LaunchExtras): ResolvedLaunch;
 }
 
 /**
- * A vault grant (ADR-009): `token` goes into this session's environment only, beside FLEET_VAULT_URL (built from the
+ * A vault grant (ADR-010): `token` goes into this session's environment only, beside FLEET_VAULT_URL (built from the
  * node's own FLEET_HUB_URL); `names` into its prompt.
  */
 export interface VaultGrant { token: string; names: string[] }
@@ -40,7 +40,7 @@ export interface LaunchExtras {
   mcpConfig?: Record<string, unknown>;
   appendSystemPrompt?: string;
   allowedTools?: string[];
-  /** Its browser (ADR-009): the host adds the `playwright` server at each start, built for the code that runs then. */
+  /** Its browser (ADR-010): the host adds the `playwright` server at each start, built for the code that runs then. */
   browser?: SessionBrowser;
   vault?: VaultGrant;
 }

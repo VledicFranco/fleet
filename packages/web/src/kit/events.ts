@@ -74,7 +74,7 @@ const EVENT_TEXT: Record<string, string> = {
   'account.login.complete': 'Account logged in',
   'audit.account.probe': 'Checked account usage',
   'audit.account.remove': 'Removed an account',
-  // The vault (ADR-009): audits carry the secret's name, never its value.
+  // The vault (ADR-010): audits carry the secret's name, never its value.
   'audit.vault.put': 'Saved a secret',
   'audit.vault.delete': 'Deleted a secret',
   'audit.vault.reveal': 'Revealed a secret',

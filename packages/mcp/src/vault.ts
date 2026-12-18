@@ -1,4 +1,4 @@
-// Lysica's vault tools (ADR-009): vault_list (the names and notes of the owner's secrets open to agents, never values)
+// Lysica's vault tools (ADR-010): vault_list (the names and notes of the owner's secrets open to agents, never values)
 // and vault_read (one value). Each calls a hub route as the supervisor: the hub serves only secrets whose agents flag
 // is on and audits every read by name. To give a worker secrets, fleet_spawn takes their names (`secrets`).
 import { z } from 'zod';

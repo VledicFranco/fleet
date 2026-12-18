@@ -4,7 +4,7 @@ The owner's non-Claude secrets (an API key for a script, a site's password), enc
 can use them without the owner pasting them into prompts. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)),
 kind adapter: it wraps two outside things, a SQLite file through Node's built-in `node:sqlite` and the OS keychain
 through `@napi-rs/keyring`, and imports only `@fleet/protocol` (the name rule). Decided in
-[ADR-009](../../docs/decisions/ADR-009-a-local-vault-and-session-browsers.md).
+[ADR-010](../../docs/decisions/ADR-010-a-local-vault-and-session-browsers.md).
 
 ## Interface
 `@fleet/vault` (`src/index.ts`):
@@ -61,5 +61,5 @@ None of its own: it returns values or throws `VaultRefused` with a closed reason
 (`audit.vault.*`).
 
 ## Documentation
-[ADR-009](../../docs/decisions/ADR-009-a-local-vault-and-session-browsers.md) (why this shape), [`docs/spec.md`](../../docs/spec.md)
+[ADR-010](../../docs/decisions/ADR-010-a-local-vault-and-session-browsers.md) (why this shape), [`docs/spec.md`](../../docs/spec.md)
 «Vault» (routes, the session credential, `FLEET_VAULT_KEY`).

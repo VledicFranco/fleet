@@ -1,4 +1,4 @@
-// A session's vault grant and browser (ADR-009) through the real Daemon with a stub PTY: the grant reaches that
+// A session's vault grant and browser (ADR-010) through the real Daemon with a stub PTY: the grant reaches that
 // session's environment alone and its prompt by name, never its SessionInfo or an event; the browser's `playwright`
 // server is in its MCP config (a worker's only server); both survive a revive with a new charter and a node restart's
 // resume (state.json); one live session per profile; forgetting a session keeps its profile folder.

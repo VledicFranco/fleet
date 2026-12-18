@@ -9,7 +9,7 @@ test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-beari
   for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'GEMINI_API_KEY']) assert.equal(env[k], undefined, k);
 });
 
-test('a vault grant is never inherited from the node, only passed for the session it was granted to (ADR-009)', () => {
+test('a vault grant is never inherited from the node, only passed for the session it was granted to (ADR-010)', () => {
   const base = { PATH: '/bin', FLEET_VAULT_URL: 'http://inherited', FLEET_VAULT_TOKEN: 'inherited' };
   const plain = buildClaudeEnv(base, '/data/accounts/acc_1', {}, '/home/me');
   assert.equal(plain.FLEET_VAULT_URL, undefined);

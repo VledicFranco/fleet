@@ -52,10 +52,10 @@ export type AccountInfo = z.infer<typeof AccountInfo>;
 export const SessionRole = z.enum(['worker', 'supervisor', 'login', 'probe']);
 export type SessionRole = z.infer<typeof SessionRole>;
 
-/** A vault secret's or a browser profile's name (ADR-009, names.ts). */
+/** A vault secret's or a browser profile's name (ADR-010, names.ts). */
 export const VaultName = z.string().regex(VAULT_NAME, 'a name starts with a letter and has only letters, digits, _ . -, at most 64');
 
-/** A vault entry as listed: never its value (ADR-009). */
+/** A vault entry as listed: never its value (ADR-010). */
 export const VaultEntry = z.object({
   name: VaultName,
   note: z.string(),
@@ -70,11 +70,11 @@ export const VaultEntry = z.object({
 });
 export type VaultEntry = z.infer<typeof VaultEntry>;
 
-/** A session's browser (ADR-009): a named persistent profile on its node, or isolated (profile null, nothing kept). */
+/** A session's browser (ADR-010): a named persistent profile on its node, or isolated (profile null, nothing kept). */
 export const SessionBrowser = z.object({ profile: VaultName.nullable() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
-/** The hub's id for one spawn (SpawnParams.spawnId, ADR-009 §7): a spawn's session is matched to it by this alone. */
+/** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7): a spawn's session is matched to it by this alone. */
 export const SpawnId = z.string().min(1).max(64);
 
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */
@@ -111,9 +111,9 @@ export const SessionInfo = z.object({
   previousAccounts: z.array(z.string()).optional(),
   transcriptPath: z.string().nullable().optional(),
   pendingPermission: z.object({ tool: z.string(), summary: z.string() }).nullable().optional(),
-  /** Its browser, if it has one (ADR-009). */
+  /** Its browser, if it has one (ADR-010). */
   browser: SessionBrowser.nullable().optional(),
-  /** Names of the vault secrets granted to it (ADR-009); never values. */
+  /** Names of the vault secrets granted to it (ADR-010); never values. */
   secrets: z.array(VaultName).optional(),
   /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
   spawnId: SpawnId.optional(),

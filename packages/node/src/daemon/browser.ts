@@ -1,4 +1,4 @@
-// A session's browser (ADR-009): the `playwright` MCP server entry for the code this daemon runs now (this node
+// A session's browser (ADR-010): the `playwright` MCP server entry for the code this daemon runs now (this node
 // binary and the @playwright/mcp CLI of this release), and its persistent profile folder under the data dir, made
 // private (0700) before the browser starts. A profile outlives its sessions: forgetting one never deletes it.
 import fs from 'node:fs';

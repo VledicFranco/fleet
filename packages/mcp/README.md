@@ -15,7 +15,7 @@ can never widen its own permissions (RFC §4.5, D-3). Level 1
   `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
   `fleet_task_cancel`; RFC 002 A-4). `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
-  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-009);
+  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
   `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session (stdin closes).
@@ -38,7 +38,7 @@ session becomes a suggestion for the owner (`suggested: true`); a refusal (403 g
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
 current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
-`secrets` grants a worker only those; the hub audits each by name (ADR-009).
+`secrets` grants a worker only those; the hub audits each by name (ADR-010).
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),

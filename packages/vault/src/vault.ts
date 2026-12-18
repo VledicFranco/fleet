@@ -1,4 +1,4 @@
-// The vault's store (ADR-009): one row per secret in <dir>/vault.db (node:sqlite, WAL): its name, note, agents flag,
+// The vault's store (ADR-010): one row per secret in <dir>/vault.db (node:sqlite, WAL): its name, note, agents flag,
 // nonce and ciphertext. A list never carries a value; a value is decrypted only by get(). The agents flag is sealed with
 // the value (additional data), so a flag flipped in the file makes get() fail closed, and list() shows that row as
 // tampered with its sealed flag; the note is plain text. A check

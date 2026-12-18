@@ -1,4 +1,4 @@
-// The port to the hub's vault (ADR-009, docs/spec.md «Vault»): the owner's secrets as names and notes, one value at a
+// The port to the hub's vault (ADR-010, docs/spec.md «Vault»): the owner's secrets as names and notes, one value at a
 // time behind the password, and the browser profiles sessions have used with whether agents may use each (the owner
 // opens or closes one). Values are returned to the caller and never kept here.
 import type { VaultEntry } from '@fleet/protocol';

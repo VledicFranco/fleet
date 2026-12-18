@@ -1,4 +1,4 @@
-// The session routes: spawn (with vault secrets and a browser, ADR-009), read, kill, forget, trust (owner only), prompt
+// The session routes: spawn (with vault secrets and a browser, ADR-010), read, kill, forget, trust (owner only), prompt
 // (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
 // supervisor write goes through arbitration first, and every write is audited.
 import crypto from 'node:crypto';
@@ -56,7 +56,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const grant = names.length ? vault.grants!.mint() : null;
     const by = c.actor === 'human' ? 'human' : 'supervisor';
     // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
-    // before the node is asked: only the session carrying it takes that chooser (ADR-009 §7). Written before the lock
+    // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
     // is taken, so a write that fails holds nothing.
     const spawnId = profile === null ? undefined : crypto.randomUUID();
     if (spawnId) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);

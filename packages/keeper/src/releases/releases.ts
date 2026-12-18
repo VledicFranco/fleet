@@ -1,6 +1,6 @@
 // Releases (ADR-006): an immutable copy of one commit of the keeper's repository, ready to run, in <dir>/<sha>/. It
 // holds the commit's files (git archive), its dependencies and its built web UI. The dependencies come from a built
-// release with the same package-lock.json, their files shared and made read-only (ADR-010: a copy-on-write clone, else
+// release with the same package-lock.json, their files shared and made read-only (ADR-011: a copy-on-write clone, else
 // a hard link), else from the source checkout as a copy (copy-on-write where the filesystem has it), else `npm ci`. A
 // release is built once, under a temporary name, and renamed into place only when complete, so a half-built one is
 // never run. Its tools run without credentials and end when the keeper stops (procs.ts). A ref is checked (validRef)
@@ -245,7 +245,7 @@ export class Releases {
 
   /**
    * Fills `to` with the node_modules of a tree whose lockfile is `lock`: shared with a built release (read-only,
-   * ADR-010), else copied from the source checkout.
+   * ADR-011), else copied from the source checkout.
    * One that cannot be copied (a cleanup deleting it meanwhile, by this keeper or another) is passed over. Returns the
    * tree cloned from, or null: none, and `npm ci` installs them.
    */
@@ -310,7 +310,7 @@ function copyTree(from: string, to: string): Promise<void> {
  * only if neither works. A full copy is about 1 GB here (onnxruntime alone is 700 MB): on a filesystem without clones
  * (ext4), every release wrote that much, and the disk's flush stalled the running hub's and node's writes for seconds
  * (seen: a hub blocked 32 s on an event insert, failing its canary; packages/e2e/tests/release.spec.ts).
- * Each shared file is made read-only (ADR-010): a hard link is the other release's file itself, so a write in place
+ * Each shared file is made read-only (ADR-011): a hard link is the other release's file itself, so a write in place
  * would change both, the rollback target included; read-only, it fails with EACCES instead. Nothing Fleet runs writes
  * into a release's node_modules once it is built (the embedder's model goes to <hub data>/models).
  */

@@ -1,4 +1,4 @@
-// The vault and session browsers (ADR-009), in fake mode: the owner keeps secrets on the Vault page (names and notes on
+// The vault and session browsers (ADR-010), in fake mode: the owner keeps secrets on the Vault page (names and notes on
 // screen, a value only after the password), the supervisor reads only what agents may use (and only it reads through
 // the agent routes), a session started with secrets and a browser shows them, gets a `playwright` MCP server on its
 // profile, and holds that profile alone, and the supervisor starts one with a profile only once the owner opens it.
@@ -24,7 +24,7 @@ test.describe.configure({ mode: 'serial' });
 
 const shot = (page: import('@playwright/test').Page, name: string) => page.screenshot({ path: test.info().outputPath(name), fullPage: true, animations: 'disabled' });
 
-/** Nothing the hub tells a browser or writes to its log may carry a value (ADR-009 «Wrong if»). */
+/** Nothing the hub tells a browser or writes to its log may carry a value (ADR-010 «Wrong if»). */
 async function expectNoValuesLeak(extra: string[] = []): Promise<void> {
   const audit = JSON.stringify(await fleet.ok('GET', '/api/audit?limit=500'));
   const state = JSON.stringify(await fleet.state());

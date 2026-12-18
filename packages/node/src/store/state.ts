@@ -21,6 +21,6 @@ export function loadState(file: string): PersistedState {
 }
 
 export function saveState(file: string, st: PersistedState): void {
-  // It holds tokens (a supervisor's API token, a session's vault token: ADR-009): readable by the node's user only.
+  // It holds tokens (a supervisor's API token, a session's vault token: ADR-010): readable by the node's user only.
   writeJsonAtomic(file, st, 0o600);
 }

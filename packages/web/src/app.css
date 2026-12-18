@@ -376,7 +376,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .table .chip { margin-left: 0; }
 
 
-/* ---- vault (ADR-009) ---- */
+/* ---- vault (ADR-010) ---- */
 .vault-page { display: flex; flex-direction: column; gap: 16px; }
 .vault-card { padding: 20px; }
 .masked { -webkit-text-security: disc; }
