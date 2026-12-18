@@ -58,6 +58,8 @@ export interface KeepInput {
   /** Nodes restarting into a release now (ADR-006): her computer among them is waited for past the grace, since the
    *  release's own steps bound how long it may take. Optional: none. */
   restarting?: ReadonlySet<string>;
+  /** Accounts at their session cap (H-3): she is neither revived nor started on one. Optional: none. */
+  full?: ReadonlySet<string>;
 }
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
@@ -69,6 +71,7 @@ const WORKING = new Set(['busy', 'awaiting-permission']);
 
 export function planKeep(i: KeepInput): KeepPlan {
   const nodes = new Map(i.nodes.map((n) => [n.id, n]));
+  const full = [...(i.full ?? [])];
   const online = (id: string) => nodes.get(id)?.online === true;
   const all = i.sessions.filter(isLysica);
   const hers = all.filter((s) => !i.retired.has(s.id)).sort(newestFirst);
@@ -116,13 +119,17 @@ export function planKeep(i: KeepInput): KeepPlan {
   const exited = current ? hers.find((s) => s.id === current.id && revivable(s)) : hers.find(revivable);
   if (exited) {
     const own = i.accounts.find((a) => a.id === exited.accountId);
-    const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now);
+    const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now) && !full.includes(own.id);
     if (ownOk) return { do: 'revive', session: exited };
-    const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now);
+    const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId, ...full], i.now);
     if (other) return { do: 'move', session: exited, accountId: other.id };
     // Her conversation lives on this computer: she waits for headroom here rather than start a new one elsewhere. Only
     // the owner gives it up ("start her afresh"); only a computer that went offline makes her start elsewhere.
-    return { do: 'wait', reason: `no account on ${nodes.get(exited.nodeId)?.name ?? 'her computer'} has headroom for her; she resumes when one does, or start her afresh` };
+    const where = nodes.get(exited.nodeId)?.name ?? 'her computer';
+    // The cap, not usage, when an account would take her but for its session cap (H-3).
+    const capped = ownOkButFull(own, i) || pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now) !== null;
+    if (capped) return { do: 'wait', reason: `every account on ${where} with headroom is at its session cap; she resumes when a place frees up, or start her afresh` };
+    return { do: 'wait', reason: `no account on ${where} has headroom for her; she resumes when one does, or start her afresh` };
   }
 
   if (!onlineNodes.length) return { do: 'wait', reason: 'no computer is online' };
@@ -130,14 +137,20 @@ export function planKeep(i: KeepInput): KeepPlan {
   const home = [...all].sort(newestFirst).find((s) => online(s.nodeId))?.nodeId;
   const order = [...onlineNodes].sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name));
   for (const n of order) {
-    const acc = pickAccount(i.accounts, n.id, [], i.now);
+    const acc = pickAccount(i.accounts, n.id, full, i.now);
     // Only one conversation of hers continues: a new one supersedes every earlier session of hers (on a computer that
     // went offline, or left exited), and those are retired, never revived in its place later.
     const supersede: Superseded[] = hers.map((s) => ({ id: s.id, nodeId: s.nodeId }));
     if (known && !supersede.some((x) => x.id === known.id)) supersede.push({ id: known.id, nodeId: known.nodeId });
     if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0], supersede };
   }
+  if (full.length && order.some((n) => n.roots.length && pickAccount(i.accounts, n.id, [], i.now))) return { do: 'wait', reason: 'every account with headroom on an online computer is at its session cap; she starts when a place frees up' };
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
+}
+
+/** Her own account would take her back but for its session cap. */
+function ownOkButFull(own: AccountInfo | undefined, i: KeepInput): boolean {
+  return !!own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now) && !!i.full?.has(own.id);
 }
 
 /** Why a handoff of this session would be undone at once by the keeper, or null: Lysica asleep (she would be stopped

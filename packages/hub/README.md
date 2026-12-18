@@ -37,7 +37,10 @@ or `<data>/vault.key`; unopenable: its routes answer 503 with why), MongoDB and 
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while
 the owner types, only with the drive grant or, for workers, the owner's "Lysica drives every worker" switch), which
-account takes over a depleted session (`rules/rotation.ts`), what a wait waits for (`rules/wait.ts`), and in which order
+account takes over a depleted session (`rules/rotation.ts`), which accounts are at the owner's per-account session cap
+(`rules/caps.ts`: running workers and supervisors plus starts not answered yet; `Hub.rpc` refuses a spawn, revive or
+handoff onto a full account with a 409, every pick skips it, and a rotation it blocked runs once a place frees up),
+what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last), and what a spawn may
 ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the supervisor only those open to agents; one
 live session per browser profile per node). The credential decides the actor (`auth/`): the cookie and owner token are
@@ -48,7 +51,9 @@ and nothing else.
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/` (with `grants.ts`, sessions' vault
 grants, and `profiles.ts`, the browser profiles on record), `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
-audit, RPC and rotation; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links; `relay.ts` browsers and the
+audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
+per-account session cap's starts in flight and its 409; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
+`relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
@@ -66,10 +71,12 @@ the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`),
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
 back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
-what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the vault's routes, grants at
+what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the per-account session cap
+on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
+alone, `fleet/caps.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
 stays open to agents), a browser profile refused while held, shared password limits, and no value or token in an event, a
-log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). Those three share a real hub, server and stand-in node (`api/world.testkit.ts`).
+log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

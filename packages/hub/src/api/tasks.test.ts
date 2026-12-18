@@ -14,7 +14,7 @@ function setup(withTasks = true) {
   const hub = {
     cfg: { supervisorGate: 'shadow', allowedPermissionModes: ['default'] }, bus: new EventEmitter(),
     sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']),
-    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' }]]), pickAccount: () => ({ id: 'a1' }),
+    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' }]]), pickAccount: () => ({ id: 'a1' }), fullAccounts: () => new Set(),
     db: { setting: () => null, sessionEvents: () => [] },
     event: (e: FleetEvent) => e,
     rpc: async () => { throw new Error('unknown method workdirs.resolve'); },

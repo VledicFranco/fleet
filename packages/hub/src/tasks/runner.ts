@@ -211,7 +211,9 @@ export class TaskRunner {
     }
     const busy = this.folderBusy(t.nodeId, t.cwd, null, t.id);
     if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'folder_busy' }, this.iso()); return; }
-    const accountId = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
+    // The task's own account while it is ready and has a place under its session cap (H-3), else the one with most headroom.
+    const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
+    const accountId = own ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
     const attempts = t.attempts + 1;
     const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso() }, this.iso());

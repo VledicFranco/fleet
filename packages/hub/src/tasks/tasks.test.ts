@@ -10,7 +10,7 @@ import { TaskRunner } from './index.ts';
 type Call = { method: string; params: Record<string, unknown> };
 
 /** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns. */
-function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void> } = {}) {
+function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -33,8 +33,9 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
     },
     suggestionChanged: () => {},
-    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }]]),
-    pickAccount: () => ({ id: 'a1' }),
+    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }], ['a2', { id: 'a2', nodeId: 'n1', status: 'ready' }]]),
+    pickAccount: () => (o.pick === null ? null : { id: o.pick ?? 'a1' }),
+    fullAccounts: () => new Set(o.full ?? []),
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
@@ -80,6 +81,22 @@ test('a task goes to a worker with its brief and is solved only when its check p
   assert.deepEqual([t.status, t.verified, t.reason], ['solved', true, 'file found']);
   assert.deepEqual(w.calls.find((c) => c.method === 'session.check')!.params, { sessionId: 'w1', path: 'NOTES.md', contains: 'v1.2', since: undefined });
   assert.deepEqual(w.kinds(), ['task.created', 'task.started', 'task.verifying', 'task.solved']);
+});
+
+test('a task whose own account is at its session cap runs on the picked one; with none to pick it waits, uncharged', async () => {
+  const w = world({ full: ['a1'], pick: 'a2' });
+  const { task } = await w.runner.create({ ...brief, accountId: 'a1' }, 'supervisor');
+  await w.runner.tick();
+  assert.equal(w.calls.find((c) => c.method === 'session.spawn')?.params.accountId, 'a2');
+  const none = world({ full: ['a1', 'a2'], pick: null });
+  const { task: t2 } = await none.runner.create({ ...brief, accountId: 'a1' }, 'supervisor');
+  await none.runner.tick();
+  assert.ok(!none.calls.some((c) => c.method === 'session.spawn'), 'no spawn the cap would refuse');
+  const waiting = none.store.get(t2.id)!;
+  assert.equal(waiting.status, 'queued');
+  assert.equal(waiting.reason, 'no_account');
+  assert.equal(waiting.attempts, 0, 'no attempt charged');
+  assert.equal(w.store.get(task.id)!.status, 'working');
 });
 
 test('a worker that says done without doing it is sent back once, then the task ends residual', async () => {

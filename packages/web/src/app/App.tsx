@@ -2,7 +2,7 @@
 // the global dialogs. It owns the hub socket's life (start on login, stop on logout).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, post, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
-import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst } from '../kit/index.ts';
+import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
 import { AuditView } from '../audit/index.ts';
@@ -87,7 +87,7 @@ function useFleetMoments(): void {
     for (const e of fleet.events) {
       if (e.id <= lastEvent.current) continue;
       if (e.kind === 'rotation.complete') { burst(); ui.toast('ok', `${sessionName(e.sessionId)} switched accounts and kept going`, typeof e.data.to === 'string' ? `Now on ${accountName(e.data.to)}` : undefined); }
-      else if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') ui.toast('warn', `${sessionName(e.sessionId)} is out of usage`, 'No other account on that computer has headroom.');
+      else if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') ui.toast('warn', `${sessionName(e.sessionId)} is out of usage`, rotationToastDetail(e));
       else if (e.kind === 'account.depleted') ui.toast('warn', `${accountName(e.accountId)} ran out of usage`);
       else if (e.kind === 'node.disconnected' && e.data.update !== true) ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
     }

@@ -97,6 +97,20 @@ test('her account is out of usage: her session moves to one with headroom; with 
   assert.equal(none.do, 'wait');
 });
 
+test('an account at its session cap (H-3) is never hers: her session moves off it, and a new start skips it', () => {
+  const asleep = lys('a', 'n1', { state: 'exited' });
+  const accounts = [acc('n1-a', 'n1'), acc('n1-b', 'n1')];
+  assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts, full: new Set(['n1-a']) })), { do: 'move', session: asleep, accountId: 'n1-b' });
+  const stuck = planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts, full: new Set(['n1-a', 'n1-b']) }));
+  assert.ok(stuck.do === 'wait' && /session cap/.test(stuck.reason), 'every account full: she waits on her computer, and the cap is named');
+  const fresh = planKeep(input({ nodes: [node('n1')], accounts, full: new Set(['n1-a']) }));
+  assert.ok(fresh.do === 'spawn' && fresh.accountId === 'n1-b');
+  const none = planKeep(input({ nodes: [node('n1')], accounts, full: new Set(['n1-a', 'n1-b']) }));
+  assert.ok(none.do === 'wait' && /session cap/.test(none.reason));
+  const depleted = planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts: [acc('n1-a', 'n1', { status: 'needs-login' })] }));
+  assert.ok(depleted.do === 'wait' && !/session cap/.test(depleted.reason), 'without full accounts the reason stays usage');
+});
+
 test('a retired session is not revived: she starts afresh where she lived', () => {
   const asleep = lys('a', 'n2', { state: 'exited' });
   const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], retired: new Set(['a']) }));

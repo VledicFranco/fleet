@@ -270,6 +270,7 @@ export class LysicaKeeper {
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,
         restarting: new Set(hub.releases.restarting()),
+        full: hub.fullAccounts(this.current()?.id), // her own revive in flight does not fill her account for her
       });
       this.settleRefresh(plan, now);
       await this.carry(plan);

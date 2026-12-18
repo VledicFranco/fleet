@@ -115,6 +115,14 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'node.update.done': 'ok', 'node.update.failed': 'err',
 };
 
+/** The toast's second line when rotation could not move a session: the cap when the hub says it blocked it
+ *  (`data.cap`), else usage. */
+export function rotationToastDetail(e: FleetEvent): string {
+  return typeof e.data?.cap === 'number'
+    ? 'Every other account with headroom is at its session cap; it switches when a place frees up.'
+    : 'No other account on that computer has headroom.';
+}
+
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
   if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;

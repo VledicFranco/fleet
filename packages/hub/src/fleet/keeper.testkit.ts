@@ -31,6 +31,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     pendingResume: new Set<string>(),
     hasPendingResume: (id: string) => hub.pendingResume.has(id),
     startedAt: 0,
+    fullAccounts: (_except?: string): Set<string> => new Set(),
     releases: { updating: (_id: string): string | null => null, restarting: (): string[] => [] },
     cfg: { publicUrl: 'http://hub', humanActiveMs: 10_000 },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },

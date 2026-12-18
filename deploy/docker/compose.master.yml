@@ -38,6 +38,8 @@ services:
       - FLEET_API_TOKEN
       - FLEET_OWNER_TOKEN
       - GEMINI_API_KEY
+      # How many workers and supervisors one account runs at once (H-3); unset: no cap.
+      - FLEET_MAX_SESSIONS_PER_ACCOUNT
       # Defaults spelled out: an empty value would reach the keeper as "" (a 500 ms canary watch).
       - FLEET_RELEASE_BRANCH=${FLEET_RELEASE_BRANCH:-origin/main}
       - FLEET_KEEPER_WATCH_MS=${FLEET_KEEPER_WATCH_MS:-15000}

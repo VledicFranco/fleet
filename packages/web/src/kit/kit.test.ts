@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { attention } from './attention.ts';
-import { eventDetail, eventText, eventTone } from './events.ts';
+import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, shortPath } from './format.ts';
 
 const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
@@ -62,4 +62,11 @@ test('releases read as steps: the short commit, the reason it failed, a restart 
   assert.equal(eventTone(event('node.disconnected', { name: 'alpha' })), 'warn');
   const restart = event('node.disconnected', { name: 'alpha', update: true, reason: 'restarting into release 0123456789ab' });
   assert.deepEqual([eventText(restart), eventTone(restart), eventDetail(restart)], ['Computer is restarting', 'plain', 'restarting into release 0123456789ab']);
+});
+
+test('a rotation the session cap blocked is toasted as the cap, not as usage', () => {
+  const ev = (data: Record<string, unknown>) => ({ id: 1, at: '', kind: 'rotation.unavailable', data }) as unknown as FleetEvent;
+  assert.match(rotationToastDetail(ev({ reason: 'anything', cap: 2 })), /session cap/);
+  assert.equal(rotationToastDetail(ev({ reason: 'every other account with headroom is at its session cap' })), 'No other account on that computer has headroom.', 'decided by data.cap, never by the wording');
+  assert.equal(rotationToastDetail(ev({})), 'No other account on that computer has headroom.');
 });
