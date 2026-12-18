@@ -22,17 +22,22 @@ kind adapter: it wraps two outside servers and imports no other Fleet package. D
     `{id, embedding: number[], content?, metadata?: object}`.
   - `search(name, query, {k? (10, ≤ 1000), filter?, exact?, efSearch?, probes?})` → `VectorHit[]`, nearest first:
     `VectorItem & {distance, score}`. `filter` matches metadata by containment (jsonb `@>`); `exact` turns index scans
-    off; `efSearch`/`probes` tune HNSW/IVFFlat. `score` is higher-is-better: cosine similarity (1 − distance) under
+    off; `efSearch`/`probes` tune HNSW/IVFFlat (without `efSearch`, `hnsw.ef_search` is raised to k when k is above
+    pgvector's default 40, which would otherwise cap an HNSW search at 40 rows; on pgvector 0.8+ iterative index scans
+    keep a filtered or few-probe search going until k rows are found). `score` is higher-is-better: cosine similarity (1 − distance) under
     cosine, −distance under L2, the inner product under inner product (pgvector's `<#>` is its negation).
   - `hybridSearch(name, {text, embedding, k? (10), rrfK? (60), filter?, candidates?, efSearch?, probes?})` →
     `HybridHit[]`: `VectorItem & {score (the RRF sum), vectorRank?, distance?, textRank?, textScore?}`. Each list
     gives `candidates` (max(4k, 40)) before fusion; `text` is read as web-search syntax (`websearch_to_tsquery`).
+  - `reindex(name)` → whether there was an index to rebuild: an IVFFlat index trains its lists on the rows present
+    when it is built, and `ensureCollection` builds it on an empty table, so call this once the bulk of the data is in.
   - `get(name, ids)` → items in the order asked; `delete(name, ids)` → count; `dropCollection(name)` → whether there
-    was one; `ping()` → `{version, vector?}` (server and pgvector versions); `close()`.
+    was one; `ping()` → `{version, vector?}` (server and pgvector versions); `close()`. A collection's spec is read from
+    the catalog on every call, so another process dropping and remaking it is seen at once.
 - `DatastoreError` with `reason` one of `REASONS` (`bad_url`, `bad_name`, `bad_argument`, `bad_dimensions`,
   `no_collection`, `mismatch`, `unreachable`, `failed`).
 - `redactor(url)` → `(text) => text` and `redactError(e, url)`: what every error goes through (every URL becomes
-  `<scheme>://<redacted>`; the URL's user and password, raw and percent-encoded, become `<redacted>`). `parseStoreUrl`.
+  `<scheme>://<redacted>`; the URL's user and password, raw and percent-encoded, become `<redacted>`, as do `user`/`password` given as query parameters). `parseStoreUrl`.
 - Pure helpers: `reciprocalRankFusion(lists, k?)`, `cosineSimilarity(a, b)`, `normalize(v)`, `scoreOf(metric, d)`,
   and the limits `NAME_RE`, `MAX_DIMENSIONS` (16,000), `MAX_INDEXED_DIMENSIONS` (2,000), `MAX_K` (1,000).
 
@@ -59,7 +64,7 @@ the one transaction. `scoreOf` per metric, `pgReason` (a SQLSTATE's class decide
 
 ## Inside
 Leaf files, in one direction: `errors.ts` ← `url.ts`, `math.ts`, `fusion.ts`, `sql.ts` ← `vector-store.ts` (the `pg`
-pool, the collection catalog cache, transactions), `mongo.ts` ← `index.ts`.
+pool, the catalog lookups, transactions), `mongo.ts` ← `index.ts`.
 
 ## Verification
 `npm --workspace @fleet/datastores test`. `pure.test.ts` always runs: URL parsing and redaction, name and option
@@ -67,8 +72,9 @@ refusals (injections included), the DDL and search SQL per metric and index, sea
 checks, SQLSTATE reasons, rank fusion, the vector helpers. `stores.test.ts` runs against real servers when
 `FLEET_TEST_PG_URL` (Postgres with pgvector, e.g. the `pgvector/pgvector:pg17` image) and `FLEET_TEST_MONGO_URL`
 (e.g. `mongo:8`) are set, and its tests say they are skipped otherwise: exact search equals brute force and HNSW agrees
-on the top hit under each metric; IVFFlat probing every list is exact; filtered searches keep k; hybrid fusion; upsert
-idempotence and replacement; refusals of bad names, wrong dimensions and changed specs; quotes and SQL in values stored
+on the top hit under each metric, and k = 100 returns 100; IVFFlat after `reindex` returns k with one probe and is exact
+probing every list; filtered searches keep k; hybrid fusion (depth past 40 included); upsert
+idempotence and replacement; a collection remade by another store with other dimensions followed at once; refusals of bad names, wrong dimensions and changed specs; quotes and SQL in values stored
 as they are; a wrong password and a closed port failing fast with nothing secret in the error. Use throwaway servers:
 the tests make and drop `t_<random>_*` collections and a `t_<random>` Mongo database.
 

@@ -11,7 +11,8 @@ export type DatastoreReason = typeof REASONS[number];
  * means the store cannot be used: 'unreachable'. 42P01 (no such table) is a collection gone. Any other is 'failed'.
  */
 export function pgReason(code: unknown): DatastoreReason {
-  if (typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code)) return 'unreachable';
+  // An OS errno (EPIPE, EPERM, EBUSY: E and letters) is a socket's trouble even when it is five characters long.
+  if (typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code) || /^E[A-Z]+$/.test(code)) return 'unreachable';
   if (code === '42P01') return 'no_collection';
   return /^(08|28|3D|57P)/.test(code) ? 'unreachable' : 'failed';
 }

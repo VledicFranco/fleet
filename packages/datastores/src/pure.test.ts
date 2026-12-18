@@ -7,7 +7,7 @@ import { reciprocalRankFusion } from './fusion.ts';
 import { cosineSimilarity, normalize } from './math.ts';
 import {
   checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName, checkSearch, createCollectionSql, hasIterativeScan, scoreOf,
-  searchSql, tableOf, textSearchSql, upsertSql,
+  reindexSql, searchSql, tableOf, textSearchSql, upsertSql,
 } from './sql.ts';
 import { parseStoreUrl, redactError, redactor } from './url.ts';
 
@@ -35,6 +35,8 @@ test('redaction takes out every URL and the credentials, raw and percent-encoded
   assert.equal(redactor(undefined)('nothing secret'), 'nothing secret');
   assert.equal(redactor('postgres://ab:cd@h/d')('ab cd'), 'ab cd', 'credentials under 3 characters are not searched for');
   assert.equal(redactError(new Error(''), url), 'Error');
+  const q = redactor('postgres://dbhost/fleet?user=queryuser&password=qu%3Dery-pw&sslmode=require');
+  assert.equal(q('failed for user "queryuser" with qu=ery-pw'), 'failed for user "<redacted>" with <redacted>', 'credentials given as query parameters too');
   assert.ok(!redactError(new Error(`connect to ${url}`), url).includes('fleetuser'));
 });
 
@@ -46,6 +48,8 @@ test('a collection name is a strict identifier: anything else, an injection incl
   assert.deepEqual(tableOf('docs'), { table: '"vec_docs"', ann: '"vec_docs_ann"', tsv: '"vec_docs_tsv"', meta: '"vec_docs_meta"' });
   refused(() => upsertSql('x"y'), 'bad_name');
   refused(() => searchSql("x'; --", 'cosine'), 'bad_name');
+  assert.equal(reindexSql('docs'), 'REINDEX INDEX "vec_docs_ann"');
+  refused(() => reindexSql('a"b'), 'bad_name');
 });
 
 test('collection options default to cosine and HNSW, and refuse what pgvector cannot do', () => {
@@ -91,8 +95,12 @@ test('search options: k, the filter as JSON, and transaction-local settings for 
   assert.deepEqual(checkSearch(), { k: 10, filter: '{}', settings: [] });
   assert.deepEqual(checkSearch({ k: 3, filter: { a: 1 }, exact: true }).settings, [['enable_indexscan', 'off'], ['enable_bitmapscan', 'off']]);
   assert.deepEqual(checkSearch({ efSearch: 100, probes: 4 }).settings, [['hnsw.ef_search', '100'], ['ivfflat.probes', '4']]);
+  assert.deepEqual(checkSearch({ k: 100 }).settings, [['hnsw.ef_search', '100']], 'k above 40 raises ef_search, or HNSW returns at most 40');
+  assert.deepEqual(checkSearch({ k: 10 }, false, 80).settings, [['hnsw.ef_search', '80']], 'hybrid search raises it to its candidate depth');
+  assert.deepEqual(checkSearch({ k: 100, efSearch: 50 }).settings, [['hnsw.ef_search', '50']], 'an explicit efSearch wins');
   assert.deepEqual(checkSearch({ filter: { tag: 'x' } }, true).settings, [['hnsw.iterative_scan', 'strict_order'], ['ivfflat.iterative_scan', 'relaxed_order']]);
-  assert.deepEqual(checkSearch({}, true).settings, [], 'no iterative scan without a filter');
+  assert.deepEqual(checkSearch({}, true).settings, [['hnsw.iterative_scan', 'strict_order'], ['ivfflat.iterative_scan', 'relaxed_order']], 'iterative scans without a filter too');
+  assert.deepEqual(checkSearch({ exact: true }, true).settings, [['enable_indexscan', 'off'], ['enable_bitmapscan', 'off']], 'none for an exact search');
   refused(() => checkSearch({ k: 0 }), 'bad_argument');
   refused(() => checkSearch({ k: 1001 }), 'bad_argument');
   refused(() => checkSearch({ efSearch: 0 }), 'bad_argument');
@@ -126,7 +134,7 @@ test('reciprocal rank fusion: sums 1/(k+rank), an id in both lists beats one in 
 });
 
 test('a Postgres error\'s code decides its reason: connection, auth and socket trouble are unreachable', () => {
-  for (const c of ['08006', '28P01', '3D000', '57P01', 'ECONNREFUSED', 'ETIMEDOUT', undefined]) assert.equal(pgReason(c), 'unreachable', String(c));
+  for (const c of ['08006', '28P01', '3D000', '57P01', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'EPERM', 'EBUSY', undefined]) assert.equal(pgReason(c), 'unreachable', String(c));
   assert.equal(pgReason('42P01'), 'no_collection');
   for (const c of ['22P02', '23505', '42601', '57014']) assert.equal(pgReason(c), 'failed', c);
 });

@@ -65,6 +65,8 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
         assert.equal(approx[0].id, exact[0].id, 'HNSW and exact agree on the nearest');
         assert.equal(approx.length, 5);
       }
+      const many = await store.search(name(metric), QUERIES[0], { k: 100 });
+      assert.equal(many.length, 100, 'k above HNSW\'s default ef_search (40) still returns k');
       const hit = (await store.search(name(metric), ITEMS[7].embedding, { k: 1, exact: true }))[0];
       if (metric !== 'inner_product') assert.equal(hit.id, 'i7', 'an item is its own nearest neighbour');
       assert.deepEqual(hit.embedding.map((x) => Math.round(x * 1e5)), ITEMS.find((x) => x.id === hit.id)!.embedding.map((x) => Math.round(x * 1e5)));
@@ -74,7 +76,9 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
   test('IVFFlat: probing every list is exact; a metadata filter keeps only matching items, k of them', async () => {
     await store.ensureCollection(name('ivf'), { dimensions: DIMS, metric: 'l2', index: 'ivfflat', lists: 4 });
     await store.upsert(name('ivf'), ITEMS);
+    assert.equal(await store.reindex(name('ivf')), true, 'IVFFlat trained on the rows now in');
     const q = QUERIES[0];
+    assert.equal((await store.search(name('ivf'), q, { k: 50 })).length, 50, 'one probe (the default) still returns k: iterative scan');
     const all = await store.search(name('ivf'), q, { k: 5, probes: 4 });
     assert.deepEqual(all.map((h) => h.id), truth('l2', q).slice(0, 5));
     const onlyA = await store.search(name('ivf'), q, { k: 10, filter: { group: 'a' }, probes: 4 });
@@ -103,6 +107,9 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
     assert.deepEqual(new Set(hits.slice(1).map((h) => h.id)), new Set(['meaning', 'words']));
     const filtered = await store.hybridSearch(c, { text: 'canary', embedding: [1, 0, 0], filter: { k: 2 } });
     assert.deepEqual(filtered.map((h) => h.id), ['words']);
+    const big = await store.hybridSearch(name('cosine'), { text: 'x', embedding: QUERIES[1], k: 20 });
+    assert.equal(big.length, 20, 'hybrid depth above 40 on HNSW');
+    assert.deepEqual(big.map((h) => h.vectorRank), Array.from({ length: 20 }, (_, i) => i + 1));
     const noText = await store.hybridSearch(c, { text: '  ', embedding: [0, 1, 0], k: 1 });
     assert.deepEqual(noText.map((h) => [h.id, h.textRank]), [['neither', undefined]]);
   });
@@ -123,6 +130,14 @@ describe(PG ? 'pgvector against a real Postgres (FLEET_TEST_PG_URL)' : 'pgvector
     assert.equal(await store.dropCollection(c), true);
     assert.equal(await store.dropCollection(c), false);
     await refused(store.search(c, [0, 0]), 'no_collection');
+    // Another process (here, another store) makes it again with other dimensions and metric: this one follows.
+    const other = await openVectorStore(PG!);
+    await store.ensureCollection(c, { dimensions: 2, metric: 'l2', index: 'none' });
+    await other.dropCollection(c);
+    await other.ensureCollection(c, { dimensions: 3, metric: 'cosine' });
+    await other.close();
+    assert.equal(await store.upsert(c, [{ id: 'z', embedding: [1, 0, 0] }]), 1, 'the new spec, not a cached one');
+    assert.equal(await store.reindex(c), true);
   });
 
   test('refusals: bad names, wrong dimensions, a changed spec, and an injection attempt that reaches no SQL', async () => {

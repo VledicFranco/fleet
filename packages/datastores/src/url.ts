@@ -42,7 +42,12 @@ export function redactor(url: unknown): (text: string) => string {
   const secrets = new Set<string>();
   if (typeof url === 'string') {
     const m = URL_RE.exec(url.trim());
-    for (const raw of [m?.[2], m?.[3]]) {
+    // Credentials before the @, and the ones the drivers also take as query parameters (?user=…&password=…).
+    const query = [...(m?.[6] ?? '').slice(1).split('&')]
+      .map((kv) => kv.split('='))
+      .filter(([k]) => /^(user|username|password|pass|tlsCertificateKeyFilePassword|sslpassword)$/i.test(decode(k ?? '')))
+      .map(([, v]) => v);
+    for (const raw of [m?.[2], m?.[3], ...query]) {
       if (!raw) continue;
       for (const s of [raw, decode(raw), encodeURIComponent(decode(raw))]) if (s.length >= MIN_SECRET_LENGTH) secrets.add(s);
     }

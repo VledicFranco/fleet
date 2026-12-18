@@ -10,7 +10,7 @@ import { DatastoreError, pgReason } from './errors.ts';
 import { reciprocalRankFusion } from './fusion.ts';
 import {
   CATALOG_EXISTS, CATALOG_GET, CATALOG_INSERT, LOCK_SQL, MAX_K, SETUP_SQL, checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName,
-  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, scoreOf, searchSql, textSearchSql, upsertSql,
+  checkSearch, createCollectionSql, deleteSql, dropSql, getSql, hasIterativeScan, reindexSql, scoreOf, searchSql, textSearchSql, upsertSql,
   type CollectionOptions, type CollectionSpec, type IndexKind, type Metric, type SearchOptions,
 } from './sql.ts';
 import { parseStoreUrl, redactError } from './url.ts';
@@ -54,6 +54,12 @@ export interface VectorStore {
   hybridSearch(name: string, options: HybridOptions): Promise<HybridHit[]>;
   get(name: string, ids: string[]): Promise<VectorItem[]>;
   delete(name: string, ids: string[]): Promise<number>;
+  /**
+   * Rebuilds the collection's ANN index from the rows it holds now; false when it has none (index 'none'). An IVFFlat
+   * index trains its lists on the rows present when it is built, and ensureCollection builds it on an empty table: call
+   * this once the bulk of the data is in (and again after the data changes a lot). HNSW needs it only to compact.
+   */
+  reindex(name: string): Promise<boolean>;
   /** Whether there was one to drop. */
   dropCollection(name: string): Promise<boolean>;
   /** The server's version and pgvector's (absent until the extension is created). */
@@ -89,7 +95,8 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
   parseStoreUrl(url, ['postgres', 'postgresql']);
   const fail = (e: unknown): never => {
     if (e instanceof DatastoreError) throw e;
-    throw new DatastoreError(pgReason((e as { code?: unknown })?.code), redactError(e, url));
+    // Only the server's own errors carry a SQLSTATE; anything else (a socket, a timeout) is the store being unreachable.
+    throw new DatastoreError(e instanceof pg.DatabaseError ? pgReason(e.code) : 'unreachable', redactError(e, url));
   };
   const pool = new pg.Pool({
     connectionString: url,
@@ -107,7 +114,6 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     fail(e);
   }
 
-  const specs = new Map<string, Collection>();
   let vectorVersion: string | undefined;
 
   async function extensionVersion(): Promise<string | undefined> {
@@ -117,17 +123,22 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     return vectorVersion;
   }
 
+  /**
+   * The collection's spec, read from the catalog on every call (one primary-key lookup): never cached, so a collection
+   * another process dropped and made again with other dimensions or another metric is used as it is now.
+   */
   async function collection(name: string): Promise<Collection> {
     checkName(name);
-    const known = specs.get(name);
-    if (known) return known;
-    const exists = await pool.query<{ ok: boolean }>(CATALOG_EXISTS);
-    const r = exists.rows[0]?.ok ? await pool.query<{ dimensions: number; metric: Metric; index_kind: IndexKind; text_search: string }>(CATALOG_GET, [name]) : { rows: [] };
-    const row = r.rows[0];
-    if (!row) throw new DatastoreError('no_collection', `no collection named ${name}; call ensureCollection first`);
-    const c: Collection = { name, dimensions: row.dimensions, metric: row.metric, index: row.index_kind, textSearch: row.text_search };
-    specs.set(name, c);
-    return c;
+    const missing = () => new DatastoreError('no_collection', `no collection named ${name}; call ensureCollection first`);
+    let row: { dimensions: number; metric: Metric; index_kind: IndexKind; text_search: string } | undefined;
+    try {
+      row = (await pool.query<{ dimensions: number; metric: Metric; index_kind: IndexKind; text_search: string }>(CATALOG_GET, [name])).rows[0];
+    } catch (e) {
+      if ((e as { code?: string })?.code === '42P01') throw missing(); // no catalog yet: no collection at all
+      throw e;
+    }
+    if (!row) throw missing();
+    return { name, dimensions: row.dimensions, metric: row.metric, index: row.index_kind, textSearch: row.text_search };
   }
 
   /** `f` in one transaction on one client, after `settings` (set_config, transaction-local). */
@@ -147,12 +158,9 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
     }
   }
 
-  /** A store method: input refused as DatastoreError, a table gone forgets its cached spec, the rest redacted. */
+  /** A store method: its refusals and the server's errors leave as DatastoreError, redacted. */
   const wrap = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
-    try { return await f(...a); } catch (e) {
-      if ((e as { code?: string })?.code === '42P01' && typeof a[0] === 'string') specs.delete(a[0]);
-      return fail(e);
-    }
+    try { return await f(...a); } catch (e) { return fail(e); }
   };
 
   const store: VectorStore = {
@@ -172,7 +180,6 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
         for (const sql of createCollectionSql(name, s)) await c.query(sql);
         await c.query(CATALOG_INSERT, [name, s.dimensions, s.metric, s.index, s.textSearch]);
       });
-      specs.set(name, got);
       vectorVersion = undefined;
       return got;
     }),
@@ -224,13 +231,15 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
       const c = await collection(name);
       if (!o || typeof o.text !== 'string') throw new DatastoreError('bad_argument', 'hybridSearch needs {text, embedding}');
       checkEmbedding(o.embedding, c.dimensions, 'the query');
-      const base = checkSearch({ k: o.k, filter: o.filter, efSearch: o.efSearch, probes: o.probes }, hasIterativeScan(await extensionVersion()));
+      const k = checkSearch({ k: o.k }).k;
+      const depth = checkSearch({ k: o.candidates ?? Math.min(MAX_K, Math.max(4 * k, 40)) }).k;
+      const base = checkSearch({ k, filter: o.filter, efSearch: o.efSearch, probes: o.probes }, hasIterativeScan(await extensionVersion()), depth);
       const rrfK = o.rrfK ?? 60;
       if (typeof rrfK !== 'number' || !Number.isFinite(rrfK) || rrfK < 0 || rrfK > 10_000) throw new DatastoreError('bad_argument', 'rrfK is a number from 0 to 10000');
-      const candidates = o.candidates ?? Math.min(MAX_K, Math.max(4 * base.k, 40));
-      const depth = checkSearch({ k: candidates }).k;
       const [vec, txt] = await inTransaction(base.settings, async (client) => [
-        (await client.query<Row & { distance: number }>(searchSql(name, c.metric), [pgvector.toSql(o.embedding), base.filter, depth])).rows,
+        // Sorted by distance: IVFFlat's relaxed-order iterative scan may return rows slightly out of order.
+        (await client.query<Row & { distance: number }>(searchSql(name, c.metric), [pgvector.toSql(o.embedding), base.filter, depth])).rows
+          .sort((a, b) => Number(a.distance) - Number(b.distance)),
         o.text.trim() ? (await client.query<Row & { rank: number }>(textSearchSql(name, c.textSearch), [o.text, base.filter, depth])).rows : [],
       ] as const);
       const rows = new Map<string, Row>();
@@ -260,9 +269,15 @@ export async function openVectorStore(url: string, opts: VectorStoreOptions = {}
       return (await pool.query(deleteSql(name), [ids])).rowCount ?? 0;
     }),
 
+    reindex: wrap(async (name: string) => {
+      const c = await collection(name);
+      if (c.index === 'none') return false;
+      await pool.query(reindexSql(name));
+      return true;
+    }),
+
     dropCollection: wrap(async (name: string) => {
       checkName(name);
-      specs.delete(name);
       const catalog = (await pool.query<{ ok: boolean }>(CATALOG_EXISTS)).rows[0]?.ok;
       if (!catalog) return false;
       const [drop, forget] = dropSql(name);

@@ -246,7 +246,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   version?, vector?, error?}}`: `configured` whether its variable is set, `ok` whether it answered a ping, `version` the
   server's, `vector` pgvector's (absent until a first collection creates the extension), `error` why not.
 - **Never shown:** connection strings, user names and passwords are never logged, returned or put in an error: every
-  error text has each URL replaced by `<scheme>://<redacted>` and both URLs' users and passwords (raw and
+  error text has each URL replaced by `<scheme>://<redacted>` and both URLs' users and passwords (before the `@` or as
+  `user`/`password` query parameters; raw and
   percent-encoded, 3 characters or more) by `<redacted>`.
 - **Tests** against real servers run when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` point at throwaway ones
   (`pgvector/pgvector:pg17`, `mongo:8`), and are skipped, saying so, otherwise.

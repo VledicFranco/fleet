@@ -175,18 +175,31 @@ export function checkFilter(filter: unknown): string {
   return JSON.stringify(filter);
 }
 
-/** k, the filter and the session settings (set_config, transaction-local) a search runs with. */
-export function checkSearch(o: SearchOptions = {}, iterativeScan = false): CheckedSearch {
+/** pgvector's default hnsw.ef_search: an HNSW scan returns at most this many rows unless it is raised. */
+export const DEFAULT_EF_SEARCH = 40;
+
+/**
+ * k, the filter and the session settings (set_config, transaction-local) a search runs with. `rows` is how many rows
+ * the query asks for (k, or hybrid search's candidate depth): without an explicit efSearch, hnsw.ef_search is raised to
+ * it when it is above pgvector's default 40, since HNSW would otherwise return at most 40.
+ */
+export function checkSearch(o: SearchOptions = {}, iterativeScan = false, rows?: number): CheckedSearch {
   const k = o.k === undefined ? 10 : whole(o.k, 1, MAX_K, 'k');
+  const want = rows ?? k;
   const filter = checkFilter(o.filter);
   const settings: Array<[string, string]> = [];
   if (o.exact) settings.push(['enable_indexscan', 'off'], ['enable_bitmapscan', 'off']);
-  if (o.efSearch !== undefined) settings.push(['hnsw.ef_search', String(whole(o.efSearch, 1, 1000, 'efSearch'))]);
+  const ef = o.efSearch !== undefined ? whole(o.efSearch, 1, 1000, 'efSearch') : want > DEFAULT_EF_SEARCH ? want : undefined;
+  if (ef !== undefined) settings.push(['hnsw.ef_search', String(ef)]);
   if (o.probes !== undefined) settings.push(['ivfflat.probes', String(whole(o.probes, 1, 32_768, 'probes'))]);
-  // pgvector 0.8+: with a filter, keep scanning the index until k rows pass it (otherwise HNSW may return fewer).
-  if (iterativeScan && filter !== '{}' && !o.exact) settings.push(['hnsw.iterative_scan', 'strict_order'], ['ivfflat.iterative_scan', 'relaxed_order']);
+  // pgvector 0.8+: keep scanning the index until enough rows come back: a filter drops rows after the scan, and an
+  // IVFFlat probe of few lists holds few rows. HNSW keeps its order; IVFFlat's relaxed order is re-sorted by the caller.
+  if (iterativeScan && !o.exact) settings.push(['hnsw.iterative_scan', 'strict_order'], ['ivfflat.iterative_scan', 'relaxed_order']);
   return { k, filter, settings };
 }
+
+/** Rebuilds a collection's ANN index from the rows it holds now (IVFFlat trains its lists on them). */
+export const reindexSql = (name: string) => `REINDEX INDEX ${tableOf(name).ann}`;
 
 /** Whether pgvector `version` (such as '0.8.0') has iterative index scans (0.8.0 and later). */
 export function hasIterativeScan(version: string | undefined): boolean {
