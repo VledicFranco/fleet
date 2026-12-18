@@ -137,7 +137,7 @@ POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to pi
 POST   /api/lysica/look {ids: id[], question}      -> {text}
 POST   /api/lysica/ask {question, search?}         -> {text, sources: {title, url}[]}  (grounded in Google Search unless search:false)
 POST   /api/lysica/media {mimeType, data(base64), name?} -> Picture  (an uploaded picture: png, jpeg, webp, gif)
-GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; default limit 60)
+GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; default limit 60, at most 200)
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)

@@ -20,8 +20,9 @@ function setup(withTasks = true) {
     rpc: async () => { throw new Error('unknown method workdirs.resolve'); },
     audit: (actor: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ actor, action, data }); },
   } as unknown as Hub;
-  const runner = withTasks ? new TaskRunner(hub, new TaskStore(new DatabaseSync(':memory:')), { log: () => {} }) : null;
-  return { r: apiRouter(hub, undefined, undefined, runner), audits };
+  const store = new TaskStore(new DatabaseSync(':memory:'));
+  const runner = withTasks ? new TaskRunner(hub, store, { log: () => {} }) : null;
+  return { r: apiRouter(hub, undefined, undefined, runner), audits, store };
 }
 const ctx = (actor: Actor, path: string, params: string[] = [], body: Record<string, unknown> = {}) =>
   ({ actor, params, body, url: new URL(`http://x${path}`), res: { on() {} } }) as unknown as Ctx;
@@ -47,13 +48,15 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
 });
 
-test('task routes: a ?limit= that is not a positive whole number falls back to the default instead of failing', async () => {
-  const { r } = setup();
-  for (let i = 0; i < 3; i++) {
-    await r.match('POST', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks', [], { objective: `Write notes ${i}`, output: 'NOTES.md', nodeId: 'n1', cwd: `/w${i}`, done: { kind: 'owner' }, key: `k${i}` }));
+test('task routes: a ?limit= that is not a positive whole number falls back to the default instead of failing, and the store caps it', async () => {
+  const { r, store } = setup();
+  // More tasks than the cap (200), so the default (50), the cap and "every row" all differ.
+  for (let i = 0; i < 201; i++) {
+    store.add({ key: `k${i}`, objective: `Write notes ${i}`, output: 'NOTES.md', done: { kind: 'owner' }, nodeId: 'n1', cwd: `/w${i}`, accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' });
   }
   const count = async (query: string) => (await r.match('GET', '/api/tasks')!.route.h(ctx('human', `/api/tasks${query}`)) as { tasks: unknown[] }).tasks.length;
-  for (const limit of ['abc', '2.5x', '-1', '0', '']) assert.equal(await count(`?limit=${limit}`), 3, `limit=${limit}`);
+  for (const limit of ['abc', '2.5x', '-1', '0', '']) assert.equal(await count(`?limit=${limit}`), 50, `limit=${limit}`);
   assert.equal(await count('?limit=2.5'), 2, 'a fraction is rounded down, not a 500');
   assert.equal(await count('?limit=1'), 1);
+  for (const limit of ['1000', '1e20']) assert.equal(await count(`?limit=${limit}`), 200, `limit=${limit}: the store's cap`);
 });

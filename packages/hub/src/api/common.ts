@@ -30,11 +30,12 @@ export function str(v: unknown, name: string): string {
 
 /**
  * A list's `?limit=`: a positive whole number (a fraction is rounded down), else `fallback`. SQLite refuses NaN or 2.5
- * as a LIMIT (a 500) and reads a negative one as no limit at all.
+ * as a LIMIT (a 500) and reads a negative one as no limit at all. It refuses one past a 64-bit integer too (1e20), so a
+ * number that large is held to the largest whole number JavaScript counts exactly: it still asks for every row.
  */
 export function limitParam(c: Ctx, fallback: number): number {
   const n = Math.floor(Number(c.url.searchParams.get('limit') ?? fallback));
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : fallback;
 }
 
 /** The owner's setting: the supervisor (Lysica) drives every worker session without a per-session grant (ADR-005). */

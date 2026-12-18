@@ -81,4 +81,6 @@ test('memory routes: a ?limit= that is not a positive whole number falls back to
   assert.equal(await count('/api/memory/facts', '?limit=2.5'), 2, 'a fraction is rounded down, not a 500');
   assert.equal(await count('/api/memory/search', '?q=deploy&limit=2.5'), 2);
   assert.equal(await count('/api/memory/facts', '?limit=7'), 7);
+  assert.equal(await count('/api/memory/facts', '?limit=1e20'), 120, 'a number past what SQLite takes reads every fact (up to the cap of 500), not a 500');
+  assert.equal(await count('/api/memory/search', '?q=deploy&limit=1e20'), 25, 'search caps at 25');
 });
