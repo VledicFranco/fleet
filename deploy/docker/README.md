@@ -26,9 +26,11 @@ changes (below).
 `secrets.json`, `*.pem` and `*.key`, and `.fleet/` out of the build context; it keeps `.git`.
 
 `FLEET_REPO_URL` must never carry a credential (no `https://user:token@…`): it is written into `/data/repo`'s git
-config and the container's environment, which every session on a node can read. Use a public URL: the entrypoint
-refuses to start with a credential in it (and prints the URL with its user info removed), the image's build refuses
-one as a build argument.
+config and the container's environment, which every session on a node can read. Use a public URL, or ssh with a deploy
+key (`ssh://git@host/…`, `git@host:org/repo.git`: a user name there is allowed, but must never be a token).
+`repo-url.sh` refuses a user name over http(s), a password over any scheme, a query or fragment (`?access_token=…`)
+and any space or control character; the image's build and every start run it, and log lines show the URL with user
+info, query and fragment removed.
 
 ## First deploy
 
@@ -134,7 +136,8 @@ What the containers guarantee, and what they do not (`tools/docker/compose.test.
   network; nodes, even on the master's own network, cannot resolve or reach them. Not with `compose.master.dev.yml` on
   Docker Desktop: its loopback ports are reachable from every container there through `host.docker.internal`, node
   sessions included, so the passwords become the only guard (and the override gives the stores outbound internet).
-  Use it on a master with no node beside it, or on Linux.
+  Use it on a master with no node beside it, or on Docker Engine on Linux (not Docker Desktop for Linux, which runs a
+  VM like the others).
 - **The hub's page is on loopback** (`FLEET_BIND` defaults to `127.0.0.1`); reach it from elsewhere through your
   tailnet, never by binding it to every address.
 - **No privilege in the node.** Everything runs as uid 1000 with `no-new-privileges` (no setuid binary works) and every

@@ -23,14 +23,9 @@ g() { env -i PATH="$PATH" HOME="${HOME:-/tmp}" GIT_TERMINAL_PROMPT=0 GIT_NO_REPL
 
 # FLEET_REPO_URL must never carry a credential: it would land in /data/repo's config and the container's environment,
 # which every session on a node can read. Refused before anything stores it; printed with any user info taken out.
-repo_shown="$(printf '%s' "$FLEET_REPO_URL" | sed -E 's#((^|::)[A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1#g; s#[?#].*#?<removed>#')"
-# A user name over http(s), a password over anything (any case, after git's <transport>:: prefix too), or a query or
-# fragment (?access_token=...) is refused; ssh://git@host is not a credential.
-if printf '%s' "$FLEET_REPO_URL" | grep -Eiq '(^|::)(https?://[^/]*@|[a-z][a-z0-9+.-]*://[^/@]*:[^/]*@)|[?#]'; then
-  echo "[fleet-entrypoint] FLEET_REPO_URL ($repo_shown) carries a credential: take it out, every session could read it" >&2
-  exit 2
-fi
-echo "[fleet-entrypoint] releases come from $repo_shown"
+# repo-url.sh is the one check (the image's build runs it too, tools/docker/repo-url.test.mjs tests it).
+fleet-repo-url check "$FLEET_REPO_URL" || { echo "[fleet-entrypoint] refusing to start" >&2; exit 2; }
+echo "[fleet-entrypoint] releases come from $(fleet-repo-url show "$FLEET_REPO_URL")"
 
 repo=/data/repo
 if [ ! -d "$repo/.git" ]; then

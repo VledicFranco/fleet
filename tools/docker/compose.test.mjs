@@ -116,7 +116,13 @@ test('the node runs with the seccomp profile, no-new-privileges and every capabi
   assert.deepEqual(n.cap_drop, ['ALL']);
   assert.deepEqual(n.cap_add, ['SYS_CHROOT'], "only Chrome's chroot (compose.node.yml says why)");
   assert.equal(n.privileged, undefined);
-  for (const k of ['pid', 'ipc', 'network_mode', 'userns_mode', 'user', 'devices']) assert.equal(n[k], undefined, k);
+  for (const svc of [n, nodeLocal.services.node]) {
+    for (const k of ['pid', 'ipc', 'network_mode', 'userns_mode', 'user', 'devices', 'group_add', 'volumes_from', 'sysctls', 'privileged', 'cap_add']) {
+      if (svc === n && k === 'cap_add') continue;
+      assert.equal(svc[k], undefined, k);
+    }
+  }
+  assert.equal(nodeLocal.services.node.volumes, undefined, 'the local override mounts nothing more');
   // SYS_CHROOT is harmless only because nothing in the container runs as root: the image's user, no device, no socket.
   assert.deepEqual(n.volumes, ['fleet-node-data:/data', '${FLEET_WORK:-./work}:/work'], 'only its data and the work folder');
   const dockerfile = read('Dockerfile');

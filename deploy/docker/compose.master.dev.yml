@@ -6,8 +6,8 @@
 # override the stores also get outbound internet, which they need none of.
 # On Docker Desktop (Windows, macOS) every container on this computer reaches the host's loopback through
 # host.docker.internal, node sessions included: with this override up there, a node's sessions can reach MongoDB and
-# Postgres, and their passwords are the only guard. Do not run it beside a node on the same Docker Desktop. (On Linux,
-# published loopback ports are not reachable from host-gateway.)
+# Postgres, and their passwords are the only guard. Do not run it beside a node on the same Docker Desktop (Docker
+# Desktop for Linux included: it runs a VM). On Docker Engine on Linux, loopback ports are not reachable from host-gateway.
 services:
   mongo:
     ports:
