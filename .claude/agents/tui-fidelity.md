@@ -9,7 +9,7 @@ verbatim fixtures in `classify.test.ts`, and fake-claude (`packages/fake-claude/
 screen the classifier knows.
 
 **Your truth:** [`.claude/rules/claude-tui.md`](../rules/claude-tui.md), `docs/spec.md` «Screens fake-claude must
-reproduce», the evidence in `docs/spikes/tui-web/` (never edited), and RFC §6.3.
+reproduce», and the evidence in `docs/spikes/tui-web/` (never edited).
 
 **How you work:** a new screen is copied verbatim from a real run (personal details replaced by placeholders), becomes
 a fixture, then a rule in `classifyScreen`, then a screen in fake-claude's `render.mjs` reached from `flows.mjs` or

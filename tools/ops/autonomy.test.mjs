@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, rfcOutsideTasks, MAX_LINES } from './autonomy.mjs';
+import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, MAX_LINES } from './autonomy.mjs';
 
-const ok = { switchValue: 'on', fastForward: true, files: [{ status: 'M', path: 'packages/web/src/kit/format.ts' }, { status: 'A', path: 'packages/web/src/kit/more.test.ts' }], lines: 40, rfcOutsideTasks: false, ciGreen: true };
+const ok = { switchValue: 'on', fastForward: true, files: [{ status: 'M', path: 'packages/web/src/kit/format.ts' }, { status: 'A', path: 'packages/web/src/kit/more.test.ts' }], lines: 40, ciGreen: true };
 const why = (over) => classify({ ...ok, ...over }).reasons.join('\n');
 
 test('a standard change goes through the lane', () => {
@@ -29,7 +29,7 @@ test('the switch, the fast-forward and local CI each close it', () => {
 });
 
 test('the rules, dependencies and the code that holds the scope rules are the owner\'s', () => {
-  for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/decisions/ADR-001-x.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
+  for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/decisions/ADR-001-x.md', 'docs/rfcs/001-fleet.md', 'docs/rfcs/001-FLEET.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
     'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts', 'packages/protocol/src/keeper.ts', 'packages/e2e/src/repo.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
   }
@@ -44,15 +44,6 @@ test('held tests may gain a sibling but not change; no test is deleted', () => {
   assert.equal(classify({ ...ok, files: [{ status: 'M', path: 'packages/e2e/tests/hygiene.spec.ts' }] }).lane, 'owner');
   assert.equal(classify({ ...ok, files: [{ status: 'A', path: 'packages/e2e/tests/hygiene-more.spec.ts' }] }).lane, 'autonomous');
   assert.equal(classify({ ...ok, files: [{ status: 'D', path: 'packages/web/src/kit/kit.test.ts' }] }).lane, 'owner');
-  assert.match(why({ rfcOutsideTasks: true }), /outside §9/);
-});
-
-test('the RFC: only its task list (§9) is in the lane', () => {
-  const rfc = (scope, task) => ['# RFC', '## 6. Scope', scope, '## 9. Task list', task, ''].join('\n');
-  assert.equal(rfcOutsideTasks(rfc('P-1 one owner', '- [ ] **X-1**'), rfc('P-1 one owner', '- [x] **X-1** done')), false, 'a task line in §9');
-  assert.equal(rfcOutsideTasks(rfc('P-1 one owner', '- [ ] **X-1**'), rfc('P-1 many owners', '- [ ] **X-1**')), true, 'a line in §6');
-  assert.equal(rfcOutsideTasks(rfc('P-1', 'x'), rfc('P-1', 'x').replace('## 9. Task list', '## 9. Tasks')), true, 'the heading itself');
-  assert.equal(rfcOutsideTasks(rfc('P-1', 'x'), '# RFC\nno task list\n'), true, 'a side without §9');
 });
 
 test('git output is parsed exactly: renames, odd names, binary changes', () => {
@@ -69,8 +60,7 @@ function repo(setup) {
   const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   g('init', '-q', '-b', 'main'); g('config', 'user.name', 't'); g('config', 'user.email', 't@example.com');
-  const rfc = ['# RFC', 'intro', '## 6. Scope', 'P-1 one owner', '## 9. Task list', '- [ ] **X-1** a task', ''].join('\n');
-  put('docs/rfcs/001-fleet.md', rfc); put('packages/web/src/a.ts', 'a\n');
+  put('packages/web/src/a.ts', 'a\n');
   g('add', '.'); g('commit', '-q', '-m', 'base');
   const base = g('rev-parse', 'HEAD').trim();
   setup(put, g);
@@ -101,7 +91,6 @@ test('names the owner\'s disk would fold onto another file go to the owner', () 
   const one = (p, status = 'A', basePaths = []) => classify({ ...ok, files: [{ status, path: p }], basePaths }).reasons.join('\n');
   assert.match(one('packages/e2e/tests/Hygiene.spec.ts'), /holds the rules/, 'another spelling of a held test');
   assert.match(one('toolſ/gates/run-gates.mjs'), /outside plain ASCII/, 'a homoglyph of tools/');
-  assert.match(one('docs/rfcs/001-FLEET.md'), /another spelling of the RFC/);
   const tree = (status, p, headPaths) => classify({ ...ok, files: [{ status, path: p }], headPaths }).reasons.join('\n');
   assert.match(tree('A', 'packages/web/src/Kit.ts', ['packages/web/src/kit.ts', 'packages/web/src/Kit.ts']), /only in case/, 'an added twin');
   assert.match(tree('R100', 'packages/WEB/src/kit.ts', ['packages/web/src/kit.ts', 'packages/WEB/src/kit.ts']), /packages\/WEB.*only in case/, 'a rename into a twin folder');
@@ -129,24 +118,6 @@ test('read: a replace ref cannot hide a change', () => {
     const reasons = classify(read(dir, { base, switchValue: 'on', ci: false }).facts).reasons;
     assert.ok(reasons.some((r) => r.startsWith('tools/x.mjs')), reasons.join('\n'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('read: an RFC edit outside §9 is seen under colour and external-diff settings', () => {
-  const reasons = repo((put, g) => {
-    g('config', 'color.ui', 'always'); g('config', 'diff.external', 'true');
-    put('docs/rfcs/001-fleet.md', ['# RFC', 'intro', '## 6. Scope', 'P-1 many owners', '## 9. Task list', '- [ ] **X-1** a task', ''].join('\n'));
-  });
-  assert.ok(reasons.some((r) => /outside §9/.test(r)), reasons.join('\n'));
-});
-
-test('read: an RFC edit outside §9 is seen even when its diff is hidden', () => {
-  const reasons = repo((put) => {
-    put('.gitattributes', '*.md -diff\n');
-    put('docs/rfcs/001-fleet.md', ['# RFC', 'intro', '## 6. Scope', 'P-1 two owners', '## 9. Task list', '- [ ] **X-1** a task', ''].join('\n'));
-  });
-  assert.ok(reasons.some((r) => /outside §9/.test(r)), reasons.join('\n'));
-  const inside = repo((put) => put('docs/rfcs/001-fleet.md', ['# RFC', 'intro', '## 6. Scope', 'P-1 one owner', '## 9. Task list', '- [x] **X-1** a task', ''].join('\n')));
-  assert.deepEqual(inside, [], 'a task line in §9 stays in the lane');
 });
 
 /** A throwaway repo with a base commit, the change built by `setup` (which may use plumbing), and its reasons. */

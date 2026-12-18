@@ -3,7 +3,7 @@
 //   - every REST route the hub registers is listed in docs/spec.md's REST block, and every route listed there exists;
 //   - every repository path a current doc cites (a `backticked` path or a relative link) exists, so a refactor that
 //     moves a file cannot leave CLAUDE.md, a README, a standard, a rule or a skill pointing at nothing.
-// The RFC, the spikes and the ADRs are history: they keep the paths they had, and are not checked. A cited path that
+// The RFCs, the spikes and the ADRs are history: they keep the paths they had, and are not checked. A cited path that
 // git ignores (a local-only file such as .claude/settings.local.json) is fine where it does not exist.
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

@@ -25,13 +25,13 @@ function tempRepo() {
 }
 
 test('session-start: says where the branch stands, the CI verdict and the live Fleet warning', () => {
-  const lines = summaryLines({ branch: 'main', ahead: 2, behind: 0, dirty: 3, ci: { verdict: 'pass', minutesAgo: 4 }, liveNode: 4242, openTasks: 17, nextAdr: 'ADR-005', hooksPath: true });
+  const lines = summaryLines({ branch: 'main', ahead: 2, behind: 0, dirty: 3, ci: { verdict: 'pass', minutesAgo: 4 }, liveNode: 4242, nextAdr: 'ADR-005', hooksPath: true });
   assert.equal(lines.length, 5);
   assert.match(lines[1], /2 ahead \/ 0 behind origin\/main; 3 uncommitted/);
   assert.match(lines[2], /pass, 4 min ago/);
   assert.match(lines[3], /pid 4242.*never kill by pattern/);
-  assert.match(lines[4], /17 open task.*ADR-005/);
-  const none = summaryLines({ branch: null, ahead: null, behind: null, dirty: 0, ci: null, liveNode: null, openTasks: null, nextAdr: 'ADR-001', hooksPath: false });
+  assert.match(lines[4], /gh issue list --label roadmap.*ADR-005/);
+  const none = summaryLines({ branch: null, ahead: null, behind: null, dirty: 0, ci: null, liveNode: null, nextAdr: 'ADR-001', hooksPath: false });
   assert.match(none.join('\n'), /has not run on HEAD's tree/);
   assert.match(none.join('\n'), /hooks are off/);
   assert.ok(!/live Fleet/.test(none.join('\n')));

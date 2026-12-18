@@ -43,6 +43,6 @@ termination against real child processes from `fixtures/tree.mjs` (`proctree.tes
 It logs nothing itself; callers report what was ended (`session.orphan.reaped` and the node's log carry the pids).
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) «Stopping and cleanup» and RFC 001 §4.1 and O-7. To support a new platform,
+[`docs/spec.md`](../../docs/spec.md) «Stopping and cleanup». To support a new platform,
 teach `processTable` to read it and add a test; to change how a stop escalates, change `stopPty` or
 `terminateTree` and their tests together.

@@ -7,8 +7,8 @@ paths:
 ---
 # The docs
 - One home per rule ([`agent-tooling.md`](../../docs/standards/agent-tooling.md) §1); `CLAUDE.md` stays under 150 lines.
-- `docs/rfcs/001-fleet.md`: task IDs are stable; finishing or starting one updates its line in §9. The rest of the
-  RFC (scope rules, decisions D-n) changes only with the owner.
+- The roadmap is the GitHub issues labelled `roadmap` ([ADR-009](../../docs/decisions/ADR-009-the-roadmap-lives-in-github-issues.md)), not a
+  file here; task IDs are stable. The scope rules and the decisions D-n change only with the owner.
 - A decision someone could question in six months gets an ADR ([`docs/decisions/README.md`](../../docs/decisions/README.md)),
   numbered in order; a `Proposed` one binds nothing.
 - Every package README states the eight parts (`G-PACKAGE-SHAPE`); a moved file updates every doc that cites it

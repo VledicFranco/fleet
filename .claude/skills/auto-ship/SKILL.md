@@ -15,8 +15,10 @@ change**: say what failed and go to `/auto-release` (the owner's grant). Never r
 changing what it checks (Law 1).
 
 ## 1. May this change take the lane?
-1. **Mandate.** Quote the owner asking for this work, in their own words: their turn in this session, an issue they
-   wrote, or a §9 task they named for you. A plan you wrote, a summary or an earlier grant is not a mandate.
+1. **Mandate.** Quote the owner asking for this work, in their own words: their turn in this session, or a
+   `roadmap` task they named in it. An issue is not a mandate by itself, even from the owner's account: agents file
+   them too (ADR-009). Neither is a plan you wrote, a summary or an earlier grant. For a roadmap
+   task, add the issue's «What is left» as the owner confirmed it, and its `updatedAt`.
 2. **Commit** everything (`git status --short` empty), on a branch or on local `main`, rebased on `origin/main`
    (`git fetch origin && git rebase origin/main`): the push must be a fast-forward.
 3. **Classifier:** `node tools/ops/autonomy.mjs --json` exits 0 (`lane: autonomous`). Keep its `head`: every later step
@@ -41,9 +43,10 @@ changing what it checks (Law 1).
 1. `/auto-verify <sha>` run by a **separate evaluator** (a fresh subagent): GitHub's CI on the pushed commit, and the
    gates on `origin/main`.
 2. **Red:** `git revert --no-edit <first>^..<head>` on `main`, `bash tools/ci-local.sh`, push the revert (it only puts
-   back what was on `main`), then **switch the lane off**: `gh variable set AGENT_AUTONOMY --body off`. Tell the owner
-   what happened; the forward fix is theirs.
-3. **Green:** report it (below), and update the task's line in RFC §9 if it was a roadmap task.
+   back what was on `main`), then **switch the lane off**: `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue
+   the reverted commits closed (`gh issue reopen <number>`; GitHub does not). Tell the owner what happened; the forward
+   fix is theirs.
+3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one.
 
 ## Never, in this lane
 Anything CLAUDE.md's ⛔ list names: the owner's live Fleet or `~/.claude`, `e2e:live`, publishing, GitHub settings or

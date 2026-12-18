@@ -64,7 +64,6 @@ handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reap
 a `[fleet-node]` prefix.
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle», «Releases» and RFC 001
-§4.1, §4.6, O-7, O-9.
+[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle» and «Releases».
 A new RPC: its schema in `@fleet/protocol`, its line in the spec, its case in `daemon/rpc.ts`, and a test. A new
 state rule goes in `session/signals.ts` with a unit test; a new Claude Code screen starts in `@fleet/claude`.

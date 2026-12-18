@@ -5,6 +5,8 @@
   agents»). The lane ships **switched off**: only the owner turns it on, in their own turn.
 - **Date:** 2026-12-11
 - **Decided by:** the owner.
+- **Amended by:** [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md): the RFC's task list is gone, and an issue is
+  not a mandate by itself.
 
 ## Context
 - Without a lane, every push to `main` waits for the owner's words, even a one-line fix an independent review found

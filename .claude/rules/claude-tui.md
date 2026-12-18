@@ -6,7 +6,7 @@ paths:
   - "docs/spikes/**"
 ---
 # Claude Code's screens, fake-claude and the terminal
-- `packages/claude/src/classify.ts` is the only screen-text logic in Fleet (RFC §6.3). No regex over output elsewhere.
+- `packages/claude/src/classify.ts` is the only screen-text logic in Fleet. No regex over output elsewhere.
 - A new screen from real Claude Code: copy it **verbatim** into a fixture in `classify.test.ts` (from a real run, with
   personal details replaced by placeholders: `/home/me`, `someone@example.com`, `Etc/UTC`), teach `classifyScreen`,
   then draw it in fake-claude (`src/tui/render.mjs`, reached from `flows.mjs` or `input.mjs`) with a test in

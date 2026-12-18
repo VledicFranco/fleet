@@ -47,6 +47,6 @@ numbers (`keeper.test.ts`). Every message is exercised end to end by `packages/e
 Nothing to observe: no state and no I/O. Messages that fail their schema are dropped by the receiver, which logs it.
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) (messages, routes, close codes) and RFC 001 §4.2. To change the contract: edit the
+[`docs/spec.md`](../../docs/spec.md) (messages, routes, close codes). To change the contract: edit the
 schema here, update `docs/spec.md` in the same commit, run `/auto-boundary protocol` first, and bump
 `PROTOCOL_VERSION` when an old node could no longer talk to a new hub.

@@ -1,7 +1,7 @@
 # Fleet: implementation spec (v0.1)
 
-This is the contract between the packages in `packages/`. The design rationale is in
-[`docs/rfcs/001-fleet.md`](rfcs/001-fleet.md). The types live in
+This is the contract between the packages in `packages/`. The decisions behind it are in
+[`docs/decisions/`](decisions/README.md). The types live in
 `packages/protocol/src/` (`model.ts`, `messages.ts`, `frames.ts`, `keys.ts`). **The protocol package
 is the source of truth. If this file and the protocol disagree, the protocol wins.**
 
@@ -71,7 +71,7 @@ reloads on its own: a half-typed prompt lives only in the page.
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
 
-## Auth (single user, RFC §6.1 P-1)
+## Auth (single user, P-1)
 
 - **Browser:** `POST /api/login {password}` sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict). This makes the actor `human`.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
@@ -229,7 +229,7 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
 name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the credential is checked.
 
-### Arbitration (RFC §4.2)
+### Arbitration
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
 - Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
