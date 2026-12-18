@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { freesPlace, NODE_DRAIN_MS, noRotationReason, pickAccount, typingHoldsRelease } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, typingHoldsRelease } from '../rules/index.ts';
 import { AccountCaps } from './caps.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
@@ -310,7 +310,7 @@ export class Hub {
   /** What a session's change sets off: a rotation when it runs out, a blocked rotation when it frees a place. */
   private sessionChanged(prev: SessionInfo | undefined, s: SessionInfo): void {
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.autoRotate(s.id);
-    if (freesPlace(prev, s)) this.placeFreed(s.nodeId);
+    if (this.caps.changed(prev, s)) this.placeFreed(s.nodeId);
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
@@ -359,7 +359,7 @@ export class Hub {
     if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
     if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
     // Refused before it is audited: the hub never asks the node.
-    const full = target.id !== s.accountId ? this.caps.refusal(target.id) : null;
+    const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
     if (full) throw full;
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
     const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
@@ -388,11 +388,8 @@ export class Hub {
       const s = this.sessions.get(sessionId)!;
       const target = this.pickAccount(s.nodeId, [s.accountId]);
       if (!target) {
-        const capped = pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null;
-        // placeFreed retries a capped one; said once while it waits, not again at each retry the cap blocks.
-        if (capped && !this.caps.block(sessionId)) return;
-        const data = { reason: noRotationReason(capped, this.caps.cap), ...(capped ? { cap: this.caps.cap } : {}) };
-        this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data });
+        const data = this.caps.unplaced(sessionId, pickAccount(this.accounts.values(), s.nodeId, [s.accountId]) !== null);
+        if (data) this.event({ kind: 'rotation.unavailable', sessionId, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data });
         return;
       }
       this.caps.placed(sessionId);

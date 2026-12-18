@@ -126,6 +126,8 @@ test('handoffs the node keeps refusing do not set each other off: each blocked r
   try {
     const node = await w.node('idle', { accounts, refuse: { 'session.handoff': 'handoff failed: could not copy the conversation to a1: ENOSPC' } });
     await sleep(100);
+    const unavailable: string[] = [];
+    w.hub.bus.on('event', (e) => { if (e.kind === 'rotation.unavailable') unavailable.push(e.sessionId); });
     node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
     node.send({ t: 'session', session: session('s-n1', 'a2', { autoRotate: true, state: 'limited' }) });
     node.send({ t: 'session', session: session('s-b', 'a2', { autoRotate: true, state: 'limited' }) });
@@ -136,6 +138,7 @@ test('handoffs the node keeps refusing do not set each other off: each blocked r
     assert.deepEqual(handoffs(), ['s-b', 's-n1'], 'one try for each blocked session');
     await sleep(500);
     assert.deepEqual(handoffs(), ['s-b', 's-n1'], 'and no more after that');
+    assert.deepEqual(unavailable.sort(), ['s-b', 's-n1'], 'each told once, though one freed place was offered to both');
   } finally { await w.done(); }
 });
 
@@ -154,6 +157,23 @@ test('a hub learning a node\'s sessions counts them all before any rotates: no h
     node.send(inventory);
     await sleep(200);
     assert.equal(events.filter((e) => e.kind === 'rotation.unavailable').length, 1);
+  } finally { await w.done(); }
+});
+
+test('a session that runs out again after it recovered is announced again', async () => {
+  const w = await world(undefined, null, { maxSessionsPerAccount: 1 });
+  try {
+    const node = await w.node('idle', { accounts });
+    await sleep(100);
+    const unavailable: string[] = [];
+    w.hub.bus.on('event', (e) => { if (e.kind === 'rotation.unavailable') unavailable.push(e.sessionId); });
+    node.send({ t: 'session', session: session('s-other', 'a1', { state: 'busy' }) });
+    for (const state of ['limited', 'idle', 'limited'] as const) {
+      node.send({ t: 'session', session: session('s-x', 'a2', { autoRotate: true, state }) });
+      await sleep(100);
+    }
+    assert.deepEqual(unavailable, ['s-x', 's-x']);
+    assert.ok(!node.calls.some((c) => c.method === 'session.handoff'));
   } finally { await w.done(); }
 });
 

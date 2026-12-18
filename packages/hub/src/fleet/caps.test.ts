@@ -24,6 +24,15 @@ test('held starts fill an account; a session\'s own held start does not fill it 
   assert.equal(caps.hold('session.spawn', { accountId: 'a1', role: 'login' }), null, 'a login start holds nothing');
 });
 
+test('her revive retried after a timeout is not refused by the place her first one still holds; anyone else\'s is', () => {
+  const sessions = new Map([['her', s('her', 'a1')], ['w', s('w', 'a1', { role: 'worker', state: 'idle' })]]);
+  const caps = new AccountCaps(2, sessions, new Map<string, AccountInfo>());
+  caps.hold('session.revive', { sessionId: 'her' }); // timed out: kept for MAYBE_STARTED_MS
+  assert.doesNotThrow(() => caps.hold('session.revive', { sessionId: 'her' }), 'the keeper revives her again');
+  assert.throws(() => caps.hold('session.spawn', { accountId: 'a1', role: 'worker' }), /session cap \(2\)/);
+  assert.equal(caps.refusal('a1', 'her'), null);
+});
+
 test('a blocked rotation is announced once, handed out once, and forgotten once rotation placed it another way', () => {
   const sessions = new Map([['x', s('x', 'a1', { role: 'worker', state: 'limited' })], ['y', s('y', 'a1', { role: 'worker', state: 'limited' })]]);
   const caps = new AccountCaps(1, sessions, new Map<string, AccountInfo>());
@@ -33,4 +42,6 @@ test('a blocked rotation is announced once, handed out once, and forgotten once 
   caps.placed('y');
   assert.deepEqual(caps.unblock('n1', () => true), ['x'], 'y was placed another way');
   assert.deepEqual(caps.unblock('n1', () => true), [], 'handed out once');
+  assert.equal(caps.block('x'), false, 'blocked again after a retry, still limited: not announced again');
+  assert.equal(caps.block('y'), true, 'placed, then blocked anew: announced');
 });

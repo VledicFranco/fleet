@@ -4,7 +4,7 @@
 // and which call starts a session on which account, are decided in rules/caps.ts.
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { accountStartedOn, fullAccounts } from '../rules/index.ts';
+import { accountStartedOn, freesPlace, fullAccounts, noRotationReason } from '../rules/index.ts';
 
 /** How long a start that may have happened (a timeout, a link lost mid-call) keeps its place: time for its node to report it. */
 export const MAYBE_STARTED_MS = 30_000;
@@ -17,6 +17,8 @@ export class AccountCaps {
   private readonly holds = new Set<Hold>();
   /** Limited sessions whose rotation found every account with headroom full. */
   private readonly blocked = new Set<string>();
+  /** Blocked sessions the owner was told about while they stay limited: told once, not at every retry the cap blocks. */
+  private readonly announced = new Set<string>();
 
   constructor(
     /** undefined: no cap per account. */
@@ -33,9 +35,10 @@ export class AccountCaps {
     return fullAccounts(this.sessions.values(), this.cap, starting);
   }
 
-  /** The 409 for one more session on this account, or null while it has a place. */
-  refusal(accountId: string): HttpError | null {
-    if (!this.full().has(accountId)) return null;
+  /** The 409 for one more session on this account, or null while it has a place; `sessionId`'s own held start does not
+   *  count against it (a revive retried after a timeout, which the node answers with the running session). */
+  refusal(accountId: string, sessionId?: string): HttpError | null {
+    if (!this.full(sessionId).has(accountId)) return null;
     const name = this.accounts.get(accountId)?.name ?? accountId;
     return new HttpError(409, `account ${name} has reached its session cap (${this.cap})`, true);
   }
@@ -45,9 +48,10 @@ export class AccountCaps {
   hold(method: string, params: Record<string, unknown>): Hold | null {
     const accountId = accountStartedOn(method, params, (id) => this.sessions.get(id));
     if (accountId === null) return null;
-    const refused = this.refusal(accountId);
+    const sessionId = method === 'session.spawn' ? null : String(params.sessionId);
+    const refused = this.refusal(accountId, sessionId ?? undefined);
     if (refused) throw refused;
-    const h: Hold = { accountId, sessionId: method === 'session.spawn' ? null : String(params.sessionId) };
+    const h: Hold = { accountId, sessionId };
     this.holds.add(h);
     return h;
   }
@@ -62,15 +66,31 @@ export class AccountCaps {
     setTimeout(() => { this.release(h); freed(); }, MAYBE_STARTED_MS).unref();
   }
 
-  /** Rotation found no account for this limited session because of the cap: false if it was blocked already. */
+  /** Rotation found no account for this limited session because of the cap: true the first time while it stays limited
+   *  (the owner is told then), false after (a retry the cap blocked again). */
   block(sessionId: string): boolean {
-    if (this.blocked.has(sessionId)) return false;
     this.blocked.add(sessionId);
+    if (this.announced.has(sessionId)) return false;
+    this.announced.add(sessionId);
     return true;
   }
 
-  /** Rotation found an account for it another way: it is no longer waiting on a place. */
-  placed(sessionId: string): void { this.blocked.delete(sessionId); }
+  /** Rotation found no account for this session (`capped`: one would take it but for the cap): what
+   *  `rotation.unavailable` says, or null when the owner was already told it waits on a place. */
+  unplaced(sessionId: string, capped: boolean): { reason: string; cap?: number } | null {
+    if (capped && !this.block(sessionId)) return null; // placeFreed retries it
+    return { reason: noRotationReason(capped, this.cap), ...(capped ? { cap: this.cap } : {}) };
+  }
+
+  /** A session changed: one no longer limited waits on no place (a later run-out is news); true when the change
+   *  freed a place (placeFreed). */
+  changed(prev: SessionInfo | undefined, s: SessionInfo): boolean {
+    if (prev?.state === 'limited' && (s.state !== 'limited' || !s.autoRotate)) this.placed(s.id);
+    return freesPlace(prev, s);
+  }
+
+  /** It no longer waits on a place: rotation found an account for it, or it is not limited any more. */
+  placed(sessionId: string): void { this.blocked.delete(sessionId); this.announced.delete(sessionId); }
 
   /** The blocked sessions on this node that `canPlace` now finds an account for, each handed out once: a retry that
    *  fails does not come back (only the cap blocking it again does), so failures cannot set each other off. */
@@ -78,7 +98,7 @@ export class AccountCaps {
     const out: string[] = [];
     for (const id of [...this.blocked]) {
       const s = this.sessions.get(id);
-      if (!s || s.state !== 'limited' || !s.autoRotate) this.blocked.delete(id);
+      if (!s || s.state !== 'limited' || !s.autoRotate) this.placed(id);
       else if (s.nodeId === nodeId && canPlace(s)) { this.blocked.delete(id); out.push(id); }
     }
     return out;
