@@ -24,7 +24,7 @@ export const OWNER_ONLY = [
   { re: /^docs\/standards\//i, why: 'the standards agents follow (docs/standards/)' },
   { re: /^docs\/decisions\//i, why: 'the decisions (docs/decisions/)' },
   { re: /^docs\/spikes\//i, why: 'evidence from real Claude Code (docs/spikes/)' },
-  { re: /^docs\/rfcs\/001-/i, why: 'RFC 001, which the owner removed (ADR-009): code comments still point at it' },
+  { re: /^docs\/(rfcs|research)\//i, why: 'the RFCs and research notes the owner removed (ADR-009, docs/decisions/README.md): code comments still point at them' },
   { re: /(^|\/)package\.json$|(^|\/)package-lock\.json$|(^|\/)\.npmrc$/i, why: 'a dependency (package.json, the lockfile, .npmrc): code nobody here wrote' },
   { re: /^packages\/hub\/src\/auth\//i, why: 'who is who: the hub\'s auth (P-1, credentials decide the actor)' },
   { re: /^packages\/hub\/src\/rules\/(arbitration|index)\.ts$/i, why: 'who may act on a session (arbitration, and the door that exports it)' },

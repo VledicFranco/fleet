@@ -31,6 +31,7 @@ up, but the step's watchdog (in a group of its own, alive until the step's group
 Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
 result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
 tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
+`git push --no-verify` still bypasses the hook: that breaks Law 7, and it shows (no record for that tree).
 
 ## On Windows
 Local CI cannot pass natively on Windows: the unit tests for the PTY, process cleanup and the `claude` lookup assume a

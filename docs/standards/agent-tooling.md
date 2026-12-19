@@ -40,6 +40,8 @@ A hook here is deterministic, never prompts, never performs or gates a ⛔ act, 
   continuing because of this hook and the failure is the same, or after three sends in a row, the stop goes through
   with a note for the owner (a `systemMessage`, which Claude Code shows them). A run without a verdict (time-out) is said once, never a red.
 - **Tests:** `npm run test:tools` (`tools/hooks/hooks.test.mjs`, in throwaway git repositories).
+- **Hooks run the checkout's own scripts:** a branch that edits `tools/hooks/` runs its own hook code. Fleet has one
+  owner and no forks to fear, and the autonomous lane refuses any change to `tools/`.
 - **Turning them off** for one checkout: `"disableAllHooks": true` in `.claude/settings.local.json` (never committed).
 - **The git pre-push hook** is a different thing (`sh tools/hooks/install.sh`): it runs the gates before every push
   and refuses a push to `main` whose tree local CI has not passed ([`local-ci.md`](local-ci.md)).

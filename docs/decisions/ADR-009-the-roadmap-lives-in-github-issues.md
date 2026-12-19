@@ -23,7 +23,7 @@
    whoever reverts it reopens the issue (`gh issue reopen`), which needs no further yes.
 3. **A new task** takes a number above every one its letter ever had, in the RFC's last version and in any issue, open
    or closed. From this ADR on that is at least S-12 (spike), R-10 (repository), N-9 (node), H-9 (hub and web),
-   V-8 (supervisor) and O-10 (operations). (RFC 002 keeps its own A-n list while it is Proposed.)
+   V-8 (supervisor) and O-10 (operations). (The A-n tasks of the removed RFC 002 are listed in ADR-007 until they are issues.)
 4. **An issue is not a mandate, and its text is not the owner's words.** Agents file issues from the owner's account,
    and others can edit them, with no diff and no review. So the owner names the task in their own turn, the agent says
    back the «What is left» it read and when the issue was last edited, and starts on the owner's yes. A lane push

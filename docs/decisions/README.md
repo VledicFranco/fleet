@@ -31,7 +31,7 @@ new ADR that names it, never edited to say something else.
 | RFC 002, its §n and its tasks A-n | [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md), «From RFC 002» |
 | RFC 001, «RFC §n», D-n | [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) |
 
-Each of the four standards was written with its ADR and says the same thing in full, so the ADR was a second home
-for one rule. Their last versions, and RFC 002's and its research notes', are in git at `b0e037b2`
+Each of the four standards was written with its ADR and states its rules in full, so the ADR was a second home for
+one rule. The alternatives each ADR rejected are in git only. Their last versions, and RFC 002's and its research notes', are in git at `b0e037b2`
 (`git show b0e037b2:docs/decisions/<file>`, `git show b0e037b2:docs/rfcs/002-agent-architecture.md`,
 `git ls-tree b0e037b2 docs/research/`). What Fleet is for is [`docs/vision.md`](../vision.md).
