@@ -1,4 +1,4 @@
-// The hub's HTTP and WebSocket server: the built web UI, login and logout (rate-limited), the REST API (docs/spec.md;
+// The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked: ADR-013), the REST API (docs/spec.md;
 // routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts, vault.ts,
 // datastores.ts),
 // /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
@@ -58,16 +58,6 @@ export function createServer(
 ): http.Server {
   const router = apiRouter(hub, lysica, memory, tasks, vault, datastores);
 
-  // Wrong passwords, at login or a vault reveal, share one limit: 10 a minute.
-  const loginAttempts: number[] = [];
-  const checkPassword = (p: unknown): boolean => {
-    const t = Date.now();
-    while (loginAttempts.length && t - loginAttempts[0] > 60_000) loginAttempts.shift();
-    if (loginAttempts.length >= 10) throw new HttpError(429, 'too many attempts; wait a minute');
-    if (auth.checkPassword(p)) return true;
-    loginAttempts.push(t);
-    return false;
-  };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -76,16 +66,17 @@ export function createServer(
     };
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
+      // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
+      const refused = auth.browserRefusal(req, url.pathname);
+      if (refused) return json(403, { error: refused, refused: true });
       // Lysica's routes carry pictures and recordings; everything else stays at 1 MiB. A large body is read only for a
       // caller with a credential, so nobody else can make the hub buffer 24 MiB.
       const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
       const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
-      if (url.pathname === '/api/login' && req.method === 'POST') {
-        if (!checkPassword(body.password)) return json(401, { error: 'wrong password' });
-        return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
-      }
-      if (url.pathname === '/api/logout' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': 'fleet_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+      // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
+      // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
+      if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
       const hit = router.match(req.method ?? '', url.pathname);
       let actor: Actor;
       let vaultSession: VaultSession | undefined;
@@ -104,7 +95,7 @@ export function createServer(
       }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), checkPassword, vaultSession };
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });

@@ -10,9 +10,14 @@ in their own turn, then do it, unless the autonomous lane covers it (below). *Th
 
 - **Pushing to `main`**, which is what the owner runs. Never force-push, never rewrite or delete `main`'s history, never
   delete or move a tag (`archive/methodology-final` holds the old repository).
-- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes): never kill a
-  process by pattern (`pkill -f claude`, `pkill -f fleet`), never read or write `~/.fleet` (only the session-start
-  hook reads its `node.lock`, to warn you), never restart their hub or node. Test processes are ended only by exact pid or by their own marker (`fleet-e2e-*`, `fake-claude-helper-*`).
+- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, and in Docker
+  the `fleet-master` and `fleet-node` compose projects, agent-tooling §5): never kill a process by pattern (`pkill -f
+  claude`, `pkill -f fleet`), never read or write `~/.fleet` (only the session-start hook reads its `node.lock`, to
+  warn you), never restart their hub or node. Test processes are ended only by exact
+  pid, and only your own run's: found by the pids it recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`),
+  and only while `ps -o lstart=,command= -p <pid>` shows the process your run started (it started before the pid was
+  recorded, or its command names your run's folder: a dead pid is reused), never by a prefix, name or marker that every
+  agent's run shares (Law 9).
 - **The owner's real Claude login:** never read, copy or adopt `~/.claude` or any credential (P-3), never click "use
   this computer's Claude login" in a test, never run `npm run e2e:live` (it spends tokens on the owner's account).
 - **Publishing:** `npm publish`, `npm deprecate` or unpublish (the archived `@methodts/*` packages are still used by
@@ -58,6 +63,10 @@ one command undoes it → do it; otherwise ask first.
    again after the push; it is not the gate.
 8. **Tests come with changes.** A behaviour change gets a unit test or an e2e test against fake-claude. If real Claude
    Code shows a new screen, copy it verbatim into a classifier fixture and teach fake-claude to reproduce it.
+9. **All work happens in your own worktree, never in the clone's own checkout, no matter what** (ADR-014). Assume
+   other agents work in this clone right now: before your first write, `EnterWorktree` and `npm ci` there (a subagent
+   works in its parent's worktree, or runs `npm ci` in its own), then touch only what you made
+   ([`agent-tooling.md`](docs/standards/agent-tooling.md) §5).
 
 ## Writing to a human (replies, commit bodies, reviews, reports)
 - **Lead with the verdict:** the first two sentences say what happened, whether it worked, and what the owner must
@@ -90,20 +99,20 @@ the other. Package levels and every folder's door: [`architecture.md`](docs/stan
 
 ## Commands
 ```bash
-npm install          # Node 24+. postinstall makes node-pty's spawn-helper executable (npm 11)
+npm ci               # Node 24+, in your worktree (Law 9). postinstall makes node-pty's spawn-helper executable
 npm run verify       # while working: typecheck, unit tests, tools tests, gates
 npm run gates        # the gates alone (G-FCA and the rest); --selftest proves they catch what they must
 npm run e2e          # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens. Builds the web first
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
-npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub (secrets.json holds password and tokens)
+npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub (secrets.json holds the tokens)
 npm run node         # FLEET_HUB_URL, FLEET_NODE_TOKEN, FLEET_NODE_NAME, FLEET_ROOTS; data ~/.fleet/node
 npm run hub:keeper   # the same, under fleet-keeper: Fleet then releases itself (node:keeper for a node; ADR-006)
-sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's verdict before main
+sh tools/hooks/install.sh  # the owner's, once per clone (it writes the shared git config): gates before every push
 ```
 One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps temp dirs
 and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to run, never an agent's.
 
-## Deploying with Docker ([ADR-012](docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md), [README](deploy/docker/README.md))
+## Deploying with Docker ([ADR-012](docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md), [README](deploy/docker/README.md)): the owner's (⛔); an agent's build check or test deploy follows agent-tooling §5
 - **First deploy**, from a git clone (the image needs `.git`): `cp deploy/docker/.env.example deploy/docker/.env`, fill it
   in, then the master: `docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env up -d --build`
   (hub, MongoDB, Postgres with pgvector); a node: the same with `compose.node.yml` (plus `-f compose.node.local.yml`
@@ -118,9 +127,9 @@ and logs. `npm run e2e:live` (real `claude`, spends tokens) is the owner's to ru
 - **Skills** (`/auto-*`, [`agent-tooling.md`](docs/standards/agent-tooling.md) §4): `/auto-roadmap` builds a roadmap task end
   to end; `/auto-release` before asking to push; `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close`
   to end a session; `/auto-fca` and `/auto-boundary` before a new component or a boundary change.
-- **Who may do what is decided by credentials, never by request data.** The browser cookie and the owner token act as
-  the owner; the API token (handed to the supervisor) always acts as the supervisor. Owner-only routes return 403 to
-  the supervisor, and a human typing in a session wins (409).
+- **Who may do what is decided by credentials, never by request data.** The browser cookie (free inside the VPN, no
+  password: ADR-013) and the owner token act as the owner; the API token (handed to the supervisor) always acts as the
+  supervisor. Owner-only routes return 403 to the supervisor, and a human typing in a session wins (409).
 - **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC` checks
   routes and variables). The roadmap is the GitHub issues labelled `roadmap` (ADR-009): cite a task's
   stable ID (N-8), and close its issue with `Closes #<number>` in the commit that finishes it.

@@ -36,7 +36,6 @@ function withoutGemini(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 export class Fleet {
-  readonly password = 'e2e-owner-password';
   readonly apiToken = 'e2e-api-token';
   readonly ownerToken = 'e2e-owner-token';
   readonly nodeToken = 'e2e-node-token';
@@ -81,7 +80,7 @@ export class Fleet {
     this.hub = spawn(process.execPath, this.bin('hub'), {
       cwd: FLEET_ROOT,
       // A real GEMINI_API_KEY in the shell never reaches a test hub: a spec that needs Gemini hands in a fake one.
-      env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_HUB_PASSWORD: this.password, FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS),
+      env: { ...withoutGemini(process.env), FLEET_HUB_PORT: String(this.port), FLEET_HUB_DATA: path.join(this.dir, 'hub'), FLEET_API_TOKEN: this.apiToken, FLEET_OWNER_TOKEN: this.ownerToken, FLEET_NODE_TOKEN: this.nodeToken, FLEET_HUMAN_ACTIVE_MS: String(HUMAN_ACTIVE_MS),
         // Lysica is kept awake on a real hub (ADR-008); a spec about her turns the keeper on, every other spec counts
         // only the sessions it starts.
         // The vault's key goes in a file in the temp hub data dir: a test never touches the OS keychain (ADR-010).

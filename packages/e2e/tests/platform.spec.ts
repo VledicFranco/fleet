@@ -1,4 +1,4 @@
-// Auth (single owner), node enrollment, multi-node fleet view, and the hub's security boundaries.
+// Auth (single owner, no password: ADR-013), node enrollment, multi-node fleet view, and the hub's security boundaries.
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -10,12 +10,10 @@ let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha', 'beta'] }); });
 test.afterAll(async () => { await fleet?.stop(); });
 
-test('owner login: wrong password rejected, right password opens the fleet with both nodes online', async ({ page }) => {
-  await page.goto(fleet.url);
-  await page.getByTestId('login-password').fill('nope');
-  await page.getByTestId('login-submit').click();
-  await expect(page.getByTestId('login-error')).toBeVisible();
+test('the page opens the fleet without a password, with both nodes online, and has no logout', async ({ page }) => {
   await login(page, fleet);
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await expect(page.getByTestId('logout')).toHaveCount(0);
   for (const n of ['alpha', 'beta']) {
     const card = page.getByTestId(`node-card-${n}`);
     await expect(card).toBeVisible();
@@ -23,6 +21,21 @@ test('owner login: wrong password rejected, right password opens the fleet with 
     await expect(card).toContainText('2.1.999');
   }
   await page.screenshot({ path: test.info().outputPath('fleet-two-nodes.png'), fullPage: true });
+});
+
+test('a name the hub does not answer to: the page says why, with no cookie, and does not keep asking', async ({ page }) => {
+  // Chromium resolves *.localhost to this computer, as a rebound name would; the hub answers only localhost itself.
+  const url = fleet.url.replace('127.0.0.1', 'fleet.localhost');
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/')) asked.push(r.url()); });
+  await page.goto(url);
+  await expect(page.getByTestId('hub-refused')).toBeVisible();
+  await expect(page.getByTestId('hub-refused')).toContainText('FLEET_HUB_ALLOWED_HOSTS');
+  await expect(page.getByTestId('hub-unreachable')).toHaveCount(0);
+  expect((await page.context().cookies(url)).filter((c) => c.name === 'fleet_session')).toEqual([]);
+  const before = asked.length;
+  await page.waitForTimeout(4000); // longer than the unreachable screen's 3 s recheck
+  expect(asked.length, 'no polling').toBe(before);
 });
 
 test('installable: the page links a manifest with its icons, and its service worker takes the whole app', async ({ page }) => {
@@ -40,11 +53,10 @@ test('installable: the page links a manifest with its icons, and its service wor
   await expect(page.getByTestId('node-card-alpha')).toBeVisible();
 
   // The installed app opening while the hub is down: the worker serves the cached shell, and the page must say the hub
-  // is unreachable (not ask for a password it cannot check), then come back on its own, still logged in.
+  // is unreachable, then come back on its own.
   await fleet.stopHub();
   await page.reload();
   await expect(page.getByTestId('hub-unreachable')).toBeVisible();
-  await expect(page.getByTestId('login-password')).toHaveCount(0);
   await fleet.startHub();
   await expect(page.getByTestId('nav-fleet')).toBeVisible({ timeout: 30_000 });
   for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`node-card-${n}`).getByTestId('node-online')).toHaveText(/online/i, { timeout: 30_000 });
@@ -60,7 +72,7 @@ test('API and browser WebSocket require auth; cross-origin WebSocket is refused'
   });
   expect(await status({})).toBe(401);
   // A valid cookie from another origin (CSWSH) is refused too.
-  const r = await fetch(`${fleet.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: fleet.password }) });
+  const r = await fetch(`${fleet.url}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   const cookie = r.headers.get('set-cookie')!.split(';')[0];
   expect(await status({ cookie, origin: 'https://evil.example' })).toBe(401);
   expect(await status({ cookie, origin: fleet.url })).toBe(101);

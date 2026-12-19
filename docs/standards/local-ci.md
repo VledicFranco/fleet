@@ -21,10 +21,16 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
 3. typecheck, unit tests, tools tests;
 4. the web build, then the Playwright suite against fake-claude (no tokens, temp dirs, free ports).
 A red step does not stop the rest, so one run shows everything. A step stopped by its time limit fails even if it then
-exits 0. An interrupted run (Ctrl-C, SIGTERM) ends the running step's whole process group, then removes the worktree;
+exits 0. A run that ends (unless `--keep`) removes its worktree and only its entry, never with a prune, which would
+drop every other unlocked entry whose folder that machine cannot see (ADR-014 says whose). An interrupted run (Ctrl-C,
+SIGTERM) ends the running step's whole process group, then removes the worktree;
 a runner killed outright (SIGKILL, alone or with its process group, even in the middle of its cleanup) cannot clean
 up, but the step's watchdog (in a group of its own, alive until the step's group is gone) notices and ends that group
-(TERM, then KILL), leaving only the worktree and logs in `$TMPDIR` (`git worktree prune` after removing them).
+(TERM, then KILL), leaving only the worktree and logs in `$TMPDIR`: `git worktree remove <its path>` (the path the run
+printed) drops that run's worktree and only its entry, then `rm -rf <its path>.logs`. If git refuses, look first: the
+run left changes, or its cleanup was killed halfway; once nothing in it is wanted, `rm -rf <its path>`, then the same
+`git worktree remove <its path>` drops only the entry (if git says it "is not a working tree", the entry is already
+gone). Never `--force`, never a prune.
 `--no-e2e` skips the browser suite: the verdict is then `partial`, which is never green.
 
 ## The verdict
@@ -37,27 +43,39 @@ Local CI cannot pass natively on Windows: the unit tests for the PTY, process cl
 POSIX system (Windows is outside v1's scope, [`hosting.md`](../hosting.md)). Run it instead in Microsoft's Playwright Linux
 image under Docker Desktop, as GitHub's CI runs on Ubuntu. The image's tag must match the Playwright version `npm ci`
 installs in `packages/e2e`; with a mismatch the e2e step fails on a missing browser, not on Fleet. The repository is
-mounted, so the verdict lands in this clone's `<git dir>/fleet-ci/` and `--status` reads it from Windows:
+mounted, so the verdict lands in this clone's `<git dir>/fleet-ci/` and `--status` reads it from Windows. The run itself
+is the image's `pwuser`, not root: root writes through a read-only file, so the keeper's test that shared dependency
+files are read-only (ADR-011) fails as root and only as root. `--init` reaps what the tests kill: without it PID 1 is
+`runuser`, which does not, and the process-cleanup tests see the zombies as still alive. It runs the ref's own
+`tools/ci-local.sh` (`git show`), never the copy in the clone's checkout, which only the owner updates and may be older:
 ```bash
-docker run --rm --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
+docker run --rm --init --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
   set -e
   apt-get update -qq && apt-get install -y -qq build-essential python3 >/dev/null   # node-pty may compile
   cd /opt && curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt -o SUMS
   t=$(grep -o "node-v24[^ ]*-linux-x64.tar.xz" SUMS | head -1); curl -fsSL "https://nodejs.org/dist/latest-v24.x/$t" -o "$t"
-  grep " $t\$" SUMS | sha256sum -c - && tar -xJf "$t" && export PATH="/opt/${t%.tar.xz}/bin:$PATH"
-  git config --global --add safe.directory "*" && cd /repo && bash tools/ci-local.sh <ref>'
+  grep " $t\$" SUMS | sha256sum -c -
+  tar -xJf "$t"; N="/opt/${t%.tar.xz}/bin"
+  runuser -u pwuser -- env HOME="$(getent passwd pwuser | cut -d: -f6)" PATH="$N:$PATH" bash -c \
+    "git config --global --add safe.directory \"*\" && cd /repo && git show <ref>:tools/ci-local.sh > /tmp/ci-local.sh \
+    && bash /tmp/ci-local.sh <ref>"'
 ```
-A container killed mid-run leaves an entry in `.git/worktrees/` that points at a Linux path: `git worktree prune` from
-Windows clears it.
+A container killed mid-run leaves an entry in `.git/worktrees/` that points at a Linux path, shown as `prunable` by
+`git worktree list`: `git worktree remove fleet-ci-XXXXXX` (its folder's name) drops that entry alone. Never
+`git worktree prune` for it: it drops every other run's entry the host cannot see too (ADR-014).
 
-A Windows clone made before `.gitattributes` has CRLF working files, and the gates then fail on `[header]` and `no front
-matter`. Commit or stash your work, then run `git rm -r -q --cached .` and `git reset --hard` (two commands: Windows
-PowerShell 5.1 has no `&&`).
+A Windows clone made before `.gitattributes` has CRLF files in its own checkout, and the gates then fail there on
+`[header]` and `no front matter`. The fix is the owner's, since agents never `reset` the clone's checkout (Law 9):
+commit or set aside the work there, then `git rm -r -q --cached .` and `git reset --hard` (two commands: Windows
+PowerShell 5.1 has no `&&`). A worktree made since is checked out with LF.
 
 ## Trust
-The commit's code runs as you. For your own commits that is the point; for a pull request by anyone else, read its
-diff first (`gh pr diff <N>`). Nothing here touches `~/.fleet` or `~/.claude`: the e2e harness makes its own data dirs,
-and the live suite (`npm run e2e:live`, real `claude`, spends tokens) is never part of local CI.
+The commit's code runs as you. For your own commits that is the point; for a pull request by anyone else, read its diff
+first (`gh pr diff <N>`): once it is checked out in your worktree, the Stop hook runs its gates at the end of your turn,
+without what each step here runs without (What it runs, above); in a session launched in that worktree its hook scripts
+are the pull request's too, and run with your whole environment. Nothing here touches `~/.fleet` or `~/.claude`: the e2e
+harness makes its own data dirs, and the live suite (`npm run e2e:live`, real `claude`, spends tokens) is never part of
+local CI.
 
 **Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, or a step can pass
 while one of the commands it names fails.

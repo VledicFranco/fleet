@@ -1,7 +1,8 @@
-// The app shell: login, the top bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and
-// the global dialogs. It owns the hub socket's life (start on login, stop on logout).
+// The app shell: opening the fleet (no password: the page asks the hub for its cookie on its own, ADR-013), the top
+// bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and the global dialogs. It owns
+// the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, post, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -11,7 +12,8 @@ import { NewSessionDialog } from '../new-session/index.ts';
 import { AddAccountDialog } from '../accounts/index.ts';
 import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
 
-type Auth = 'checking' | 'in' | 'out' | 'unreachable';
+/** `refused`: the hub answered, but this page cannot hold the owner's cookie (`why` says what to do). */
+type Auth = { state: 'checking' | 'in' | 'unreachable' } | { state: 'refused'; why: string };
 
 /** How often the "can't reach the hub" screen asks again on its own. */
 const RECHECK_MS = 3000;
@@ -19,51 +21,63 @@ const RECHECK_MS = 3000;
 const CHECK_TIMEOUT_MS = 5000;
 
 export function App() {
-  const [auth, setAuth] = useState<Auth>('checking');
+  const [auth, setAuth] = useState<Auth>({ state: 'checking' });
 
   // One check at a time: on a dead tailnet a check can hang for many seconds, and an old one failing after a newer one
-  // succeeded would throw the owner out of the fleet view.
+  // succeeded would throw the owner out of the fleet view. A page without its cookie (the first visit, or one expired)
+  // asks the hub for one and checks again; the fleet view stays up meanwhile. If the hub refuses this page (a name it
+  // does not answer to) or the browser will not keep the cookie, the page says so and waits for Try again: no loop.
   const checking = useRef(false);
   const check = useCallback(() => {
     if (checking.current) return;
     checking.current = true;
-    get('/api/me', AbortSignal.timeout(CHECK_TIMEOUT_MS)).then(() => setAuth('in'), (e) => setAuth(authAfterFailedCheck(e))).finally(() => { checking.current = false; });
+    const me = () => get('/api/me', AbortSignal.timeout(CHECK_TIMEOUT_MS));
+    const open = async (): Promise<Auth> => {
+      const after = (e: unknown, loggedIn: boolean): Auth => {
+        const what = authAfterFailedCheck(e);
+        if (what === 'refused') return { state: 'refused', why: errorText(e) };
+        if (what === 'out' && loggedIn) return { state: 'refused', why: 'This browser did not keep the hub\'s cookie. Allow cookies for this address, then try again.' };
+        return { state: 'unreachable' };
+      };
+      try { await me(); return { state: 'in' }; } catch (e) { if (authAfterFailedCheck(e) !== 'out') return after(e, false); }
+      try {
+        await api('POST', '/api/login', {}, AbortSignal.timeout(CHECK_TIMEOUT_MS));
+        await me();
+        return { state: 'in' };
+      } catch (e) { return after(e, true); }
+    };
+    void open().then(setAuth).finally(() => { checking.current = false; });
   }, []);
   useEffect(check, [check]);
 
+  // A string, so a check that ends where it began (in, and still in) restarts nothing.
+  const state = auth.state;
   useEffect(() => {
-    if (auth !== 'unreachable') return;
+    if (state !== 'unreachable') return;
     const t = setInterval(check, RECHECK_MS);
     window.addEventListener('online', check);
     return () => { clearInterval(t); window.removeEventListener('online', check); };
-  }, [auth, check]);
+  }, [state, check]);
 
   useEffect(() => {
-    const out = () => setAuth('out');
-    onUnauthorized(out);
-    wsManager.onLostAuth(out);
+    onUnauthorized(check);
+    wsManager.onLostAuth(check);
     return () => { onUnauthorized(null); wsManager.onLostAuth(null); };
-  }, []);
+  }, [check]);
 
   useEffect(() => {
-    if (auth !== 'in') return;
+    if (state !== 'in') return;
     wsManager.start();
     return () => wsManager.stop();
-  }, [auth]);
-
-  const logout = useCallback(async () => {
-    try { await post('/api/logout'); } catch { /* ignore */ }
-    ui.close();
-    setAuth('out');
-  }, []);
+  }, [state]);
 
   return (
     <>
       <ParticleField />
-      {auth === 'checking' && <div className="center muted">Loading…</div>}
-      {auth === 'out' && <Login onLoggedIn={() => setAuth('in')} />}
-      {auth === 'unreachable' && <Unreachable onRetry={check} />}
-      {auth === 'in' && <Shell onLogout={logout} />}
+      {state === 'checking' && <div className="center muted">Loading…</div>}
+      {state === 'unreachable' && <Unreachable onRetry={check} />}
+      {auth.state === 'refused' && <Refused why={auth.why} onRetry={check} />}
+      {state === 'in' && <Shell />}
       <Toasts />
     </>
   );
@@ -100,7 +114,7 @@ function useFleetMoments(): void {
   }, [fleet.loaded, fleet.events, fleet.accounts, fleet.sessions]);
 }
 
-function Shell({ onLogout }: { onLogout: () => void }) {
+function Shell() {
   const route = useRoute();
   const fleet = useFleet();
   const { dialog } = useUi();
@@ -140,7 +154,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
         <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>
         <button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
-        <button className="icon-btn" onClick={onLogout} aria-label="Log out" title="Log out" data-testid="logout"><Icon name="logout" /></button>
       </header>
       <main className="content" key={route.name === 'session' ? `s-${route.id}` : route.name}>
         {route.name === 'fleet' && <Dashboard />}
@@ -184,51 +197,30 @@ function Shortcuts() {
   );
 }
 
+/** The hub answered but will not let this page in (a name it does not answer to, a cookie the browser refused). */
+function Refused({ why, onRetry }: { why: string; onRetry: () => void }) {
+  return (
+    <div className="center">
+      <div className="card notice-card" data-testid="hub-refused">
+        <Logo size={44} />
+        <h1>Fleet can't open here</h1>
+        <p className="muted">{why}</p>
+        <button className="btn btn-primary btn-big" type="button" onClick={onRetry} data-testid="hub-refused-retry">Try again</button>
+      </div>
+    </div>
+  );
+}
+
 function Unreachable({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="center">
-      <div className="card login" data-testid="hub-unreachable">
+      <div className="card notice-card" data-testid="hub-unreachable">
         <Logo size={44} />
         <h1>Can't reach the hub</h1>
         <p className="muted">The computer running Fleet's hub isn't answering from here. It may be restarting; if not,
           check that it's on and on your network (Tailscale). This page reconnects by itself as soon as it answers.</p>
         <button className="btn btn-primary btn-big" type="button" onClick={onRetry} data-testid="hub-retry">Try again</button>
       </div>
-    </div>
-  );
-}
-
-function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await post('/api/login', { password });
-      if (!location.hash) navigate('/');
-      onLoggedIn();
-    } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? 'Wrong password' : errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="center">
-      <form className="card login" onSubmit={submit}>
-        <Logo size={44} />
-        <h1>Fleet</h1>
-        <p className="muted">Your Claude Code sessions, on every computer you own.</p>
-        <label>
-          Owner password
-          <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="login-password" />
-        </label>
-        <button className="btn btn-primary btn-glow btn-big" type="submit" disabled={busy || !password} data-testid="login-submit">{busy ? 'Opening…' : 'Open the fleet'}</button>
-        {error && <div className="error" data-testid="login-error">{error}</div>}
-      </form>
     </div>
   );
 }

@@ -22,7 +22,7 @@ nodes (ADR-006). It keeps the owner's vault of non-Claude secrets and the grants
 
 ## Boundary
 The hub never runs `claude` and never sees a Claude credential (P-3): it holds only its own secrets
-(`<data>/secrets.json`: owner password, cookie key, node, API and owner tokens) and, when set, `GEMINI_API_KEY`, which
+(`<data>/secrets.json`: cookie key, node, API and owner tokens; no owner password, ADR-013) and, when set, `GEMINI_API_KEY`, which
 it sends only to Gemini and never to a node, a session, an MCP config, a log or a response. Vault values leave it only
 in the answer to a reveal or a read by a credential allowed it, and a session's vault token only in that session's
 spawn; neither is ever in an event, an audit, a log or an error (ADR-010). It reaches nodes only
@@ -80,9 +80,9 @@ alone, `fleet/caps.test.ts`); the supervisor's budget on spawns, task filings, h
 flight, a spawn answered late, a canceled task's worker, across a restart, a node not reported yet (503), Gemini failures billed or not, never the owner's (`api/budget.test.ts`; its state alone, `fleet/budget.test.ts`; a filed task's worker
 waiting for a place, `tasks/tasks.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
-stays open to agents), a browser profile refused while held, shared password limits, and no value or token in an event, a
+stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
-The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
+The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).
 

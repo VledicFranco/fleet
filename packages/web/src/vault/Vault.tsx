@@ -1,5 +1,5 @@
 // The Vault page (ADR-010): the owner's secrets as names and notes (never values), where their key lives, adding,
-// replacing, revealing (after the password) and deleting one, and the browser profiles sessions keep their logins in,
+// replacing, revealing (on a deliberate click) and deleting one, and the browser profiles sessions keep their logins in,
 // each with a one-click switch for whether Lysica may use it (off until the owner opens it; closed, the session still
 // holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
 import { useEffect, useMemo, useState } from 'react';
@@ -55,7 +55,7 @@ export function VaultView() {
           </div>
           {secrets.length > 0 && <button className="btn btn-primary" onClick={() => ui.open({ kind: 'vault-secret' })} data-testid="vault-add"><Icon name="plus" /> Add a secret</button>}
         </div>
-        {list && <p className="fineprint" data-testid="vault-key" data-key={list.key}><Icon name="shield" size={13} /><span>{keySourceText(list.key)} Values never leave the hub except one at a time: to you after your password, to Lysica, or to a session you gave them to.</span></p>}
+        {list && <p className="fineprint" data-testid="vault-key" data-key={list.key}><Icon name="shield" size={13} /><span>{keySourceText(list.key)} Values never leave the hub except one at a time: to you when you reveal one, to Lysica, or to a session you gave them to.</span></p>}
         {error && <div className="error" data-testid="vault-error">{error}</div>}
         {!list && !error && <div className="muted">Loading…</div>}
         {list && secrets.length === 0 && (

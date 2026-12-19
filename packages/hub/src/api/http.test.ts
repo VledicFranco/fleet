@@ -37,6 +37,16 @@ test('the manifest is served as application/manifest+json, and it, the worker an
   });
 });
 
+test('the page is never shown in a frame (no password: another port of this computer is the same site, ADR-013)', async () => {
+  await withDist(async (base) => {
+    for (const p of ['/', '/sw.js', '/manifest.webmanifest']) {
+      const r = await fetch(`${base}${p}`);
+      assert.equal(r.headers.get('x-frame-options'), 'DENY', p);
+      assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'", p);
+    }
+  });
+});
+
 test('bundles and icons keep their short cache; a same-named file deeper down is not the worker', async () => {
   await withDist(async (base) => {
     assert.equal((await fetch(`${base}/app.js`)).headers.get('cache-control'), 'max-age=300');

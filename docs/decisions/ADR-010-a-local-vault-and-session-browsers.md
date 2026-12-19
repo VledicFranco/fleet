@@ -32,10 +32,10 @@
    the owner replaces it, nor is granted to a session; a replace starts from the sealed flag. A `vault.db` written before the flag was sealed (only
    on the `vault` branch, never on main) does not open: each of its rows lists as tampered.
 2. **The owner** adds, lists, reveals and deletes secrets on the web (owner-only routes). A list carries names and notes,
-   never values; a reveal asks for the password again, one value at a time, served `no-store`. A value that looks like a
+   never values; a reveal shows one value at a time (it asked for the password again until ADR-013 removed the password), served `no-store`. A value that looks like a
    Claude credential (`sk-ant-…`) is refused (P-3).
 3. **Agents.** Each secret has `agents` (default on). The supervisor lists and reads those (`vault_list`, `vault_read`);
-   those routes are the supervisor's alone (the owner reads a value only by reveal, with the password).
+   those routes are the supervisor's alone (the owner reads a value only by reveal).
    A worker gets the secrets the owner (or the supervisor, among `agents` ones) grants it at spawn: the hub issues a
    per-session vault token (stored hashed), the node puts `FLEET_VAULT_URL` and `FLEET_VAULT_TOKEN` in that session's
    environment and names the secrets in its system prompt, and the session reads one with

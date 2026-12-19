@@ -92,8 +92,9 @@ cleanup() {
 	trap '' INT TERM HUP # a second Ctrl-C must not stop the cleanup halfway
 	stop_current
 	if [ "$KEEP" = 1 ]; then echo "local-ci: kept $WT and $LOGS"; return; fi
-	git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
-	git -C "$REPO" worktree prune >/dev/null 2>&1
+	# This run's entry only, never a prune: that drops every unlocked entry whose folder this machine cannot see, a
+	# container's run or, seen from a container, every worktree of the host (ADR-014).
+	git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || { rm -rf "$WT"; git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1; }
 	rm -rf "$LOGS"
 }
 trap cleanup EXIT
@@ -122,7 +123,7 @@ echo "local-ci: verifying $WHAT (tree ${TREE:0:7}) in $WT"
 # --- the steps -------------------------------------------------------------------------------------------------
 # Every step runs without your tokens or Fleet's secrets, and never against the owner's live Fleet.
 # Every FLEET_* and FAKE_CLAUDE_* variable goes too (the e2e harness copies the environment into the hub and nodes it
-# starts: FLEET_HUB_HOST=0.0.0.0 from your shell would bind a test hub with a known password on every interface).
+# starts: FLEET_HUB_HOST=0.0.0.0 from your shell would bind a test hub, open with no password, on every interface).
 SCRUB=(GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR GEMINI_API_KEY
 	NPM_TOKEN NODE_AUTH_TOKEN CI_LOCAL_TEST_LIMIT)
 ROWS=()

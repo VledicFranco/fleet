@@ -4,6 +4,8 @@
   ever good practice they have for autonomous development with agents»).
 - **Date:** 2026-12-11
 - **Decided by:** the owner.
+- **Amended by:** [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md): a session launched in the clone runs the
+  hook scripts of the clone's own checkout, so a branch's hook code takes effect when the owner updates that checkout.
 
 ## Context
 - `CLAUDE.md` loads on every turn of every session; a longer one costs context and adherence. What must happen every

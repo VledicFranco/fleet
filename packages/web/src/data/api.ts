@@ -10,21 +10,13 @@ export class ApiError extends Error {
   }
 }
 
-/** The hub's answer when the request carries no valid credential (docs/spec.md «Auth»). */
-const NOT_LOGGED_IN = 'not logged in';
-
 let unauthorizedHandler: (() => void) | null = null;
-/** Called on any 401 from a non-login endpoint (the cookie expired or was cleared). */
+/** Called on any 401 from a non-login endpoint (the cookie expired or was cleared): the page asks for a new one. */
 export function onUnauthorized(fn: (() => void) | null): void {
   unauthorizedHandler = fn;
 }
 
-/**
- * `passwordCheck`: the route asks for the owner's password again (a vault reveal), so its 401 means "wrong password",
- * not "logged out": the caller shows it and the page stays. The hub's own "not logged in" (an expired cookie) still
- * logs out.
- */
-export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal, opts: { passwordCheck?: boolean } = {}): Promise<T> {
+export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
     signal,
@@ -39,19 +31,24 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const msg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `${res.status} ${res.statusText}`;
-    if (res.status === 401 && (!opts.passwordCheck || msg === NOT_LOGGED_IN) && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
+    if (res.status === 401 && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
     throw new ApiError(res.status, msg, data);
   }
   return data as T;
 }
 
 /**
- * What a failed `/api/me` means. Only a 401 asks for the password (as `ws.ts` treats the socket). Anything else is
- * "unreachable", never a logout: no answer at all (the computer is off, the tailnet is down) or a proxy's 502/503/504
- * while the hub process is down behind `tailscale serve`. A login form there could not work.
+ * What a failed `/api/me` (or the login after it) means. A 401 is "out": the page has no valid cookie and asks the hub
+ * for one (as `ws.ts` treats the socket). A 403 is "refused": the hub answered but will not serve this page (a name it
+ * does not answer to; ADR-013), and says why. Anything else is "unreachable": no answer at all (the computer is off, the
+ * tailnet is down) or a proxy's 502/503/504 while the hub process is down behind `tailscale serve`.
  */
-export function authAfterFailedCheck(e: unknown): 'out' | 'unreachable' {
-  return e instanceof ApiError && e.status === 401 ? 'out' : 'unreachable';
+export function authAfterFailedCheck(e: unknown): 'out' | 'refused' | 'unreachable' {
+  if (e instanceof ApiError && e.status === 401) return 'out';
+  // Only the hub's own refusal of the page ({error, refused: true}): a proxy's or a network's 403 in front of it is
+  // "unreachable", and retried.
+  const hubs = e instanceof ApiError && !!e.body && typeof e.body === 'object' && (e.body as { refused?: unknown }).refused === true;
+  return hubs && e.status === 403 ? 'refused' : 'unreachable';
 }
 
 export const get = <T = unknown>(path: string, signal?: AbortSignal) => api<T>('GET', path, undefined, signal);
