@@ -1,7 +1,7 @@
 # Fleet on the local Kubernetes cluster
 
 How Fleet is deployed on the owner's computer and how an agent gets an environment of its own to try a change in.
-Decided in [ADR-014](../decisions/ADR-014-fleet-on-a-local-kubernetes-cluster.md). Everything goes through
+Decided in [ADR-015](../decisions/ADR-015-fleet-on-a-local-kubernetes-cluster.md). Everything goes through
 `npm run k8s -- <command>` (`tools/k8s/cli.mjs`); run it with no command for the list.
 
 **Never run bare `kubectl` or `helm`.** The computer's default context can be a company's production cluster. The tool

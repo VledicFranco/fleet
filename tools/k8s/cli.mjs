@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npm run k8s -- <command>`: Fleet on the local Kubernetes cluster (ADR-014, docs/standards/kubernetes.md).
+// `npm run k8s -- <command>`: Fleet on the local Kubernetes cluster (ADR-015, docs/standards/kubernetes.md).
 import { parseArgs } from 'node:util';
 import { Failure, helm, kubectl, refuseOtherCluster } from './kube.mjs';
 import { clusterUp } from './cluster.mjs';

@@ -1,4 +1,4 @@
-// The only door to Kubernetes for this repository's tools (ADR-014). Every kubectl and helm call names Fleet's own
+// The only door to Kubernetes for this repository's tools (ADR-015). Every kubectl and helm call names Fleet's own
 // kubeconfig file and context, and KUBECONFIG is dropped from the environment: the owner's default context may be a
 // company's production cluster, and nothing here can ever reach it.
 import { spawn, spawnSync } from 'node:child_process';

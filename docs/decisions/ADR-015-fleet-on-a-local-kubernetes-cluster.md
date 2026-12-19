@@ -1,4 +1,4 @@
-# ADR-014 · Fleet runs on a local Kubernetes cluster, and every agent gets environments of its own through the same canary
+# ADR-015 · Fleet runs on a local Kubernetes cluster, and every agent gets environments of its own through the same canary
 
 - **Status:** Accepted (2026-12-18, by the owner, «use kubernetes and helm to setup a state of the art setup for fleet, in
   a way local production (accesible through tailscale) is easily redeployeable with our canary release techniques, and so

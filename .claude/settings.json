@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/session-start.mjs\"",
+            "command": "[ -n \"$CLAUDE_PROJECT_DIR\" ] && cd \"$CLAUDE_PROJECT_DIR\" 2>/dev/null || exit 1; node \"$CLAUDE_PROJECT_DIR/tools/hooks/session-start.mjs\"",
             "timeout": 10
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/stop-gates.mjs\"",
+            "command": "[ -n \"$CLAUDE_PROJECT_DIR\" ] && cd \"$CLAUDE_PROJECT_DIR\" 2>/dev/null || exit 1; node \"$CLAUDE_PROJECT_DIR/tools/hooks/stop-gates.mjs\"",
             "timeout": 90
           }
         ]

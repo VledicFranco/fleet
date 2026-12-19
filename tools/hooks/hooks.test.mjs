@@ -1,98 +1,12 @@
-// Tests for the agent hooks and the git pre-push hook: their decisions as pure functions, and their behaviour in
-// throwaway git repositories (never this checkout, never ~/.fleet).
+// Tests for local CI and the git pre-push hook, in throwaway git repositories (never this checkout, never ~/.fleet).
+// The Claude Code hooks' tests are in agent-hooks.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { summaryLines, gather } from './session-start.mjs';
-import { shouldRun, afterRed, afterGreen, treeKey, MAX_SENDS } from './stop-gates.mjs';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function tempRepo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-'));
-  const g = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  g('init', '-q', '-b', 'main');
-  g('config', 'user.name', 'test');
-  g('config', 'user.email', 'test@example.com');
-  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
-  g('add', '.');
-  g('commit', '-q', '-m', 'first');
-  return { dir, g, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
-}
-
-test('session-start: says where the branch stands, the CI verdict and the live Fleet warning', () => {
-  const lines = summaryLines({ branch: 'main', ahead: 2, behind: 0, dirty: 3, ci: { verdict: 'pass', minutesAgo: 4 }, liveNode: 4242, nextAdr: 'ADR-005', hooksPath: true });
-  assert.equal(lines.length, 5);
-  assert.match(lines[1], /2 ahead \/ 0 behind origin\/main; 3 uncommitted/);
-  assert.match(lines[2], /pass, 4 min ago/);
-  assert.match(lines[3], /pid 4242.*never kill by pattern/);
-  assert.match(lines[4], /gh issue list --label roadmap.*ADR-005/);
-  const none = summaryLines({ branch: null, ahead: null, behind: null, dirty: 0, ci: null, liveNode: null, nextAdr: 'ADR-001', hooksPath: false });
-  assert.match(none.join('\n'), /has not run on HEAD's tree/);
-  assert.match(none.join('\n'), /hooks are off/);
-  assert.ok(!/live Fleet/.test(none.join('\n')));
-});
-
-test('session-start: reads a throwaway repository and a fake home without a live node', () => {
-  const r = tempRepo();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-home-'));
-  try {
-    fs.mkdirSync(path.join(home, '.fleet', 'node'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.fleet', 'node', 'node.lock'), JSON.stringify({ pid: 2 ** 22 + 12345 }));
-    const f = gather(r.dir, home, {});
-    assert.equal(f.branch, 'main');
-    assert.equal(f.dirty, 0);
-    assert.equal(f.liveNode, null, 'a lock whose pid is not running is no live Fleet');
-    assert.equal(f.ci, null);
-    // A live pid that runs something else (this test runner, not a fleet-node) is not a live Fleet either.
-    fs.writeFileSync(path.join(home, '.fleet', 'node', 'node.lock'), JSON.stringify({ pid: process.pid, command: 'not-this' }));
-    assert.equal(gather(r.dir, home, {}).liveNode, null);
-    // FLEET_NODE_DATA names another data dir.
-    const other = path.join(home, 'elsewhere');
-    fs.mkdirSync(other);
-    fs.writeFileSync(path.join(other, 'node.lock'), JSON.stringify({ pid: process.pid, command: execFileSync('ps', ['-o', 'command=', '-p', String(process.pid)], { encoding: 'utf8' }).trim() }));
-    assert.equal(gather(r.dir, home, { FLEET_NODE_DATA: other }).liveNode, process.pid);
-  } finally { r.done(); fs.rmSync(home, { recursive: true, force: true }); }
-});
-
-test('stop-gates: runs only for a changed tree it has not seen green', () => {
-  assert.equal(shouldRun({ changed: false, ahead: false, key: 'k', cache: {} }), false);
-  assert.equal(shouldRun({ changed: true, ahead: false, key: 'k', cache: {} }), true);
-  assert.equal(shouldRun({ changed: false, ahead: true, key: 'k', cache: { green: ['k'] } }), false);
-});
-
-test('stop-gates: sends the agent back on red, but never loops', () => {
-  let c = {};
-  let r = afterRed({ key: 'k1', cache: c, session: 's', stopHookActive: false });
-  assert.equal(r.verdict, 'block');
-  r = afterRed({ key: 'k1', cache: r.cache, session: 's', stopHookActive: true });
-  assert.equal(r.verdict, 'release', 'the same failure after a retry goes through');
-  c = {};
-  for (let i = 1; i <= MAX_SENDS; i++) { r = afterRed({ key: `k${i}`, cache: c, session: 's', stopHookActive: true }); c = r.cache; assert.equal(r.verdict, 'block'); }
-  assert.equal(afterRed({ key: 'k9', cache: c, session: 's', stopHookActive: true }).verdict, 'release', `after ${MAX_SENDS} sends in a row the stop goes through`);
-  const g = afterGreen({ key: 'k9', cache: c, session: 's' });
-  assert.deepEqual(g.green, ['k9']);
-  assert.equal(g.red.s, undefined);
-});
-
-test('stop-gates: the tree key changes with any edit, staged or not, and untracked files', () => {
-  const r = tempRepo();
-  try {
-    const k0 = treeKey(r.dir);
-    fs.writeFileSync(path.join(r.dir, 'a.txt'), 'b\n');
-    const k1 = treeKey(r.dir);
-    assert.notEqual(k0, k1);
-    fs.writeFileSync(path.join(r.dir, 'new.txt'), 'x');
-    const k2 = treeKey(r.dir);
-    assert.notEqual(k1, k2);
-    fs.writeFileSync(path.join(r.dir, 'new.txt'), 'y');
-    assert.notEqual(k2, treeKey(r.dir));
-  } finally { r.done(); }
-});
+import { ROOT, tempRepo } from './temp-repo.testkit.mjs';
 
 test('ci-local --status: green only for a passing record of that exact tree', () => {
   const r = tempRepo();
@@ -160,6 +74,37 @@ test('pre-push: main takes only a fast-forward whose tree local CI passed', () =
     assert.match(rewrite.stdout, /would rewrite main/, 'a push that is not a fast-forward of main is refused');
     assert.equal(spawnSync('sh', ['tools/hooks/pre-push'], { cwd: r.dir, encoding: 'utf8', input: `refs/heads/feature ${side} refs/heads/feature ${'0'.repeat(40)}\n` }).status, 0, 'other branches are only gated');
   } finally { r.done(); }
+});
+
+test('ci-local: a run removes only its own worktree entry, never another whose folder this machine cannot see', () => {
+  const r = ciRepo('process.exit(1);\n');
+  const gone = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-gone-'));
+  try {
+    // As a container's run looks from the host, or every host worktree from a container: a prune would drop it.
+    r.g('worktree', 'add', '-q', '--detach', path.join(gone, 'wt'));
+    fs.rmSync(gone, { recursive: true, force: true });
+    assert.match(r.g('worktree', 'list', '--porcelain'), /prunable/);
+    const run = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', timeout: 120_000 });
+    assert.match(run.stdout, /local-ci: (fail|partial)/, run.stdout + run.stderr);
+    const left = r.g('worktree', 'list').trim().split('\n');
+    assert.equal(left.length, 2, `the other entry stays and the run's own is gone: ${left.join('\n')}`);
+    assert.ok(left.some((l) => l.includes(path.join(gone, 'wt')) || l.includes('prunable')), left.join('\n'));
+  } finally { r.done(); fs.rmSync(gone, { recursive: true, force: true }); }
+});
+
+test('ci-local: a run whose worktree lost its .git still drops its own entry, and only by its path', () => {
+  // The first `worktree remove` then fails ("validation failed"): the folder goes, then its entry, by its path.
+  const r = ciRepo("import fs from 'node:fs';\nfs.rmSync('.git', { force: true });\nprocess.exit(1);\n");
+  const gone = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-gone-'));
+  try {
+    r.g('worktree', 'add', '-q', '--detach', path.join(gone, 'wt'));
+    fs.rmSync(gone, { recursive: true, force: true });
+    const run = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', timeout: 120_000 });
+    assert.match(run.stdout, /local-ci: (fail|partial)/, run.stdout + run.stderr);
+    const left = r.g('worktree', 'list').trim().split('\n');
+    assert.equal(left.length, 2, `the run's entry is gone and the other one stays: ${left.join('\n')}`);
+    assert.ok(left.some((l) => l.includes('prunable') || l.includes(path.join(gone, 'wt'))), left.join('\n'));
+  } finally { r.done(); fs.rmSync(gone, { recursive: true, force: true }); }
 });
 
 test('ci-local: an interrupted run ends the running step\'s processes and removes its worktree', async () => {

@@ -1,5 +1,5 @@
 apiVersion: v2
 name: fleet
-description: Fleet's hub, one node, and the master's datastores, on a single-node local cluster (ADR-014).
+description: Fleet's hub, one node, and the master's datastores, on a single-node local cluster (ADR-015).
 type: application
 version: 0.1.0
