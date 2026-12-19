@@ -20,7 +20,7 @@ const ORDER = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning
 const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe']);
 
 /** A map needs room and a pointer: a phone starts on the list (a pannable canvas there traps the page's scroll). */
-const roomForMap = (): boolean => typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches;
+const roomForMap = (): boolean => typeof matchMedia === 'function' && matchMedia('(min-width: 900px) and (pointer: fine)').matches;
 
 export function Dashboard() {
   const fleet = useFleet();
@@ -49,7 +49,8 @@ export function Dashboard() {
     };
   }, [fleet.sessions]);
   const setup = fleet.sessions.filter((s) => s.role === 'login' && s.state !== 'exited');
-  const waiting = useMemo(() => decisions([...her, ...live], sugCount, tasks), [her, live, sugCount, tasks]);
+  // Her folder question is answered on her own card («Let her in»), so it is not asked a second time as a card.
+  const waiting = useMemo(() => decisions([...her.filter((s) => !(s.state === 'gate' && s.gate === 'trust')), ...live], sugCount, tasks), [her, live, sugCount, tasks]);
   const running = tasks.filter((t) => t.status !== 'suspended');
   const readyAccounts = fleet.accounts.filter((a) => a.status === 'ready').length;
   const centre = useMemo(() => <LysicaFace />, []);

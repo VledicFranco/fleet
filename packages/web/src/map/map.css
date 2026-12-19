@@ -15,9 +15,11 @@
 .map-edge.flow-limited .react-flow__edge-path { stroke: var(--err); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
 .map-edge.flow-off .react-flow__edge-path { stroke: rgba(255, 255, 255, .07); }
 
-.map-lysica { width: 104px; height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.map-lysica { width: 132px; height: 132px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 .map-lysica button { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 5px; }
-.map-lysica .map-lysica-name { font-weight: 650; font-size: 13px; }
+.map-lysica .map-lysica-name { font-weight: 650; font-size: 13px; line-height: 1.1; }
+.map-lysica small { max-width: 128px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-session .session-title { font-size: 14px; }
 
 .map-computer { width: 176px; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 13px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(14, 16, 24, .92); }
 .map-computer > span { display: flex; flex-direction: column; }

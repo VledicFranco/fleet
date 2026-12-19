@@ -148,10 +148,13 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 20_000 }).toBe('suspended');
   expect((await fleet.api('POST', `/api/tasks/${owner.id}/confirm`, { ok: true }, 'supervisor')).status).toBe(403);
   await login(page, fleet);
-  const row = page.getByTestId('task-row').filter({ hasText: 'look over the notes' });
-  await expect(row).toHaveAttribute('data-status', 'suspended');
+  // A task that waits for the owner is a decision card at the head of the page, not a row of the Tasks panel.
+  const row = page.getByTestId('decision-task').filter({ hasText: 'look over the notes' });
+  await expect(row).toContainText('Confirm marks it solved');
+  await expect(page.getByTestId('tasks-panel')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('tasks.png') });
   await row.getByTestId('task-confirm').click();
   await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 10_000 }).toBe('solved');
-  await expect(page.getByTestId('tasks-panel')).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await expect(page.getByTestId('needs-you')).toHaveCount(0);
 });

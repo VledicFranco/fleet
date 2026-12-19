@@ -26,8 +26,10 @@ test('map layout: Lysica at the centre, computers on both sides, sessions beside
   const lysica = boxes.find((b) => b.kind === 'lysica')!;
   assert.deepEqual([lysica.x + lysica.w / 2, lysica.y + lysica.h / 2], [0, 0]);
   const computers = g.spots.filter((s) => s.kind === 'computer');
-  // The tallest group goes right, the next left, and the third joins the shorter side.
-  assert.deepEqual(computers.map((c) => [c.id, c.side]), [['n-one', 'right'], ['n-three', 'left'], ['n-two', 'left']]);
+  // By name, right and left in turn: a session starting or ending never moves a computer to the other side.
+  assert.deepEqual(computers.map((c) => [c.id, c.side]).sort(), [['n-one', 'right'], ['n-three', 'left'], ['n-two', 'right']]);
+  const fewer = fleetGraph([node('one'), node('two'), node('three')], sessions.slice(0, 1), accounts, none);
+  assert.deepEqual(fewer.spots.filter((s) => s.kind === 'computer').map((c) => [c.id, c.side]).sort(), computers.map((c) => [c.id, c.side]).sort());
   for (const s of g.spots) {
     if (s.kind !== 'session') continue;
     const mine = computers.find((c) => c.id === `n-${s.session.nodeId}`)!;

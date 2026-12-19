@@ -29,8 +29,15 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
   const [busy, setBusy] = useState<string | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const base = `/api/accounts/${encodeURIComponent(a.id)}`;
+  /** Close the menu and give the focus back to its button, so a keyboard user is never left on nothing. */
+  const closeMenu = (refocus = true) => {
+    const m = menu.current;
+    if (!m?.open) return;
+    m.open = false;
+    if (refocus) m.querySelector('summary')?.focus();
+  };
   const run = async (key: string, fn: () => Promise<unknown>) => {
-    if (menu.current) menu.current.open = false;
+    closeMenu();
     setBusy(key);
     try { await fn(); } catch (e) { ui.toast('err', `${a.name}: that did not work`, errorText(e)); } finally { setBusy(null); }
   };
@@ -39,7 +46,7 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
     navigate(`/session/${encodeURIComponent(s.id)}`);
   });
   const remove = () => {
-    if (menu.current) menu.current.open = false;
+    closeMenu(false); // the confirm dialog takes the focus
     ui.open({
       kind: 'confirm', danger: true, title: `Remove ${a.name}?`, confirmLabel: 'Remove account',
       body: a.adopted
@@ -60,21 +67,23 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
           <div className="row between gap">
             <b className="ellipsis">{a.name}</b>
             <span className="row gap">
-              <span className={`badge acc-badge-${a.status}`} data-testid="account-status" data-status={a.status}><i className="dot" />{busy ? 'checking…' : LABEL[a.status]}</span>
-              <details className="menu" ref={menu}>
+              <span className={`badge acc-badge-${a.status}`} data-testid="account-status" data-status={a.status}><i className="dot" />{busy === 'probe' || busy === 'refresh' ? 'checking…' : LABEL[a.status]}</span>
+              <details className="menu" ref={menu}
+                onKeyDown={(e) => { if (e.key === 'Escape' && menu.current?.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}
+                onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) closeMenu(false); }}>
                 <summary className="icon-btn" aria-label={`More for ${a.name}`} title="More" data-testid={`account-menu-${a.name}`}><Icon name="more" /></summary>
-                <div className="menu-items" role="menu">
+                <div className="menu-items">
                   {!needsLogin && (
-                    <button role="menuitem" disabled={!!busy} onClick={() => void run('probe', () => post(`${base}/probe`))} data-testid={`account-probe-${a.name}`}
+                    <button disabled={!!busy} onClick={() => void run('probe', () => post(`${base}/probe`))} data-testid={`account-probe-${a.name}`}
                       title="Reads Claude Code’s /usage screen. Costs no tokens.">
                       <Icon name="gauge" size={14} /> Check usage
                     </button>
                   )}
-                  <button role="menuitem" disabled={!!busy} onClick={() => void run('refresh', () => post(`${base}/refresh`))} data-testid={`account-refresh-${a.name}`}
+                  <button disabled={!!busy} onClick={() => void run('refresh', () => post(`${base}/refresh`))} data-testid={`account-refresh-${a.name}`}
                     title="Ask Claude Code whether this account is still logged in">
                     <Icon name="refresh" size={14} /> Re-check login
                   </button>
-                  <button role="menuitem" className="danger" disabled={!!busy} onClick={remove} data-testid={`account-remove-${a.name}`}><Icon name="trash" size={14} /> Remove</button>
+                  <button className="danger" disabled={!!busy} onClick={remove} data-testid={`account-remove-${a.name}`}><Icon name="trash" size={14} /> Remove</button>
                 </div>
               </details>
             </span>

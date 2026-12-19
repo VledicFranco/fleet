@@ -19,7 +19,7 @@ export interface Link { id: string; from: string; to: string; side: Side; flow: 
 export interface FleetGraph { spots: Spot[]; links: Link[]; width: number; height: number }
 
 /** Box sizes the stylesheet also uses (map.css): a change here moves there too. */
-export const SIZE = { lysica: { w: 104, h: 124 }, computer: { w: 176, h: 56 }, session: { w: 248, h: 78 } } as const;
+export const SIZE = { lysica: { w: 132, h: 132 }, computer: { w: 176, h: 56 }, session: { w: 248, h: 78 } } as const;
 const GAP = { row: 14, group: 30, column: 84 } as const;
 
 const WORSE: Record<Flow, number> = { off: 0, idle: 1, busy: 2, limited: 3, waiting: 4 };
@@ -37,7 +37,7 @@ function computerFlow(node: NodeInfo, flows: Flow[]): Flow {
 
 /**
  * `sessions` are the live workers (Lysica herself, logins and usage checks left out by the caller). Computers go to
- * the right and left of her in turn, the busiest first, so the two sides stay close in height.
+ * the right and left of her in turn, by name: a computer never changes side because a session started or ended.
  */
 export function fleetGraph(
   nodes: NodeInfo[], sessions: SessionInfo[], accounts: AccountInfo[], suggestions: ReadonlyMap<string, number>,
@@ -49,14 +49,14 @@ export function fleetGraph(
     const k = Math.max(1, byNode.get(n.id)!.length);
     return k * SIZE.session.h + (k - 1) * GAP.row;
   };
-  const ordered = [...nodes].sort((a, b) => groupHeight(b) - groupHeight(a) || a.name.localeCompare(b.name));
+  const ordered = [...nodes].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const sides: Record<Side, NodeInfo[]> = { right: [], left: [] };
   const tall: Record<Side, number> = { right: 0, left: 0 };
-  for (const n of ordered) {
-    const side: Side = tall.right <= tall.left ? 'right' : 'left';
+  ordered.forEach((n, i) => {
+    const side: Side = i % 2 === 0 ? 'right' : 'left';
     sides[side].push(n);
     tall[side] += groupHeight(n) + GAP.group;
-  }
+  });
 
   const spots: Spot[] = [{ kind: 'lysica', id: 'lysica', x: -SIZE.lysica.w / 2, y: -SIZE.lysica.h / 2 }];
   const links: Link[] = [];

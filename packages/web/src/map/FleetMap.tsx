@@ -3,7 +3,7 @@
 // it and turns amber while its session waits for the owner; every state is also written in words on its node (colour
 // is never the only cue). The centre is whatever the caller puts there (Lysica's face: this view does not know her).
 import { memo, useEffect, useMemo, type ReactNode } from 'react';
-import { Handle, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Handle, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { baseName, Icon, navigate, StateBadge } from '../kit/index.ts';
 import { fleetGraph, SIZE, type ComputerSpot, type Flow, type SessionSpot, type Side } from './layout.ts';
@@ -15,6 +15,14 @@ type MapNode = LysicaNode | ComputerNode | SessionNode;
 
 const inner = (side: Side) => (side === 'right' ? Position.Left : Position.Right);
 const outer = (side: Side) => (side === 'right' ? Position.Right : Position.Left);
+
+/**
+ * Where a node's handles are, said outright (the boxes have fixed sizes): React Flow then never has to measure a node
+ * before it can draw its edges, so an update of the fleet's state never blanks them.
+ */
+function handle(type: 'source' | 'target', position: Position, box: { w: number; h: number }, id?: string): NodeHandle {
+  return { type, position, id, x: position === Position.Right ? box.w : 0, y: box.h / 2, width: 1, height: 1 };
+}
 
 const FLOW_WORDS: Record<Flow, string> = { idle: 'quiet', busy: 'working', waiting: 'needs you', limited: 'out of usage', off: 'offline' };
 
@@ -52,7 +60,7 @@ const SessionSpotView = memo(function SessionSpotView({ data }: NodeProps<Sessio
       onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>
       <Handle type="target" position={inner(side)} isConnectable={false} />
       <div className="row between gap">
-        <b className="ellipsis">{s.name}</b>
+        <b className="ellipsis session-title">{s.role === 'supervisor' && <Icon name="bot" />}{s.name}</b>
         <span className="row gap">
           {suggestions > 0 && <span className="badge badge-warn" data-testid="suggestion-count">{suggestions}</span>}
           <StateBadge state={s.state} gate={s.gate} />
@@ -90,10 +98,14 @@ export function FleetMap({ nodes, sessions, accounts, suggestions, centre }: Fle
     const base = { id: spot.id, position: { x: spot.x, y: spot.y }, draggable: false, selectable: false, focusable: false };
     if (spot.kind === 'lysica') {
       const sides = [...new Set(graph.links.filter((l) => l.from === 'lysica').map((l) => l.side))];
-      return { ...base, type: 'lysica', data: { centre, sides }, width: SIZE.lysica.w, height: SIZE.lysica.h };
+      const handles = sides.map((side) => handle('source', outer(side), SIZE.lysica, side));
+      return { ...base, type: 'lysica', data: { centre, sides }, width: SIZE.lysica.w, height: SIZE.lysica.h, handles };
     }
-    if (spot.kind === 'computer') return { ...base, type: 'computer', data: { spot }, width: SIZE.computer.w, height: SIZE.computer.h };
-    return { ...base, type: 'session', data: { spot }, width: SIZE.session.w, height: SIZE.session.h };
+    if (spot.kind === 'computer') {
+      const handles = [handle('target', inner(spot.side), SIZE.computer), handle('source', outer(spot.side), SIZE.computer)];
+      return { ...base, type: 'computer', data: { spot }, width: SIZE.computer.w, height: SIZE.computer.h, handles };
+    }
+    return { ...base, type: 'session', data: { spot }, width: SIZE.session.w, height: SIZE.session.h, handles: [handle('target', inner(spot.side), SIZE.session)] };
   }), [graph, centre]);
   const rfEdges = useMemo<Edge[]>(() => graph.links.map((l) => ({
     id: l.id, source: l.from, target: l.to, sourceHandle: l.from === 'lysica' ? l.side : undefined,

@@ -2,7 +2,7 @@
 // permission, a folder's trust, an account out of usage, a setup screen, Lysica's suggestions and a task whose check
 // is the owner. Each card says who asks, what, what each answer does, and carries its answers. Pure: the view runs them.
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { attention } from '../kit/index.ts';
+import { attention, shortPath } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `open` only shows the session. */
 export type Answer = 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'open';
@@ -70,13 +70,14 @@ export function decisions(sessions: SessionInfo[], suggestions: ReadonlyMap<stri
   for (const t of tasks) {
     if (t.status !== 'suspended') continue;
     out.push({
-      key: `t-${t.id}`, kind: 'task', who: 'Task', what: t.objective, at: t.updatedAt, effect: EFFECT.task,
+      key: `t-${t.id}`, kind: 'task', who: 'Task', what: t.objective, at: t.updatedAt,
+      effect: `In ${shortPath(t.cwd)}, try ${t.attempts}/${t.maxAttempts}. ${EFFECT.task}`,
       options: [
         { answer: 'confirm', label: 'Confirm', primary: true, testId: 'task-confirm' },
         { answer: 'reject', label: 'Reject', testId: 'task-reject' },
         ...(t.sessionId ? [{ ...OPEN, label: 'Worker' }] : []),
       ],
-      sessionId: t.sessionId, taskId: t.id, testId: 'task-row',
+      sessionId: t.sessionId, taskId: t.id, testId: 'decision-task',
     });
   }
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.at.localeCompare(b.at)).map(({ at: _at, ...d }) => d);

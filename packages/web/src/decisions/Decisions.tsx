@@ -41,8 +41,7 @@ function DecisionCard({ d, index }: { d: Decision; index: number }) {
     try { await send(d, answer); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <article className={`card decision decision-${d.kind}`} style={{ ['--i' as string]: index }} data-testid={d.testId} data-kind={d.kind}
-      data-status={d.kind === 'task' ? 'suspended' : undefined}>
+    <article className={`card decision decision-${d.kind}`} style={{ ['--i' as string]: index }} data-testid={d.testId} data-kind={d.kind}>
       <span className="decision-icon"><Icon name={ICON[d.kind]} size={18} /></span>
       <div className="decision-body">
         <p className="decision-what"><b>{d.who}</b> <span title={d.what}>{d.what}</span></p>

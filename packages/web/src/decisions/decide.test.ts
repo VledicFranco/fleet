@@ -8,7 +8,7 @@ const session = (name: string, state: SessionInfo['state'], more: Partial<Sessio
   id: `id-${name}`, name, nodeId: 'n', accountId: 'a', role: 'worker', state, cwd: `/repos/${name}`, updatedAt: '2026-01-01T00:00:00Z', ...more,
 } as unknown as SessionInfo);
 const task = (id: number, status: TaskInfo['status'], sessionId: string | null = null): TaskInfo => ({
-  id, objective: `objective ${id}`, status, sessionId, updatedAt: '2026-01-01T00:00:00Z',
+  id, objective: `objective ${id}`, status, sessionId, cwd: '/home/me/notes', attempts: 1, maxAttempts: 3, updatedAt: '2026-01-01T00:00:00Z',
 } as unknown as TaskInfo);
 
 test('decisions: one card per thing that waits, blocked agents first, each answer named by its outcome', () => {
@@ -38,6 +38,7 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
     assert.ok(d.options.every((o) => !/^(yes|no|ok)$/i.test(o.label)));
   }
   assert.equal(out[0].testId, 'need-ask');
+  assert.match(out.find((d) => d.kind === 'task')!.effect!, /^In ~\/notes, try 1\/3\. /);
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {

@@ -19,7 +19,7 @@ function useHer() {
 }
 
 /** Her face, name and state in a few words: the centre of the live map. One click opens her page. */
-export function LysicaFace({ size = 84 }: { size?: number }) {
+export function LysicaFace({ size = 72 }: { size?: number }) {
   const manifest = useManifest();
   const { st } = useHer();
   return (
@@ -27,6 +27,7 @@ export function LysicaFace({ size = 84 }: { size?: number }) {
       data-testid="lys-face">
       <Portrait manifest={manifest} size={size} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
       <span className="map-lysica-name">Lysica</span>
+      <small data-testid="lys-face-status">{st.text}</small>
     </button>
   );
 }

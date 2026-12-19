@@ -288,6 +288,8 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .release-bar { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--line); }
 /* A row's rare actions behind one button (accounts): a <details> whose list floats over what follows. */
 .menu { position: relative; }
+/* The open list must paint over the rows and the card that follow (each is a stacking context of its own). */
+.account:has(.menu[open]), .panel:has(.menu[open]) { position: relative; z-index: 6; }
 .menu > summary { list-style: none; width: 26px; height: 26px; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 170px; display: flex; flex-direction: column; padding: 5px; border-radius: 11px; border: 1px solid var(--line-2); background: #12141c; box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .8); animation: pop .15s var(--ease) both; }
