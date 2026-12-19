@@ -1,0 +1,15 @@
+# The owner's live Fleet (namespace fleet-prod): data in Docker volumes outside the cluster, real Claude Code, its port on
+# 127.0.0.1:7300, published by `tailscale serve`.
+secretName: fleet-secrets
+dataPath: /fleet-data/prod
+hub:
+  nodePort: 30300
+  env:
+    FLEET_KEEPER_WATCH_MS: "15000"
+node:
+  name: docker
+  claude: real
+  workPath: /fleet-work
+  env:
+    FLEET_MAX_SESSIONS: "8"
+    FLEET_KEEPER_WATCH_MS: "15000"

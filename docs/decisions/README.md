@@ -21,6 +21,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-012](ADR-012-fleet-in-docker-and-the-master-datastores.md) | Fleet runs in Docker under fleet-keeper (a redeploy is the canary release), and the master carries MongoDB and Postgres with pgvector behind `@fleet/datastores` | Accepted 2026-12-17 |
 | [ADR-013](ADR-013-no-owner-password-the-vpn-is-the-wall.md) | The page needs no password: the owner's VPN is the wall, and the cookie still decides who is the owner | Accepted 2026-12-18 |
 | [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
+| [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

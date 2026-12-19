@@ -1,0 +1,70 @@
+{{- if .Values.node.enabled }}
+{{- if eq .Values.node.claude "fake" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-claude
+data:
+  claude: |
+    {{- .Files.Get "files/fake-claude.sh" | nindent 4 }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node
+spec:
+  {{- include "fleet.single" . | nindent 2 }}
+  selector: { matchLabels: { app: node } }
+  template:
+    metadata:
+      labels: { app: node }
+    spec:
+      {{- include "fleet.podSecurity" . | nindent 6 }}
+      hostname: {{ .Values.node.name }}
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        # Docker's default profile plus the user namespaces Chrome's sandbox needs (deploy/docker/README.md,
+        # «Security»); `cluster up` puts it in the kubelet's seccomp folder.
+        seccompProfile: { type: Localhost, localhostProfile: fleet/seccomp-chrome.json }
+      containers:
+        - name: node
+          image: "{{ .Values.image.registry }}/fleet-node@{{ required "image.node" .Values.image.node }}"
+          imagePullPolicy: IfNotPresent
+          # SYS_CHROOT: Chrome's sandbox chroots inside its own user namespace (compose.node.yml says why it is safe).
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL], add: [SYS_CHROOT] } }
+          env:
+            {{- include "fleet.secretEnv" (dict "root" . "key" "FLEET_NODE_TOKEN") | nindent 12 }}
+            - { name: FLEET_HUB_URL, value: "ws://hub:7300" }
+            - { name: FLEET_NODE_NAME, value: {{ .Values.node.name | quote }} }
+            {{- if eq .Values.node.claude "fake" }}
+            - { name: FLEET_CLAUDE_BIN, value: /opt/fake-claude/claude }
+            {{- end }}
+            {{- include "fleet.env" .Values.node.env | nindent 12 }}
+          resources: {{- toYaml .Values.node.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: work, mountPath: /work }
+            - { name: shm, mountPath: /dev/shm }
+            {{- if eq .Values.node.claude "fake" }}
+            - { name: fake-claude, mountPath: /opt/fake-claude }
+            {{- end }}
+      volumes:
+        {{- include "fleet.dataVolume" (dict "root" . "name" "node") | nindent 8 }}
+        - name: work
+          {{- if .Values.node.workPath }}
+          hostPath: { path: {{ .Values.node.workPath }}, type: Directory }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        # Chrome uses shared memory; the default 64 MB is too little for real pages.
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }
+        {{- if eq .Values.node.claude "fake" }}
+        - name: fake-claude
+          configMap: { name: fake-claude, defaultMode: 0555 }
+        {{- end }}
+{{- end }}

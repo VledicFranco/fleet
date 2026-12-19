@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hub
+spec:
+  type: {{ if .Values.hub.nodePort }}NodePort{{ else }}ClusterIP{{ end }}
+  selector: { app: hub }
+  ports:
+    - port: 7300
+      targetPort: 7300
+      {{- with .Values.hub.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub
+spec:
+  {{- include "fleet.single" . | nindent 2 }}
+  selector: { matchLabels: { app: hub } }
+  template:
+    metadata:
+      labels: { app: hub }
+    spec:
+      {{- include "fleet.podSecurity" . | nindent 6 }}
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: hub
+          image: "{{ .Values.image.registry }}/fleet-hub@{{ required "image.hub" .Values.image.hub }}"
+          imagePullPolicy: IfNotPresent
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          ports: [{ containerPort: 7300 }]
+          env:
+            {{- include "fleet.secretEnv" (dict "root" . "key" "FLEET_NODE_TOKEN") | nindent 12 }}
+            {{- range list "FLEET_API_TOKEN" "FLEET_OWNER_TOKEN" "GEMINI_API_KEY" "FLEET_MAX_SESSIONS_PER_ACCOUNT" "FLEET_HUB_ALLOWED_HOSTS" "FLEET_RELEASE_BRANCH" }}
+            {{- include "fleet.secretEnv" (dict "root" $ "key" . "optional" true) | nindent 12 }}
+            {{- end }}
+            # Where the supervisor's tools call the hub, as the node she runs on reaches it: the owner's setting.
+            # `prod deploy` sets http://hub:7300 when there is none, as Compose does.
+            {{- if .Values.hub.publicUrl }}
+            - { name: FLEET_HUB_PUBLIC_URL, value: {{ .Values.hub.publicUrl | quote }} }
+            {{- else }}
+            {{- include "fleet.secretEnv" (dict "root" . "key" "FLEET_HUB_PUBLIC_URL" "optional" true) | nindent 12 }}
+            {{- end }}
+            - { name: FLEET_VAULT_KEY, value: file }
+            {{- if .Values.stores.enabled }}
+            {{- include "fleet.secretEnv" (dict "root" . "key" "FLEET_MONGO_PASSWORD") | nindent 12 }}
+            {{- include "fleet.secretEnv" (dict "root" . "key" "FLEET_PG_PASSWORD") | nindent 12 }}
+            - { name: FLEET_MONGO_URL, value: "mongodb://fleet:$(FLEET_MONGO_PASSWORD)@mongo:27017/fleet?authSource=admin" }
+            - { name: FLEET_PG_URL, value: "postgres://fleet:$(FLEET_PG_PASSWORD)@postgres:5432/fleet" }
+            {{- end }}
+            {{- include "fleet.env" .Values.hub.env | nindent 12 }}
+          # The page, as a browser gets it. A hub that dies is the keeper's to restart; liveness only asks whether the
+          # keeper still holds the port.
+          startupProbe: { httpGet: { path: /, port: 7300 }, periodSeconds: 1, failureThreshold: 180 }
+          readinessProbe: { httpGet: { path: /, port: 7300 }, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 3 }
+          livenessProbe: { tcpSocket: { port: 7300 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
+          resources: {{- toYaml .Values.hub.resources | nindent 12 }}
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        {{- include "fleet.dataVolume" (dict "root" . "name" "hub") | nindent 8 }}

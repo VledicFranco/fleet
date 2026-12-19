@@ -274,6 +274,28 @@ test('dependencies that cannot be copied (a cleanup deleting that release meanwh
   } finally { w.done(); }
 });
 
+test('a folder of many files is shared whole, and one that fails in the middle of it leaves nothing behind', { skip: process.platform === 'win32' }, async () => {
+  const w = world();
+  const many = path.join(w.dir, 'source', 'node_modules', 'many');
+  try {
+    fs.mkdirSync(many);
+    const names = Array.from({ length: 100 }, (_, i) => `${i}.js`);
+    for (const n of names) fs.writeFileSync(path.join(many, n), n);
+    const commit = (n: string) => { fs.writeFileSync(path.join(w.repo, 'x.txt'), n); w.git('add', '-A'); w.git('commit', '-q', '-m', n); };
+    const first = await w.releases.prepare(await w.releases.resolve('main'));
+    commit('second');
+    const second = await w.releases.prepare(await w.releases.resolve('main'));
+    assert.deepEqual(fs.readdirSync(path.join(second, 'node_modules', 'many')).sort(), [...names].sort());
+    for (const n of names) assert.equal(fs.readFileSync(path.join(second, 'node_modules', 'many', n), 'utf8'), n);
+    // Neither release can be shared from now (a pipe among the files); the checkout still can be copied.
+    for (const root of [first, second]) execFileSync('mkfifo', [path.join(root, 'node_modules', 'many', '50-pipe')]);
+    commit('third');
+    const third = await w.releases.prepare(await w.releases.resolve('main'));
+    assert.equal(w.lines.filter((l) => /could not copy the dependencies of .*is not a file/.test(l)).length, 2, w.lines.join('\n'));
+    assert.deepEqual(fs.readdirSync(path.join(third, 'node_modules', 'many')).sort(), [...names].sort(), 'from the checkout, with nothing left of the failed ones');
+  } finally { w.done(); }
+});
+
 test('a release shares its dependencies with the release they come from, never with the checkout', async () => {
   const w = world();
   try {

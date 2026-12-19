@@ -33,7 +33,8 @@ packages it touches (their «Inside» names where code goes), and `.claude/rules
   a new component → `/auto-fca`.
 - Each requirement becomes code and a test that fails without it (Law 8): a unit test for a rule, an e2e test against
   fake-claude for a journey. A new real Claude Code screen: verbatim fixture plus fake-claude (`claude-tui.md`).
-- `npm run verify` while working; the Stop hook runs the gates.
+- See it run: `npm run k8s -- env up --seed` (this worktree, edits included; `docs/standards/kubernetes.md`), again after
+  each edit. `npm run ci:quick` while working; the Stop hook runs the gates.
 - Docs move with it: `docs/spec.md`, the touched READMEs, and the task's issue: `Closes #<number>` in the
   commit body when it is finished. Partly done: propose the issue's new «What is left» and edit it on the owner's yes
   (ADR-009, decision 5).

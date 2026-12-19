@@ -233,6 +233,8 @@ test('a missing claude binary is a clear error in the browser, not a phantom ses
   const count = (await fleet.state()).sessions.length;
   await login(page, fleet);
   await page.getByTestId('new-session').click();
+  // The form fills in its default folder just after it opens: typing before that mixes the two.
+  await expect(page.getByTestId('ns-cwd')).toHaveValue(fleet.root('alpha'));
   await page.getByTestId('ns-cwd').fill(path.join(fleet.root('alpha'), 'proj'));
   await page.getByTestId('ns-submit').click();
   await expect(page.getByTestId('form-error')).toContainText('claude binary not found');
