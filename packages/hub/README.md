@@ -34,6 +34,9 @@ Lysica's pictures (`<data>/lysica/media/`), the vault through `@fleet/vault` (`<
 or `<data>/vault.key`; unopenable: its routes answer 503 with why), MongoDB and Postgres through `@fleet/datastores` (`FLEET_MONGO_URL`, `FLEET_PG_URL`; opened lazily, a store down only makes `GET /api/datastores` say so), Gemini through `@fleet/gemini` (null without a key: those routes answer
 503), and the clock. Configuration comes in as `HubConfig`, built from the environment in `main.ts` only.
 
+A feature that must remember something takes `db.state('<feature>', parse)` (`store/state.ts`, ADR-016): JSON by key, kept
+across restarts and releases. Its shape grows by optional fields only, since two releases share the file.
+
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while
 the owner types, only with the drive grant or, for workers, the owner's "Lysica drives every worker" switch), which
@@ -52,14 +55,15 @@ Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` �
 grants, and `profiles.ts`, the browser profiles on record), `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
-per-account session cap's starts in flight and its 409; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
+per-account session cap's starts in flight and its 409; `recall.ts` sessions and accounts as last reported, listed after a
+restart while their computer is away; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
 `relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors redacted; ADR-012) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `datastores.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
+`lysica.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `datastores.ts`, `state.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
@@ -77,6 +81,7 @@ alone, `fleet/caps.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
+What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

@@ -20,7 +20,7 @@ the hub asks. Under `fleet-keeper` it updates itself when the hub asks, between 
 P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environment stripped of
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (by `@fleet/claude`); login state comes from `claude auth status`,
 usage from the statusline and `/usage`; no credential is read. Sessions run only inside `FLEET_ROOTS`. Its own data
-lives in its data dir (`state.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`,
+lives in its data dir (`state.json`, `outbox.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`,
 `browser-profiles/`). A session's vault grant (ADR-010) goes into that session's environment alone and into
 `state.json` (mode 0600) for resumes, never into its `SessionInfo`, an event, a log or its command line; a browser
 profile outlives its sessions.
@@ -51,7 +51,7 @@ end of the keeper channel) ← `main.ts`.
 what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
-(`daemon/vault-browser.test.ts`); the hub link's redial rule (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
+(`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and

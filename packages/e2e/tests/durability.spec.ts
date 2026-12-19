@@ -44,6 +44,28 @@ test('hub restart: nodes reconnect on their own and the fleet rebuilds from thei
   await expectScreen(page, /Echo: after restart/);
 });
 
+test('hub restart while a computer is away: its sessions stay listed, offline, and a prompt being written survives a reload', async ({ page }) => {
+  const s = await fleet.session('survivor');
+  await fleet.stopNode('beta');
+  await fleet.stopHub();
+  await fleet.startHub();
+  const st = await fleet.waitFor((x) => x.sessions.some((y) => y.id === s.id), 10_000, 'the away computer\'s session, recalled');
+  expect(st.nodes.find((n) => n.name === 'beta')?.online).toBe(false);
+  expect(st.accounts.map((a) => a.name)).toContain('beta-acct');
+  await login(page, fleet);
+  await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
+  await fleet.startNode('beta');
+  await expect.poll(async () => (await fleet.session('survivor'))?.state, { timeout: 20_000 }).toBe('idle');
+  await openSession(page, fleet, s.id);
+  await page.getByTestId('composer').fill('half a thought');
+  await page.reload();
+  await expect(page.getByTestId('composer')).toHaveValue('half a thought');
+  await page.getByTestId('composer-send').click();
+  await expect(page.getByTestId('session-last-message')).toContainText('Echo: half a thought');
+  await page.reload();
+  await expect(page.getByTestId('composer')).toHaveValue('');
+});
+
 test('crash: node killed with SIGKILL -> its claude children do not linger; restart resumes', async () => {
   const s = await fleet.session('survivor');
   const pid = s.pid!;

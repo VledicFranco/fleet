@@ -1,5 +1,5 @@
 // UI-only state: which dialog is open, toasts, and small persisted preferences.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 
 export type Dialog =
   | null
@@ -39,23 +39,18 @@ export function useUi(): UiState {
   return useSyncExternalStore(ui.subscribe, ui.get);
 }
 
-/** State persisted in localStorage (sensible defaults that remember the last choice). */
-export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
+/**
+ * State kept in this browser alone (a layout, the sound, a draft), so a reload into a new release keeps it. Back at its
+ * initial value, nothing is stored. A component whose key can change is remounted with it (React's `key`). What every
+ * device should share goes through `useSaved` (saved.ts).
+ */
+export function useLocal<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const [v, setV] = useState<T>(() => {
     try { const raw = localStorage.getItem(`fleet.${key}`); return raw === null ? initial : (JSON.parse(raw) as T); } catch { return initial; }
   });
-  useEffect(() => { try { localStorage.setItem(`fleet.${key}`, JSON.stringify(v)); } catch { /* private mode */ } }, [key, v]);
+  const first = useRef(initial);
+  useEffect(() => {
+    try { if (v === first.current) localStorage.removeItem(`fleet.${key}`); else localStorage.setItem(`fleet.${key}`, JSON.stringify(v)); } catch { /* private mode */ }
+  }, [key, v]);
   return [v, setV];
-}
-
-const RECENT_KEY = 'fleet.recentCwds';
-export function recentCwds(nodeId: string): string[] {
-  try { return ((JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, string[]>)[nodeId] ?? []).slice(0, 6); } catch { return []; }
-}
-export function rememberCwd(nodeId: string, cwd: string): void {
-  try {
-    const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, string[]>;
-    all[nodeId] = [cwd, ...(all[nodeId] ?? []).filter((c) => c !== cwd)].slice(0, 6);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(all));
-  } catch { /* private mode */ }
 }

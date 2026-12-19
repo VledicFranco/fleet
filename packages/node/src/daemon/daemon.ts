@@ -3,15 +3,14 @@
 // resume after a restart), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
 // updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
-import { PROTOCOL_VERSION, encodeTermFrame } from '@fleet/protocol';
+import { encodeTermFrame } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
-import { HubLink, Outbox } from '../link/index.ts';
+import { hello, HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
@@ -61,7 +60,7 @@ export class Daemon implements RpcTarget {
   private readonly procs: ProcWatch;
   private hooks: HookReceiver | null = null;
   private link: HubLink | null = null;
-  private readonly outbox = new Outbox(() => this.link);
+  private readonly outbox: Outbox;
   private readonly termSubs = new Map<string, () => void>();
   private readonly sendTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastScannedState = new Map<string, string>();
@@ -82,6 +81,7 @@ export class Daemon implements RpcTarget {
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
+    this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'));
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,
@@ -120,6 +120,7 @@ export class Daemon implements RpcTarget {
     const st = loadState(this.stateFile);
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
+    this.outbox.load();
     this.hooks = await startHookReceiver((id) => this.sessions.get(id));
     this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
@@ -200,15 +201,8 @@ export class Daemon implements RpcTarget {
   }
 
   // ================================================================== hub link
-  private hello(): NodeToHub {
-    return {
-      t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`,
-      version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper),
-    };
-  }
-
   private onHubOpen(): void {
-    this.send(this.hello());
+    this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper) }));
     this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info) });
     this.outbox.flush();
   }
@@ -491,5 +485,6 @@ export class Daemon implements RpcTarget {
     // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
     const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
+    this.outbox.save();
   }
 }

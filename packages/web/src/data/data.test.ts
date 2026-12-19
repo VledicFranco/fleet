@@ -2,6 +2,7 @@
 // vault reveal that sends no password and, like any route, asks for a new cookie on a 401.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { loadSaved, saved } from './saved.ts';
 import { reconnectDelay } from './ws.ts';
 import { PAGE_BUILD, staleBuild } from './build.ts';
 
@@ -45,5 +46,29 @@ test('a vault reveal sends no password; a 401 anywhere asks for a new cookie, an
   } finally {
     globalThis.fetch = realFetch;
     onUnauthorized(null);
+  }
+});
+
+test('saved state: the hub\'s value wins, except one this browser could not send yet; one the hub never had is sent', async () => {
+  const store = new Map<string, string>([['fleet.ns.model', '"mine"'], ['fleet.ns.mode', '"old"'], ['fleet.ns.node', '"n1"'], ['fleet.unsent', '["ns.model"]']]);
+  const g = globalThis as Record<string, unknown>;
+  const before = { localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), fetch: g.fetch };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
+  const sent: string[] = [];
+  g.fetch = async (p: string, o: { method: string; body?: string }) => {
+    if (o.method === 'PUT') sent.push(`${p} ${o.body}`);
+    return new Response(JSON.stringify(o.method === 'GET' ? { values: { 'ns.model': 'theirs', 'ns.mode': 'plan' } } : { ok: true }));
+  };
+  try {
+    await loadSaved();
+    assert.equal(saved('ns.model', ''), 'mine');
+    assert.equal(saved('ns.mode', ''), 'plan');
+    assert.equal(saved('ns.autoRotate', true), true);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(sent.sort(), ['/api/state/ns.model {"value":"mine"}', '/api/state/ns.node {"value":"n1"}']);
+    assert.equal(store.get('fleet.unsent'), '[]');
+  } finally {
+    g.fetch = before.fetch;
+    if (before.localStorage) Object.defineProperty(globalThis, 'localStorage', before.localStorage); else delete g.localStorage;
   }
 });
