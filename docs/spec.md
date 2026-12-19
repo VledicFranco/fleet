@@ -30,7 +30,7 @@ without the query). Each build has an id, its code by content, written into `app
 open through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was
 updated» with Reload in the top bar once it has reconnected; when either id is unknown (a build or a hub from before
 ids) it shows nothing. A release that leaves `app.js` and `app.css` as they were changes no id. The page never
-reloads on its own: a half-typed prompt lives only in the page.
+reloads on its own: a half-typed prompt to a session or to Lysica survives a reload (kept in that browser, ADR-016), an open dialog does not.
 
 ### Configuration (environment variables)
 
@@ -80,6 +80,7 @@ reloads on its own: a half-typed prompt lives only in the page.
 ### Node data dir
 
 - `state.json`: node id, accounts, resumable sessions with their launch extras (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
+- `outbox.json` (mode 0600): the events the node could not send before it stopped (the hub was down), sent by its next start and then deleted (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
@@ -180,6 +181,9 @@ GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: sess
                                             on record or that sessions have used; agents false without a record)
 POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
                                             profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
+GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
+PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
+DELETE /api/state/:key                  (human only) -> {ok:true}
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
 ```

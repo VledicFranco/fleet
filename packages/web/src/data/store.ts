@@ -1,5 +1,6 @@
 // UI-only state: which dialog is open, toasts, and small persisted preferences.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError } from './api.ts';
 
 export type Dialog =
   | null
@@ -39,7 +40,7 @@ export function useUi(): UiState {
   return useSyncExternalStore(ui.subscribe, ui.get);
 }
 
-/** State persisted in localStorage (sensible defaults that remember the last choice). */
+/** State this browser alone remembers (a layout, the sound). What every device should share: `useSaved` (saved.ts). */
 export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     try { const raw = localStorage.getItem(`fleet.${key}`); return raw === null ? initial : (JSON.parse(raw) as T); } catch { return initial; }
@@ -48,14 +49,35 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
-const RECENT_KEY = 'fleet.recentCwds';
-export function recentCwds(nodeId: string): string[] {
-  try { return ((JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, string[]>)[nodeId] ?? []).slice(0, 6); } catch { return []; }
-}
-export function rememberCwd(nodeId: string, cwd: string): void {
-  try {
-    const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, string[]>;
-    all[nodeId] = [cwd, ...(all[nodeId] ?? []).filter((c) => c !== cwd)].slice(0, 6);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(all));
-  } catch { /* private mode */ }
+/** A request the network cut short may have arrived, and a page being reloaded cuts its own: wait this long to undo. */
+const PUT_BACK_MS = 3000;
+
+/**
+ * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
+ * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
+ * once. `putBack` is for a send that failed: the text returns, unless newer words are there. Refused by the hub, at
+ * once; without an answer, after a moment that a page being reloaded never reaches (losing the text is safer than
+ * sending it twice), and not at all if the owner wrote or sent something meanwhile.
+ */
+export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string, e: unknown) => void] {
+  const key = `fleet.draft.${box}`;
+  const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
+  const [text, setText] = useState(stored);
+  const now = useRef(text);
+  const mounted = useRef(false);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const set = (next: string | ((now: string) => string)) => {
+    clearTimeout(pending.current);
+    // The box on screen counts; once it is gone, what is stored (the owner may have written there since).
+    const v = typeof next === 'function' ? next(mounted.current ? now.current : stored()) : next;
+    now.current = v;
+    try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* private mode */ }
+    setText(v);
+  };
+  const putBack = (sent: string, e: unknown) => {
+    const back = () => set((t) => t || sent);
+    if (e instanceof ApiError) back(); else pending.current = setTimeout(back, PUT_BACK_MS);
+  };
+  return [text, set, putBack];
 }
