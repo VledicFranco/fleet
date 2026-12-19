@@ -2,9 +2,17 @@
 
 [![CI](https://github.com/VledicFranco/fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/VledicFranco/fleet/actions/workflows/ci.yml)
 
-Run Claude Code on several computers and drive all of it from one web page. Each computer has its own
-Claude subscription accounts; when one runs out, its work moves to another.
+**A private chief of staff you run yourself.** You talk to one assistant, Lysica, from your phone. She turns what you
+say into work done by AI agents on your own computers and your own accounts, shows it on a live map, and comes back
+with a result or with one decision card to tap. Jobs, a business, the household, money, trips: one conversation, and
+nothing leaves your devices without your say. The five-minute pitch, what works today and what is still to build:
+[`docs/vision.md`](docs/vision.md).
 
+What runs today: Claude Code on several computers, driven from one web page that installs on a phone. Each computer
+has its own Claude subscription accounts; when one runs out, its work moves to another. Lysica, the commander, is
+always awake, with a voice, a memory and tasks.
+
+- Vision: [`docs/vision.md`](docs/vision.md)
 - Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
 - Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)

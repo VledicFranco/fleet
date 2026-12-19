@@ -1,5 +1,6 @@
 // G-AGENT-TOOLING: the agents' own setup stays the shape docs/standards/agent-tooling.md decides (ADR-004).
-//   - CLAUDE.md loads on every turn: at most CLAUDE_MD_MAX lines (the instruction budget).
+//   - CLAUDE.md loads on every turn: at most CLAUDE_MD_MAX lines (the instruction budget), and its first section
+//     is the north star, linking docs/vision.md, which exists.
 //   - Skills are named auto-<what> (the user asked for /auto-* here, never ccx-*), with a name that matches the folder
 //     and a description that says when to use them.
 //   - Agents never list Agent or Task among their tools: orchestration stays in the main session.
@@ -32,6 +33,12 @@ export function agentToolingErrors(docs, has) {
   else {
     const n = claude.split('\n').length - (claude.endsWith('\n') ? 1 : 0);
     if (n > CLAUDE_MD_MAX) errors.push(`CLAUDE.md: ${n} lines, past the instruction budget of ${CLAUDE_MD_MAX}: move what does not apply to every turn into a rule, a skill or a standard (docs/standards/agent-tooling.md §1)`);
+  }
+  if (claude !== undefined) {
+    const first = /^## (.*)$/m.exec(claude)?.[1] ?? '';
+    if (!/north star/i.test(first)) errors.push('CLAUDE.md: its first section must be the north star (what Fleet is for, docs/vision.md), before any rule');
+    else if (!claude.includes('docs/vision.md')) errors.push('CLAUDE.md: the north star must link docs/vision.md');
+    else if (!has('docs/vision.md')) errors.push('CLAUDE.md: links docs/vision.md, which does not exist');
   }
   const skills = new Set();
   for (const [rel, text] of Object.entries(docs)) {
@@ -88,15 +95,18 @@ export function gAgentTooling(files) {
 
 export function agentToolingSelftest(t) {
   const skill = (name, desc = 'Does the thing, step by step. Use it when the thing is due. Trigger: "/x".') => `---\nname: ${name}\ndescription: >\n  ${desc}\n---\n# body\n`;
-  const base = { 'CLAUDE.md': 'x\n'.repeat(10), '.claude/skills/auto-ship/SKILL.md': skill('auto-ship') };
+  const star = '# Fleet\n## North star\nSee docs/vision.md\n';
+  const base = { 'CLAUDE.md': star + 'x\n'.repeat(10), '.claude/skills/auto-ship/SKILL.md': skill('auto-ship') };
   const has = () => true;
   t(agentToolingErrors(base, has).length === 0, 'G-AGENT-TOOLING accepts a clean setup');
-  t(agentToolingErrors({ ...base, 'CLAUDE.md': 'x\n'.repeat(CLAUDE_MD_MAX + 1) }, has).length === 1, 'G-AGENT-TOOLING holds CLAUDE.md to its budget');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': star + 'x\n'.repeat(CLAUDE_MD_MAX) }, has).length === 1, 'G-AGENT-TOOLING holds CLAUDE.md to its budget');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## Laws\n## North star\ndocs/vision.md\n' }, has).length === 1, 'G-AGENT-TOOLING wants the north star first in CLAUDE.md');
+  t(agentToolingErrors(base, () => false).length === 1, 'G-AGENT-TOOLING wants docs/vision.md to exist');
   t(agentToolingErrors({ ...base, '.claude/skills/ccx-ship/SKILL.md': skill('ccx-ship') }, has).length === 1, 'G-AGENT-TOOLING refuses a skill not named auto-*');
   t(agentToolingErrors({ ...base, '.claude/skills/auto-x/SKILL.md': skill('auto-y') }, has).length === 1, 'G-AGENT-TOOLING wants the skill name to match its folder');
   t(agentToolingErrors({ ...base, '.claude/agents/a.md': '---\nname: a\ndescription: d\ntools: Read, Agent\n---\n' }, has).length === 1, 'G-AGENT-TOOLING refuses an agent that can spawn agents');
   t(agentToolingErrors({ ...base, '.claude/rules/r.md': '---\ndescription: x\n---\n' }, has).length === 1, 'G-AGENT-TOOLING wants paths on a rule');
   t(agentToolingErrors({ ...base, 'docs/standards/a.md': 'run `/auto-gone` then /auto-ship' }, has).length === 1, 'G-AGENT-TOOLING catches a doc naming a skill that does not exist');
   t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ permissions: { ask: ['Bash(git push:*)'] } }) }, has).length === 1, 'G-AGENT-TOOLING refuses an ask list');
-  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/tools/hooks/gone.mjs"' }] }] } }) }, () => false).length === 1, 'G-AGENT-TOOLING catches a hook whose script is missing');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/tools/hooks/gone.mjs"' }] }] } }) }, (p) => p === 'docs/vision.md').length === 1, 'G-AGENT-TOOLING catches a hook whose script is missing');
 }

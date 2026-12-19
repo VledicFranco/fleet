@@ -14,7 +14,7 @@ gets duplicated and hides what matters.
 
 | Verdict | When |
 |---|---|
-| **Do now** | It protects the owner's accounts, credentials or running sessions (P-1…P-5, process hygiene), or unblocks the daily use of Fleet |
+| **Do now** | It protects the owner's accounts, credentials or running sessions (P-1…P-5, process hygiene), unblocks the daily use of Fleet, or closes the nearest gap in `docs/vision.md` |
 | **Defer** | Useful at a stage that has not arrived (more machines, mobile, more accounts); name the signal that revives it |
 | **Close** | Nobody needs it, it no longer applies after a decision, or it is a detail in code that rarely changes |
 | **Merge** | It duplicates another item: keep one |
