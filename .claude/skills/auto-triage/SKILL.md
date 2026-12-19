@@ -19,7 +19,8 @@ gets duplicated and hides what matters.
 | **Close** | Nobody needs it, it no longer applies after a decision, or it is a detail in code that rarely changes |
 | **Merge** | It duplicates another item: keep one |
 
-- Name the north-star test each item moves (`docs/vision.md`: Talk, See, Decide, Own, Extend, Reuse). One that moves
+- Name the north-star test each item moves (`docs/vision.md`: Talk, See, Act, Decide, Own, Extend, Reuse) and whether it
+  takes screen time from the owner. One that moves
   none and protects nothing is Defer or Close. The vision's build order is proposed: it ranks a recommendation, and
   makes nothing «Do now» until the owner accepts it.
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.

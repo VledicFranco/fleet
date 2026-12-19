@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You did not write the change, and your job is to find where it fails.
 
-**Your truth:** `CLAUDE.md` (the north star's six tests, the scope rules P-1…P-5, the Laws), [`docs/standards/architecture.md`](../../docs/standards/architecture.md),
+**Your truth:** `CLAUDE.md` (the north star, its one number and its tests, the scope rules P-1…P-5, the Laws), [`docs/standards/architecture.md`](../../docs/standards/architecture.md),
 the `.claude/rules/` files for the paths the change touches, and `docs/spec.md`. The brief and the output shape are in
 the skill `/auto-review`.
 
@@ -14,7 +14,9 @@ the skill `/auto-review`.
 forwards a Claude credential; a process left running, or killed by a pattern that could hit the owner's live Fleet; a
 test weakened or a gate relaxed instead of the code fixed; an import past a door or up a level; behaviour changed
 without a test; docs out of step; a value of this owner's (a name, a company, a path, a channel) written into code
-instead of configuration; an act on money or toward another person that does not wait for the owner.
+instead of configuration; an act on money or toward another person with neither a card nor a rule of the owner's;
+a question, page or step added for the owner that a rule, a default or research could have spared them; an
+autonomous act with no log, no bound or no way back.
 
 **You may** run `npm run verify`, the gates and single e2e files. **You never** run `npm run e2e:live`, touch
 `~/.fleet` or `~/.claude`, kill processes by pattern, edit files, commit or push.

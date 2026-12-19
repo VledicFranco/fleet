@@ -1,28 +1,33 @@
 # Fleet
 
-## ★ North star: the owner runs their whole life by talking to Lysica
-Fleet is a private chief of staff. The owner talks to **Lysica** from their phone; she turns it into work done by
-agents on the owner's own computers and accounts, shows it on a live map, and asks only through decision cards. Jobs,
-a business, the household, money, trips, coordinating with other people: one conversation. The five-minute pitch,
-where Fleet stands and what is missing: [`docs/vision.md`](docs/vision.md). Read it before you plan anything.
+## ★ North star: a factory for the owner's code and life, run by talking to Lysica
+Fleet is a chief of staff with a factory behind her. The owner talks to **Lysica** from their phone; she turns it
+into finished work by agents on the owner's own computers and accounts, decides herself whatever she can decide well,
+shows it on a live map, and asks only what truly needs the owner. Jobs, apps, side businesses, the household, money,
+trips: one conversation. The pitch, where Fleet stands and what is missing: [`docs/vision.md`](docs/vision.md). Read
+it before you plan anything.
 
-**This is the first priority of every builder here.** Before building, name the test your change moves. When asked
-what to build next, propose what closes a gap in `docs/vision.md` (its build order is proposed until the owner makes
-it `roadmap` issues). A change that moves no test is maintenance: keep it small. The tests rank the work; they never
-outrank the ⛔ list, the scope rules or the Laws, and they never excuse building ahead of need (Law 3).
+**The one number: the time the owner spends looking at a screen. Less is better.** Autonomy is the pillar that moves
+it, done right: earned by rules the owner grants, bounded by a budget, undoable, logged, never steered by outside text.
+
+**This is the first priority of every builder here.** Before building, name the test your change moves and whether it
+takes screen time from the owner or adds to it. Asked what to build next, propose what closes a gap in the vision (its
+build order is proposed until the owner makes it `roadmap` issues). No test moved means maintenance: keep it small.
+The tests never outrank the ⛔ list, the scope rules or the Laws, nor excuse building ahead of need (Law 3). You work
+the same way: decide what the request, the code and the docs let you decide; ask only what is the owner's alone (⛔).
 
 | Test | A change is right when |
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
-| **See** | what it does shows live on the map: who, on which computer and account, in what state |
-| **Decide** | what needs the owner arrives as a decision card (what, why, options, cost, recommendation, undo), answered in one tap |
+| **See** | what it does shows live on the map, readable in ten seconds: who, on which computer and account, in what state |
+| **Act** | Lysica does it without asking when it repeats, a standing rule covers it, or she can research it to an expert's answer; every act is logged, bounded and undoable |
+| **Decide** | only what truly needs the owner arrives, as one decision card (what, why, options, cost, recommendation, undo), and the answer can become a rule |
 | **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
 | **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
-In the product, an act that moves money, speaks for the owner to another person or cannot be undone always waits for
-a card. Each rule below has one home ([`agent-tooling.md`](docs/standards/agent-tooling.md)); "it's faster" is never
-an exception.
+In the product, an act that moves money, speaks for the owner to another person or cannot be undone waits for a card
+until a rule of the owner's covers it. Below, each rule has [one home](docs/standards/agent-tooling.md), and "it's faster" is never an exception.
 
 ## ⛔ Irreversible or outside the repo: say it, get the grant, then act
 You may do these, but never unannounced: state what you will do, wait for the owner's explicit grant **for that act**
@@ -81,19 +86,17 @@ one command undoes it → do it; otherwise ask first.
    Code shows a new screen, copy it verbatim into a classifier fixture and teach fake-claude to reproduce it.
 
 ## Writing to a human (replies, commit bodies, reviews, reports)
-- Lead with the verdict: the first two sentences say what happened, whether it worked, and what the owner must
-  decide. A reader who stops there must not be misled.
+- Short, because reading you is screen time. Lead with the verdict: what happened, whether it worked, what the owner
+  must decide. A reader who stops after two sentences must not be misled.
 - Every recommendation carries a **"Wrong if:"** line anyone can check. Evidence is a `file:line`, a command or a
   link, never "I'm confident". No "N/A" or "TBD": what you did not check goes under "Not checked:".
 - Wrong earlier? The correction leads the next message, with what the owner may have done with the bad information.
 - A commit is one line saying what changes for the owner; its body carries the evidence (review, local CI).
 
 ## Where things are
-Packages sit on four levels and each README states its eight parts: read
-[`architecture.md`](docs/standards/architecture.md) and the README before you change one. The hub and the node talk
-only through `@fleet/protocol` messages; neither imports the other. `docs/spec.md` is the contract (messages,
-routes, variables), `docs/decisions/` the ADRs, `packages/web/UX.md` the UI rules. Rules for a path load with it
-(`.claude/rules/`); procedures are the `/auto-*` skills; `tmp/` is scratch.
+Before changing a package, read its README and [`architecture.md`](docs/standards/architecture.md). The hub and the
+node talk only through `@fleet/protocol`; neither imports the other. `docs/spec.md` is the contract,
+`docs/decisions/` the ADRs, `packages/web/UX.md` the UI rules; path rules load by themselves; `tmp/` is scratch.
 
 ## Commands
 ```bash
@@ -110,8 +113,7 @@ page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. `d
 - Who may do what is decided by credentials, never by request data. The browser cookie (free inside the VPN: ADR-013)
   and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
-- Changing a message, route or env var means updating `docs/spec.md` in the same change (`G-DOCS-SYNC`). The roadmap
-  is the GitHub issues labelled `roadmap`: cite a task's stable ID (N-8), close its issue with `Closes #<number>`.
-  A decision someone could question in six months gets an ADR.
-- The repository is public: no secrets or personal data. No emails, account names, tokens, home paths or time zones
-  in fixtures, screenshots or docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
+- A changed message, route or env var updates `docs/spec.md` in the same change. The roadmap is the GitHub issues
+  labelled `roadmap`: cite the task's ID (N-8), close it with `Closes #<number>`. A questionable decision gets an ADR.
+- The repository is public: no emails, account names, tokens, home paths or time zones in fixtures, screenshots or
+  docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).

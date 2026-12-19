@@ -8,7 +8,7 @@ How Claude Code (and any agent) is set up in this repository. Decided by the own
 
 | Home | Loads | Holds |
 |---|---|---|
-| `CLAUDE.md` | every turn | the north star and its six tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, the repository map, the commands. **At most 120 lines** |
+| `CLAUDE.md` | every turn | the north star, its one number (the owner's screen time) and its tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, the repository map, the commands. **At most 120 lines** |
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
 | `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |

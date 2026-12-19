@@ -2,10 +2,11 @@
 
 [![CI](https://github.com/VledicFranco/fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/VledicFranco/fleet/actions/workflows/ci.yml)
 
-**A private chief of staff you run yourself.** You talk to one assistant, Lysica, from your phone. She turns what you
-say into work done by AI agents on your own computers and your own accounts, shows it on a live map, and comes back
-with a result or with one decision card to tap. Jobs, a business, the household, money, trips: one conversation, and
-nothing leaves your devices without your say. The five-minute pitch, what works today and what is still to build:
+**A factory for your code and your life, run by talking to one assistant.** You talk to Lysica from your phone. She
+turns what you say into finished work by AI agents on your own computers and your own accounts, decides herself
+whatever she can decide well, and comes to you only with what truly needs you, as one card to tap. Apps, side
+businesses, jobs, the household, money, trips: one conversation, and nothing leaves your devices without your say.
+Fleet has one measure: the time you spend looking at a screen. Less is better. The five-minute pitch, what works today and what is still to build:
 [`docs/vision.md`](docs/vision.md).
 
 What runs today: Claude Code on several computers, driven from one web page that installs on a phone. Each computer

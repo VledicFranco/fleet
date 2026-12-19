@@ -25,9 +25,9 @@ export function frontMatter(text) {
   return out;
 }
 
-export const NORTH_STAR_TESTS = ['Talk', 'See', 'Decide', 'Own', 'Extend', 'Reuse'];
+export const NORTH_STAR_TESTS = ['Talk', 'See', 'Act', 'Decide', 'Own', 'Extend', 'Reuse'];
 
-/** Pure: CLAUDE.md opens with the north star: after the title, its first section is headed by it, links docs/vision.md (which exists) and names the six tests. */
+/** Pure: CLAUDE.md opens with the north star: after the title, its first section is headed by it, links docs/vision.md (which exists) and names the tests. */
 export function northStarErrors(claude, has, vision) {
   const lines = claude.split('\n');
   let fenced = false;
@@ -43,11 +43,11 @@ export function northStarErrors(claude, has, vision) {
   if (!body.includes('docs/vision.md')) errors.push('CLAUDE.md: the north star section must link docs/vision.md');
   else if (!has('docs/vision.md')) errors.push('CLAUDE.md: links docs/vision.md, which does not exist');
   const missing = NORTH_STAR_TESTS.filter((n) => !body.includes(`**${n}**`));
-  if (missing.length) errors.push(`CLAUDE.md: the north star section must state the six tests; missing ${missing.map((n) => `**${n}**`).join(', ')}`);
+  if (missing.length) errors.push(`CLAUDE.md: the north star section must state its tests; missing ${missing.map((n) => `**${n}**`).join(', ')}`);
   if (vision !== undefined && !missing.length) {
     const row = (text, n) => text.split('\n').find((l) => l.startsWith(`| **${n}** |`));
     const differ = NORTH_STAR_TESTS.filter((n) => row(body, n) !== row(vision, n));
-    if (differ.length) errors.push(`CLAUDE.md: the six tests must read as in docs/vision.md; ${differ.join(', ')} differ${differ.length === 1 ? 's' : ''}`);
+    if (differ.length) errors.push(`CLAUDE.md: the tests must read as in docs/vision.md; ${differ.join(', ')} differ${differ.length === 1 ? 's' : ''}`);
   }
   return errors;
 }
@@ -127,11 +127,11 @@ export function agentToolingSelftest(t) {
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## Laws\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING wants the north star first in CLAUDE.md');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': star.replace('North star', 'Not the north star') }, has).length === 1, 'G-AGENT-TOOLING wants the heading to be the north star, not to mention it');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\nShip fast.\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING wants nothing but the title before the north star');
-  t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## North star\n## Laws\ndocs/vision.md ' + star.split('\n')[3] + '\n' }, has).length === 2, 'G-AGENT-TOOLING wants the link and the six tests inside the north star section');
-  t(agentToolingErrors({ ...base, 'CLAUDE.md': star.replace('**Reuse**', '') }, has).length === 1, 'G-AGENT-TOOLING wants all six tests named');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## North star\n## Laws\ndocs/vision.md ' + star.split('\n')[3] + '\n' }, has).length === 2, 'G-AGENT-TOOLING wants the link and the tests inside the north star section');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': star.replace('**Reuse**', '') }, has).length === 1, 'G-AGENT-TOOLING wants every test named');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n# Ship fast\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING allows one title before the north star, not two');
   const rows = NORTH_STAR_TESTS.map((n) => `| **${n}** | when ${n} |`).join('\n') + '\n';
-  t(agentToolingErrors({ ...base, 'CLAUDE.md': star + rows, 'docs/vision.md': rows }, has).length === 0, 'G-AGENT-TOOLING accepts the six tests in the same words as the vision');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': star + rows, 'docs/vision.md': rows }, has).length === 0, 'G-AGENT-TOOLING accepts the tests in the same words as the vision');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': star + rows, 'docs/vision.md': rows.replace('when See', 'when seen') }, has).length === 1, 'G-AGENT-TOOLING catches a test worded differently in CLAUDE.md and the vision');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n' + star.slice(8) + '```\n## not a heading\n```\n' }, has).length === 0, 'G-AGENT-TOOLING ignores a heading inside a code fence');
   t(agentToolingErrors(base, () => false).length === 1, 'G-AGENT-TOOLING wants docs/vision.md to exist');
