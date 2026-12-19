@@ -3,7 +3,7 @@
 // page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
 // and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-008). Pure.
 import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
-import type { KeeperStatus } from '../data/index.ts';
+import { save, saved, type KeeperStatus } from '../data/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === 'Lysica';
@@ -19,13 +19,8 @@ export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as 
   + 'prompt, answer permissions, send keys, interrupt, kill, forget and hand off. Never on herself, a login or a usage check, '
   + 'and you typing in a session still wins. Stays on until you turn it off.';
 
-const SEEN = 'fleet.lysica.seen';
-export function seenReply(): number {
-  try { return Number(localStorage.getItem(SEEN) ?? 0) || 0; } catch { return 0; }
-}
-export function markSeen(id: number): void {
-  try { if (id > seenReply()) localStorage.setItem(SEEN, String(id)); } catch { /* private mode */ }
-}
+export function seenReply(): number { return Number(saved('lysica.seen', 0)) || 0; }
+export function markSeen(id: number): void { if (id > seenReply()) save('lysica.seen', id); }
 
 export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
 

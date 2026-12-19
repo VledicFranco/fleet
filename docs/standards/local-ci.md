@@ -1,12 +1,12 @@
 # Local CI: what runs before a commit reaches main
 
-Decided in [ADR-002](../decisions/ADR-002-local-ci-before-main.md); the law is CLAUDE.md's Law 7.
+Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-002-local-ci-before-main.md`); the law is CLAUDE.md's Law 7.
 
 ## Commands
 | When | Command |
 |---|---|
 | While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
-| Before pushing to main (about four minutes) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Before pushing to main (under two minutes in containers, about eight one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
 | Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
 | A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
 | Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
@@ -37,32 +37,28 @@ gone). Never `--force`, never a prune.
 Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
 result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
 tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
+`git push --no-verify` still bypasses the hook: that breaks Law 7, and it shows (no record for that tree).
 
-## On Windows
-Local CI cannot pass natively on Windows: the unit tests for the PTY, process cleanup and the `claude` lookup assume a
-POSIX system (Windows is outside v1's scope, [`hosting.md`](../hosting.md)). Run it instead in Microsoft's Playwright Linux
-image under Docker Desktop, as GitHub's CI runs on Ubuntu. The image's tag must match the Playwright version `npm ci`
-installs in `packages/e2e`; with a mismatch the e2e step fails on a missing browser, not on Fleet. The repository is
-mounted, so the verdict lands in this clone's `<git dir>/fleet-ci/` and `--status` reads it from Windows. The run itself
-is the image's `pwuser`, not root: root writes through a read-only file, so the keeper's test that shared dependency
-files are read-only (ADR-011) fails as root and only as root. `--init` reaps what the tests kill: without it PID 1 is
-`runuser`, which does not, and the process-cleanup tests see the zombies as still alive. It runs the ref's own
-`tools/ci-local.sh` (`git show`), never the copy in the clone's checkout, which only the owner updates and may be older:
-```bash
-docker run --rm --init --ipc=host -v "<clone>:/repo" mcr.microsoft.com/playwright:v<version>-noble bash -c '
-  set -e
-  apt-get update -qq && apt-get install -y -qq build-essential python3 >/dev/null   # node-pty may compile
-  cd /opt && curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt -o SUMS
-  t=$(grep -o "node-v24[^ ]*-linux-x64.tar.xz" SUMS | head -1); curl -fsSL "https://nodejs.org/dist/latest-v24.x/$t" -o "$t"
-  grep " $t\$" SUMS | sha256sum -c -
-  tar -xJf "$t"; N="/opt/${t%.tar.xz}/bin"
-  runuser -u pwuser -- env HOME="$(getent passwd pwuser | cut -d: -f6)" PATH="$N:$PATH" bash -c \
-    "git config --global --add safe.directory \"*\" && cd /repo && git show <ref>:tools/ci-local.sh > /tmp/ci-local.sh \
-    && bash /tmp/ci-local.sh <ref>"'
-```
-A container killed mid-run leaves an entry in `.git/worktrees/` that points at a Linux path, shown as `prunable` by
-`git worktree list`: `git worktree remove fleet-ci-XXXXXX` (its folder's name) drops that entry alone. Never
-`git worktree prune` for it: it drops every other run's entry the host cannot see too (ADR-014).
+## In containers: every check at once
+`tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
+typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each spec took last time.
+About 100 s on the owner's computer (2026-12-18), against 505 s one after another.
+
+| When | Command |
+|---|---|
+| While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute) |
+| One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
+| Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
+| Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
+
+- **Windows always runs this way:** the tests for the PTY, process cleanup and the `claude` lookup need a POSIX system.
+- **The image** (`tools/ci/Dockerfile`) is Playwright's, with Node 24 and this lockfile's `node_modules`; its tag is a hash of
+  what it is made from, so it is built only when a dependency changes (a few minutes, once). That replaces `npm ci`.
+- **Each container** gets the clone's `.git` read-only and no variable of yours, checks the commit out itself, and runs as
+  a user who is not root (root writes through a read-only file, and a test proves shared dependencies are read-only).
+  Its `/tmp` is in memory: on disk, one lane's 1 GB copy stalled the others' SQLite writes and their timeouts failed.
+- **A check that did not finish is a failure,** whatever the reason. Each has its time limit. Logs, whole:
+  `<git dir>/fleet-ci/logs/<tree>/`.
 
 A Windows clone made before `.gitattributes` has CRLF files in its own checkout, and the gates then fail there on
 `[header]` and `no front matter`. The fix is the owner's, since agents never `reset` the clone's checkout (Law 9):

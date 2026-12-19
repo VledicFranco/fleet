@@ -19,6 +19,10 @@ gets duplicated and hides what matters.
 | **Close** | Nobody needs it, it no longer applies after a decision, or it is a detail in code that rarely changes |
 | **Merge** | It duplicates another item: keep one |
 
+- Name the north-star test each item moves (`docs/vision.md`: Talk, See, Act, Decide, Own, Extend, Reuse) and whether it
+  takes screen time from the owner. One that moves
+  none and protects nothing is Defer or Close. The vision's build order (roadmap issues B-1 to B-8) ranks those
+  steps; recommending one «Do now» starts nothing: the owner names the step to build.
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.
 - Output: a table of item → verdict → one-line reason. Closing, editing or opening issues (ADR-009, decision 5) needs
   the owner's yes, item by item.

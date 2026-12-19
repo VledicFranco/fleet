@@ -300,6 +300,23 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   } finally { await s.kill(); }
 });
 
+test('Esc pressed as soon as the screen offers it interrupts the turn, even while a hook still runs', async () => {
+  const configDir = tmp('fc-esc-');
+  const cwd = tmp('fc-esccwd-');
+  seed(configDir, cwd);
+  const settings = settingsFor('esc');
+  settings.hooks.UserPromptSubmit.push({ hooks: [{ type: 'command', command: 'cat >/dev/null; sleep 2' }] });
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settings)] });
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    await s.type('hello');
+    await s.type('\r');
+    await s.waitFor(/✻ Thinking… \(esc to interrupt\)/);
+    await s.type('\x1b');
+    await s.waitFor(/⏺ \[interrupted\]/);
+  } finally { await s.kill(); }
+});
+
 test('non-interactive commands answer even from a working directory that no longer exists', () => {
   const gone = tmp('fc-gone-');
   const run = (args: string) => spawnSync('sh', ['-c', `cd "${gone}" && rmdir "${gone}" 2>/dev/null; "${process.execPath}" "${fakeClaudeBin}" ${args}`], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: tmp('fc-cfg-') } });

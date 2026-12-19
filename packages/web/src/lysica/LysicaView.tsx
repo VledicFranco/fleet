@@ -14,17 +14,11 @@ import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speec
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
-import { useLysica } from './useLysica.ts';
+import { useLysica, useManifest } from './useLysica.ts';
 import { Recorder, Speaker } from './voice.ts';
 
 const speaker = new Speaker((t) => lysicaApi.speech(t));
 const recorder = new Recorder();
-
-function useManifest(): LysicaManifest | null {
-  const [m, setM] = useState<LysicaManifest | null>(null);
-  useEffect(() => { void lysicaApi.manifest().then(setM); }, []);
-  return m;
-}
 
 export function LysicaView() {
   const fleet = useFleet();

@@ -20,6 +20,8 @@
     "gates": "node tools/gates/run-gates.mjs",
     "verify": "npm run typecheck && npm test && npm run test:tools && npm run gates",
     "ci": "bash tools/ci-local.sh",
+    "ci:quick": "node tools/ci/run.mjs --worktree --quick",
+    "k8s": "node tools/k8s/cli.mjs",
     "build:web": "npm --workspace @fleet/web run build",
     "hub": "tsx --env-file-if-exists=.env.local packages/hub/src/main.ts",
     "node": "tsx packages/node/src/main.ts",

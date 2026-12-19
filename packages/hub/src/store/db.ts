@@ -2,7 +2,8 @@
 // known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
 // (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files), the
 // task records (tasks.ts, RFC 002 A-4), sessions' vault grants (grants.ts, ADR-010) and the browser profiles on record
-// with whether agents may use each (profiles.ts, ADR-010), and what the supervisor spent (budget.ts, V-4).
+// with whether agents may use each (profiles.ts, ADR-010), what the supervisor spent (budget.ts, V-4), and any other
+// feature's state (state.ts, ADR-016).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +12,7 @@ import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
 import { BudgetStore } from './budget.ts';
+import { FeatureState } from './state.ts';
 
 type Row = Record<string, unknown>;
 
@@ -43,7 +45,11 @@ export class Db {
     this.grants = new GrantStore(this.db);
     this.profiles = new ProfileStore(this.db);
     this.budget = new BudgetStore(this.db);
+    FeatureState.create(this.db);
   }
+
+  /** A feature's own state, kept across restarts and releases (state.ts): `parse` checks what is read. */
+  state<T>(feature: string, parse: (v: unknown) => T): FeatureState<T> { return new FeatureState(this.db, feature, parse); }
 
   addEvent(e: NewFleetEvent): FleetEvent {
     const r = this.db.prepare('INSERT INTO events (at, node_id, session_id, account_id, kind, actor, data) VALUES (?, ?, ?, ?, ?, ?, ?)')

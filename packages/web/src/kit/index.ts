@@ -9,3 +9,4 @@ export * from './widgets.tsx';
 export * from './particles.tsx';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
+export { useActiveTasks } from './useTasks.ts';

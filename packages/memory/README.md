@@ -3,8 +3,8 @@
 Fleet's memory, so Lysica and the owner can find what any session was told or answered, on any computer, and keep the
 few facts worth keeping. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)), kind adapter: it wraps
 one outside thing, a SQLite file through Node's built-in `node:sqlite`, and imports no other package. Designed in
-[RFC 002](../../docs/rfcs/002-agent-architecture.md) §3 from CreditComex's memory and transcript search and the state
-of the art ([`docs/research/`](../../docs/research/creditcomex-agent-architecture.md)).
+[ADR-007](../../docs/decisions/ADR-007-harness-kernel-and-fleet-memory.md) (RFC 002 §3) from CreditComex's memory and transcript search and the state
+of the art.
 
 Three layers, kept apart:
 - **Episodes** (episodic): what a session took as a prompt and what it answered, cut into ~1,000-character fragments,
@@ -70,5 +70,5 @@ through the `log` it is given (never the text). The hub audits each fact written
 shows `stats()`.
 
 ## Documentation
-[RFC 002](../../docs/rfcs/002-agent-architecture.md) (why these layers and this search), [`docs/spec.md`](../../docs/spec.md)
-«Memory» (routes, variables, MCP tools), and the research notes in [`docs/research/`](../../docs/research/sota-agent-architecture-2026-12.md).
+[ADR-007](../../docs/decisions/ADR-007-harness-kernel-and-fleet-memory.md) (why these layers and this search), and [`docs/spec.md`](../../docs/spec.md)
+«Memory» (routes, variables, MCP tools).

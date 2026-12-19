@@ -30,7 +30,7 @@ without the query). Each build has an id, its code by content, written into `app
 open through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was
 updated» with Reload in the top bar once it has reconnected; when either id is unknown (a build or a hub from before
 ids) it shows nothing. A release that leaves `app.js` and `app.css` as they were changes no id. The page never
-reloads on its own: a half-typed prompt lives only in the page.
+reloads on its own: a half-typed prompt to a session or to Lysica survives a reload (kept in that browser, ADR-016), an open dialog does not.
 
 ### Configuration (environment variables)
 
@@ -81,6 +81,7 @@ reloads on its own: a half-typed prompt lives only in the page.
 ### Node data dir
 
 - `state.json`: node id, accounts, resumable sessions with their launch extras (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
+- `outbox.json` (mode 0600): the events the node could not send before it stopped (the hub was down), sent by its next start and then deleted (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
@@ -182,6 +183,9 @@ GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: sess
                                             on record or that sessions have used; agents false without a record)
 POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
                                             profile to agents or closes it, recording it if new; 400 a bad name or body; 404 no such node)
+GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
+PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
+DELETE /api/state/:key                  (human only) -> {ok:true}
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
 ```
@@ -286,7 +290,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no supervisor session is on a computer that is online and has reported in, so a read is not served uncounted;
-  two narrow gaps remain, in RFC 002 §2a); fleet
+  two narrow gaps remain, in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
   `fleet_probe_usage` included): nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If

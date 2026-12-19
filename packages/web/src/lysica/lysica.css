@@ -301,8 +301,11 @@ body[data-route='session'] .lys-orb { bottom: 86px; }
 .lys-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .lys-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .lys-card-head h2 { margin: 0; font-family: var(--lys-serif); font-size: 22px; letter-spacing: .02em; color: var(--lys-silver); }
-.lys-card-head a { color: var(--lys-lilac); display: inline-flex; align-items: center; gap: 2px; }
-.lys-card-sub { margin: 0; }
+.lys-card-head a { color: inherit; }
+/* Her face at the centre of the live map (Card.tsx, LysicaFace). */
+.lys-face img, .lys-face .lys-portrait { border-radius: 50%; box-shadow: 0 0 0 2px rgba(94, 242, 214, .35), 0 10px 30px -10px rgba(139, 108, 255, .8); }
+.lys-face.tone-busy img, .lys-face.tone-busy .lys-portrait { box-shadow: 0 0 0 2px rgba(140, 150, 255, .7), 0 0 26px -2px rgba(139, 108, 255, .9); }
+.lys-face.tone-warn img, .lys-face.tone-warn .lys-portrait { box-shadow: 0 0 0 2px rgba(242, 184, 75, .7), 0 0 26px -4px rgba(242, 184, 75, .8); }
 .lys-card-last { margin: 0; color: var(--lys-silver); font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lys-card-ask { display: flex; gap: 8px; margin-top: 2px; }
 .lys-card-ask input { flex: 1; min-width: 0; }

@@ -3,7 +3,7 @@
 // last activity); it also accepts a typed path. Optional: vault secrets and a browser for the session (VaultFields.tsx).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
-import { errorText, get, post, recentCwds, rememberCwd, ui, useLocal } from '../data/index.ts';
+import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
 import { baseName, browserProblem, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
@@ -25,7 +25,7 @@ export const MODES: Array<{ value: string; label: string }> = [
 interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
 
 export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string }) {
-  const [savedNode, saveNode] = useLocal('ns.node', '');
+  const [savedNode, saveNode] = useSaved('ns.node', '');
   const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
   const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? ''));
   const setNodeId = (id: string) => { setNodeIdRaw(id); saveNode(id); };
@@ -38,10 +38,10 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
   const [listOpen, setListOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const [name, setName] = useState('');
-  const [model, setModel] = useLocal('ns.model', '');
+  const [model, setModel] = useSaved('ns.model', '');
   const [customModel, setCustomModel] = useState('');
-  const [mode, setMode] = useLocal('ns.mode', 'default');
-  const [autoRotate, setAutoRotate] = useLocal('ns.autoRotate', true);
+  const [mode, setMode] = useSaved('ns.mode', 'default');
+  const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
   const [prompt, setPrompt] = useState('');
   // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 9).
   const [secrets, setSecrets] = useState<string[]>([]);

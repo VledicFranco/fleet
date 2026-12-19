@@ -1,0 +1,70 @@
+# Removes the test environments whose time is up, every ten minutes, whether or not anyone runs a command here
+# (`cluster up` applies it). It may delete namespaces, so the cluster itself refuses it any that is not `fleet-env-…`.
+apiVersion: v1
+kind: Namespace
+metadata: { name: fleet-cleanup }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: cleanup, namespace: fleet-cleanup }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: fleet-cleanup }
+rules:
+  - { apiGroups: [""], resources: [namespaces], verbs: [list, delete] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: fleet-cleanup }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: fleet-cleanup }
+subjects: [{ kind: ServiceAccount, name: cleanup, namespace: fleet-cleanup }]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: fleet-cleanup-only-environments }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules: [{ apiGroups: [""], apiVersions: [v1], operations: [DELETE], resources: [namespaces] }]
+  matchConditions:
+    - { name: the-cleanup, expression: "request.userInfo.username == 'system:serviceaccount:fleet-cleanup:cleanup'" }
+  validations:
+    - { expression: "oldObject.metadata.name.startsWith('fleet-env-')", message: the cleanup removes test environments only }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: fleet-cleanup-only-environments }
+spec: { policyName: fleet-cleanup-only-environments, validationActions: [Deny] }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: cleanup, namespace: fleet-cleanup }
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          serviceAccountName: cleanup
+          restartPolicy: Never
+          securityContext: { runAsUser: 1000, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: cleanup
+              image: rancher/k3s:v1.35.5-k3s1
+              env: [{ name: HOME, value: /tmp }]
+              securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+              resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 256Mi } }
+              command:
+                - sh
+                - -c
+                # Both times are ISO 8601 in UTC, so text order is time order. One with no date is kept.
+                - |
+                  now=$(date -u +%Y-%m-%dT%H:%M:%S)
+                  kubectl get ns -l fleet.local/env=true -o 'jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.annotations.fleet\.local/expires}{"\n"}{end}' > /tmp/all || exit 1
+                  awk -v now="$now" '$2 != "" && $2 "" < now "" { print $1 }' /tmp/all | while read -r ns; do kubectl delete ns "$ns" --wait=false; done

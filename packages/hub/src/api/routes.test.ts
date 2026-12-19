@@ -9,6 +9,9 @@ import type { Ctx } from './router.ts';
 // The owner-only routes, pinned: dropping one from this list, or the `humanOnly` flag from a route, is a change to who
 // may do what (P-1, D-3) and goes to the owner (tools/ops/autonomy.mjs holds this file).
 const OWNER_ONLY = [
+  'GET /api/state',
+  'PUT /api/state/:key',
+  'DELETE /api/state/:key',
   'POST /api/sessions/:id/trust',
   'POST /api/sessions/:id/grant',
   'POST /api/sessions/:id/auto-rotate',

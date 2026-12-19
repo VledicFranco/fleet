@@ -299,6 +299,9 @@ function lockHash(dir: string): string {
   try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'package-lock.json'))).digest('hex'); } catch { return 'none'; }
 }
 
+/** How many files of a folder are shared at once. */
+const SHARE_BATCH = 32;
+
 /** Copies a tree, symlinks as they are (workspace links stay relative), cloning file data where the filesystem can. */
 function copyTree(from: string, to: string): Promise<void> {
   return fs.promises.cp(from, to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
@@ -314,26 +317,38 @@ function copyTree(from: string, to: string): Promise<void> {
  * would change both, the rollback target included; read-only, it fails with EACCES instead. Nothing Fleet runs writes
  * into a release's node_modules once it is built (the embedder's model goes to <hub data>/models).
  */
-async function shareTree(from: string, to: string): Promise<void> {
+async function shareTree(from: string, to: string, can = { clone: true }): Promise<void> {
   // stat, not lstat: a node_modules that is itself a link gets its folder's mode, never the link's 0o777.
   const mode = (await fs.promises.stat(from)).mode & 0o7777;
   // Open to us while it is filled (a package may ship a read-only folder, 0o555), then given the source's mode.
   await fs.promises.mkdir(to, { mode: 0o700 });
-  // One entry at a time: a failure stops the walk, so nothing is still being written when the caller removes `to`.
-  for (const e of await fs.promises.readdir(from, { withFileTypes: true })) {
-    const a = path.join(from, e.name);
-    const b = path.join(to, e.name);
-    if (e.isSymbolicLink()) await fs.promises.symlink(await fs.promises.readlink(a), b);
-    else if (e.isDirectory()) await shareTree(a, b);
-    else if (e.isFile()) await shareFile(a, b);
-    else throw new Error(`${a} is not a file, a folder or a link`);
+  const entries = await fs.promises.readdir(from, { withFileTypes: true });
+  const folders = entries.filter((e) => e.isDirectory());
+  const rest = entries.filter((e) => !e.isDirectory());
+  // A folder's files a batch at a time, its folders one by one. A batch is waited for whole before a failure in it
+  // stops the walk, so nothing is still being written when the caller removes `to`.
+  for (let i = 0; i < rest.length; i += SHARE_BATCH) {
+    const done = await Promise.allSettled(rest.slice(i, i + SHARE_BATCH).map(async (e) => {
+      const a = path.join(from, e.name);
+      const b = path.join(to, e.name);
+      if (e.isSymbolicLink()) await fs.promises.symlink(await fs.promises.readlink(a), b);
+      else if (e.isFile()) await shareFile(a, b, can);
+      else throw new Error(`${a} is not a file, a folder or a link`);
+    }));
+    const failed = done.find((d) => d.status === 'rejected');
+    if (failed) throw failed.reason;
   }
+  for (const e of folders) await shareTree(path.join(from, e.name), path.join(to, e.name), can);
   await fs.promises.chmod(to, mode);
 }
 
-async function shareFile(from: string, to: string): Promise<void> {
-  try { await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE); } catch {
-    // No copy-on-write here.
+/** `can.clone`: whether this filesystem clones files, as the files shared so far showed: asked again for each, it doubled the time. */
+async function shareFile(from: string, to: string, can: { clone: boolean }): Promise<void> {
+  let cloned = false;
+  if (can.clone) {
+    try { await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE); cloned = true; } catch { can.clone = false; }
+  }
+  if (!cloned) {
     try { await fs.promises.link(from, to); } catch { await fs.promises.copyFile(from, to); }
   }
   try { await readOnly(to); } catch {

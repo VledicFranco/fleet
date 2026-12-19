@@ -1,19 +1,32 @@
 # Agent tooling: where instructions live, settings, hooks, skills, agents
 
-How Claude Code (and any agent) is set up in this repository. Decided in
-[ADR-004](../decisions/ADR-004-agent-tooling-instruction-budget-and-auto-skills.md); checked by `G-AGENT-TOOLING`.
+How Claude Code (and any agent) is set up in this repository. Decided by the owner on
+2026-12-11 (ADR-004, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-004-agent-tooling-instruction-budget-and-auto-skills.md`); checked by `G-AGENT-TOOLING`.
 
 ## 1. Where an instruction lives (the instruction budget)
 `CLAUDE.md` loads on every turn of every session, so each rule has **one home** and the others link to it:
 
 | Home | Loads | Holds |
 |---|---|---|
-| `CLAUDE.md` | every turn | the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, the repository map, the commands. **At most 150 lines** |
+| `CLAUDE.md` | every turn | the north star, its one number (the owner's screen time) and its tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, where things are, the commands. **At most 125 lines** |
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
 | `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |
 | `.claude/agents/<name>.md` | when the main session consults the agent | who the agent is and its lane; it links to the rules, never restates them |
 | a hook (§3) | on its event, run by the harness | what must happen every time and a script can check |
+
+**The tests a line passes to stay** (Claude Code's own guidance, read 2026-12-18:
+[memory](https://code.claude.com/docs/en/memory.md), [best practices](https://code.claude.com/docs/en/best-practices.md)):
+- «Only write down what Claude can't find by reading the repo»: could it find this by reading the code, and would it
+  go and look? If both are yes, the line goes. So `CLAUDE.md` holds no package table and no file layout: it points at
+  [`architecture.md`](architecture.md) and the READMEs.
+- Shorter is followed better: the guidance is under 200 lines per file, because longer files «consume more context
+  and reduce adherence». Fleet holds 125, checked by `G-AGENT-TOOLING`.
+- Concrete enough to verify, grouped under headers and bullets. Emphasis is rare: piling it on «mostly makes Claude
+  over-apply the rule», and a line that keeps needing it belongs in a hook.
+- A skill's body and a path-scoped rule load only when used; an `@import` loads with `CLAUDE.md` every time, so
+  Fleet links instead of importing.
+- The guidance says nothing on where a project's purpose goes. Putting the north star first is Fleet's own choice.
 
 Before adding a line to `CLAUDE.md`, ask whether it must hold on every turn of every session. If it applies to some
 paths, it goes in their rule file; a procedure goes in a skill; the why in a standard. Moving a rule never deletes it:
@@ -89,12 +102,18 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
 - **Subagents:** a subagent works in the worktree its parent names and counts as the parent's own (a reviewer may run
   `npm run verify` there). Subagents that write in parallel each get their own worktree (`isolation: "worktree"` on
   the Agent call) and run `npm ci` there before their first build or test, as any agent does.
-- **Never touch what is not yours:** the clone's own checkout (no edit, `checkout`, `switch`, `reset`, `clean`, install
-  or build there), another agent's worktree, branch, local CI run or test processes (end only your own run's, by exact
-  pid), and the repository's git config. The stash is shared: set work aside with a WIP commit on your branch, never a
-  bare `git stash`/`pop`. `git worktree list` and `git branch` show the others: leave them alone. A git error
-  `Unable to create '….lock': File exists` means another agent holds that lock right now: wait and retry; if it is
-  still there after a few minutes, tell the owner its path and age. Never delete a lock you did not create.
+- **Never touch what is not yours:** the clone's own checkout (no edit, `checkout`, `switch`, `reset`, `clean`,
+  install or build there), another agent's worktree, branch, local CI run or test processes, the repository's git
+  config, and `~/.fleet` (only the session-start hook reads anything there: its `node.lock`, to warn you). The stash
+  is shared: set work aside with a WIP commit on your branch, never a bare `git stash`/`pop`. `git worktree list` and
+  `git branch` show the others: leave them alone. A git error `Unable to create '….lock': File exists` means another
+  agent holds that lock right now: wait and retry; if it is still there after a few minutes, tell the owner its path
+  and age. Never delete a lock you did not create.
+- **Ending a test process** (CLAUDE.md ⛔): only by exact pid, and only your own run's. Find it by the pids your run
+  recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`), and end it only while
+  `ps -o lstart=,command= -p <pid>` shows the process your run started: it started before the pid was recorded, or its
+  command names your run's folder (a dead pid is reused). Never by a prefix, name or marker that every agent's run
+  shares.
 - **Hooks:** the Stop and SessionStart hooks report on the session's own worktree, and name it: the one in their input's
   `cwd` when Claude Code locked it for this session (a `claude session <name> (pid … start …)` lock naming this
   session's `claude` process and its start time; an isolated subagent's worktree is locked `claude agent <id> (…)` with
@@ -107,6 +126,8 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
   clone's absolute `tools/hooks` (seen 2026-12-17), so every push runs the `pre-push` of the clone's checkout.
 - **Landing:** someone may reach `main` before you: fetch, rebase your branch on `origin/main`, and run local CI again
   for the new tree (Law 7) before `git push origin HEAD:main`.
+- **To see your change run**, `npm run k8s -- env up` from your worktree ([`kubernetes.md`](kubernetes.md)): no clone, no
+  ports to pick. What follows is only for a change to the Compose files themselves.
 - **Docker** ([ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md)): the image builds only from a
   clone whose `.git` is a folder (`deploy/docker/Dockerfile:32`), which no worktree has, and the clone's checkout is not
   yours. The compose projects `fleet-master` and `fleet-node`, with their images (`fleet-master-hub`,
@@ -139,5 +160,5 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
   which refuses uncommitted or unmerged work) or Claude Code's exit prompt; another worktree you made,
   `git worktree remove <path>` when clean. Never `--force`.
 
-**Wrong if:** `CLAUDE.md` passes 150 lines, a rule is stated in two homes that disagree, a hook prompts, blocks or
+**Wrong if:** `CLAUDE.md` passes 125 lines or no longer opens with the north star, a rule is stated in two homes that disagree, a hook prompts, blocks or
 performs a ⛔ act, a skill is named other than `auto-*`, or an agent's edit lands in the clone's own checkout.

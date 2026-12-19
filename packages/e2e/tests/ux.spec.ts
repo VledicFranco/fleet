@@ -53,6 +53,14 @@ test('add an already logged-in account with a button, then remove it with a butt
   await expect(page.getByTestId('toast').filter({ hasText: 'adopted is ready' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('04-accounts.png'), fullPage: true, animations: 'disabled' });
 
+  // The rare actions are behind one menu: Escape closes it and gives the focus back to its button.
+  const menu = page.getByTestId('account-menu-adopted');
+  await menu.click();
+  await expect(page.getByTestId('account-remove-adopted')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('account-remove-adopted')).toBeHidden();
+  await expect(menu).toBeFocused();
+  await menu.press('Enter');
   await page.getByTestId('account-remove-adopted').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText('left exactly as it is');
   await page.getByTestId('confirm-yes').click();
@@ -126,6 +134,43 @@ test('the trust shortcut is the owner\'s only: the supervisor cannot use it', as
   expect(r.status).toBe(403);
 });
 
+test('the live map: sessions stand beside their computer, the path to one that needs you turns amber, and List shows the cards', async ({ page }) => {
+  await login(page, fleet);
+  const map = page.getByTestId('fleet-map');
+  await expect(map.getByTestId('lys-face-status')).not.toBeEmpty();
+  await expect(map.getByTestId('map-computer-alpha')).toContainText('2 sessions');
+  const zeta = map.getByTestId('session-card-zeta');
+  await expect(zeta).toHaveAttribute('data-flow', 'idle');
+  // Her face is at the centre of the map, so her card does not repeat it, and no launcher floats over the page.
+  await expect(page.getByTestId('lys-card').locator('.lys-card-face')).toHaveCount(0);
+  await expect(page.getByTestId('lys-orb')).toHaveCount(0);
+
+  const s = await fleet.session('zeta');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file map.txt' });
+  await expect(zeta).toHaveAttribute('data-flow', 'waiting');
+  await expect(zeta.getByTestId('state-badge')).toHaveText(/needs approval/);
+  await expect(map.getByTestId('map-computer-alpha')).toHaveAttribute('data-flow', 'waiting');
+  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('07b-map-needs-you.png'), fullPage: true, animations: 'disabled' });
+  await page.getByTestId('need-zeta').getByTestId('quick-approve').click();
+  await expect(zeta).toHaveAttribute('data-flow', 'idle');
+  await expect(zeta.getByTestId('last-message')).toContainText('Created map.txt');
+  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(0);
+
+  // List: the same sessions as cards with their terminal previews; the choice is remembered.
+  await page.getByTestId('view-list').click();
+  await expect(map).toHaveCount(0);
+  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
+  await expect(page.getByTestId('lys-card').locator('.lys-card-face')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
+  await expect(page.getByTestId('fleet-map')).toHaveCount(0);
+  // A node on the map opens its session.
+  await page.getByTestId('view-map').click();
+  await page.getByTestId('fleet-map').getByTestId('session-card-zeta').click();
+  await page.waitForURL(new RegExp(`#/session/${s.id}`));
+});
+
 test('session page and dashboard render in the new design (screenshots for review)', async ({ page }) => {
   await login(page, fleet);
   await expect(page.getByTestId('session-card-zeta')).toBeVisible();
@@ -137,7 +182,9 @@ test('session page and dashboard render in the new design (screenshots for revie
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: test.info().outputPath('10-session-phone.png'), animations: 'disabled' });
   await page.getByTestId('back-to-fleet').click();
-  await expect(page.getByTestId('session-card-zeta')).toBeVisible();
+  // A phone starts on the list: cards with their terminal previews, no map to pan.
+  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
+  await expect(page.getByTestId('fleet-map')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('11-dashboard-phone.png'), fullPage: true, animations: 'disabled' });
 });
 

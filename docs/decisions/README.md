@@ -11,13 +11,9 @@ new ADR that names it, never edited to say something else.
 
 | ADR | Decision | Status |
 |---|---|---|
-| [ADR-001](ADR-001-fractal-component-architecture-enforced-by-a-gate.md) | Fractal component architecture is the repository's standard, enforced by `G-FCA` and `G-PACKAGE-SHAPE` | Accepted 2026-12-11 |
-| [ADR-002](ADR-002-local-ci-before-main.md) | Every commit is verified on the owner's machine (`tools/ci-local.sh`) before it reaches main | Accepted 2026-12-11 |
-| [ADR-003](ADR-003-the-autonomous-lane.md) | The autonomous lane: a standard change an agent may push to main without asking | Accepted 2026-12-11, switch off |
-| [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) | Agent tooling: one home per rule, hooks that never prompt, `/auto-*` skills, agents that cannot spawn agents | Accepted 2026-12-11 |
 | [ADR-005](ADR-005-lysica-the-commander.md) | Lysica, the commander: the supervisor with a persona, a voice and Gemini's studio, on the owner's own accounts; drive on every worker is an owner switch | Accepted 2026-12-12 |
 | [ADR-006](ADR-006-canary-releases-through-fleet-keeper.md) | Fleet updates itself through fleet-keeper: canary releases of the hub and the nodes, rolled back on failure; the supervisor releases only when the owner allows it, and only the release branch | Accepted 2026-12-12 |
-| [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Proposed |
+| [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Accepted 2026-12-18 |
 | [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md) | Lysica is the fleet's only supervisor, and the hub keeps her awake (revive, move, start, retire a duplicate) | Accepted 2026-12-14 |
 | [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) | The roadmap lives in GitHub issues labelled `roadmap`; RFC 001 is removed and its founding decisions live in this ADR | Accepted 2026-12-17 |
 | [ADR-010](ADR-010-a-local-vault-and-session-browsers.md) | The hub keeps an encrypted vault of the owner's non-Claude secrets that sessions read by grant, and a session can have a Playwright browser with a persistent profile the supervisor uses only once the owner opens it | Accepted 2026-12-17 |
@@ -25,3 +21,21 @@ new ADR that names it, never edited to say something else.
 | [ADR-012](ADR-012-fleet-in-docker-and-the-master-datastores.md) | Fleet runs in Docker under fleet-keeper (a redeploy is the canary release), and the master carries MongoDB and Postgres with pgvector behind `@fleet/datastores` | Accepted 2026-12-17 |
 | [ADR-013](ADR-013-no-owner-password-the-vpn-is-the-wall.md) | The page needs no password: the owner's VPN is the wall, and the cookie still decides who is the owner | Accepted 2026-12-18 |
 | [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
+| [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
+| [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
+
+## Moved or removed (cites in code and older documents still mean these)
+| Cite | Where it is now |
+|---|---|
+| ADR-001 (fractal component architecture, `G-FCA`) | [`docs/standards/architecture.md`](../standards/architecture.md) |
+| ADR-002 (local CI before main, Law 7) | [`docs/standards/local-ci.md`](../standards/local-ci.md) |
+| ADR-003 (the autonomous lane) | [`docs/standards/autonomous-lane.md`](../standards/autonomous-lane.md) |
+| ADR-004 (agent tooling, `/auto-*` skills) | [`docs/standards/agent-tooling.md`](../standards/agent-tooling.md) |
+| RFC 002, its §n and its tasks A-n | [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md), «From RFC 002» |
+| RFC 001, «RFC §n», D-n | [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) |
+
+Each of the four standards was written with its ADR and states its rules in full, so the ADR was a second home for
+one rule. The alternatives each ADR rejected are in git only. ADR-014 amended ADR-004 (which checkout's hook code a session
+runs): that is agent-tooling §5 now. Their last versions, and RFC 002's and its research notes', are in git at `b0e037b2`
+(`git show b0e037b2:docs/decisions/<file>`, `git show b0e037b2:docs/rfcs/002-agent-architecture.md`,
+`git ls-tree b0e037b2 docs/research/`). What Fleet is for is [`docs/vision.md`](../vision.md).

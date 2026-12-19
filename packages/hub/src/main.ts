@@ -34,7 +34,7 @@ const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
 const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
 const { secrets, created, file } = loadSecrets(dataDir, env);
 const db = new Db(dataDir);
-const publicUrl = env.FLEET_HUB_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
+const publicUrl = env.FLEET_HUB_PUBLIC_URL || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 const hub = new Hub(db, {
   publicUrl,
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),

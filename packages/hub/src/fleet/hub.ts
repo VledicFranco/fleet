@@ -9,6 +9,7 @@ import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
+import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
@@ -82,9 +83,13 @@ export class Hub {
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
   private readonly rotation: Rotation;
+  /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
+  private readonly recall: Recall;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
+    this.recall = new Recall(db, this, () => !this.standingBy);
+    this.recall.load();
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
@@ -180,6 +185,7 @@ export class Hub {
    */
   closeAll(): void {
     this.stopping = true;
+    this.recall.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
     this.bus.emit('waits.end');
@@ -190,6 +196,7 @@ export class Hub {
    * redial it at once, and end the long polls (they answer timedOut and the caller asks the new hub).
    */
   standby(): void {
+    this.recall.flush();
     this.standingBy = true;
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
@@ -203,6 +210,7 @@ export class Hub {
     // A link the hand-over kept open (an RPC in flight) still shows its node's sessions: not left.
     this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
+    this.recall.load();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
@@ -252,17 +260,18 @@ export class Hub {
   private onNodeMessage(nodeId: string, m: NodeToHub): void {
     switch (m.t) {
       case 'inventory': {
-        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) this.dropAccount(id);
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.recall.forgetSession(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
-        const prevs = m.sessions.map((s) => this.sessions.get(s.id));
+        const prevs = m.sessions.map((s) => this.heard(s.id));
         // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
         if (!this.standingBy) this.budget.inventory(nodeId);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
+        this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
         // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);
@@ -271,11 +280,12 @@ export class Hub {
         break;
       }
       case 'account': this.setAccount(m.account); break;
-      case 'account.removed': this.accounts.delete(m.accountId); this.broadcast({ t: 'account.removed', accountId: m.accountId }); this.changed(); break;
+      case 'account.removed': this.dropAccount(m.accountId); this.changed(); break;
       case 'session': this.setSession(m.session); break;
       case 'session.removed': {
         this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
+        this.recall.forgetSession(m.sessionId);
         this.forgetChoice(m.sessionId);
         if (!this.standingBy) this.budget.gone(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
@@ -296,7 +306,17 @@ export class Hub {
     }
   }
 
+  private dropAccount(id: string): void {
+    this.accounts.delete(id);
+    this.recall.forgetAccount(id);
+    this.broadcast({ t: 'account.removed', accountId: id });
+  }
+
+  /** A session as its computer last told this hub; undefined for one only recalled, whose first report is news. */
+  private heard(id: string): SessionInfo | undefined { return this.recall.known(id) ? this.sessions.get(id) : undefined; }
+
   private setAccount(a: AccountInfo): void {
+    this.recall.account(this.accounts.get(a.id), a);
     this.accounts.set(a.id, a);
     this.broadcast({ t: 'account', account: a });
     this.changed();
@@ -311,8 +331,9 @@ export class Hub {
   }
 
   private setSession(s: SessionInfo, react = true): void {
-    const prev = this.sessions.get(s.id);
+    const prev = this.heard(s.id);
     this.sessions.set(s.id, s);
+    this.recall.session(prev, s);
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
     // answer, started after all) gives it its chooser; with no such spawn it counts as the supervisor's (fails closed).
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);

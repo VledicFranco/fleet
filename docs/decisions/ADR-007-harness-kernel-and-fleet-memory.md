@@ -1,6 +1,6 @@
 # ADR-007 · Fleet takes CreditComex's harness library as `@fleet/harness`, gains a fleet-wide memory, and gates the supervisor's writes by provenance (shadow first)
 
-- **Status:** Proposed (accepted when the owner grants the merge of `agent-architecture` to `main`, naming this ADR)
+- **Status:** Accepted 2026-12-18 by the owner («Accept it», asked what the ADR should say with its code already on `main`). Its open tasks (A-2 to A-11, below) are not accepted with it: each still needs the owner's yes.
 - **Date:** 2026-12-14
 - **Decided by:** the owner (the request, RFC 002's header); the shape below by the agent that built it.
 
@@ -39,7 +39,7 @@
 - **Enforce the gate at once:** most of Lysica's turns read worker text through `fleet_status`; enforcing before
   measuring would turn most of her writes into suggestions overnight. Shadow first is Mili's way for every new gate.
 - **Embeddings on by default:** sends session text to a third party the owner did not grant for it.
-- **`sqlite-vec`, a vector service, a knowledge graph:** see RFC 002 §3 and §8.
+- **`sqlite-vec`, a vector service, a knowledge graph:** see «Alternatives RFC 002 rejected» below.
 
 ## Consequences
 - Two packages, ~13k lines with tests; the hub depends on both; `effect` joins the dependencies.
@@ -60,3 +60,63 @@ and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps
 above `untrusted`; a fact holds a token-shaped string; Lysica replaces or
 forgets a fact the owner wrote; session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
 Fleet stop matching the source's 206.
+
+## From RFC 002 (removed 2026-12-18; its last version is `git show b0e037b2:docs/rfcs/002-agent-architecture.md`)
+RFC 002 was the plan this ADR's decisions came from; it stayed `Proposed`. What it built is described by
+[`docs/spec.md`](../spec.md) («Memory», «Tasks», the provenance gate) and the READMEs of `@fleet/harness`,
+`@fleet/memory`, `@fleet/embed` and `@fleet/hub`. In code comments, «RFC 002 §2» is the gate (decision 4 above),
+«§3» the memory (decisions 2 and 3), «§4» and «A-4» the task records. Its measured lesson stands: the rules around
+agents, not the number of agents, decide whether they are safe and useful, so Fleet has one commander and one writer
+per folder, and a worker's «done» is a claim until its done-check holds.
+
+### The gate's known gaps (RFC 002 §2a; whoever builds A-2 closes or accepts each)
+- **Not judged yet:** account probe and refresh, and Lysica's Gemini routes (pictures, look, ask), which send text
+  she chose to Google (the harness's `external` rule).
+- **The `/clear` reset** rests on `SessionStart` carrying `source: clear`: documented by Claude Code, not yet captured
+  in a spike or taught to fake-claude.
+- **A queued `/clear` can hide a read.** A node sends its inventory before its queued events, so a `/clear` queued
+  while the link was down can land after a read served in between (narrow: the request must fall inside the flush).
+  Flushing before the inventory closes it: a node↔hub change, to make with its e2e test.
+- **Two supervisor sessions after a hub restart:** a read by the one whose computer has not reported yet is counted
+  only on the other. Refusing while any computer that hosted a supervisor has not reported closes it.
+- **Out of scope:** the gate defends against text that steers Lysica, not against a hostile process on the same
+  computer. A worker's shell runs as the same user and could read her hook secret and API token from her settings,
+  forge a fresh start, or act as her. Separating them is OS-level work.
+- **Expect a high hold rate:** an always-awake conversation that has looked at one worker screen stays untrusted until
+  `/clear`. That count is the measurement A-2 and A-3 need, not a bug.
+
+### Alternatives RFC 002 rejected
+- **Lysica inside the harness kernel:** her loop is Claude Code in a PTY; Fleet would reimplement it or call the model
+  API with subscription credentials (P-3, P-4).
+- **A swarm of specialist agents by default:** measured as no better on short tasks and costlier; kept for
+  research-shaped fan-out, with a budget and the cost shown first.
+- **A2A between sessions:** for agents across organisations; with one owner, MCP and the hub suffice.
+- **A vector database service or `sqlite-vec` now:** an exact scan of float32 BLOBs takes milliseconds at Fleet's
+  size and needs no native extension.
+- **A knowledge graph; a second model writing memory unsupervised; code search:** small measured gains; «a second
+  writer to defend»; workers grep.
+- **Parsing transcripts for memory:** ADR-005 keeps Fleet off transcripts; hook events carry the prompt and the reply.
+
+RFC 002 was wrong if, with the gate enforced, Lysica's measured task success on the V-5 scenarios drops by more than
+the share of writes it holds, or hybrid search over the owner's real history finds no more than words alone on about
+50 labelled questions.
+
+### Its tasks
+By their stable IDs. Built: A-0 (the harness library), A-1 (memory and the gate in shadow mode), A-4 (task
+records with a done-check, a lease and one writer per folder), A-6 (the local embedder). Open, and not yet `roadmap`
+issues (opening them is the owner's call, ADR-009 decision 5):
+- **A-2** Enforce the gate: a held supervisor write becomes a suggestion (a prompt) or a pending action card (the
+  rest). The owner's decision, after a week of `gate.shadow` counts. This is the root of the vision's decision cards ([`docs/vision.md`](../vision.md)).
+- **A-3** Status tools return states only; worker text comes through a fenced, labelled read, so the gate's hold rate
+  measures real exposure.
+- **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
+- **A-7** Consolidation while idle, by a worker session, as suggestions.
+- **A-8** Competence routing per account, model and kind of task, from verified outcomes.
+- **A-9** The harness's experiment runner over fake-claude scenarios, reporting pass^k; the owner's live set.
+- **A-10** Improvement proposals as draft PRs from counted signals.
+- **A-11** The memory page: the owner sees, searches, keeps and forgets facts, and sees each hit's source.
+- Left inside built tasks: a budget per task (V-4); PR and test-run done-checks (they need a command check,
+  deliberately not built: a check must not become a way to run things on a computer); a narrow two-writer window (a
+  task filed while a spawn is in flight to the same folder passes the one-writer check; the fix is to hold the folder
+  in the hub from the start of a spawn); and the embedder's similarity floor, to calibrate on about 50 labelled
+  questions from the owner's history (0.5 comes from the spike's pairs).

@@ -2,7 +2,7 @@
 // bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and the global dialogs. It owns
 // the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -46,7 +46,8 @@ export function App() {
         return { state: 'in' };
       } catch (e) { return after(e, true); }
     };
-    void open().then(setAuth).finally(() => { checking.current = false; });
+    // What the page keeps on the hub is read before the fleet is drawn (data/saved.ts), for at most 2 s.
+    void open().then(async (a) => { if (a.state === 'in') await loadSaved(); setAuth(a); }).finally(() => { checking.current = false; });
   }, []);
   useEffect(check, [check]);
 
@@ -152,8 +153,8 @@ function Shell() {
         <DriveWarning />
         <NewRelease />
         <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
-        <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>
-        <button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
+        <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session" aria-label="New session"><Icon name="plus" /> <span className="wide-only">New session</span> <Kbd>N</Kbd></button>
+        <button className="icon-btn wide-only" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
       </header>
       <main className="content" key={route.name === 'session' ? `s-${route.id}` : route.name}>
         {route.name === 'fleet' && <Dashboard />}
@@ -162,7 +163,7 @@ function Shell() {
         {route.name === 'lysica' && <LysicaView />}
         {route.name === 'vault' && <VaultView />}
       </main>
-      {route.name !== 'lysica' && <LysicaOrb />}
+      {route.name !== 'lysica' && route.name !== 'fleet' && <LysicaOrb />}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
@@ -173,8 +174,8 @@ function Shell() {
 
 /**
  * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
- * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose a half-typed prompt
- * (the composers keep their text only in the page).
+ * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose an open dialog (the
+ * prompt boxes keep their text: useDraft).
  */
 function NewRelease() {
   const fleet = useFleet();

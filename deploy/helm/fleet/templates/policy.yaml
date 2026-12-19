@@ -1,0 +1,66 @@
+{{- if not .Values.secretName }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fleet-dev-secrets
+stringData: {{- toYaml .Values.devSecrets | nindent 2 }}
+---
+{{- end }}
+# The stores are the hub's alone: no node, and so no session, reaches them (ADR-012 §4).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stores-for-the-hub-only
+spec:
+  podSelector: { matchLabels: { store: "true" } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: hub } } }]
+  egress: []
+---
+# No pod of another namespace reaches this Fleet (the hub's page has no password, ADR-013), not even through its
+# published port. This computer does: its connections come from an address that is not a pod's (10.42.0.0/16 here).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: this-namespace-only
+spec:
+  podSelector: { matchExpressions: [{ key: store, operator: DoesNotExist }] }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: {} }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: the-page-from-this-computer
+spec:
+  podSelector: { matchLabels: { app: hub } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.42.0.0/16] } }]
+      ports: [{ port: 7300 }]
+{{- if .Values.isolate }}
+---
+# A test environment runs code nobody has reviewed: it reaches itself, DNS and the public internet (npm, GitHub), never
+# the owner's live Fleet, this computer, its LAN or its tailnet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nothing-private
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: {} }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16] } }]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: one-environment
+spec:
+  hard: { pods: "8", limits.memory: 9Gi }
+{{- end }}

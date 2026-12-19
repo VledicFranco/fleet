@@ -1,0 +1,21 @@
+/* Decision cards (decisions/Decisions.tsx): what waits for the owner, at the head of the fleet page. Amber means
+   "needs you", red "out of usage"; each card also says it in words. On a phone the answers go under the text, full
+   width, so one thumb reaches them. */
+.decisions { margin-bottom: 20px; }
+.decisions h2 { color: var(--warn); margin-bottom: 10px; }
+.decision-list { display: flex; flex-direction: column; gap: 8px; }
+.decision { display: flex; align-items: center; gap: 12px; padding: 11px 14px; margin: 0; border-color: rgba(242, 184, 75, .45); background: linear-gradient(90deg, rgba(242, 184, 75, .1), rgba(255, 255, 255, .03)); }
+.decision-limited { border-color: rgba(255, 107, 107, .5); background: linear-gradient(90deg, rgba(255, 107, 107, .1), rgba(255, 255, 255, .03)); }
+.decision-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(242, 184, 75, .16); color: var(--warn); }
+.decision-limited .decision-icon { background: rgba(255, 107, 107, .16); color: var(--err); }
+.decision-body { flex: 1; min-width: 0; }
+.decision-body p { margin: 0; }
+.decision-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decision-what b { margin-right: 4px; }
+.decision-options { flex: none; display: flex; gap: 6px; }
+@media (max-width: 700px) {
+  .decision { flex-wrap: wrap; }
+  .decision-what { white-space: normal; }
+  .decision-options { width: 100%; }
+  .decision-options .btn { flex: 1; min-height: 40px; }
+}

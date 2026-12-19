@@ -1,0 +1,29 @@
+# A test environment (namespace fleet-env-<name>): nothing persists, fake-claude, a short canary watch. Its tokens are
+# not secrets: it holds no data, and only this computer reaches it.
+devSecrets:
+  FLEET_NODE_TOKEN: env-node-token
+  FLEET_API_TOKEN: env-api-token
+  FLEET_OWNER_TOKEN: env-owner-token
+  FLEET_MONGO_PASSWORD: env-mongo
+  FLEET_PG_PASSWORD: env-postgres
+isolate: true
+hub:
+  publicUrl: http://hub:7300
+  env:
+    FLEET_KEEPER_WATCH_MS: "1000"
+    FLEET_LYSICA_KEEP: "off"
+    FLEET_MEMORY_EMBED: "off"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1536Mi }
+node:
+  name: env
+  claude: fake
+  env:
+    FLEET_KEEPER_WATCH_MS: "1000"
+    FAKE_CLAUDE_DELAY_MS: "300"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 2Gi }
+stores:
+  enabled: false

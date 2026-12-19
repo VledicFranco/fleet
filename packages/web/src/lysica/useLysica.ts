@@ -3,7 +3,7 @@
 // switch), so a page never shows a stale "waking up".
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { lysicaApi, type LysicaStatus } from '../data/index.ts';
+import { lysicaApi, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { herSession } from './her.ts';
 
@@ -21,4 +21,11 @@ export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | nul
     return () => clearInterval(t);
   }, [s, refresh]);
   return { s, status, refresh, setStatus };
+}
+
+/** Her art manifest (which portraits and stickers exist), read once by each view that draws her. */
+export function useManifest(): LysicaManifest | null {
+  const [manifest, setManifest] = useState<LysicaManifest | null>(null);
+  useEffect(() => { void lysicaApi.manifest().then(setManifest); }, []);
+  return manifest;
 }
