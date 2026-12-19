@@ -18,7 +18,7 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   path or folder with two spellings that differ only in case in the change's tree, goes to the owner (APFS folds case,
   and more: whichever spelling git writes last would win there, unseen by review and CI).
 - **No path the lane must not change** (matched whatever the case): `CLAUDE.md` (any), `.claude/`, `.github/`,
-  `.gitattributes`, `.gitmodules` (and any submodule), `tools/`, `scripts/`, `docs/standards/`, `docs/decisions/`,
+  `.gitattributes`, `.gitmodules` (and any submodule), `tools/`, `scripts/`, `docs/vision.md`, `docs/standards/`, `docs/decisions/`,
   `docs/spikes/`, `docs/rfcs/001-*` (removed by ADR-009); any
   `package.json`, the lockfile, `.npmrc`; the hub's `auth/`, all of `api/` (which routes are owner-only, arbitration
   and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's

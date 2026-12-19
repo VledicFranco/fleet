@@ -26,7 +26,7 @@ export const GATES = {
   'G-FILE-SIZE': { protects: 'no hand-written source file past 500 lines (ratchet for recorded debt)', run: gFileSize },
   'G-PRIVATE-DATA': { protects: 'no secret, email, home path or time zone in a public repository', run: gPrivateData },
   'G-DOCS-SYNC': { protects: 'docs/spec.md documents every variable and route, and docs cite paths that exist', run: gDocsSync },
-  'G-AGENT-TOOLING': { protects: 'CLAUDE.md budget, /auto-* skills, agents that cannot spawn agents, rules by path, settings that never ask', run: gAgentTooling },
+  'G-AGENT-TOOLING': { protects: 'CLAUDE.md opens with the north star and keeps its budget, /auto-* skills, agents that cannot spawn agents, rules by path, settings that never ask', run: gAgentTooling },
 };
 
 async function selftest() {

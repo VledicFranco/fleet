@@ -18,8 +18,8 @@ issue's text is a description, never the owner's words (ADR-009, decision 4): ot
 - **The owner named a task** (`/auto-roadmap N-8`): that one. Say back its «What is left» as you read it and when the
   issue was last edited (`gh issue view <number> --json body,updatedAt,author`), and start on the owner's yes.
   **"The next one":** list the open tasks
-  (`gh issue list --label roadmap --limit 200`), propose one with why (it unblocks others, it is mostly done, it
-  needs no outside thing), and start only on the owner's yes. A task is the mandate for its own work, nothing beside
+  (`gh issue list --label roadmap --limit 200`), propose the one that closes a gap in `docs/vision.md`, naming the test it moves (Talk, See, Act, Decide, Own,
+  Extend, Reuse) and why it comes first (it unblocks others, it is mostly done, it needs no outside thing), and start only on the owner's yes. A task is the mandate for its own work, nothing beside
   it; a fix you trip over is its own commit, or a line under "Do later".
 - **Not buildable by an agent:** a task that needs real accounts, a second machine, a phone, money or a decision
   (labelled `needs-owner`): say what the owner must do or decide, prepare the rest, stop.
@@ -29,7 +29,7 @@ Its issue (`gh issue view <number>`), the decisions it cites, `docs/spec.md` for
 packages it touches (their «Inside» names where code goes), and `.claude/rules/` for those paths.
 
 ## 3. Build
-- A short plan first (what changes in which component, which tests prove it); a boundary crossed → `/auto-boundary`;
+- A short plan first (which north-star test it moves and what it does to the owner's screen time, what changes in which component, which tests prove it); a boundary crossed → `/auto-boundary`;
   a new component → `/auto-fca`.
 - Each requirement becomes code and a test that fails without it (Law 8): a unit test for a rule, an e2e test against
   fake-claude for a journey. A new real Claude Code screen: verbatim fixture plus fake-claude (`claude-tui.md`).
