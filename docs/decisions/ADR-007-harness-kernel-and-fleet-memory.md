@@ -60,3 +60,27 @@ and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps
 above `untrusted`; a fact holds a token-shaped string; Lysica replaces or
 forgets a fact the owner wrote; session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
 Fleet stop matching the source's 206.
+
+## From RFC 002 (removed 2026-12-18; its last version is `git show b0e037b2:docs/rfcs/002-agent-architecture.md`)
+RFC 002 was the plan this ADR's decisions came from; it stayed `Proposed`. What it built is described by
+[`docs/spec.md`](../spec.md) («Memory», «Tasks», the provenance gate) and the READMEs of `@fleet/harness`,
+`@fleet/memory`, `@fleet/embed` and `@fleet/hub`. In code comments, «RFC 002 §2» is the gate (decision 4 above),
+«§3» the memory (decisions 2 and 3), «§4» and «A-4» the task records. Its measured lesson stands: the rules around
+agents, not the number of agents, decide whether they are safe and useful, so Fleet has one commander and one writer
+per folder, and a worker's «done» is a claim until its done-check holds.
+
+Its tasks, by their stable IDs. Built: A-0 (the harness library), A-1 (memory and the gate in shadow mode), A-4 (task
+records with a done-check, a lease and one writer per folder), A-6 (the local embedder). Open, and not yet `roadmap`
+issues (opening them is the owner's call, ADR-009 decision 5):
+- **A-2** Enforce the gate: a held supervisor write becomes a suggestion or a pending card the owner answers. This
+  is the root of the vision's decision cards ([`docs/vision.md`](../vision.md)).
+- **A-3** Status tools return states only; worker text comes through a fenced, labelled read, so the gate's hold rate
+  measures real exposure.
+- **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
+- **A-7** Consolidation while idle, by a worker session, as suggestions.
+- **A-8** Competence routing per account, model and kind of task, from verified outcomes.
+- **A-9** The harness's experiment runner over fake-claude scenarios, reporting pass^k; the owner's live set.
+- **A-10** Improvement proposals as draft PRs from counted signals.
+- **A-11** The memory page: the owner sees, searches, keeps and forgets facts.
+- Left inside built tasks: a budget per task (V-4), done-checks that run a command (deliberately not built), the
+  two-writer window while a spawn is in flight, and the embedder's similarity floor on the owner's own history.

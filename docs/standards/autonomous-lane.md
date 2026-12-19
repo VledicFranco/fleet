@@ -1,6 +1,7 @@
 # The autonomous lane: what an agent may push to main without asking, and how
 
-Decided in [ADR-003](../decisions/ADR-003-the-autonomous-lane.md). The procedure is `/auto-ship`; the classifier is
+Decided by the owner on 2026-12-11 (ADR-003, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-003-the-autonomous-lane.md`); it ships switched off.
+The procedure is `/auto-ship`; the classifier is
 `tools/ops/autonomy.mjs`. CLAUDE.md's ⛔ list still holds for everything this page does not name.
 
 ## 1. The idea

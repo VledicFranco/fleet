@@ -1,6 +1,6 @@
 # Local CI: what runs before a commit reaches main
 
-Decided in [ADR-002](../decisions/ADR-002-local-ci-before-main.md); the law is CLAUDE.md's Law 7.
+Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-002-local-ci-before-main.md`); the law is CLAUDE.md's Law 7.
 
 ## Commands
 | When | Command |

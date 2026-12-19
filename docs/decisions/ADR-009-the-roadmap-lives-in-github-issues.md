@@ -4,7 +4,7 @@
   below are the agent's proposal; they reach `main` only with the owner's grant for the push.
 - **Date:** 2026-12-17
 - **Decided by:** the owner (the request); the shape below by the agent that built it.
-- **Amends:** [ADR-003](ADR-003-the-autonomous-lane.md) (its rule about the RFC's task list, and what counts as a mandate)
+- **Amends:** ADR-003, now [`autonomous-lane.md`](../standards/autonomous-lane.md) (its rule about the RFC's task list, and what counts as a mandate)
 
 ## Context
 - The roadmap was a checklist in `docs/rfcs/001-fleet.md` §9, updated by hand, beside a status text that had gone stale
