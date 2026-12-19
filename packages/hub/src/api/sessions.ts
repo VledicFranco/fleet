@@ -2,7 +2,7 @@
 // (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
 // supervisor write goes through arbitration first, and every write is audited.
 import crypto from 'node:crypto';
-import { keysToData, PERMISSION_MODES } from '@fleet/protocol';
+import { keysToData, PERMISSION_MODES, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
@@ -58,7 +58,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // (or, while it stays linked, 2 minutes), across a restart of the hub.
     const spent = hub.budget.start(c.actor, 'spawn');
     let unsure = false;
-    let started: string | undefined;
+    let started: SessionInfo | undefined;
     try {
       const grant = names.length ? vault.grants!.mint() : null;
       const by = c.actor === 'human' ? 'human' : 'supervisor';
@@ -92,7 +92,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         throw e;
       }
       if (lock) starting.delete(lock);
-      started = s.id;
+      started = s;
       // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
       hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session

@@ -3,7 +3,7 @@
 // never happened), a studio call the moment it is sent to Gemini (taken back only if Gemini billed nothing), and every
 // worker started for it by the spawn id the node keeps with the session, so a worker stays hers whatever becomes of the
 // task that started it. Its workers are those live ones (on a node whose sessions the hub does not know right now: as
-// last recorded, for two days at most), plus a place for each of its tasks waiting for a worker, plus starts in flight
+// last recorded, for two days at most from when it left, whatever hubs start meanwhile), plus a place for each of its tasks waiting for a worker, plus starts in flight
 // and starts the node did not answer (until it reports, or 2 minutes while it is linked). Only the supervisor spends;
 // the owner never does.
 import crypto from 'node:crypto';
@@ -17,7 +17,7 @@ import { BUDGET_KEEP_MS, type Db } from '../store/index.ts';
  * recorded by its id: a node too old to keep the spawn id still counts it), `refused` if it never happened, `unsure` if
  * the node may have started it without answering (a timeout, a lost link).
  */
-export interface StartHold { spawnId: string; done(sessionId?: string): void; refused(): void; unsure(nodeId: string): void }
+export interface StartHold { spawnId: string; done(started?: SessionInfo): void; refused(): void; unsure(nodeId: string): void }
 /** What the hub knows of its node links. */
 export interface BudgetLinks {
   /** Every online node has reported its sessions: until then the hub cannot count its workers. */
@@ -40,13 +40,10 @@ export class SupervisorBudget {
   /** Starts of its own (spawns, filings, restarts) not settled yet: each holds a worker's place meanwhile. */
   private flyingWorkers = 0;
   private flyingStudio = 0;
-  /** Records older than this hub count from its start: a hub restarted after days still counts what ran then. */
-  private readonly startedAt: number;
-
   constructor(
     private readonly limits: SupervisorLimits, private readonly db: Db, private readonly sessions: ReadonlyMap<string, SessionInfo>,
     private readonly links: BudgetLinks, private readonly now = () => Date.now(),
-  ) { this.startedAt = now(); }
+  ) { db.budget.hubStarted(new Date(now())); }
 
   /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
   inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
@@ -86,11 +83,10 @@ export class SupervisorBudget {
     const mine = new Set(live.filter((s) => keysOf(s).some((k) => keys.has(k))).map((s) => s.id));
     let unsure = 0;
     for (const r of this.db.budget.running()) {
-      const since = Date.parse(r.at);
       if (this.links.reported(r.nodeId)) {
         // Its node reports what runs there: only a start it has not answered yet, for a while.
-        if (!r.unsure || since < t - UNSURE_START_MS) continue;
-      } else if (Math.max(since, this.startedAt) < t - BUDGET_KEEP_MS) continue; // a node gone for days
+        if (!r.unsure || Date.parse(r.at) < t - UNSURE_START_MS) continue;
+      } else if (Date.parse(r.leftAt ?? r.at) < t - BUDGET_KEEP_MS) continue; // a node gone for days
       if (r.sessionId) mine.add(r.sessionId); else unsure++;
     }
     const waitingTasks = new Set<number>();
@@ -143,7 +139,7 @@ export class SupervisorBudget {
   }
 
   /** A worker started for it, by the session's id (besides the spawn id the node keeps, which an older node drops). */
-  started(sessionId: string): void { this.db.budget.worker(`session:${sessionId}`, new Date(this.now())); }
+  started(s: SessionInfo): void { this.db.budget.worker(`session:${s.id}`, new Date(this.now())); this.seen(s); }
 
   /** Its task's worker the node did not answer: held by its record until the node reports (as a spawn's is). */
   unsure(spawnId: string, nodeId: string): void { this.db.budget.unsure(`spawn:${spawnId}`, nodeId, null, new Date(this.now())); }

@@ -16,10 +16,10 @@ export type SpendKind = 'start' | 'studio';
 export const BUDGET_KEEP_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** A worker of the supervisor's that runs, or may run, where the hub cannot see it from its own map. */
-export interface WorkerRecord { nodeId: string; sessionId: string | null; live: boolean; unsure: boolean; at: string }
+export interface WorkerRecord { nodeId: string; sessionId: string | null; live: boolean; unsure: boolean; at: string; leftAt: string | null }
 
 const WORKERS = `CREATE TABLE IF NOT EXISTS supervisor_workers (key TEXT PRIMARY KEY, at TEXT NOT NULL, node_id TEXT, session_id TEXT,
-  live INTEGER NOT NULL DEFAULT 0, unsure INTEGER NOT NULL DEFAULT 0)`;
+  live INTEGER NOT NULL DEFAULT 0, unsure INTEGER NOT NULL DEFAULT 0, left_at TEXT)`;
 
 export class BudgetStore {
   /** Prepared once per number of keys (a session has one or two). */
@@ -28,7 +28,7 @@ export class BudgetStore {
   constructor(private readonly db: DatabaseSync) {
     // A table of an earlier shape (only a branch build ever wrote one) is made again: it holds nothing worth keeping.
     const cols = (db.prepare("SELECT name FROM pragma_table_info('supervisor_workers')").all() as Row[]).map((r) => String(r.name));
-    if (cols.length && !cols.includes('unsure')) db.exec('DROP TABLE supervisor_workers');
+    if (cols.length && !cols.includes('left_at')) db.exec('DROP TABLE supervisor_workers');
     db.exec(`
       CREATE TABLE IF NOT EXISTS supervisor_spends (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS supervisor_spends_kind ON supervisor_spends(kind, at);
@@ -65,7 +65,7 @@ export class BudgetStore {
 
   /** A start of it the node did not answer: it may run on `nodeId` (as `sessionId`, if known) until the node says. */
   unsure(key: string, nodeId: string, sessionId: string | null, at = new Date()): void {
-    this.db.prepare('UPDATE supervisor_workers SET node_id = ?, session_id = COALESCE(?, session_id), unsure = 1, at = ? WHERE key = ?').run(nodeId, sessionId, at.toISOString(), key);
+    this.db.prepare('UPDATE supervisor_workers SET node_id = ?, session_id = COALESCE(?, session_id), unsure = 1, at = ?, left_at = NULL WHERE key = ?').run(nodeId, sessionId, at.toISOString(), key);
   }
 
   /** Of these keys, those started for the supervisor. */
@@ -80,8 +80,8 @@ export class BudgetStore {
     if (!keys.length) return;
     let st = this.seenBy.get(keys.length);
     if (!st) {
-      st = this.db.prepare(`UPDATE supervisor_workers SET node_id = ?, session_id = ?, live = ?, unsure = 0, at = ? WHERE key IN (${keys.map(() => '?').join(', ')})
-        AND (node_id IS NOT ? OR session_id IS NOT ? OR live <> ? OR unsure <> 0)`);
+      st = this.db.prepare(`UPDATE supervisor_workers SET node_id = ?, session_id = ?, live = ?, unsure = 0, left_at = NULL, at = ? WHERE key IN (${keys.map(() => '?').join(', ')})
+        AND (node_id IS NOT ? OR session_id IS NOT ? OR live <> ? OR unsure <> 0 OR left_at IS NOT NULL)`);
       this.seenBy.set(keys.length, st);
     }
     const l = live ? 1 : 0;
@@ -89,11 +89,19 @@ export class BudgetStore {
   }
 
   /** A node's inventory: none of its sessions is live, nor its unsure starts, until it says so (its sessions follow). */
-  nodeReported(nodeId: string): void { this.db.prepare('UPDATE supervisor_workers SET live = 0, unsure = 0 WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(nodeId); }
+  nodeReported(nodeId: string): void { this.db.prepare('UPDATE supervisor_workers SET live = 0, unsure = 0, left_at = NULL WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(nodeId); }
 
   /** A node's link closed: what runs there counts as last seen from now. */
   nodeLeft(nodeId: string, at = new Date()): void {
-    this.db.prepare('UPDATE supervisor_workers SET at = ? WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(at.toISOString(), nodeId);
+    this.db.prepare('UPDATE supervisor_workers SET left_at = ? WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(at.toISOString(), nodeId);
+  }
+
+  /**
+   * A hub starts: what ran on a node still linked to the hub before it (no close was recorded, as after a crash) counts
+   * as last seen from now. Only once: a node already gone keeps the time it left, whatever hubs start after it.
+   */
+  hubStarted(at = new Date()): void {
+    this.db.prepare('UPDATE supervisor_workers SET left_at = ? WHERE (live = 1 OR unsure = 1) AND left_at IS NULL').run(at.toISOString());
   }
 
   /** A session its node removed is no longer live. */
@@ -101,7 +109,10 @@ export class BudgetStore {
 
   /** Her workers last seen live, and her unsure starts, with where and since when. */
   running(): WorkerRecord[] {
-    const rows = this.db.prepare('SELECT node_id, session_id, live, unsure, at FROM supervisor_workers WHERE (live = 1 OR unsure = 1) AND node_id IS NOT NULL').all() as Row[];
-    return rows.map((r) => ({ nodeId: String(r.node_id), sessionId: r.session_id === null ? null : String(r.session_id), live: Number(r.live) === 1, unsure: Number(r.unsure) === 1, at: String(r.at) }));
+    const rows = this.db.prepare('SELECT node_id, session_id, live, unsure, at, left_at FROM supervisor_workers WHERE (live = 1 OR unsure = 1) AND node_id IS NOT NULL').all() as Row[];
+    return rows.map((r) => ({
+      nodeId: String(r.node_id), sessionId: r.session_id === null ? null : String(r.session_id), live: Number(r.live) === 1, unsure: Number(r.unsure) === 1,
+      at: String(r.at), leftAt: r.left_at === null ? null : String(r.left_at),
+    }));
   }
 }

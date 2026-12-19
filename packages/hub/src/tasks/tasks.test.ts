@@ -44,7 +44,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       const spawnId = `sp-${o.budget.holds.length + 1}`;
       o.budget.holds.push(spawnId);
       return spawnId;
-    }, started: (id: string) => o.budget?.holds.push(`started ${id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`) },
+    }, started: (s: { id: string }) => o.budget?.holds.push(`started ${s.id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`) },
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });

@@ -170,6 +170,18 @@ test('her workers where the hub cannot see them count as last recorded: after a 
     assert.deepEqual([...fresh.workers().live], ['wd']);
     advance(2);
     assert.deepEqual([...fresh.workers().live], [], 'n4 has been away two days');
+    // Hubs that start again while it stays away do not keep its places: two days from when it left, not from their start.
+    budget.seen(w('wd', { spawnId: 'd', nodeId: 'n4' }));
+    budget.offline('n4');
+    for (let i = 0; i < 3; i++) {
+      advance(20 * 60 * 60_000);
+      const again = new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now);
+      assert.deepEqual([...again.workers().live], i < 2 ? ['wd'] : [], `a hub started ${(i + 1) * 20} hours after n4 left`);
+    }
+    // n4 back (reported again), then a hub that crashed: it counts from the next hub's start, not from when n4 left before.
+    budget.seen(w('wd', { spawnId: 'd', nodeId: 'n4' }));
+    advance(24 * 60 * 60_000);
+    assert.deepEqual([...new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now).workers().live], ['wd']);
   } finally { done(); }
 });
 

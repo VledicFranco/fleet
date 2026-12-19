@@ -307,7 +307,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
   restart or a release of the hub, or while a node's link is down, its workers there still count as last recorded,
   until that node's inventory says what runs there now; a node away for two days (counted from when its link closed,
-  or from the hub's start) no longer holds its places. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
+  or, if no hub saw it close, from the first hub start after) no longer holds its places, whatever hubs start meanwhile.
+  A handoff counts as a restart when the hub sees the session exited; one that exited in the instant before its node
+  said so is moved as if running, uncounted. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
@@ -316,9 +318,10 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
   the node answers, so one on a node too old to keep the spawn id still counts. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
-  and nothing waits holding a folder; a filing in flight holds its place too. A task it filed waits `queued` with
-  reason `supervisor_budget`, uncharged, when its budget has no worker free at its start (a spawn of its own took the
-  place, a limit was lowered, or a node has not reported yet). A task's retries start new workers without a new start. Not counted:
+  and no filing past it waits holding a folder; a filing in flight holds its place too. A task it filed waits `queued`
+  with reason `supervisor_budget`, uncharged, when its budget has no worker free at its start (a spawn of its own took
+  the place, a limit was lowered, or a node has not reported yet), and holds its folder meanwhile, as a task waiting
+  for an account does (the owner can cancel it). A task's retries start new workers without a new start. Not counted:
   Gemini embeddings when the owner chose `FLEET_MEMORY_EMBED=gemini` (memory searches and facts). `GET /api/lysica`
   shows `budget`.
 

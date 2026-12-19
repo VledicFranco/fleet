@@ -242,7 +242,7 @@ export class TaskRunner {
       else this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed' }, this.iso());
       return;
     }
-    if (spawnId) this.hub.budget.started(s.id);
+    if (spawnId) this.hub.budget.started(s);
     // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
     const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
     if (working) this.announce(working, 'task.started');

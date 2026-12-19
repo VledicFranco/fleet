@@ -51,6 +51,8 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     const spawnId = spawns()[0].params.spawnId;
     assert.equal(typeof spawnId, 'string', 'her spawn carries an id the node keeps with the session');
+    // This stand-in, like a node too old for spawn ids, answers without it: the session is hers by its id, where it runs.
+    assert.deepEqual(w.db.budget.running().map((r) => [r.nodeId, r.sessionId]), [['n1', 's-new']]);
     // The node reports her session with that id: it is hers by it.
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string }) });
     await sleep(100);
@@ -64,6 +66,7 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     assert.equal(spawns()[1].params.spawnId, undefined, "the owner's spawn is not marked as hers");
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string, state: 'exited' }) });
     await sleep(100);
+    assert.deepEqual(w.db.budget.running(), [], 'recorded as exited, for a hub that restarts');
     assert.equal((await spawn(w, 'supervisor')).status, 200);
   } finally { await w.done(); }
 });
@@ -302,11 +305,10 @@ test('her worker counts while its link is down and after a restart of the hub, a
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     node.send({ t: 'session', session: worker('s-new', { spawnId: node.calls[0].params.spawnId as string }) });
     await sleep(100);
-    const before = w.db.budget.running()[0].at;
-    await sleep(20);
+    assert.ok(w.db.budget.running().every((r) => r.leftAt === null));
     node.close();
     await sleep(100);
-    assert.ok(w.db.budget.running()[0].at > before, 'it counts as last seen from when the link closed');
+    assert.ok(w.db.budget.running().every((r) => r.leftAt !== null), 'it counts as last seen from when the link closed');
     assert.deepEqual([...w.hub.budget.workers().live], ['s-new']);
   } finally { await w.done(true); }
   const v = await world(dir, null, undefined, { supervisor: { workers: 5 } });
