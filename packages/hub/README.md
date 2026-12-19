@@ -54,7 +54,7 @@ Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` �
 grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
-per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (and where each runs, for nodes not linked again yet), its holds in flight;
+per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
 `keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
 `relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the

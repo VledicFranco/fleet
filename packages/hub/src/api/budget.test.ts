@@ -54,7 +54,7 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     // The node reports her session with that id: it is hers by it.
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string }) });
     await sleep(100);
-    assert.deepEqual(w.db.budget.liveElsewhere(new Set()), [{ nodeId: 'n1', sessionId: 's-new' }], 'where it runs is recorded, for a hub that restarts');
+    assert.deepEqual(w.db.budget.running().map((r) => [r.nodeId, r.sessionId, r.live]), [['n1', 's-new', true]], 'where it runs is recorded, for a hub that restarts');
     const refused = await spawn(w, 'supervisor');
     assert.equal(refused.status, 429);
     assert.match(String(refused.body.error), /allows 1 workers of its own at once, and 1 are running, starting or waiting in its tasks/);
@@ -96,6 +96,8 @@ test('a spawn in flight holds its place (two at once, one place: one refused); a
     assert.notEqual((await pending).status, 200);
     assert.equal(x.hub.budget.usage().workers.used, 1, 'held while the node may still start it');
     const back = await x.node('exited', { accounts });
+    await sleep(50);
+    assert.equal(x.hub.budget.usage().workers.used, 0, 'its inventory shows no such session: the place frees');
     back.send({ t: 'session', session: worker('s-late', { spawnId }) });
     await sleep(100);
     assert.deepEqual([...x.hub.budget.workers().live], ['s-late']);
@@ -261,9 +263,53 @@ test('a handoff of hers that fails while the session is still exited gives its s
     w.db.setSetting(DRIVE_ALL, 'true');
     await w.node('exited', { accounts, refuse: { 'session.handoff': 'the account is gone' } });
     await sleep(100);
+    const early = await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'nope' });
+    assert.equal(early.status, 409, 'refused by the hub before the node is asked');
+    assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [0, 0]);
     const failed = await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
     assert.notEqual(failed.status, 200);
     assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [0, 0]);
     assert.equal(w.db.budget.workers(['session:s-n1']).size, 0);
   } finally { await w.done(); }
+});
+
+test('a handoff of hers the node did not answer may have started the session: its start stays, and it holds a place', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 10 } });
+  try {
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const node = await w.node('exited', { accounts, hold: ['session.handoff'] });
+    await sleep(100);
+    const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
+    await sleep(100);
+    node.close();
+    assert.notEqual((await pending).status, 200);
+    assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [1, 1], 'the node may have started it');
+    assert.equal((await spawn(w, 'supervisor')).status, 429, 'its place is held while n1 is away');
+    await w.node('busy', { accounts, results: { 'session.spawn': worker('s-new') } });
+    await sleep(100);
+    assert.deepEqual([...w.hub.budget.workers().live], ['s-n1'], 'it did: hers');
+    assert.equal((await spawn(w, 'supervisor')).status, 429);
+  } finally { await w.done(); }
+});
+
+test('her worker counts while its link is down and after a restart of the hub, as last recorded', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 5 } });
+  const dir = w.dir;
+  try {
+    const node = await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new') } });
+    await sleep(100);
+    assert.equal((await spawn(w, 'supervisor')).status, 200);
+    node.send({ t: 'session', session: worker('s-new', { spawnId: node.calls[0].params.spawnId as string }) });
+    await sleep(100);
+    const before = w.db.budget.running()[0].at;
+    await sleep(20);
+    node.close();
+    await sleep(100);
+    assert.ok(w.db.budget.running()[0].at > before, 'it counts as last seen from when the link closed');
+    assert.deepEqual([...w.hub.budget.workers().live], ['s-new']);
+  } finally { await w.done(true); }
+  const v = await world(dir, null, undefined, { supervisor: { workers: 5 } });
+  try {
+    assert.deepEqual([...v.hub.budget.workers().live], ['s-new'], 'no node linked yet: as last recorded');
+  } finally { await v.done(); }
 });

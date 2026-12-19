@@ -299,17 +299,20 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   answered; **starts an hour** (`FLEET_SUPERVISOR_STARTS_PER_HOUR`): its spawns, task filings and handoffs of an exited
   session in any 60 minutes; **studio calls a day** (`FLEET_SUPERVISOR_STUDIO_PER_DAY`): its Gemini paint, edit, look
   and ask calls in any 24 hours, counted as each is sent to Gemini and given back only when Gemini billed nothing (a
-  refusal before any work: 400, 402, 429, or unreachable, 502); a reply without what was asked (422) or a timeout (504)
+  refusal before any work: 400, 402, 429; or unreachable or failing on its side, 502); a reply without what was asked (422) or a timeout (504)
   still counts. Past one, the spawn, filing,
   handoff or studio call is refused with 429 before the session is started or Gemini is asked (a windowed limit says
   when its next place frees); with a workers limit, a start waits (503) until every online node has reported its
   sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
-  restart or a release of the hub, its workers on a node that has not linked again yet still count as last recorded,
-  until that node's inventory says what runs there now. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
+  restart or a release of the hub, or while a node's link is down, its workers there still count as last recorded,
+  until that node's inventory says what runs there now; a node away for two days (counted from when its link closed,
+  or from the hub's start) no longer holds its places. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
-  the node is asked: one the node starts after a timeout is still counted once its node reports it, and its place stays
-  held 120 s meanwhile. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
+  the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
+  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
+  2 minutes while the node stays linked. A handoff of an exited session works the same way: its start is taken back
+  only when the node was never asked or refused it. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
   and nothing waits holding a folder; a filing in flight holds its place too. A task it filed waits `queued` with
   reason `supervisor_budget`, uncharged, when its budget has no worker free at its start (a spawn of its own took the
   place, a limit was lowered, or a node has not reported yet). A task's retries start new workers without a new start. Not counted:

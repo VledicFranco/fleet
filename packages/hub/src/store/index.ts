@@ -4,4 +4,4 @@ export { Db, type MediaRow } from './db.ts';
 export { TaskStore, ACTIVE as ACTIVE_TASKS, type NewTask, type TaskPatch } from './tasks.ts';
 export { GrantStore, type VaultGrant } from './grants.ts';
 export { ProfileStore, type ProfileRow } from './profiles.ts';
-export { BudgetStore, type SpendKind } from './budget.ts';
+export { BUDGET_KEEP_MS, BudgetStore, type SpendKind, type WorkerRecord } from './budget.ts';

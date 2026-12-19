@@ -54,8 +54,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
     if (c.actor === 'supervisor') shadowGate(hub, 'spawn', { nodeId, accountId, sessionId: null });
     // The supervisor's budget (V-4): the start and its worker are recorded now (the worker by the spawn id the node
-    // keeps), taken back if the node refuses; one the node may still start holds a worker's place as long as its
-    // browser profile stays held, by when its node has reported it.
+    // keeps), taken back if the node refuses; one the node may still start holds a worker's place until its node reports
+    // (or, while it stays linked, 2 minutes), across a restart of the hub.
     const spent = hub.budget.start(c.actor, 'spawn');
     let unsure = false;
     try {
@@ -106,7 +106,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       }
       return s;
     } finally {
-      if (unsure && spent) setTimeout(spent.done, UNSURE_SPAWN_MS).unref(); else spent?.done();
+      if (unsure) spent?.unsure(nodeId); else spent?.done();
     }
   });
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
@@ -196,14 +196,15 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       if (refused) throw new HttpError(refused.status, refused.error);
     }
     // A handoff starts an exited session again: for the supervisor, a start and a worker of its own (V-4). The session
-    // is its worker from now on; the start is taken back if it is still exited when the handoff fails.
+    // is its worker from now on; the start is taken back only if the node was never asked or refused it (`unsent`):
+    // after a timeout or a lost link the node may have started it, so it holds a place until its node reports it.
     const restart = s.state === 'exited' ? hub.budget.start(c.actor, 'restart', s.id) : null;
     try {
       const moved = await hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
       restart?.done();
       return moved;
     } catch (e) {
-      if (hub.sessions.get(s.id)?.state === 'exited') restart?.refused(); else restart?.done();
+      if (e instanceof HttpError && e.unsent) restart?.refused(); else restart?.unsure(s.nodeId);
       throw e;
     }
   });

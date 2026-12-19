@@ -2,17 +2,31 @@
 // (store/budget.ts), out of reach of the events' prune: a start is recorded the moment it is allowed (taken back if it
 // never happened), a studio call the moment it is sent to Gemini (taken back only if Gemini billed nothing), and every
 // worker started for it by the spawn id the node keeps with the session, so a worker stays hers whatever becomes of the
-// task that started it. Its workers are those live ones (on a node this hub has not heard from since it started, as
-// last recorded), plus a place for each of its tasks waiting for a worker, plus starts in flight. Only the supervisor
-// spends; the owner never does.
+// task that started it. Its workers are those live ones (on a node whose sessions the hub does not know right now: as
+// last recorded, for two days at most), plus a place for each of its tasks waiting for a worker, plus starts in flight
+// and starts the node did not answer (until it reports, or 2 minutes while it is linked). Only the supervisor spends;
+// the owner never does.
 import crypto from 'node:crypto';
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { budgetRefusal, DAY_MS, HOUR_MS, type BudgetSpend, type BudgetUsage, type SupervisorLimits } from '../rules/index.ts';
-import type { Db } from '../store/index.ts';
+import { BUDGET_KEEP_MS, type Db } from '../store/index.ts';
 
-/** A start the supervisor may make: `spawnId` goes to the node; `done` once it answered, `refused` if it never happened. */
-export interface StartHold { spawnId: string; done(): void; refused(): void }
+/**
+ * A start the supervisor may make: `spawnId` goes to the node; `done` once it answered, `refused` if it never happened,
+ * `unsure` if the node may have started it without answering (a timeout, a lost link).
+ */
+export interface StartHold { spawnId: string; done(): void; refused(): void; unsure(nodeId: string): void }
+/** What the hub knows of its node links. */
+export interface BudgetLinks {
+  /** Every online node has reported its sessions: until then the hub cannot count its workers. */
+  allReported(): boolean;
+  /** This node is linked and has reported its sessions: the hub's map shows what runs there. */
+  reported(nodeId: string): boolean;
+}
+
+/** How long a start the node did not answer holds a place while its node is linked: it reports a session it started. */
+export const UNSURE_START_MS = 120_000;
 /** A studio call it may make: `sent` as it goes to Gemini (it costs from then), `refund` if Gemini billed nothing, `done` either way. */
 export interface StudioHold { sent(): void; refund(): void; done(): void }
 
@@ -25,17 +39,19 @@ export class SupervisorBudget {
   /** Starts of its own (spawns, filings, restarts) not settled yet: each holds a worker's place meanwhile. */
   private flyingWorkers = 0;
   private flyingStudio = 0;
-  /** Nodes whose sessions this hub knows from their own inventory: the others are counted as last recorded. */
-  private readonly heard = new Set<string>();
+  /** Records older than this hub count from its start: a hub restarted after days still counts what ran then. */
+  private readonly startedAt: number;
 
   constructor(
     private readonly limits: SupervisorLimits, private readonly db: Db, private readonly sessions: ReadonlyMap<string, SessionInfo>,
-    /** Every online node has reported its sessions: until then the hub cannot count its workers. */
-    private readonly allReported: () => boolean, private readonly now = () => Date.now(),
-  ) {}
+    private readonly links: BudgetLinks, private readonly now = () => Date.now(),
+  ) { this.startedAt = now(); }
 
   /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
-  inventory(nodeId: string): void { this.heard.add(nodeId); this.db.budget.nodeReported(nodeId); }
+  inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
+
+  /** A node's link closed: her workers there count as last seen. */
+  offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now())); }
 
   /** A session as its node reported it: where her worker runs and whether it is live is recorded. */
   seen(s: SessionInfo): void {
@@ -51,29 +67,40 @@ export class SupervisorBudget {
     const cap = (n: number | undefined) => n ?? null;
     const workers = this.workers();
     return {
-      workers: { used: workers.live.size + workers.waiting + this.flyingWorkers, cap: cap(this.limits.workers) },
+      workers: { used: workers.live.size + workers.unsure + workers.waiting + this.flyingWorkers, cap: cap(this.limits.workers) },
       startsLastHour: { used: this.db.budget.since('start', new Date(t - HOUR_MS).toISOString()).count, cap: cap(this.limits.startsPerHour) },
       studioLastDay: { used: this.db.budget.since('studio', new Date(t - DAY_MS).toISOString()).count, cap: cap(this.limits.studioPerDay) },
     };
   }
 
   /**
-   * Its live workers (started for it by a spawn, a task or a restart; or working a task of its own), those on nodes not
-   * heard from yet as last recorded, and how many of its tasks wait for one (each holds a place).
+   * Its live workers (started for it by a spawn, a task or a restart; or working a task of its own): on a reported node
+   * from the hub's map, elsewhere as last recorded (for two days at most); its starts the node did not answer (`unsure`,
+   * those not known as a session yet); and how many of its tasks wait for one (each holds a place).
    */
-  workers(): { live: Set<string>; waiting: number; waitingTasks: Set<number> } {
-    const live = [...this.sessions.values()].filter((s) => s.role === 'worker' && s.state !== 'exited' && this.heard.has(s.nodeId));
+  workers(): { live: Set<string>; unsure: number; waiting: number; waitingTasks: Set<number> } {
+    const t = this.now();
+    const live = [...this.sessions.values()].filter((s) => s.role === 'worker' && s.state !== 'exited' && this.links.reported(s.nodeId));
     const keys = this.db.budget.workers(live.flatMap(keysOf));
     const mine = new Set(live.filter((s) => keysOf(s).some((k) => keys.has(k))).map((s) => s.id));
-    for (const r of this.db.budget.liveElsewhere(this.heard)) mine.add(r.sessionId);
+    let unsure = 0;
+    for (const r of this.db.budget.running()) {
+      const since = Date.parse(r.at);
+      if (this.links.reported(r.nodeId)) {
+        // Its node reports what runs there: only a start it has not answered yet, for a while.
+        if (!r.unsure || since < t - UNSURE_START_MS) continue;
+      } else if (Math.max(since, this.startedAt) < t - BUDGET_KEEP_MS) continue; // a node gone for days
+      if (r.sessionId) mine.add(r.sessionId); else unsure++;
+    }
     const waitingTasks = new Set<number>();
     for (const x of this.db.tasks.list({ active: true, limit: 200 })) {
       if (x.createdBy !== 'supervisor') continue;
+      if (x.sessionId && mine.has(x.sessionId)) continue;
       const s = x.sessionId ? this.sessions.get(x.sessionId) : undefined;
       if (s && s.state !== 'exited') mine.add(s.id);
       else if (WAITING.has(x.status)) waitingTasks.add(x.id);
     }
-    return { live: mine, waiting: waitingTasks.size, waitingTasks };
+    return { live: mine, unsure, waiting: waitingTasks.size, waitingTasks };
   }
 
   /**
@@ -95,6 +122,8 @@ export class SupervisorBudget {
     return {
       spawnId,
       done: () => { land(); },
+      // Held from now by its record, not in flight: until its node reports it (or, linked, a while), across a hub restart.
+      unsure: (nodeId) => { if (land() && key) this.db.budget.unsure(key, nodeId, spend === 'restart' ? sessionId ?? null : null, new Date(this.now())); },
       // Taken back once: the start, and its worker if this start recorded it (a session already hers stays hers).
       refused: () => { if (land()) { this.db.budget.unspend(id); if (key && fresh) this.db.budget.notWorker(key); } },
     };
@@ -135,7 +164,7 @@ export class SupervisorBudget {
     const needsStarts = l.startsPerHour !== undefined && (spend === 'spawn' || spend === 'task');
     const needsStudio = l.studioPerDay !== undefined && spend === 'studio';
     if (!needsWorkers && !needsStarts && !needsStudio) return;
-    if (needsWorkers && !this.allReported()) throw new HttpError(503, "wait until every online computer has reported its sessions: the supervisor's workers cannot be counted yet");
+    if (needsWorkers && !this.links.allReported()) throw new HttpError(503, "wait until every online computer has reported its sessions: the supervisor's workers cannot be counted yet");
     const u = this.usage();
     // Studio calls held but not sent yet are not recorded: they hold their place here.
     u.studioLastDay.used += this.flyingStudio;
