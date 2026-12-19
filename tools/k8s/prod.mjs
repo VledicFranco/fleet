@@ -2,8 +2,8 @@
 //   release  Fleet's code: the keeper's canary (ADR-006), no pod restarts, nothing disconnected.
 //   deploy   the image or the chart: rehearsed first in a throwaway environment, then helm, rolled back if not ready.
 import path from 'node:path';
-import { CHART, Failure, git, helm, kubectl, kubeJson } from './kube.mjs';
-import { ensureImages, othersOnProdData } from './cluster.mjs';
+import { CHART, Failure, ROOT, git, helm, kubectl, kubeJson } from './kube.mjs';
+import { ensureImages, needProdData } from './cluster.mjs';
 import { down, helmStatus, imageFlags, inPod, up } from './env.mjs';
 
 export const PROD = 'fleet-prod';
@@ -17,16 +17,21 @@ export function secrets(file) {
   console.log(`secret ${SECRET}: ${Object.keys(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data).length} settings`);
 }
 
+/** The command that ends a deploy cut short: back to the newest revision that ran, never just "the one before" (it may be the failed one). */
+export function wayOn(history) {
+  const good = history.filter((h) => h.status === 'deployed' || h.status === 'superseded').at(-1);
+  return good ? `rollback fleet ${good.revision}` : 'uninstall fleet';
+}
+
 export async function deploy({ cwd, rehearse = true }) {
   if (git(['status', '--porcelain'], { cwd })) throw new Failure('production is deployed from a commit: commit first');
   const sha = git(['rev-parse', 'HEAD'], { cwd });
-  if (git(['rev-parse', 'HEAD']) !== sha) throw new Failure("run this command from the checkout it belongs to: the chart is that checkout's");
+  if (git(['rev-parse', '--show-toplevel'], { cwd }) !== git(['rev-parse', '--show-toplevel'], { cwd: ROOT })) throw new Failure("run this command from the checkout it belongs to: the chart is that checkout's");
   git(['fetch', '-q', 'origin', 'main'], { cwd });
   try { git(['merge-base', '--is-ancestor', sha, 'origin/main'], { cwd }); } catch { throw new Failure(`${sha.slice(0, 12)} is not on origin/main: production runs only what is there`); }
-  const others = othersOnProdData();
-  if (others.length) throw new Failure(`production's data is in use by ${others.join(', ')}: two databases on the same files destroy them. Stop the Docker Compose deployment first (docs/standards/kubernetes.md, «Moving from Docker Compose»)`);
+  needProdData();
   const was = helmStatus(PROD);
-  if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is: npm run k8s -- helm ${was === 'pending-install' ? 'uninstall' : 'rollback'} fleet -n ${PROD} --wait (the data stays), then deploy again`);
+  if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is: npm run k8s -- helm ${wayOn(JSON.parse(helm(['history', 'fleet', '-n', PROD, '-o', 'json'])))} -n ${PROD} --wait (the data stays), then deploy again`);
   // By commit, and deployed by digest: an environment's image holds the checkout of whoever built it first.
   const image = await ensureImages(sha, `main-${sha}`, cwd);
   if (rehearse) {
@@ -34,6 +39,7 @@ export async function deploy({ cwd, rehearse = true }) {
     await up('rehearsal', { cwd, ttl: '30m', stores: true, image });
     down('rehearsal', cwd);
   }
+  needProdData(); // again: the build and the rehearsal took minutes
   helm(['upgrade', '--install', 'fleet', CHART, '-n', PROD, '-f', path.join(CHART, 'values-prod.yaml'), ...imageFlags(image), '--atomic', '--timeout', '3m'], { show: true });
   inPod(PROD, ['status']);
 }

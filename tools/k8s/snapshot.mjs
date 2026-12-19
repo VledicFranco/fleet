@@ -36,7 +36,7 @@ export function snapshot(cwd) {
  */
 export const IMAGE_INPUTS = /^(deploy\/docker\/|packages\/(keeper|protocol)\/|scripts\/fix-node-pty\.mjs$|package(-lock)?\.json$|packages\/[^/]+\/(package\.json$|bin\/))/;
 export function imageKey(sha, cwd) {
-  const files = git(['ls-tree', '-r', sha], { cwd }).split('\n').filter((l) => IMAGE_INPUTS.test(l.split('\t')[1]));
+  const files = git(['ls-tree', '-r', '-z', sha], { cwd }).split('\0').filter((l) => IMAGE_INPUTS.test(l.split('\t')[1] ?? ''));
   return crypto.createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
 }
 

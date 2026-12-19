@@ -49,7 +49,7 @@ By hand, the last resort: `npm run k8s -- helm rollback fleet -n fleet-prod`.
 (`fleet-master_fleet-hub-data`, `fleet-master_fleet-mongo-data`, `fleet-master_fleet-pg-data`,
 `fleet-node_fleet-node-data`): deleting the cluster keeps them, deleting them deletes the vault, the accounts' logins and
 the databases. ⛔ Never `docker compose up` the `fleet-master` or `fleet-node` project while the cluster runs production:
-two databases on the same files destroy them (`prod deploy` refuses the other way round; Compose has no such check).
+two databases on the same files destroy them (`cluster up` and `prod deploy` refuse the other way round; Compose has no such check).
 
 ## Setup
 Once per computer: Docker, `kubectl`, `helm` and `k3d` (5.9 or newer) installed, then:
@@ -86,6 +86,8 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `there is no Fleet cluster on this computer yet` | Never set up here | `cluster up` |
 | `connection refused` on 6560 | Docker, or the cluster's container, is stopped | Start Docker, then `cluster up` |
 | `release.failed` or `release.rolled-back` from `env up` | The canary refused your change | `env logs` (the hub), `env logs --node` |
+| `the cluster exists and is another one` | It was made with other volumes or another port, e.g. to rehearse | What it says; the volumes stay |
+| `the cluster's data is in use by …` | Docker Compose runs production now | Leave it, or move («Moving from Docker Compose») |
 | `an earlier deploy was cut short` | helm was killed halfway, or runs in another terminal | The command it prints; the data stays |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 

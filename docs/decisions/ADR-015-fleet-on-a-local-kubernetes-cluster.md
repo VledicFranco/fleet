@@ -50,8 +50,8 @@
   owner's.
 
 ## Consequences
-- Compose and the cluster must never run production at once: they share its files. `prod deploy` refuses while a Compose
-  container has them open; Compose cannot check the other way round, so the rule is written where its commands are.
+- Compose and the cluster must never run production at once: they share its files. `cluster up` and `prod deploy` refuse
+  while a Compose container has them open; Compose cannot check the other way round, so the rule is written where its commands are.
 - The release build shares files in batches and asks once whether the filesystem clones (`packages/keeper`,
   `shareTree`): 6.9 s became 1.1 s in a pod, for production's releases too.
 - One more layer to understand, and `k3d` and `helm` to install. The cluster idles at a few percent of one core.

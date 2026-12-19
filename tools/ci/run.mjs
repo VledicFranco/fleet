@@ -31,7 +31,7 @@ const running = new Set();
 
 /** The image for this commit's dependencies, built when no image has them. */
 function image(sha) {
-  const tracked = git(['ls-tree', '-r', '--name-only', sha], { cwd }).split('\n');
+  const tracked = git(['ls-tree', '-r', '-z', '--name-only', sha], { cwd }).split('\0').filter(Boolean);
   // Only what `npm ci` reads (its postinstall script and the workspaces' bins included).
   const files = tracked.filter((f) => /^(package(-lock)?\.json|scripts\/fix-node-pty\.mjs|packages\/[^/]+\/(package\.json|bin\/.+))$/.test(f));
   const version = JSON.parse(git(['show', `${sha}:package-lock.json`], { cwd })).packages['node_modules/@playwright/test'].version;

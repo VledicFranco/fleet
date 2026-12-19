@@ -30,23 +30,65 @@ function ensureVolume(name, role) {
   if (exists('volume', name)) return;
   docker(['volume', 'create', name]);
   const uid = role === 'hub' || role === 'node' ? 1000 : 999;
-  docker(['run', '--rm', '--mount', `type=volume,source=${name},target=/v`, 'pgvector/pgvector:pg17', 'chown', `${uid}:${uid}`, '/v']);
+  try {
+    docker(['run', '--rm', '--mount', `type=volume,source=${name},target=/v`, 'pgvector/pgvector:pg17', 'chown', `${uid}:${uid}`, '/v']);
+  } catch (e) {
+    docker(['volume', 'rm', name]); // made a moment ago, empty: or the next run would take it as it is, root's
+    throw e;
+  }
   console.log(`made the volume ${name}, empty: production's ${role} starts from nothing`);
 }
 
+/** What a cluster was made with, read from `docker inspect`: its volumes by role, and production's port. */
+export function madeWith(inspected) {
+  const volumes = Object.fromEntries(inspected.Mounts.filter((m) => m.Type === 'volume' && m.Destination.startsWith(`${PROD_DATA}/`)).map((m) => [m.Destination.slice(PROD_DATA.length + 1), m.Name]));
+  return { volumes, prodPort: Number(inspected.HostConfig.PortBindings?.['30300/tcp']?.[0]?.HostPort) };
+}
+const current = () => madeWith(JSON.parse(docker(['inspect', SERVER]))[0]);
+
+/** Why a cluster that exists is not the one asked for; null when it is. Docker cannot change either afterwards. */
+export function notAsAsked(made, { volumes, prodPort }) {
+  const wrong = Object.entries(volumes).filter(([role, name]) => made.volumes[role] !== name).map(([role, name]) => `its ${role} data is ${made.volumes[role] ?? 'missing'}, not ${name}`);
+  if (made.prodPort !== prodPort) wrong.push(`production's port is ${made.prodPort}, not ${prodPort}`);
+  return wrong.length ? wrong.join('; ') : null;
+}
+
+/** Throws unless the cluster holds production's own volumes and nothing else has them open. */
+export function needProdData() {
+  const made = current();
+  const wrong = notAsAsked(made, { volumes: prodVolumes(), prodPort: made.prodPort });
+  if (wrong) throw new Failure(`this cluster was not made for production (${wrong}): k3d cluster delete fleet, then cluster up`);
+  refuseSharedData(made);
+}
+
+/** Two databases on the same files destroy them. */
+function refuseSharedData(made) {
+  const others = [...new Set(Object.values(made.volumes).flatMap((n) => docker(['ps', '--filter', `volume=${n}`, '--format', '{{.Names}}']).split('\n').filter((x) => x && x !== SERVER)))];
+  if (others.length) throw new Failure(`the cluster's data is in use by ${others.join(', ')}, and two databases on the same files destroy them. Stop the Docker Compose deployment first (docs/standards/kubernetes.md, «Moving from Docker Compose»)`);
+}
+
 /** `prodPort`: where production answers on 127.0.0.1 (another one to rehearse beside a live hub). */
-export function clusterUp({ prodPort = PROD_PORT, data, work = path.join(os.homedir(), 'fleet-work') } = {}) {
+export function clusterUp({ prodPort = PROD_PORT, data, work } = {}) {
+  const volumes = prodVolumes(data);
+  const made = exists('container', SERVER);
+  if (made) {
+    const wrong = notAsAsked(current(), { volumes, prodPort });
+    if (wrong) throw new Failure(`the cluster exists and is another one: ${wrong}. Use it as it is, or k3d cluster delete fleet and run this again (the volumes stay)`);
+    if (work) throw new Failure('--work is only read when the cluster is made: k3d cluster delete fleet, then run this again (the volumes stay)');
+    // Production's pods start with the cluster.
+    refuseSharedData(current());
+  }
   if (!exists('container', REGISTRY)) run('k3d', ['registry', 'create', 'fleet-registry', '--port', REGISTRY_HOST], { show: true });
   docker(['update', '--restart', 'unless-stopped', REGISTRY]);
-  fs.mkdirSync(work, { recursive: true });
-  if (exists('container', SERVER)) {
+  if (made) {
     docker(['start', SERVER]);
   } else {
     const last = ENV_PORTS.count - 1;
-    const volumes = Object.entries(prodVolumes(data));
-    for (const [role, name] of volumes) ensureVolume(name, role);
+    const folder = work ?? path.join(os.homedir(), 'fleet-work');
+    fs.mkdirSync(folder, { recursive: true });
+    for (const [role, name] of Object.entries(volumes)) ensureVolume(name, role);
     run('k3d', ['cluster', 'create', CLUSTER, '--no-lb', '--servers', '1', '--registry-use', `${REGISTRY}:5111`, '--api-port', '127.0.0.1:6560',
-      ...volumes.flatMap(([role, name]) => ['--volume', `${name}:${PROD_DATA}/${role}@server:0`]), '--volume', `${work}:/fleet-work@server:0`,
+      ...Object.entries(volumes).flatMap(([role, name]) => ['--volume', `${name}:${PROD_DATA}/${role}@server:0`]), '--volume', `${folder}:/fleet-work@server:0`,
       '--port', `127.0.0.1:${prodPort}:30300@server:0:direct`,
       '--port', `127.0.0.1:${ENV_PORTS.first}-${ENV_PORTS.first + last}:${ENV_PORTS.nodePort}-${ENV_PORTS.nodePort + last}@server:0:direct`,
       '--k3s-arg', '--disable=traefik,servicelb,metrics-server@server:0',
@@ -58,15 +100,14 @@ export function clusterUp({ prodPort = PROD_PORT, data, work = path.join(os.home
   // The node's seccomp profile, where the kubelet looks for Localhost profiles.
   docker(['exec', SERVER, 'mkdir', '-p', '/var/lib/kubelet/seccomp/fleet']);
   docker(['exec', '-i', SERVER, 'sh', '-c', 'cat > /var/lib/kubelet/seccomp/fleet/seccomp-chrome.json'], { input: fs.readFileSync(path.join(ROOT, 'deploy/docker/seccomp-chrome.json')) });
-  kubectl(['wait', '--for=condition=Ready', 'node', '--all', '--timeout=120s']);
+  // A cluster just started refuses calls for some seconds before it can be waited on.
+  for (const t0 = Date.now(); ;) {
+    try { kubectl(['wait', '--for=condition=Ready', 'node', '--all', '--timeout=60s']); break; } catch (e) {
+      if (Date.now() - t0 > 120_000) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    }
+  }
   kubectl(['apply', '-f', path.join(ROOT, 'tools/k8s/cleanup.yaml')]);
-}
-
-/** Containers other than the cluster that have production's volumes open: two databases on the same files destroy them. */
-export function othersOnProdData() {
-  const mounts = JSON.parse(docker(['inspect', SERVER, '--format', '{{json .Mounts}}']));
-  const names = mounts.filter((m) => m.Type === 'volume' && m.Destination.startsWith(`${PROD_DATA}/`)).map((m) => m.Name);
-  return [...new Set(names.flatMap((n) => docker(['ps', '--filter', `volume=${n}`, '--format', '{{.Names}}']).split('\n').filter((x) => x && x !== SERVER)))];
 }
 
 /** The digest of the registry's image with this tag; null when it has none. */

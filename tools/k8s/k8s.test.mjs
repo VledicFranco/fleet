@@ -2,13 +2,14 @@
 // checkout nor carries an ignored file, and only an environment's own namespace is ever deleted for being old.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
-import { ENV_PORTS } from './cluster.mjs';
+import { ENV_PORTS, PROD_PORT, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
+import { wayOn } from './prod.mjs';
 import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
 
 test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context', () => {
@@ -68,6 +69,44 @@ test('production is deployed by commit and digest, never from an environment\'s 
   const prod = fs.readFileSync(path.join(ROOT, 'tools/k8s/prod.mjs'), 'utf8');
   assert.match(prod, /ensureImages\(sha, `main-\$\{sha\}`/);
   assert.doesNotMatch(prod, /imageKey/);
+});
+
+test('a cluster made for something else is never taken for production, nor the other way round', () => {
+  const made = (volumes, port) => madeWith({ HostConfig: { PortBindings: { '30300/tcp': [{ HostPort: String(port) }] } },
+    Mounts: [{ Type: 'bind', Destination: '/fleet-work' }, { Type: 'volume', Name: 'x', Destination: '/k3d/images' }, ...Object.entries(volumes).map(([r, Name]) => ({ Type: 'volume', Name, Destination: `/fleet-data/prod/${r}` }))] });
+  const prod = { volumes: prodVolumes(), prodPort: PROD_PORT };
+  assert.equal(notAsAsked(made(prodVolumes(), PROD_PORT), prod), null);
+  assert.match(notAsAsked(made(prodVolumes('rehearsal'), PROD_PORT), prod), /hub data is rehearsal-hub/);
+  assert.match(notAsAsked(made(prodVolumes(), PROD_PORT), { ...prod, volumes: prodVolumes('rehearsal') }), /not rehearsal-hub/);
+  assert.match(notAsAsked(made({}, PROD_PORT), prod), /missing/);
+  assert.match(notAsAsked(made(prodVolumes(), 7310), prod), /port is 7310/);
+});
+
+test('after a deploy cut short, the way on is the newest revision that ran', () => {
+  const h = (...s) => s.map((status, i) => ({ revision: i + 1, status }));
+  assert.equal(wayOn(h('superseded', 'deployed', 'pending-upgrade')), 'rollback fleet 2');
+  assert.equal(wayOn(h('superseded', 'failed', 'pending-rollback')), 'rollback fleet 1', 'not the failed one before it');
+  assert.equal(wayOn(h('pending-install')), 'uninstall fleet');
+});
+
+test('the cleanup job deletes what expired and nothing else, and the cluster holds it to environments', { skip: process.platform === 'win32' && 'needs sh and awk' }, () => {
+  const yaml = fs.readFileSync(path.join(ROOT, 'tools/k8s/cleanup.yaml'), 'utf8');
+  assert.match(yaml, /failurePolicy: Fail/);
+  assert.match(yaml, /startsWith\('fleet-env-'\)/);
+  assert.match(yaml, /validationActions: \[Deny\]/);
+  const script = yaml.split('                - |\n')[1].replace(/^ {18}/gm, '');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cleanup-test-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'kubectl'), `#!/bin/sh
+case "$1" in
+get) printf 'fleet-env-old 2000-01-01T00:00:00.000Z\\nfleet-env-new 2999-01-01T00:00:00.000Z\\nfleet-env-undated \\n' ;;
+delete) echo "$3" >> "${dir}/deleted" ;;
+esac
+`, { mode: 0o755 });
+    const run = spawnSync('sh', ['-c', script.replaceAll('/tmp/all', path.join(dir, 'all'))], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.readFileSync(path.join(dir, 'deleted'), 'utf8'), 'fleet-env-old\n');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a snapshot holds edits and new files, not ignored ones, and leaves the checkout and its index alone', () => {

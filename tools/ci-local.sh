@@ -82,18 +82,22 @@ if [ "$CONTAINERS" = 1 ]; then
 	if [ -n "$PR" ]; then
 		git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/$PR/head:refs/remotes/origin/pr/$PR" || die "fetch failed"
 		MERGE="$(mktemp -d "${TMPDIR:-/tmp}/fleet-ci-XXXXXX")" || die "could not create a temporary folder"
-		git worktree add -q --detach "$MERGE" "origin/pr/$PR" || die "could not create the worktree"
-		git -C "$MERGE" -c user.name=local-ci -c user.email=local-ci@example.com merge -q --no-edit origin/main >/dev/null 2>&1
+		trap 'git worktree remove --force "$MERGE" >/dev/null 2>&1; rm -rf "$MERGE"' EXIT
+		trap 'exit 130' INT TERM
+		# No hooks: with a relative core.hooksPath they would be the pull request's, run here, outside any container.
+		git -c core.hooksPath=/dev/null worktree add -q --detach "$MERGE" "origin/pr/$PR" || die "could not create the worktree"
+		git -C "$MERGE" -c core.hooksPath=/dev/null -c user.name=local-ci -c user.email=local-ci@example.com merge -q --no-edit origin/main >/dev/null 2>&1
 		MERGED=$?
 		REF="$(git -C "$MERGE" rev-parse HEAD)"
 		git worktree remove --force "$MERGE" >/dev/null 2>&1 # this run's own, never a prune (ADR-014)
+		trap - EXIT INT TERM
 		[ "$MERGED" = 0 ] || die "PR #$PR does not merge cleanly with origin/main: merge main into it first"
 	fi
 	# Named once: a commit made while this runs is not what was verified, nor what --post reports on.
 	REF="$(git rev-parse --verify -q "${REF:-HEAD}^{commit}")" || die "no such commit"
 	ARGS=("$REF")
 	[ "$E2E" = 0 ] && ARGS+=(--quick)
-	node "$(dirname "${BASH_SOURCE[0]}")/ci/run.mjs" "${ARGS[@]}"
+	node "$REPO/tools/ci/run.mjs" "${ARGS[@]}"
 	CODE=$?
 	if [ "$POST" = 1 ]; then post "$REF" "$([ "$CODE" = 0 ] && echo pass || echo fail)"; fi
 	exit "$CODE"
