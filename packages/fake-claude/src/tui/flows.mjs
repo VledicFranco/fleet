@@ -79,13 +79,17 @@ async function runTurn(text) {
   S.conv.push(L(`❯ ${text}`, COLOR.gray));
   S.busy = true;
   S.note = null;
+  // The screen says «esc to interrupt» from here on, so an Esc counts from here on, the hook's wait included.
+  let early = false;
+  S.interrupt = () => { early = true; };
   render();
   await fireHook('UserPromptSubmit', { prompt: text });
   appendTranscript('user', text);
   const create = /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
-  const r = await busyWait(slp ? Number(slp[1]) : DELAY);
+  S.interrupt = null;
+  const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
   let answer;
   if (r === 'interrupted') answer = '[interrupted]';
   else if (create) answer = await doCreate(create[1]);
