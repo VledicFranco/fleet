@@ -56,7 +56,8 @@ const PUT_BACK_MS = 3000;
  * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
  * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
  * once. `putBack` is for a send that failed: the text returns, unless newer words are there. Refused by the hub, at
- * once; without an answer, after a moment that a page being reloaded never reaches.
+ * once; without an answer, after a moment that a page being reloaded never reaches (losing the text is safer than
+ * sending it twice), and not at all if the owner wrote or sent something meanwhile.
  */
 export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string, e: unknown) => void] {
   const key = `fleet.draft.${box}`;
@@ -64,8 +65,10 @@ export function useDraft(box: string): [string, (next: string | ((now: string) =
   const [text, setText] = useState(stored);
   const now = useRef(text);
   const mounted = useRef(false);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const set = (next: string | ((now: string) => string)) => {
+    clearTimeout(pending.current);
     // The box on screen counts; once it is gone, what is stored (the owner may have written there since).
     const v = typeof next === 'function' ? next(mounted.current ? now.current : stored()) : next;
     now.current = v;
@@ -74,7 +77,7 @@ export function useDraft(box: string): [string, (next: string | ((now: string) =
   };
   const putBack = (sent: string, e: unknown) => {
     const back = () => set((t) => t || sent);
-    if (e instanceof ApiError) back(); else setTimeout(back, PUT_BACK_MS);
+    if (e instanceof ApiError) back(); else pending.current = setTimeout(back, PUT_BACK_MS);
   };
   return [text, set, putBack];
 }
