@@ -1,8 +1,8 @@
 # ADR-016 · Any feature keeps its state through one door on the hub's SQLite file, and a redeploy loses none of it
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-19, by the owner, choosing «Merge and release» when asked whether to merge it, accept this ADR and release it)
 - **Date:** 2026-12-18
-- **Decided by:** an agent, under the owner's goal of 2026-12-18 («add persistence to fleet available for any feature, so that redeploys do not lose state»); accepted when the owner merges it
+- **Decided by:** the owner, whose goal it serves («add persistence to fleet available for any feature, so that redeploys do not lose state», 2026-12-18); designed by an agent
 
 ## Context
 - A hub restart loaded only the nodes (`hub/src/fleet/hub.ts`, the constructor): the sessions and accounts of a computer
