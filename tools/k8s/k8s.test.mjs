@@ -9,7 +9,7 @@ import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
 import { ENV_PORTS, PROD_PORT, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
-import { wayOn } from './prod.mjs';
+import { chartReads, wayOn } from './prod.mjs';
 import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
 
 test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context', () => {
@@ -92,6 +92,11 @@ test('no failure of Docker makes cluster up create over or remove a volume', () 
   assert.throws(() => ensureVolume('v', 'hub', docker({ ls: 'vv\n', run: new Error('no image') })), /still belongs to root/);
   assert.ok(!calls.some((c) => / rm /.test(c.replace('--rm', ''))), calls.join('; '));
   for (const f of ['cluster', 'prod', 'env', 'cli']) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, `tools/k8s/${f}.mjs`), 'utf8'), /'volume', '(rm|prune)'/, f);
+});
+
+test('a setting production would ignore is named', () => {
+  for (const n of ['FLEET_NODE_TOKEN', 'FLEET_OWNER_TOKEN', 'GEMINI_API_KEY', 'FLEET_PG_PASSWORD', 'FLEET_MONGO_PASSWORD', 'FLEET_HUB_PUBLIC_URL', 'FLEET_RELEASE_BRANCH']) assert.equal(chartReads(n), true, n);
+  for (const n of ['FLEET_PORT', 'FLEET_WORK', 'FLEET_MONGO_USER', 'FLEET_NODE_NAME', 'FLEET_NODE']) assert.equal(chartReads(n), false, n);
 });
 
 test('after a deploy cut short, the way on is the newest revision that ran', () => {

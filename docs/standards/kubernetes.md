@@ -58,6 +58,8 @@ npm run k8s -- cluster up                          # k3s in Docker, a registry, 
 npm run k8s -- prod secrets deploy/docker/.env     # production only: its tokens and passwords, read by kubectl
 npm run k8s -- prod deploy                         # production only
 ```
+`prod secrets` names the settings of that file the chart does not read (`FLEET_WORK` is `cluster up --work`; the rest is
+`values-prod.yaml`). `FLEET_HUB_PUBLIC_URL` is the hub's address as the node Lysica runs on reaches it.
 `cluster up` mounts production's volumes, and says so when it had to make one, empty. The cluster and the registry start
 with Docker. To make the cluster again: `k3d cluster delete fleet`, then the same three commands. Another computer that only
 runs a node uses Docker Compose ([`deploy/docker/README.md`](../../deploy/docker/README.md)).

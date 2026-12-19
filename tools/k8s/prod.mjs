@@ -1,6 +1,7 @@
 // The owner's live Fleet (namespace fleet-prod). Two ways to change it, both with a canary and a way back:
 //   release  Fleet's code: the keeper's canary (ADR-006), no pod restarts, nothing disconnected.
 //   deploy   the image or the chart: rehearsed first in a throwaway environment, then helm, rolled back if not ready.
+import fs from 'node:fs';
 import path from 'node:path';
 import { CHART, Failure, ROOT, git, helm, kubectl, kubeJson } from './kube.mjs';
 import { ensureImages, needProdData } from './cluster.mjs';
@@ -9,12 +10,18 @@ import { down, helmStatus, imageFlags, inPod, up } from './env.mjs';
 export const PROD = 'fleet-prod';
 const SECRET = 'fleet-secrets';
 
+/** Whether the chart takes this setting from the secret. */
+export const chartReads = (name) => ['hub', 'node', 'stores'].some((f) => new RegExp(`(key" |key: |list [^}]*)"?${name}\\b`).test(fs.readFileSync(path.join(CHART, 'templates', `${f}.yaml`), 'utf8')));
+
 /** The tokens and passwords, from the owner's env file straight into the cluster: kubectl reads it, nothing prints it. */
 export function secrets(file) {
   kubectl(['apply', '-f', '-'], { input: JSON.stringify({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: PROD } }) });
   const manifest = kubectl(['-n', PROD, 'create', 'secret', 'generic', SECRET, `--from-env-file=${path.resolve(file)}`, '--dry-run=client', '-o', 'json']);
   kubectl(['apply', '--server-side', '--force-conflicts', '-f', '-'], { input: manifest });
-  console.log(`secret ${SECRET}: ${Object.keys(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data).length} settings`);
+  const names = Object.keys(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data);
+  console.log(`secret ${SECRET}: ${names.length} settings`);
+  const unread = names.filter((n) => !chartReads(n));
+  if (unread.length) console.log(`not read from there (values-prod.yaml or \`cluster up\` sets them): ${unread.join(', ')}`);
 }
 
 /** The command that ends a deploy cut short: back to the revision that ran, never just "the one before" (it may be the failed one). */

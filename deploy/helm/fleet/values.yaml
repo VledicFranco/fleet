@@ -17,6 +17,8 @@ dataPath: ""
 
 hub:
   nodePort: null
+  # Where the supervisor's tools call the hub. Empty: FLEET_HUB_PUBLIC_URL of the secret.
+  publicUrl: ""
   env: {}
   resources:
     requests: { cpu: 100m, memory: 256Mi }

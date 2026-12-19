@@ -64,6 +64,8 @@ test('production: the owner\'s secret, real Claude, data that must exist already
   assert.match(all, /name: fleet-secrets/);
   assert.ok(all.includes('/fleet-hub@sha256:h') && all.includes('/fleet-node@sha256:n'), 'deployed by digest');
   assert.ok(!o['Secret/fleet-dev-secrets']);
+  // In-cluster only, http://hub:7300 would cut off a supervisor whose node runs outside it.
+  assert.match(o['Deployment/hub'], /name: FLEET_HUB_PUBLIC_URL\n\s+valueFrom:/);
   assert.doesNotMatch(all, /FLEET_CLAUDE_BIN|env-owner-token/);
   for (const d of ['hub', 'node', 'mongo', 'postgres']) assert.ok(o[`Deployment/${d}`].includes(`hostPath: { path: /fleet-data/prod/${d}, type: Directory }`), d);
   assert.doesNotMatch(all, /type: DirectoryOrCreate/, 'missing data must never become an empty Fleet');

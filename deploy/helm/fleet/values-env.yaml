@@ -8,6 +8,7 @@ devSecrets:
   FLEET_PG_PASSWORD: env-postgres
 isolate: true
 hub:
+  publicUrl: http://hub:7300
   env:
     FLEET_KEEPER_WATCH_MS: "1000"
     FLEET_LYSICA_KEEP: "off"
