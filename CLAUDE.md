@@ -7,7 +7,7 @@ the owner. Jobs, apps, side businesses, the household, money, trips: one convers
 and what is missing: [`docs/vision.md`](docs/vision.md). Read it before you plan anything.
 
 **The one number: the time the owner spends looking at a screen. Less is better.** Autonomy is the pillar that moves
-it, done right: earned by rules the owner grants, bounded by a budget, undoable, logged, never steered by outside text.
+it, done right: earned by rules the owner grants, bounded, undoable or under a limit, logged, never steered by outside text.
 
 **This is the first priority of every builder here.** Before building, name the test your change moves and what it
 does to the owner's screen time; no test moved means maintenance, kept small. Asked what to build next, propose what
@@ -20,15 +20,15 @@ or decision, and any yes a skill or an ADR names (which task to start, an issue 
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
 | **See** | what it does shows live on the map, readable in ten seconds: who, on which computer and account, in what state |
-| **Act** | Lysica does it without asking when it repeats or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under a rule the owner granted; every act is logged, bounded, and undoable or under a limit |
+| **Act** | Lysica does it without asking when a rule the owner granted covers it or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under such a rule; every act is logged, bounded, and undoable or under a limit |
 | **Decide** | only what truly needs the owner arrives, as one decision card (what, why, options, cost, recommendation, undo), and the answer can become a rule |
 | **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
 | **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
 In the product, an act that moves money, speaks for the owner to another person or cannot be undone waits for a card
-until a rule of the owner's covers it, and no such rule is built before the owner's device can prove the grant.
-Below, each rule has [one home](docs/standards/agent-tooling.md), and "it's faster" is never an exception.
+until a rule of the owner's covers it. A card that moves money, and any such rule, counts only with proof from the
+owner's device: none is built before that proof exists. Below, each rule has [one home](docs/standards/agent-tooling.md), and "it's faster" is never an exception.
 
 ## ⛔ Irreversible or outside the repo: say it, get the grant, then act
 You may do these, but never unannounced: state what you will do, wait for the owner's explicit grant **for that act**
