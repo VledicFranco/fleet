@@ -314,7 +314,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
   its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
-  2 minutes while the node stays linked, after which it is let go for good (a task's worker too). A handoff of an exited session works the same way: its
+  2 minutes while the node stays linked (a task's worker too); once that node's link then closes, it is let go. A handoff of an exited session works the same way: its
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
   the node answers, so one on a node too old to keep the spawn id still counts. A task it filed holds a worker's place from its filing, so a filing past the limit is refused

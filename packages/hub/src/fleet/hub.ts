@@ -200,7 +200,8 @@ export class Hub {
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
   activate(): void {
     this.standingBy = false;
-    this.budget.serving();
+    // A link the hand-over kept open (an RPC in flight) still shows its node's sessions: not left.
+    this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);

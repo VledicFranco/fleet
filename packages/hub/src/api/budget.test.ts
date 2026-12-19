@@ -340,10 +340,13 @@ test('a handoff the node fails after it started the session again on its own acc
 test('a hub given the public port counts her workers on nodes the hub before it had linked from then (V-4)', async () => {
   const w = await world();
   try {
-    w.db.budget.worker('spawn:z');
+    await w.node('exited', { accounts });
+    w.db.budget.worker('spawn:z'); w.db.budget.worker('spawn:y');
     w.db.budget.seen(['spawn:z'], 'n7', 's-z', true);
-    assert.equal(w.db.budget.running()[0].leftAt, null);
+    w.db.budget.seen(['spawn:y'], 'n1', 's-y', true);
     w.hub.activate();
-    assert.notEqual(w.db.budget.running()[0].leftAt, null, 'stamped once it serves');
+    const left = Object.fromEntries(w.db.budget.running().map((r) => [r.nodeId, r.leftAt]));
+    assert.notEqual(left.n7, null, 'stamped once it serves');
+    assert.equal(left.n1, null, 'n1 is linked to it: not left');
   } finally { await w.done(); }
 });

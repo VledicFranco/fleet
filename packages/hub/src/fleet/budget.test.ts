@@ -190,7 +190,7 @@ test('her workers where the hub cannot see them count as last recorded: after a 
 });
 
 test('a start the node did not answer holds a place by its record: until its node reports, or 2 minutes while it is linked', () => {
-  const { db, budget, done, now, advance } = setup({ workers: 5, startsPerHour: 10 });
+  const { db, budget, task, done, now, advance } = setup({ workers: 5, startsPerHour: 10 });
   try {
     const linked = budget.start('supervisor', 'spawn')!;
     linked.unsure('n1'); linked.unsure('n1');
@@ -216,8 +216,29 @@ test('a start the node did not answer holds a place by its record: until its nod
     lapsed.unsure('n1');
     advance(3 * 60_000);
     budget.offline('n1');
-    assert.equal(new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now).workers().unsure, 0);
+    const unsureAway = () => new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now).workers().unsure;
+    assert.equal(unsureAway(), 0);
     budget.inventory('n1');
+    // Unanswered a minute ago when the link closes: the node may have started it, so it stays held.
+    budget.start('supervisor', 'spawn')!.unsure('n1');
+    advance(60_000);
+    budget.offline('n1');
+    assert.equal(unsureAway(), 1);
+    budget.inventory('n1');
+    // Unanswered because the link was lost (its node not reported then): held, even if a later link closes before
+    // reporting, minutes on.
+    budget.start('supervisor', 'spawn')!.unsure('n8');
+    advance(3 * 60_000);
+    budget.offline('n8');
+    assert.equal(unsureAway(), 1);
+    budget.inventory('n8');
+    // Her task's worker likewise.
+    const sp = budget.taskWorker(task(null, 'supervisor', 'queued'))!;
+    budget.unsure(sp, 'n8');
+    advance(3 * 60_000);
+    budget.offline('n8');
+    assert.equal(unsureAway(), 1);
+    budget.inventory('n8');
     budget.start('supervisor', 'restart', 'again')!.unsure('n1');
     assert.deepEqual([...budget.workers().live], ['again'], 'a restart the node did not answer is that session');
     assert.equal(db.budget.workers(['session:again']).size, 1);

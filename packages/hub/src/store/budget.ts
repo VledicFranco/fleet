@@ -63,9 +63,13 @@ export class BudgetStore {
   /** Forgets a worker that was never started. */
   notWorker(key: string): void { this.db.prepare('DELETE FROM supervisor_workers WHERE key = ?').run(key); }
 
-  /** A start of it the node did not answer: it may run on `nodeId` (as `sessionId`, if known) until the node says. */
-  unsure(key: string, nodeId: string, sessionId: string | null, at = new Date()): void {
-    this.db.prepare('UPDATE supervisor_workers SET node_id = ?, session_id = COALESCE(?, session_id), unsure = 1, at = ?, left_at = NULL WHERE key = ?').run(nodeId, sessionId, at.toISOString(), key);
+  /**
+   * A start of it the node did not answer: it may run on `nodeId` (as `sessionId`, if known) until the node says. `away`:
+   * the node's link was already down (a lost link answers the start after it closes), so it counts as left from now.
+   */
+  unsure(key: string, nodeId: string, sessionId: string | null, at = new Date(), away = false): void {
+    this.db.prepare('UPDATE supervisor_workers SET node_id = ?, session_id = COALESCE(?, session_id), unsure = 1, at = ?, left_at = ? WHERE key = ?')
+      .run(nodeId, sessionId, at.toISOString(), away ? at.toISOString() : null, key);
   }
 
   /** Of these keys, those started for the supervisor. */
@@ -93,8 +97,8 @@ export class BudgetStore {
 
   /**
    * A node's link closed: what runs there counts as last seen from now. A start it did not answer longer than `unsureMs`
-   * ago, while linked all along (a drop in between would have been followed by an inventory, which settles it), was
-   * never started: it is let go.
+   * ago while linked (one written while its link was down carries `left_at`; a drop in between was followed by a new
+   * link's inventory, which settles it, or is stamped by `nodeLeft` itself) was never started: it is let go.
    */
   nodeLeft(nodeId: string, at = new Date(), unsureMs = 0): void {
     this.db.prepare('UPDATE supervisor_workers SET unsure = 0 WHERE node_id = ? AND unsure = 1 AND left_at IS NULL AND at < ?')
@@ -104,10 +108,12 @@ export class BudgetStore {
 
   /**
    * A hub starts: what ran on a node still linked to the hub before it (no close was recorded, as after a crash) counts
-   * as last seen from now. Only once: a node already gone keeps the time it left, whatever hubs start after it.
+   * as last seen from now, but for the nodes in `linked` (still linked to this hub). Only once: a node already gone keeps
+   * the time it left, whatever hubs start after it.
    */
-  hubStarted(at = new Date()): void {
-    this.db.prepare('UPDATE supervisor_workers SET left_at = ? WHERE (live = 1 OR unsure = 1) AND left_at IS NULL').run(at.toISOString());
+  hubStarted(at = new Date(), linked: readonly string[] = []): void {
+    const keep = linked.length ? ` AND node_id NOT IN (${linked.map(() => '?').join(', ')})` : '';
+    this.db.prepare(`UPDATE supervisor_workers SET left_at = ? WHERE (live = 1 OR unsure = 1) AND left_at IS NULL${keep}`).run(at.toISOString(), ...linked);
   }
 
   /** A session its node removed is no longer live. */

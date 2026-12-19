@@ -49,7 +49,7 @@ export class SupervisorBudget {
    * This hub serves now (the public port is its own): what ran on a node linked to a hub before it, with no close
    * recorded (a crash), counts as last seen from now. Not at construction: a canary that never serves stamps nothing.
    */
-  serving(): void { this.db.budget.hubStarted(new Date(this.now())); }
+  serving(linked: readonly string[] = []): void { this.db.budget.hubStarted(new Date(this.now()), linked); }
 
   /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
   inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
@@ -126,7 +126,7 @@ export class SupervisorBudget {
       spawnId,
       done: (started) => { land(); if (started) this.started(started); },
       // Held from now by its record, not in flight: until its node reports it (or, linked, a while), across a hub restart.
-      unsure: (nodeId) => { if (land() && key) this.db.budget.unsure(key, nodeId, spend === 'restart' ? sessionId ?? null : null, new Date(this.now())); },
+      unsure: (nodeId) => { if (land() && key) this.db.budget.unsure(key, nodeId, spend === 'restart' ? sessionId ?? null : null, new Date(this.now()), !this.links.reported(nodeId)); },
       // Taken back once: the start, and its worker if this start recorded it (a session already hers stays hers).
       refused: () => { if (land()) { this.db.budget.unspend(id); if (key && fresh) this.db.budget.notWorker(key); } },
     };
@@ -148,7 +148,7 @@ export class SupervisorBudget {
   started(s: SessionInfo): void { this.db.budget.worker(`session:${s.id}`, new Date(this.now())); this.seen(s); }
 
   /** Its task's worker the node did not answer: held by its record until the node reports (as a spawn's is). */
-  unsure(spawnId: string, nodeId: string): void { this.db.budget.unsure(`spawn:${spawnId}`, nodeId, null, new Date(this.now())); }
+  unsure(spawnId: string, nodeId: string): void { this.db.budget.unsure(`spawn:${spawnId}`, nodeId, null, new Date(this.now()), !this.links.reported(nodeId)); }
 
   /** A studio call of the supervisor's, held while Gemini works; null for anyone else. */
   studio(actor: string): StudioHold | null {
