@@ -23,18 +23,20 @@ export const PROD_PORT = 7300;
 export const ENV_PORTS = { first: 7500, nodePort: 30500, count: 32 };
 
 const docker = (args, opts) => run('docker', args, opts);
-const exists = (kind, name) => { try { docker([kind, 'inspect', name]); return true; } catch { return false; } };
+/** Asked as a list, which fails when Docker does: an `inspect` that fails would read as "not there". */
+const exists = (kind, name, ask = docker) => ask(kind === 'volume' ? ['volume', 'ls', '-q'] : ['ps', '-a', '--format', '{{.Names}}']).split(/\r?\n/).includes(name);
 
-/** Makes a volume that is not there, empty and its user's, and says so: production would start empty on it. */
-function ensureVolume(name, role) {
-  if (exists('volume', name)) return;
-  docker(['volume', 'create', name]);
+/**
+ * Makes a volume that is not there, empty and its user's, and says so: production would start empty on it. Nothing here
+ * ever removes a volume: production's hold the only copy of the vault and the accounts' logins.
+ */
+export function ensureVolume(name, role, ask = docker) {
+  if (exists('volume', name, ask)) return;
+  ask(['volume', 'create', name]);
   const uid = role === 'hub' || role === 'node' ? 1000 : 999;
-  try {
-    docker(['run', '--rm', '--mount', `type=volume,source=${name},target=/v`, 'pgvector/pgvector:pg17', 'chown', `${uid}:${uid}`, '/v']);
-  } catch (e) {
-    docker(['volume', 'rm', name]); // made a moment ago, empty: or the next run would take it as it is, root's
-    throw e;
+  const chown = ['run', '--rm', '--mount', `type=volume,source=${name},target=/v`, 'pgvector/pgvector:pg17', 'chown', `${uid}:${uid}`, '/v'];
+  try { ask(chown); } catch (e) {
+    throw new Failure(`the new volume ${name} still belongs to root. Run this, then cluster up again: docker ${chown.join(' ')}\n${e.message}`);
   }
   console.log(`made the volume ${name}, empty: production's ${role} starts from nothing`);
 }

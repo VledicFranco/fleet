@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
-import { ENV_PORTS, PROD_PORT, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
+import { ENV_PORTS, PROD_PORT, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
 import { wayOn } from './prod.mjs';
 import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
@@ -82,10 +82,23 @@ test('a cluster made for something else is never taken for production, nor the o
   assert.match(notAsAsked(made(prodVolumes(), 7310), prod), /port is 7310/);
 });
 
+test('no failure of Docker makes cluster up create over or remove a volume', () => {
+  const calls = [];
+  const docker = (answers) => (args) => { calls.push(args.join(' ')); const a = answers[args[0] === 'run' ? 'run' : args[1]]; if (a instanceof Error) throw a; return a ?? ''; };
+  ensureVolume('v', 'hub', docker({ ls: 'other\nv\n' }));
+  assert.deepEqual(calls.splice(0), ['volume ls -q'], 'there already: left alone');
+  assert.throws(() => ensureVolume('v', 'hub', docker({ ls: new Error('timeout') })), /timeout/);
+  assert.deepEqual(calls.splice(0), ['volume ls -q'], 'Docker does not answer: nothing else is tried');
+  assert.throws(() => ensureVolume('v', 'hub', docker({ ls: 'vv\n', run: new Error('no image') })), /still belongs to root/);
+  assert.ok(!calls.some((c) => / rm /.test(c.replace('--rm', ''))), calls.join('; '));
+  for (const f of ['cluster', 'prod', 'env', 'cli']) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, `tools/k8s/${f}.mjs`), 'utf8'), /'volume', '(rm|prune)'/, f);
+});
+
 test('after a deploy cut short, the way on is the newest revision that ran', () => {
   const h = (...s) => s.map((status, i) => ({ revision: i + 1, status }));
   assert.equal(wayOn(h('superseded', 'deployed', 'pending-upgrade')), 'rollback fleet 2');
   assert.equal(wayOn(h('superseded', 'failed', 'pending-rollback')), 'rollback fleet 1', 'not the failed one before it');
+  assert.equal(wayOn(h('deployed', 'superseded', 'failed', 'pending-upgrade')), 'rollback fleet 1', 'the one that runs');
   assert.equal(wayOn(h('pending-install')), 'uninstall fleet');
 });
 

@@ -17,9 +17,10 @@ export function secrets(file) {
   console.log(`secret ${SECRET}: ${Object.keys(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data).length} settings`);
 }
 
-/** The command that ends a deploy cut short: back to the newest revision that ran, never just "the one before" (it may be the failed one). */
+/** The command that ends a deploy cut short: back to the revision that ran, never just "the one before" (it may be the failed one). */
 export function wayOn(history) {
-  const good = history.filter((h) => h.status === 'deployed' || h.status === 'superseded').at(-1);
+  // `deployed` is helm's word for the one that runs; a rollback that failed can leave a bad one `superseded`.
+  const good = history.findLast((h) => h.status === 'deployed') ?? history.findLast((h) => h.status === 'superseded');
   return good ? `rollback fleet ${good.revision}` : 'uninstall fleet';
 }
 
