@@ -13,7 +13,7 @@ new ADR that names it, never edited to say something else.
 |---|---|---|
 | [ADR-005](ADR-005-lysica-the-commander.md) | Lysica, the commander: the supervisor with a persona, a voice and Gemini's studio, on the owner's own accounts; drive on every worker is an owner switch | Accepted 2026-12-12 |
 | [ADR-006](ADR-006-canary-releases-through-fleet-keeper.md) | Fleet updates itself through fleet-keeper: canary releases of the hub and the nodes, rolled back on failure; the supervisor releases only when the owner allows it, and only the release branch | Accepted 2026-12-12 |
-| [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Proposed |
+| [ADR-007](ADR-007-harness-kernel-and-fleet-memory.md) | CreditComex's harness library as `@fleet/harness`, a fleet-wide memory (`@fleet/memory`, hybrid search), and the supervisor's provenance gate in shadow mode | Accepted 2026-12-18 |
 | [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md) | Lysica is the fleet's only supervisor, and the hub keeps her awake (revive, move, start, retire a duplicate) | Accepted 2026-12-14 |
 | [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) | The roadmap lives in GitHub issues labelled `roadmap`; RFC 001 is removed and its founding decisions live in this ADR | Accepted 2026-12-17 |
 | [ADR-010](ADR-010-a-local-vault-and-session-browsers.md) | The hub keeps an encrypted vault of the owner's non-Claude secrets that sessions read by grant, and a session can have a Playwright browser with a persistent profile the supervisor uses only once the owner opens it | Accepted 2026-12-17 |

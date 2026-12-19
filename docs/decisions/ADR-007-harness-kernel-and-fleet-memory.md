@@ -1,6 +1,6 @@
 # ADR-007 · Fleet takes CreditComex's harness library as `@fleet/harness`, gains a fleet-wide memory, and gates the supervisor's writes by provenance (shadow first)
 
-- **Status:** Proposed (accepted when the owner grants the merge of `agent-architecture` to `main`, naming this ADR)
+- **Status:** Accepted 2026-12-18 by the owner («Accept it», asked what the ADR should say with its code already on `main`). Its open tasks (A-2 to A-11, below) are not accepted with it: each still needs the owner's yes.
 - **Date:** 2026-12-14
 - **Decided by:** the owner (the request, RFC 002's header); the shape below by the agent that built it.
 
