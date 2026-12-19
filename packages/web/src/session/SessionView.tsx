@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, post, useLocal, wsManager, ui } from '../data/index.ts';
+import { del, errorText, post, useDraft, wsManager, ui } from '../data/index.ts';
 import { baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
@@ -248,18 +248,19 @@ function KeyBar({ sessionId }: { sessionId: string }) {
 }
 
 function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolean }) {
-  const [text, setText] = useLocal(`draft.${sessionId}`, ''); // a reload into a new release keeps it
+  const [text, setText] = useDraft(sessionId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
     setError(null);
+    setText(''); // before the answer: leaving the page meanwhile must not bring a sent prompt back as a draft
     try {
       const r = await post<{ accepted?: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text });
       if (r && r.accepted === false) setError('The prompt was typed in, but Claude did not pick it up. It may be busy or waiting on a question above.');
-      setText('');
     } catch (e) {
+      setText((now) => now || text);
       setError(errorText(e));
     } finally {
       setBusy(false);

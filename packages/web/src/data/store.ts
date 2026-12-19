@@ -1,5 +1,5 @@
 // UI-only state: which dialog is open, toasts, and small persisted preferences.
-import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export type Dialog =
   | null
@@ -39,18 +39,30 @@ export function useUi(): UiState {
   return useSyncExternalStore(ui.subscribe, ui.get);
 }
 
-/**
- * State kept in this browser alone (a layout, the sound, a draft), so a reload into a new release keeps it. Back at its
- * initial value, nothing is stored. A component whose key can change is remounted with it (React's `key`). What every
- * device should share goes through `useSaved` (saved.ts).
- */
-export function useLocal<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
+/** State this browser alone remembers (a layout, the sound). What every device should share: `useSaved` (saved.ts). */
+export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     try { const raw = localStorage.getItem(`fleet.${key}`); return raw === null ? initial : (JSON.parse(raw) as T); } catch { return initial; }
   });
-  const first = useRef(initial);
-  useEffect(() => {
-    try { if (v === first.current) localStorage.removeItem(`fleet.${key}`); else localStorage.setItem(`fleet.${key}`, JSON.stringify(v)); } catch { /* private mode */ }
-  }, [key, v]);
+  useEffect(() => { try { localStorage.setItem(`fleet.${key}`, JSON.stringify(v)); } catch { /* private mode */ } }, [key, v]);
   return [v, setV];
+}
+
+/**
+ * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
+ * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
+ * once, and a send that fails later can still put the text back (`set((t) => t || sent)` keeps newer words).
+ */
+export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void] {
+  const key = `fleet.draft.${box}`;
+  const now = useRef<string | null>(null);
+  const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return now.current ?? ''; } };
+  const [text, setText] = useState(stored);
+  now.current ??= text;
+  return [text, (next) => {
+    const v = typeof next === 'function' ? next(stored()) : next;
+    now.current = v;
+    try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* private mode */ }
+    setText(v);
+  }];
 }

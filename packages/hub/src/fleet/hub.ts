@@ -176,7 +176,7 @@ export class Hub {
    */
   closeAll(): void {
     this.stopping = true;
-    this.recall.flush();
+    this.recall.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
     this.bus.emit('waits.end');
@@ -256,6 +256,7 @@ export class Hub {
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
+        this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
         // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);

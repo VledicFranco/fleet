@@ -101,6 +101,7 @@ export class HubLink {
 
   close(): void {
     this.closed = true;
+    this.connected = false; // what happens from now on waits for the next start (the outbox), not for a closing socket
     if (this.timer) clearTimeout(this.timer);
     this.ws?.close(1001, 'node shutting down');
   }

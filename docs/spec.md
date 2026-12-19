@@ -30,7 +30,7 @@ without the query). Each build has an id, its code by content, written into `app
 open through a release, or a rebuild and restart of the hub, as an installed app on a phone is) shows «Fleet was
 updated» with Reload in the top bar once it has reconnected; when either id is unknown (a build or a hub from before
 ids) it shows nothing. A release that leaves `app.js` and `app.css` as they were changes no id. The page never
-reloads on its own: a half-typed prompt lives only in the page.
+reloads on its own: a half-typed prompt to a session or to Lysica survives a reload (kept in that browser, ADR-016), an open dialog does not.
 
 ### Configuration (environment variables)
 

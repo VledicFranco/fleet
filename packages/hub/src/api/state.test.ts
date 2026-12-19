@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { Hub } from '../fleet/index.ts';
 import { owner, sleep, world } from './world.testkit.ts';
 
 const ready = [{ id: 'a2', status: 'ready' }];
@@ -64,6 +65,50 @@ test('a release: the new hub reads the registry again when it gets the port, and
     next.hub.activate();
     assert.equal(next.hub.sessions.get('s-n1')?.state, 'idle');
   } finally { await old.done(true); await next.done(); }
+});
+
+test('a computer linked for longer than the recall limit is still recalled after the hub is killed; one gone that long is dropped', async () => {
+  const w = await world();
+  await w.node('busy', { accounts: ready });
+  await sleep(50);
+  const recall = (w.hub as unknown as { recall: { touch(now?: number): void } }).recall;
+  const later = Date.now() + 40 * 86_400_000;
+  w.db.saveNode({ ...w.hub.nodes.get('n1')!, lastSeen: new Date(Date.now() - 40 * 86_400_000).toISOString() });
+  const none = new Hub(w.db, w.hub.cfg);
+  assert.equal(none.sessions.size, 0);
+  recall.touch();
+  const some = new Hub(w.db, w.hub.cfg);
+  assert.equal(some.sessions.size, 1, 'the hourly record counts as seen');
+  (some as unknown as { recall: typeof recall }).recall.touch(later);
+  assert.equal(w.db.state('registry.sessions', (v) => v).count(), 0);
+  none.closeAll(); some.closeAll();
+  await w.done();
+});
+
+test('a registry that cannot be saved does not stop the hand-over to a new release', async () => {
+  const w = await world();
+  const n = await w.node('busy');
+  await sleep(50);
+  n.session('busy', { preview: 'waits for the timer' });
+  await sleep(50);
+  const recall = (w.hub as unknown as { recall: { storedSessions: { set(): void } } }).recall;
+  recall.storedSessions.set = () => { throw new Error('database is locked'); };
+  w.hub.standby();
+  assert.equal(w.hub.handingOver, true);
+  await w.done();
+});
+
+test('after a rollback the hub drops what the new one saw removed', async () => {
+  const old = await world();
+  const n = await old.node('busy');
+  await sleep(50);
+  old.hub.standby();
+  n.close();
+  await sleep(50);
+  old.db.state('registry.sessions', (v) => v).delete('s-n1');
+  old.hub.activate();
+  assert.equal(old.hub.sessions.size, 0);
+  await old.done();
 });
 
 test('what the page keeps: the owner\'s only, checked, and there after a restart', async () => {

@@ -60,8 +60,10 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   await page.getByTestId('composer').fill('half a thought');
   await page.reload();
   await expect(page.getByTestId('composer')).toHaveValue('half a thought');
+  // Sent, and the page left before the hub answers: it does not come back as a draft.
+  await page.route('**/prompt', async (r) => { const res = await r.fetch(); await new Promise((ok) => setTimeout(ok, 1500)); await r.fulfill({ response: res }).catch(() => undefined); });
   await page.getByTestId('composer-send').click();
-  await expect(page.getByTestId('session-last-message')).toContainText('Echo: half a thought');
+  await expect.poll(async () => (await fleet.session('survivor')).lastMessage, { timeout: 15_000 }).toBe('Echo: half a thought');
   await page.reload();
   await expect(page.getByTestId('composer')).toHaveValue('');
 });

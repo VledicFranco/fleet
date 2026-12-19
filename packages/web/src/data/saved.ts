@@ -1,12 +1,14 @@
 // What the page remembers on the hub (ADR-016): the same on every device, there after any redeploy. Each key is listed
 // in SAVED_KEYS; a view reads it with `saved` or `useSaved` and writes it with `save`. The browser keeps a copy, so reads
 // are immediate and a value saved while the hub is away is sent once it is back; until then this browser's copy wins.
-// For what belongs to one device or one tab (a layout, the sound, a draft) use `useLocal` (store.ts) instead.
+// For what belongs to one device or one tab (a layout, the sound, a draft) use `useLocal` or `useDraft` (store.ts) instead.
 import { useState } from 'react';
 import { ApiError, get, put } from './api.ts';
 
-export const SAVED_KEYS = ['recentCwds', 'ns.node', 'ns.model', 'ns.mode', 'ns.autoRotate', 'lysica.seen'] as const;
-export type SavedKey = (typeof SAVED_KEYS)[number];
+export const SAVED_KEYS = ['ns.node', 'ns.model', 'ns.mode', 'ns.autoRotate', 'lysica.seen'] as const;
+/** Recent folders are one key per computer, so a page open for days never overwrites another computer's. */
+export type SavedKey = (typeof SAVED_KEYS)[number] | `recentCwds.${string}`;
+const isKey = (k: unknown): k is SavedKey => typeof k === 'string' && ((SAVED_KEYS as readonly string[]).includes(k) || k.startsWith('recentCwds.'));
 
 /** The browser's storage, or this page's memory when there is none (private mode). */
 const memory = new Map<string, string>();
@@ -15,7 +17,7 @@ const write = (k: string, raw: string): void => { memory.set(k, raw); try { loca
 const parse = (raw: string | null): unknown => { try { return raw === null ? undefined : JSON.parse(raw); } catch { return undefined; } };
 
 const UNSENT = 'unsent';
-const unsent = (): string[] => { const v = parse(read(UNSENT)); return Array.isArray(v) ? v.filter((x) => (SAVED_KEYS as readonly unknown[]).includes(x)) : []; };
+const unsent = (): SavedKey[] => { const v = parse(read(UNSENT)); return Array.isArray(v) ? v.filter(isKey) : []; };
 const setUnsent = (keys: Iterable<string>) => write(UNSENT, JSON.stringify([...new Set(keys)]));
 
 const SEND_MS = 400;
@@ -23,15 +25,21 @@ const RETRY_MS = 5000;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const later = (ms: number) => { timer ??= setTimeout(() => { timer = null; void send(); }, ms); };
 
+const fromHub = async (ms: number) => (await get<{ values: Record<string, unknown> }>('/api/state', AbortSignal.timeout(ms))).values;
+
 async function send(): Promise<void> {
   for (const k of unsent()) {
     const raw = read(k);
     try {
+      // The last reply seen only moves forward: a page open for days may know less than the hub.
+      if (k === 'lysica.seen') { const theirs = (await fromHub(5000))[k]; if (Number(theirs) >= Number(raw)) { setUnsent(unsent().filter((x) => x !== k)); continue; } }
       if (raw !== null) await put(`/api/state/${k}`, { value: parse(raw) });
       if (read(k) === raw) setUnsent(unsent().filter((x) => x !== k)); else later(SEND_MS); // saved again meanwhile
     } catch (e) {
-      // Refused (a hub from before this route, after a rollback): kept, and sent when the page next opens.
-      if (!(e instanceof ApiError) || e.status === 401 || e.status >= 500) later(RETRY_MS);
+      // Refused (a hub from before this route, after a rollback; a value too large): it stays here, is tried when the
+      // page next opens, and holds up no other key.
+      if (e instanceof ApiError && e.status !== 401 && e.status < 500) continue;
+      later(RETRY_MS);
       return;
     }
   }
@@ -60,9 +68,9 @@ export function useSaved<T>(key: SavedKey, initial: T): [T, (v: T) => void] {
  */
 export async function loadSaved(timeoutMs = 2000): Promise<void> {
   let values: Record<string, unknown>;
-  try { values = (await get<{ values: Record<string, unknown> }>('/api/state', AbortSignal.timeout(timeoutMs))).values; } catch { return; }
+  try { values = await fromHub(timeoutMs); } catch { return; }
   const own = new Set(unsent());
-  for (const k of SAVED_KEYS) {
+  for (const k of new Set<SavedKey>([...SAVED_KEYS, ...Object.keys(values).filter(isKey)])) {
     if (own.has(k)) continue;
     if (values[k] !== undefined) write(k, JSON.stringify(values[k])); else if (read(k) !== null) own.add(k);
   }
@@ -72,9 +80,11 @@ export async function loadSaved(timeoutMs = 2000): Promise<void> {
 
 const MAX_RECENT = 6;
 export function recentCwds(nodeId: string): string[] {
-  const all = saved<Record<string, string[]>>('recentCwds', {});
-  return Array.isArray(all[nodeId]) ? all[nodeId].slice(0, MAX_RECENT) : [];
+  // Before ADR-016 one key held every computer's, in this browser only.
+  const before = parse(read('recentCwds')) as Record<string, string[]> | undefined;
+  const list = saved<string[]>(`recentCwds.${nodeId}`, before?.[nodeId] ?? []);
+  return Array.isArray(list) ? list.slice(0, MAX_RECENT) : [];
 }
 export function rememberCwd(nodeId: string, cwd: string): void {
-  save('recentCwds', { ...saved<Record<string, string[]>>('recentCwds', {}), [nodeId]: [cwd, ...recentCwds(nodeId).filter((c) => c !== cwd)].slice(0, MAX_RECENT) });
+  save(`recentCwds.${nodeId}`, [cwd, ...recentCwds(nodeId).filter((c) => c !== cwd)].slice(0, MAX_RECENT));
 }

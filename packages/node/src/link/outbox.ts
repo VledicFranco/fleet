@@ -24,8 +24,13 @@ export class Outbox {
       this.pending = [...(v as NodeToHub[]), ...this.pending].slice(-MAX_QUEUED);
     } catch (e) {
       console.error(`[fleet-node] ${this.file} is unreadable (${e instanceof Error ? e.message : e}): its events are lost`);
-      fs.rmSync(this.file, { force: true });
+      this.drop();
     }
+  }
+
+  /** Never fatal: a file that stays (held by another program) is sent again by the next start, at worst. */
+  private drop(): void {
+    try { fs.rmSync(this.file, { force: true }); } catch (e) { console.error(`[fleet-node] could not delete ${this.file}: ${e instanceof Error ? e.message : e}`); }
   }
 
   /** With the node's state, and at its stop: what waits is kept for the next start. */
@@ -44,6 +49,6 @@ export class Outbox {
     const queued = this.pending;
     this.pending = [];
     for (const m of queued) this.send(m);
-    if (!this.pending.length) fs.rmSync(this.file, { force: true }); // handed to the link
+    if (!this.pending.length) this.drop(); // handed to the link
   }
 }

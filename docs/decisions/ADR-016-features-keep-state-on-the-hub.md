@@ -20,10 +20,10 @@
 2. **Shapes grow by optional fields only.** A value a release cannot read is absent to it and stays in the file. A
    different shape takes a new collection name.
 3. **The registry is recalled** (`hub/src/fleet/recall.ts`): after a restart an away computer is listed offline with its
-   sessions and accounts as last reported, for 30 days. `reported` still says what the hub knows for certain: the
+   sessions and accounts as last reported, for 30 days after it was last seen (recorded hourly), then they are deleted. `reported` still says what the hub knows for certain: the
    keeper of Lysica, the vault and the tasks go on waiting for it.
 4. **The page** keeps what every device shares on the hub (`/api/state`, the owner's only; `web/src/data/saved.ts`), and
-   what belongs to one device, drafts included, in that browser (`useLocal`).
+   what belongs to one device, drafts included, in that browser (`useLocal`, `useDraft`).
 5. **The node** writes the events it could not send to `outbox.json` whenever it saves its state, and when it stops.
 
 ## Alternatives rejected
