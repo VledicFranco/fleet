@@ -11,7 +11,7 @@ it, done right: earned by rules the owner grants, bounded, undoable or under a l
 
 **This is the first priority of every builder here.** Before building, name the test your change moves and what it
 does to the owner's screen time; no test moved means maintenance, kept small. Asked what to build next, propose what
-closes a gap in the vision (its build order is the `roadmap` issues F-1 to F-8). The tests never
+closes a gap in the vision (its build order is the `roadmap` issues B-1 to B-8; the owner names the one to start). The tests never
 outrank the ⛔ list, the scope rules or the Laws, nor excuse building ahead of need (Law 3). You work the same way:
 decide what the request and the code let you decide, and ask only what is the owner's alone: the ⛔ list, a scope rule
 or decision, and any yes a skill or an ADR names (which task to start, an issue changed).

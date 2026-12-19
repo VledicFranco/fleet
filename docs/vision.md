@@ -40,7 +40,7 @@ text she read from outside can never steer what she does on your behalf; and you
    inside the budget, on dates my wife is free.» You say it while walking. She answers aloud, in a sentence or two,
    and comes back once: the trip, priced, on one card.
 2. **The live map.** One page shows everything as a graph that moves: Lysica at the centre, your domains around her,
-   every agent a node, edges that light up as work flows. It is made to be read in ten seconds and closed. It will be
+   every agent a node, edges that light up as work flows. It is made to be read in ten seconds and closed. It is
    built with [React Flow](https://reactflow.dev/), the owner's choice.
 3. **Decision cards.** An agent never interrupts you with a terminal. When something does need you, Lysica builds a
    card: what it is, why now, the options, what each costs, what she recommends, and how it is undone. One tap
@@ -122,21 +122,21 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | The measure | nothing | the owner's minutes on Fleet's pages, cards asked, and acts done without asking, per week, on the map |
 
 ## Build order
-The owner made this order the roadmap on 2026-12-18: each step is a `roadmap` issue, F-1 to F-8 (#236 to #243). The
-order ranks them; a step is built when the owner names it.
-1. **F-1: decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
+The owner made this order the roadmap on 2026-12-18: each step is a `roadmap` issue, B-1 to B-8 (#236 to #243). The
+order ranks them; a step is built only when the owner names it in their own turn (ADR-009, decision 4).
+1. **B-1: decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
    act on money or toward another person exists without a card or a rule. Cards that move money, and rules of that
    kind, wait for step 2. They generalise what «Needs you» and
    suggestions already do (ADR-007, task A-2).
-2. **F-2: proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card that moves money, and a rule
+2. **B-2: proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card that moves money, and a rule
    that moves money, speaks for the owner or cannot be undone, is known to be the owner's.
-3. **F-3: the measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
+3. **B-3: the measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
    every later change can show which way it moved the number.
-4. **F-4: standing rules and routines.** What repeats runs by itself, inside its budget.
-5. **F-5: the live map, completed.** A first map is built; domains, tasks, accounts and the phone are missing.
-6. **F-6: domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
-7. **F-7: hands-free voice on the phone.**
-8. **F-8: connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
+4. **B-4: standing rules and routines.** What repeats runs by itself, inside its budget.
+5. **B-5: the live map, completed.** A first map is built; domains, tasks, accounts and the phone are missing.
+6. **B-6: domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
+7. **B-7: hands-free voice on the phone.**
+8. **B-8: connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
 
 ## Decisions this vision still needs
 The owner's first sketch of the architecture named some technologies. None is decided: a draft binds nothing (Law 5),
