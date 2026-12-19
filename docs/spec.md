@@ -118,7 +118,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
                                             profile is in use by a live session on that node). The supervisor: 429 past its
-                                            budget, 503 while an online node has not reported (V-4, «Arbitration»).
+                                            budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
@@ -129,7 +129,7 @@ POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
-POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 while an online node has not reported, «Arbitration»)
+POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
 POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo (adoptConfigDir: use an existing, already logged-in CLAUDE_CONFIG_DIR such as ~/.claude; never deleted)
@@ -162,7 +162,7 @@ GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (def
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
-POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 while an online node has not reported, «Arbitration»)
+POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200)
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
@@ -299,7 +299,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   answered; **starts an hour** (`FLEET_SUPERVISOR_STARTS_PER_HOUR`): its spawns, task filings and handoffs of an exited
   session in any 60 minutes; **studio calls a day** (`FLEET_SUPERVISOR_STUDIO_PER_DAY`): its Gemini paint, edit, look
   and ask calls in any 24 hours, counted as each is sent to Gemini and given back only when Gemini billed nothing (a
-  refusal before any work: 400, 402, 429; or unreachable or failing on its side, 502); a reply without what was asked (422) or a timeout (504)
+  refusal before any work: 400, 402, 429; or unreachable or failing on its side, 502, which includes a connection lost
+  after the call was sent, so such a call may have been billed and is still given back); a reply without what was asked (422) or a timeout (504)
   still counts. Past one, the spawn, filing,
   handoff or studio call is refused with 429 before the session is started or Gemini is asked (a windowed limit says
   when its next place frees); with a workers limit, a start waits (503) until every online node has reported its
@@ -311,8 +312,10 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
   its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
-  2 minutes while the node stays linked. A handoff of an exited session works the same way: its start is taken back
-  only when the node was never asked or refused it. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
+  2 minutes while the node stays linked (a task's worker too). A handoff of an exited session works the same way: its
+  start is taken back only when the node was never asked or refused it and the session is still exited (a node that
+  fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
+  the node answers, so one on a node too old to keep the spawn id still counts. A task it filed holds a worker's place from its filing, so a filing past the limit is refused
   and nothing waits holding a folder; a filing in flight holds its place too. A task it filed waits `queued` with
   reason `supervisor_budget`, uncharged, when its budget has no worker free at its start (a spawn of its own took the
   place, a limit was lowered, or a node has not reported yet). A task's retries start new workers without a new start. Not counted:

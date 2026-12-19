@@ -13,10 +13,11 @@ import { budgetRefusal, DAY_MS, HOUR_MS, type BudgetSpend, type BudgetUsage, typ
 import { BUDGET_KEEP_MS, type Db } from '../store/index.ts';
 
 /**
- * A start the supervisor may make: `spawnId` goes to the node; `done` once it answered, `refused` if it never happened,
- * `unsure` if the node may have started it without answering (a timeout, a lost link).
+ * A start the supervisor may make: `spawnId` goes to the node; `done` once it answered (with the session it started, also
+ * recorded by its id: a node too old to keep the spawn id still counts it), `refused` if it never happened, `unsure` if
+ * the node may have started it without answering (a timeout, a lost link).
  */
-export interface StartHold { spawnId: string; done(): void; refused(): void; unsure(nodeId: string): void }
+export interface StartHold { spawnId: string; done(sessionId?: string): void; refused(): void; unsure(nodeId: string): void }
 /** What the hub knows of its node links. */
 export interface BudgetLinks {
   /** Every online node has reported its sessions: until then the hub cannot count its workers. */
@@ -121,7 +122,7 @@ export class SupervisorBudget {
     const land = () => { if (open) { open = false; this.flyingWorkers--; return true; } return false; };
     return {
       spawnId,
-      done: () => { land(); },
+      done: (started) => { land(); if (started) this.started(started); },
       // Held from now by its record, not in flight: until its node reports it (or, linked, a while), across a hub restart.
       unsure: (nodeId) => { if (land() && key) this.db.budget.unsure(key, nodeId, spend === 'restart' ? sessionId ?? null : null, new Date(this.now())); },
       // Taken back once: the start, and its worker if this start recorded it (a session already hers stays hers).
@@ -140,6 +141,12 @@ export class SupervisorBudget {
     this.db.budget.worker(`spawn:${spawnId}`, new Date(this.now()));
     return spawnId;
   }
+
+  /** A worker started for it, by the session's id (besides the spawn id the node keeps, which an older node drops). */
+  started(sessionId: string): void { this.db.budget.worker(`session:${sessionId}`, new Date(this.now())); }
+
+  /** Its task's worker the node did not answer: held by its record until the node reports (as a spawn's is). */
+  unsure(spawnId: string, nodeId: string): void { this.db.budget.unsure(`spawn:${spawnId}`, nodeId, null, new Date(this.now())); }
 
   /** A studio call of the supervisor's, held while Gemini works; null for anyone else. */
   studio(actor: string): StudioHold | null {

@@ -44,7 +44,7 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
       const spawnId = `sp-${o.budget.holds.length + 1}`;
       o.budget.holds.push(spawnId);
       return spawnId;
-    } },
+    }, started: (id: string) => o.budget?.holds.push(`started ${id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`) },
     event: (e: FleetEvent) => { events.push(e); return e; },
     rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
@@ -123,9 +123,17 @@ test("a task Lysica filed waits, uncharged, while her budget has no place for it
   budget.full = false;
   await w.runner.tick();
   assert.equal(w.store.get(hers.id)!.status, 'working');
-  assert.deepEqual(budget.holds, ['sp-1']);
+  assert.deepEqual(budget.holds, ['sp-1', 'started w2'], 'recorded by its session id too: an older node drops the spawn id');
   assert.equal(w.calls.filter((c) => c.method === 'session.spawn').at(-1)!.params.spawnId, 'sp-1');
   assert.equal(w.calls.filter((c) => c.method === 'session.spawn')[0].params.spawnId, undefined, "the owner's worker carries none");
+});
+
+test("a spawn of her task's worker the node did not answer holds its place until the node reports", async () => {
+  const budget = { full: false, holds: [] as string[] };
+  const w = world({ budget, spawnFails: true });
+  await w.runner.create(brief, 'supervisor');
+  await w.runner.tick();
+  assert.deepEqual(budget.holds, ['sp-1', 'unsure sp-1']);
 });
 
 test('a worker that says done without doing it is sent back once, then the task ends residual', async () => {

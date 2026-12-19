@@ -54,7 +54,8 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     // The node reports her session with that id: it is hers by it.
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string }) });
     await sleep(100);
-    assert.deepEqual(w.db.budget.running().map((r) => [r.nodeId, r.sessionId, r.live]), [['n1', 's-new', true]], 'where it runs is recorded, for a hub that restarts');
+    assert.deepEqual([...new Set(w.db.budget.running().map((r) => `${r.nodeId} ${r.sessionId} ${r.live}`))], ['n1 s-new true'], 'where it runs is recorded, for a hub that restarts');
+    assert.equal(w.db.budget.workers(['session:s-new']).size, 1, 'by its session id too, for a node that drops the spawn id');
     const refused = await spawn(w, 'supervisor');
     assert.equal(refused.status, 429);
     assert.match(String(refused.body.error), /allows 1 workers of its own at once, and 1 are running, starting or waiting in its tasks/);
@@ -312,4 +313,24 @@ test('her worker counts while its link is down and after a restart of the hub, a
   try {
     assert.deepEqual([...v.hub.budget.workers().live], ['s-new'], 'no node linked yet: as last recorded');
   } finally { await v.done(); }
+});
+
+test('a handoff the node fails after it started the session again on its own account keeps her start: the session is hers', async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 5 } });
+  try {
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const node = await w.node('exited', { accounts, hold: ['session.handoff'], results: { 'session.spawn': worker('s-new') } });
+    await sleep(100);
+    const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
+    await sleep(100);
+    // As the node does when it cannot copy the conversation: the session runs again, then the error.
+    const id = node.held.find((c) => c.method === 'session.handoff')!;
+    node.session('busy');
+    await sleep(50);
+    node.send({ t: 'rpc.result', id: id.id, ok: false, error: 'handoff failed: could not copy the conversation' });
+    assert.notEqual((await pending).status, 200);
+    assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [1, 1]);
+    assert.deepEqual([...w.hub.budget.workers().live], ['s-n1']);
+    assert.equal((await spawn(w, 'supervisor')).status, 429);
+  } finally { await w.done(); }
 });

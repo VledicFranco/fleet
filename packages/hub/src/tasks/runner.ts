@@ -236,10 +236,13 @@ export class TaskRunner {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.log(`task ${t.id}: spawn failed (${why})`);
+      // The node may have started it (a timeout, a lost link): her worker's place is held until it reports (V-4).
+      if (spawnId && !(e instanceof HttpError && e.unsent)) this.hub.budget.unsure(spawnId, t.nodeId);
       if (attempts >= t.maxAttempts) this.finish(claimed, 'residual', { reason: 'spawn_failed' });
       else this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed' }, this.iso());
       return;
     }
+    if (spawnId) this.hub.budget.started(s.id);
     // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
     const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
     if (working) this.announce(working, 'task.started');

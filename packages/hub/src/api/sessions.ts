@@ -58,6 +58,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // (or, while it stays linked, 2 minutes), across a restart of the hub.
     const spent = hub.budget.start(c.actor, 'spawn');
     let unsure = false;
+    let started: string | undefined;
     try {
       const grant = names.length ? vault.grants!.mint() : null;
       const by = c.actor === 'human' ? 'human' : 'supervisor';
@@ -91,6 +92,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
         throw e;
       }
       if (lock) starting.delete(lock);
+      started = s.id;
       // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
       hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
@@ -106,7 +108,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       }
       return s;
     } finally {
-      if (unsure) spent?.unsure(nodeId); else spent?.done();
+      if (unsure) spent?.unsure(nodeId); else spent?.done(started);
     }
   });
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
@@ -196,15 +198,19 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       if (refused) throw new HttpError(refused.status, refused.error);
     }
     // A handoff starts an exited session again: for the supervisor, a start and a worker of its own (V-4). The session
-    // is its worker from now on; the start is taken back only if the node was never asked or refused it (`unsent`):
-    // after a timeout or a lost link the node may have started it, so it holds a place until its node reports it.
+    // is its worker from now on; the start is taken back only if the node was never asked or refused it (`unsent`) and
+    // the session is still exited (a node that fails a handoff may restart it on its own account first, and reports
+    // that before it answers); after a timeout or a lost link it may have started it, so it holds a place until its node
+    // reports it.
     const restart = s.state === 'exited' ? hub.budget.start(c.actor, 'restart', s.id) : null;
     try {
       const moved = await hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
       restart?.done();
       return moved;
     } catch (e) {
-      if (e instanceof HttpError && e.unsent) restart?.refused(); else restart?.unsure(s.nodeId);
+      if (!(e instanceof HttpError && e.unsent)) restart?.unsure(s.nodeId);
+      else if (hub.sessions.get(s.id)?.state === 'exited') restart?.refused();
+      else restart?.done();
       throw e;
     }
   });
