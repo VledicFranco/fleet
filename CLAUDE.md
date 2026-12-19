@@ -38,11 +38,8 @@ in their own turn, then do it, unless the autonomous lane covers it (below). *Th
   delete or move a tag (`archive/methodology-final` holds the old repository).
 - **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, namespace
   `fleet-prod`, Docker's `fleet-master*` and `fleet-node*`): never kill a process by pattern (`pkill -f claude`, `pkill
-  -f fleet`), never read or write `~/.fleet` (only the session-start hook reads its `node.lock`, to warn you), never
-  restart their hub or node. Test processes are ended only by exact pid, and only your own run's: found by the pids it
-  recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`), and only while `ps -o lstart=,command= -p <pid>` shows
-  the process your run started (it started before the pid was recorded, or its command names your run's folder: a dead
-  pid is reused), never by a prefix, name or marker that every agent's run shares (Law 9).
+  -f fleet`), never read or write `~/.fleet`, never restart their hub or node. Test processes are ended only by exact
+  pid, and only your own run's: [`agent-tooling.md`](docs/standards/agent-tooling.md) §5 says how to tell.
 - **The owner's real Claude login:** never read, copy or adopt `~/.claude` or any credential (P-3), never click "use
   this computer's Claude login" in a test, never run `npm run e2e:live` (it spends tokens on the owner's account).
 - **Publishing:** `npm publish`, `npm deprecate` or unpublish (the archived `@methodts/*` packages are still used by
@@ -80,18 +77,15 @@ one command undoes it → do it; otherwise ask first.
 3. **Build for today's size:** the simplest thing that works end to end. Never deferred: the scope rules, the actor
    decided by the credential, secrets out of the repository.
 4. **Fractal components** ([`architecture.md`](docs/standards/architecture.md)): a package or a folder of its `src/`
-   is reached only through its door (`index.ts`), packages import only lower levels, nothing imports in a loop, every
-   package README states the eight parts. `G-FCA` and `G-PACKAGE-SHAPE` fail anything else: move it down.
+   is reached only through its door (`index.ts`), packages import only lower levels, nothing imports in a loop.
 5. **A draft binds nothing.** An ADR or plan marked `Proposed` is never built on or cited as a rule.
 6. **Never certify what you did not check.** An "all good" you did not verify is a lie, not a summary.
 7. **Nothing reaches `main` without local CI green for that exact tree:** `bash tools/ci-local.sh`, then `--status`
    exits 0 ([`local-ci.md`](docs/standards/local-ci.md)). A new commit needs a new run. GitHub's CI is not the gate.
-8. **Tests come with changes.** A behaviour change gets a unit test or an e2e test against fake-claude. If real Claude
-   Code shows a new screen, copy it verbatim into a classifier fixture and teach fake-claude to reproduce it.
-9. **All work happens in your own worktree, never in the clone's own checkout, no matter what** (ADR-014). Assume
-   other agents work in this clone right now: before your first write, `EnterWorktree` and `npm ci` there (a subagent
-   works in its parent's worktree, or runs `npm ci` in its own), then touch only what you made
-   ([`agent-tooling.md`](docs/standards/agent-tooling.md) §5).
+8. **Tests come with changes.** A behaviour change gets a unit test or an e2e test against fake-claude.
+9. **All work happens in your own worktree, never in the clone's own checkout, no matter what** (ADR-014). Other
+   agents share this clone: before your first write, `EnterWorktree` and `npm ci` there, then touch only what you
+   made ([`agent-tooling.md`](docs/standards/agent-tooling.md) §5).
 
 ## Writing to a human (replies, commit bodies, reviews, reports)
 - Short, because reading you is screen time. Lead with the verdict: what happened, whether it worked, what the owner
@@ -123,8 +117,8 @@ cluster): `npm run k8s -- kubectl …`. Production is the owner's (⛔): `prod r
 - Who may do what is decided by credentials, never by request data. The browser cookie (free inside the VPN: ADR-013)
   and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
-- A changed message, route or env var updates `docs/spec.md` in the same change. The roadmap is the GitHub issues
-  labelled `roadmap`: cite the task's ID (N-8), close it with `Closes #<number>`.
-  A decision someone could question in six months gets an ADR.
+- A changed message, route or env var updates `docs/spec.md` in the same change; a decision someone could question in
+  six months gets an ADR. The roadmap is the GitHub issues labelled `roadmap`: cite the task's ID (N-8), close it with
+  `Closes #<number>`.
 - The repository is public: no emails, account names, tokens, home paths or time zones in fixtures, screenshots or
   docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
