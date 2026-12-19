@@ -1,33 +1,34 @@
 # Fleet
 
 ## ★ North star: a factory for the owner's code and life, run by talking to Lysica
-Fleet is a chief of staff with a factory behind her. The owner talks to **Lysica** from their phone; she turns it
-into finished work by agents on the owner's own computers and accounts, decides herself whatever she can decide well,
-shows it on a live map, and asks only what truly needs the owner. Jobs, apps, side businesses, the household, money,
-trips: one conversation. The pitch, where Fleet stands and what is missing: [`docs/vision.md`](docs/vision.md). Read
-it before you plan anything.
+The owner talks to **Lysica** from their phone. She turns it into finished work by agents on the owner's own computers
+and accounts, decides herself whatever she can decide well, shows it on a live map, and asks only what truly needs
+the owner. Jobs, apps, side businesses, the household, money, trips: one conversation. The pitch, where Fleet stands
+and what is missing: [`docs/vision.md`](docs/vision.md). Read it before you plan anything.
 
 **The one number: the time the owner spends looking at a screen. Less is better.** Autonomy is the pillar that moves
 it, done right: earned by rules the owner grants, bounded by a budget, undoable, logged, never steered by outside text.
 
-**This is the first priority of every builder here.** Before building, name the test your change moves and whether it
-takes screen time from the owner or adds to it. Asked what to build next, propose what closes a gap in the vision (its
-build order is proposed until the owner makes it `roadmap` issues). No test moved means maintenance: keep it small.
-The tests never outrank the ⛔ list, the scope rules or the Laws, nor excuse building ahead of need (Law 3). You work
-the same way: decide what the request, the code and the docs let you decide; ask only what is the owner's alone (⛔).
+**This is the first priority of every builder here.** Before building, name the test your change moves and what it
+does to the owner's screen time; no test moved means maintenance, kept small. Asked what to build next, propose what
+closes a gap in the vision (its build order is proposed until the owner makes it `roadmap` issues). The tests never
+outrank the ⛔ list, the scope rules or the Laws, nor excuse building ahead of need (Law 3). You work the same way:
+decide what the request and the code let you decide, and ask only what is the owner's alone: the ⛔ list, a scope rule
+or decision, and any yes a skill or an ADR names (which task to start, an issue changed).
 
 | Test | A change is right when |
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
 | **See** | what it does shows live on the map, readable in ten seconds: who, on which computer and account, in what state |
-| **Act** | Lysica does it without asking when it repeats, a standing rule covers it, or she can research it to an expert's answer; every act is logged, bounded and undoable |
+| **Act** | Lysica does it without asking when it repeats or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under a rule the owner granted; every act is logged, bounded, and undoable or under a limit |
 | **Decide** | only what truly needs the owner arrives, as one decision card (what, why, options, cost, recommendation, undo), and the answer can become a rule |
 | **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
 | **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
 In the product, an act that moves money, speaks for the owner to another person or cannot be undone waits for a card
-until a rule of the owner's covers it. Below, each rule has [one home](docs/standards/agent-tooling.md), and "it's faster" is never an exception.
+until a rule of the owner's covers it, and no such rule is built before the owner's device can prove the grant.
+Below, each rule has [one home](docs/standards/agent-tooling.md), and "it's faster" is never an exception.
 
 ## ⛔ Irreversible or outside the repo: say it, get the grant, then act
 You may do these, but never unannounced: state what you will do, wait for the owner's explicit grant **for that act**
@@ -105,8 +106,7 @@ npm run gates            # the gates alone; --selftest proves they catch what th
 npm run e2e              # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
 ```
-One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. Running Fleet: `README.md`.
-A Docker redeploy is the canary release, never a new image ([README](deploy/docker/README.md)): «Release» on the
+Running Fleet: `README.md`. A Docker redeploy is the canary release, never a new image ([README](deploy/docker/README.md)): «Release» on the
 page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. `down -v` deletes all data.
 
 ## Working rules
@@ -114,6 +114,7 @@ page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. `d
   and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
 - A changed message, route or env var updates `docs/spec.md` in the same change. The roadmap is the GitHub issues
-  labelled `roadmap`: cite the task's ID (N-8), close it with `Closes #<number>`. A questionable decision gets an ADR.
+  labelled `roadmap`: cite the task's ID (N-8), close it with `Closes #<number>`.
+  A decision someone could question in six months gets an ADR.
 - The repository is public: no emails, account names, tokens, home paths or time zones in fixtures, screenshots or
   docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
