@@ -28,21 +28,27 @@ export function frontMatter(text) {
 export const NORTH_STAR_TESTS = ['Talk', 'See', 'Decide', 'Own', 'Extend', 'Reuse'];
 
 /** Pure: CLAUDE.md opens with the north star: after the title, its first section is headed by it, links docs/vision.md (which exists) and names the six tests. */
-export function northStarErrors(claude, has) {
+export function northStarErrors(claude, has, vision) {
   const lines = claude.split('\n');
   let fenced = false;
   const heads = [];
-  lines.forEach((l, i) => { if (/^(```|~~~)/.test(l)) fenced = !fenced; else if (!fenced && /^## /.test(l)) heads.push(i); });
+  lines.forEach((l, i) => { if (/^\s*(```|~~~)/.test(l)) fenced = !fenced; else if (!fenced && /^##\s/.test(l)) heads.push(i); });
   const start = heads[0];
   const head = start === undefined ? '' : lines[start].replace(/^##\s*/, '');
   if (!/^(\W*\s)?north star\b/i.test(head)) return ['CLAUDE.md: its first section must be the north star (what Fleet is for, docs/vision.md), before any rule'];
-  if (lines.slice(0, start).some((l) => l.trim() && !/^# /.test(l))) return ['CLAUDE.md: nothing but the title comes before the north star'];
+  const before = lines.slice(0, start).filter((l) => l.trim());
+  if (before.length > 1 || (before[0] && !/^# /.test(before[0]))) return ['CLAUDE.md: nothing but the title comes before the north star'];
   const body = lines.slice(start + 1, heads[1] ?? lines.length).join('\n');
   const errors = [];
   if (!body.includes('docs/vision.md')) errors.push('CLAUDE.md: the north star section must link docs/vision.md');
   else if (!has('docs/vision.md')) errors.push('CLAUDE.md: links docs/vision.md, which does not exist');
   const missing = NORTH_STAR_TESTS.filter((n) => !body.includes(`**${n}**`));
   if (missing.length) errors.push(`CLAUDE.md: the north star section must state the six tests; missing ${missing.map((n) => `**${n}**`).join(', ')}`);
+  if (vision !== undefined && !missing.length) {
+    const row = (text, n) => text.split('\n').find((l) => l.startsWith(`| **${n}** |`));
+    const differ = NORTH_STAR_TESTS.filter((n) => row(body, n) !== row(vision, n));
+    if (differ.length) errors.push(`CLAUDE.md: the six tests must read as in docs/vision.md; ${differ.join(', ')} differ${differ.length === 1 ? 's' : ''}`);
+  }
   return errors;
 }
 
@@ -55,7 +61,7 @@ export function agentToolingErrors(docs, has) {
     const n = claude.split('\n').length - (claude.endsWith('\n') ? 1 : 0);
     if (n > CLAUDE_MD_MAX) errors.push(`CLAUDE.md: ${n} lines, past the instruction budget of ${CLAUDE_MD_MAX}: move what does not apply to every turn into a rule, a skill or a standard (docs/standards/agent-tooling.md §1)`);
   }
-  if (claude !== undefined) errors.push(...northStarErrors(claude, has));
+  if (claude !== undefined) errors.push(...northStarErrors(claude, has, docs['docs/vision.md']));
   const skills = new Set();
   for (const [rel, text] of Object.entries(docs)) {
     const sk = /^\.claude\/skills\/([^/]+)\/SKILL\.md$/.exec(rel);
@@ -102,7 +108,7 @@ export function agentToolingErrors(docs, has) {
 
 export function gAgentTooling(files) {
   const docs = {};
-  for (const rel of files) if (rel === 'CLAUDE.md' || rel.startsWith('.claude/') || /^docs\/standards\/.*\.md$/.test(rel) || rel === 'README.md') {
+  for (const rel of files) if (rel === 'CLAUDE.md' || rel.startsWith('.claude/') || /^docs\/standards\/.*\.md$/.test(rel) || rel === 'docs/vision.md' || rel === 'README.md') {
     if (rel === '.claude/settings.local.json') continue;
     if (/\.(md|json)$/.test(rel)) docs[rel] = read(rel);
   }
@@ -123,6 +129,10 @@ export function agentToolingSelftest(t) {
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\nShip fast.\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING wants nothing but the title before the north star');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## North star\n## Laws\ndocs/vision.md ' + star.split('\n')[3] + '\n' }, has).length === 2, 'G-AGENT-TOOLING wants the link and the six tests inside the north star section');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': star.replace('**Reuse**', '') }, has).length === 1, 'G-AGENT-TOOLING wants all six tests named');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n# Ship fast\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING allows one title before the north star, not two');
+  const rows = NORTH_STAR_TESTS.map((n) => `| **${n}** | when ${n} |`).join('\n') + '\n';
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': star + rows, 'docs/vision.md': rows }, has).length === 0, 'G-AGENT-TOOLING accepts the six tests in the same words as the vision');
+  t(agentToolingErrors({ ...base, 'CLAUDE.md': star + rows, 'docs/vision.md': rows.replace('when See', 'when seen') }, has).length === 1, 'G-AGENT-TOOLING catches a test worded differently in CLAUDE.md and the vision');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n' + star.slice(8) + '```\n## not a heading\n```\n' }, has).length === 0, 'G-AGENT-TOOLING ignores a heading inside a code fence');
   t(agentToolingErrors(base, () => false).length === 1, 'G-AGENT-TOOLING wants docs/vision.md to exist');
   t(agentToolingErrors({ ...base, '.claude/skills/ccx-ship/SKILL.md': skill('ccx-ship') }, has).length === 1, 'G-AGENT-TOOLING refuses a skill not named auto-*');
