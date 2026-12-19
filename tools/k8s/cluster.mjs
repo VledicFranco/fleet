@@ -32,11 +32,10 @@ const exists = (kind, name, ask = docker) => ask(kind === 'volume' ? ['volume', 
  */
 export function ensureVolume(name, role, ask = docker) {
   if (exists('volume', name, ask)) return;
-  ask(['volume', 'create', name]);
   const uid = role === 'hub' || role === 'node' ? 1000 : 999;
   const chown = ['run', '--rm', '--mount', `type=volume,source=${name},target=/v`, 'pgvector/pgvector:pg17', 'chown', `${uid}:${uid}`, '/v'];
-  try { ask(chown); } catch (e) {
-    throw new Failure(`the new volume ${name} still belongs to root. Run this, then cluster up again: docker ${chown.join(' ')}\n${e.message}`);
+  try { ask(['volume', 'create', name]); ask(chown); } catch (e) {
+    throw new Failure(`the volume ${name} may be new and still root's. Run this, then cluster up again: docker ${chown.join(' ')}\n${e.message}`);
   }
   console.log(`made the volume ${name}, empty: production's ${role} starts from nothing`);
 }

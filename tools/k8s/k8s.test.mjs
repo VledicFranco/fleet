@@ -9,7 +9,7 @@ import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
 import { ENV_PORTS, PROD_PORT, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
-import { chartReads, wayOn } from './prod.mjs';
+import { chartReads, publicUrlFlags, settingsWrong, wayOn } from './prod.mjs';
 import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
 
 test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context', () => {
@@ -89,14 +89,24 @@ test('no failure of Docker makes cluster up create over or remove a volume', () 
   assert.deepEqual(calls.splice(0), ['volume ls -q'], 'there already: left alone');
   assert.throws(() => ensureVolume('v', 'hub', docker({ ls: new Error('timeout') })), /timeout/);
   assert.deepEqual(calls.splice(0), ['volume ls -q'], 'Docker does not answer: nothing else is tried');
-  assert.throws(() => ensureVolume('v', 'hub', docker({ ls: 'vv\n', run: new Error('no image') })), /still belongs to root/);
+  assert.throws(() => ensureVolume('v', 'hub', docker({ ls: 'vv\n', run: new Error('no image') })), /still root's/);
   assert.ok(!calls.some((c) => / rm /.test(c.replace('--rm', ''))), calls.join('; '));
   for (const f of ['cluster', 'prod', 'env', 'cli']) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, `tools/k8s/${f}.mjs`), 'utf8'), /'volume', '(rm|prune)'/, f);
 });
 
 test('a setting production would ignore is named', () => {
   for (const n of ['FLEET_NODE_TOKEN', 'FLEET_OWNER_TOKEN', 'GEMINI_API_KEY', 'FLEET_PG_PASSWORD', 'FLEET_MONGO_PASSWORD', 'FLEET_HUB_PUBLIC_URL', 'FLEET_RELEASE_BRANCH']) assert.equal(chartReads(n), true, n);
-  for (const n of ['FLEET_PORT', 'FLEET_WORK', 'FLEET_MONGO_USER', 'FLEET_NODE_NAME', 'FLEET_NODE']) assert.equal(chartReads(n), false, n);
+  for (const n of ['FLEET_PORT', 'FLEET_WORK', 'FLEET_MONGO_USER', 'FLEET_NODE_NAME', 'FLEET_NODE', 'API_TOKEN', 'NODE_TOKEN']) assert.equal(chartReads(n), false, n);
+});
+
+test('settings that would break production are refused by name, never with their value', () => {
+  const data = (o) => Object.fromEntries(Object.entries({ FLEET_NODE_TOKEN: 't', FLEET_MONGO_PASSWORD: 'm', FLEET_PG_PASSWORD: 'p', ...o }).map(([k, v]) => [k, Buffer.from(v).toString('base64')]));
+  assert.deepEqual(settingsWrong(data({ FLEET_PG_USER: 'fleet', FLEET_HUB_ALLOWED_HOSTS: '' })), []);
+  for (const v of ['"hunter2"', "'hunter2'", 'hunter2 # mine']) assert.match(settingsWrong(data({ FLEET_PG_PASSWORD: v })).join(), /^FLEET_PG_PASSWORD has quotes(?!.*hunter2)/, v);
+  assert.match(settingsWrong(data({ FLEET_MONGO_USER: 'hunter2' })).join(), /^FLEET_MONGO_USER is not fleet(?!.*hunter2)/);
+  assert.equal(settingsWrong({}).length, 3);
+  assert.deepEqual(publicUrlFlags(data({ FLEET_HUB_PUBLIC_URL: 'http://127.0.0.1:7300' })), []);
+  for (const none of [{}, { FLEET_HUB_PUBLIC_URL: '' }]) assert.deepEqual(publicUrlFlags(data(none)), ['--set', 'hub.publicUrl=http://hub:7300']);
 });
 
 test('after a deploy cut short, the way on is the newest revision that ran', () => {

@@ -36,8 +36,8 @@ spec:
             {{- range list "FLEET_API_TOKEN" "FLEET_OWNER_TOKEN" "GEMINI_API_KEY" "FLEET_MAX_SESSIONS_PER_ACCOUNT" "FLEET_HUB_ALLOWED_HOSTS" "FLEET_RELEASE_BRANCH" }}
             {{- include "fleet.secretEnv" (dict "root" $ "key" . "optional" true) | nindent 12 }}
             {{- end }}
-            # Where the supervisor's tools call the hub, as the node she runs on reaches it: the owner's setting. Without one
-            # the hub's default is http://127.0.0.1:7300, right for a node on this computer outside the cluster.
+            # Where the supervisor's tools call the hub, as the node she runs on reaches it: the owner's setting.
+            # `prod deploy` sets http://hub:7300 when there is none, as Compose does.
             {{- if .Values.hub.publicUrl }}
             - { name: FLEET_HUB_PUBLIC_URL, value: {{ .Values.hub.publicUrl | quote }} }
             {{- else }}
