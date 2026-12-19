@@ -21,8 +21,8 @@ outrank the ⛔ list, the scope rules or the Laws, and they never excuse buildin
 | **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
 In the product, an act that moves money, speaks for the owner to another person or cannot be undone always waits for
-a card. This file overrides default behaviour; each rule has one home, linked from here
-([`agent-tooling.md`](docs/standards/agent-tooling.md)), and "it's faster" is never an exception.
+a card. Each rule below has one home ([`agent-tooling.md`](docs/standards/agent-tooling.md)); "it's faster" is never
+an exception.
 
 ## ⛔ Irreversible or outside the repo: say it, get the grant, then act
 You may do these, but never unannounced: state what you will do, wait for the owner's explicit grant **for that act**
@@ -81,58 +81,37 @@ one command undoes it → do it; otherwise ask first.
    Code shows a new screen, copy it verbatim into a classifier fixture and teach fake-claude to reproduce it.
 
 ## Writing to a human (replies, commit bodies, reviews, reports)
-- **Lead with the verdict:** the first two sentences say what happened, whether it worked, and what the owner must
+- Lead with the verdict: the first two sentences say what happened, whether it worked, and what the owner must
   decide. A reader who stops there must not be misled.
-- **Say what would prove you wrong:** every recommendation carries a **"Wrong if:"** line anyone can check.
-- **No filler fields:** never "N/A" or "TBD"; what you did not check goes under "Not checked:".
-- **Cite, don't grade:** evidence is a `file:line`, a command or a link, not "I'm confident".
-- **Wrong earlier?** The correction leads the next message, with what the owner may have done with the bad information.
+- Every recommendation carries a **"Wrong if:"** line anyone can check. Evidence is a `file:line`, a command or a
+  link, never "I'm confident". No "N/A" or "TBD": what you did not check goes under "Not checked:".
+- Wrong earlier? The correction leads the next message, with what the owner may have done with the bad information.
+- A commit is one line saying what changes for the owner; its body carries the evidence (review, local CI).
 
-## Map
-Every package's README states its eight parts; levels and doors are in [`architecture.md`](docs/standards/architecture.md).
-Rules for a path load with it (`.claude/rules/`).
-- **L0** `protocol`: every message (Zod), terminal frames, keys. Hub and node talk only through it; neither imports the other.
-- **L1** `terminal`, `claude`, `fake-claude` (the PTY; the `claude` adapter and screen classifier; its scripted
-  stand-in) · `mcp`, `web` (Lysica's tools; the React UI, rules in [`UX.md`](packages/web/UX.md)) · `gemini` (voice,
-  pictures, search; its key on the hub only) · `harness`, `memory`, `embed` (kernel rules, fleet-wide memory, local
-  embedder) · `vault` (the owner's non-Claude secrets) · `datastores` (MongoDB, Postgres with pgvector) · `keeper`
-  (canary releases; owns the hub's port).
-- **L2** `node` (accounts, sessions, hooks, hub link) · `hub` (HTTP and WS, auth, arbitration, rotation, SQLite, Lysica).
-- **L3** `e2e`: Playwright against a real hub and nodes with fake-claude.
-- `docs/`: `vision.md`, `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence) ·
-  `deploy/docker/` · `tools/` (gates, local CI, hooks, the lane) · `.claude/` (rules, skills, agents) · `.github/` (CI) ·
-  `scripts/` (`fix-node-pty.mjs`, `lysica/` her art) · `tmp/` (scratch).
+## Where things are
+Packages sit on four levels and each README states its eight parts: read
+[`architecture.md`](docs/standards/architecture.md) and the README before you change one. The hub and the node talk
+only through `@fleet/protocol` messages; neither imports the other. `docs/spec.md` is the contract (messages,
+routes, variables), `docs/decisions/` the ADRs, `packages/web/UX.md` the UI rules. Rules for a path load with it
+(`.claude/rules/`); procedures are the `/auto-*` skills; `tmp/` is scratch.
 
 ## Commands
 ```bash
-npm install          # Node 24+
-npm run verify       # while working: typecheck, unit tests, tools tests, gates
-npm run gates        # the gates alone; --selftest proves they catch what they must
-npm run e2e          # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens
+npm run verify           # while working: typecheck, unit tests, tools tests, gates (Node 24+)
+npm run gates            # the gates alone; --selftest proves they catch what they must
+npm run e2e              # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
-npm run hub          # FLEET_HUB_PORT=7300, data ~/.fleet/hub        (hub:keeper: under fleet-keeper)
-npm run node         # FLEET_HUB_URL, FLEET_NODE_TOKEN, FLEET_NODE_NAME, FLEET_ROOTS  (node:keeper)
-sh tools/hooks/install.sh  # once per clone: gates before every push, local CI's verdict before main
 ```
-One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` (`FLEET_E2E_KEEP=1` keeps logs).
-**Docker** ([README](deploy/docker/README.md)): first deploy is `docker compose -f deploy/docker/compose.master.yml
---env-file deploy/docker/.env up -d --build` (a node: `compose.node.yml`). **A redeploy is the canary release, never a
-new image:** «Release» on the page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. Rebuild
-the image only for the keeper, Node, Claude Code, the browser or system packages. `down -v` deletes all data.
+One Playwright file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts`. Running Fleet: `README.md`.
+A Docker redeploy is the canary release, never a new image ([README](deploy/docker/README.md)): «Release» on the
+page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. `down -v` deletes all data.
 
 ## Working rules
-- **Skills** (`/auto-*`): `/auto-roadmap` builds a roadmap task end to end; `/auto-release` before asking to push;
-  `/auto-ship` for the lane; `/auto-verify` after a push; `/auto-close` to end a session; `/auto-fca` and
-  `/auto-boundary` before a new component or a boundary change.
-- **Who may do what is decided by credentials, never by request data.** The browser cookie (free inside the VPN:
-  ADR-013) and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return
-  403 to the supervisor, and a human typing in a session wins (409).
-- **Keep the docs in step.** Changing a message, route or env var means updating `docs/spec.md` (`G-DOCS-SYNC`). The
-  roadmap is the GitHub issues labelled `roadmap`: cite a task's stable ID (N-8) and close its issue with
-  `Closes #<number>`. A decision someone could question in six months gets an ADR (`docs/decisions/`).
-- **No secrets or personal data in the repo** (it is public): no emails, account names, tokens, home paths or time zones
+- Who may do what is decided by credentials, never by request data. The browser cookie (free inside the VPN: ADR-013)
+  and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return 403 to
+  the supervisor, and a human typing in a session wins (409).
+- Changing a message, route or env var means updating `docs/spec.md` in the same change (`G-DOCS-SYNC`). The roadmap
+  is the GitHub issues labelled `roadmap`: cite a task's stable ID (N-8), close its issue with `Closes #<number>`.
+  A decision someone could question in six months gets an ADR.
+- The repository is public: no secrets or personal data. No emails, account names, tokens, home paths or time zones
   in fixtures, screenshots or docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
-- **Commits:** one line saying what changes for the owner; the body carries the evidence (review, local CI).
-
-**History.** Until 2026-12-10 this repository was `method`; that code is at the tag `archive/methodology-final`.
-«RFC 001», or «RFC §…» in a code comment, is Fleet's first design, removed: ADR-009 links its last version.

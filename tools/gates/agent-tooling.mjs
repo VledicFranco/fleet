@@ -9,7 +9,7 @@
 //   - Every /auto-* a doc names is a skill that exists.
 import { exists, read } from './checkout.mjs';
 
-export const CLAUDE_MD_MAX = 150;
+export const CLAUDE_MD_MAX = 120;
 
 /** The YAML front matter of a markdown file as flat `key: value` lines (enough for name, description, tools, paths). */
 export function frontMatter(text) {
