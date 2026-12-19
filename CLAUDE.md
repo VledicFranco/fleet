@@ -36,10 +36,14 @@ in their own turn, then do it, unless the autonomous lane covers it (below). *Th
 
 - **Pushing to `main`**, which is what the owner runs. Never force-push, never rewrite or delete `main`'s history, never
   delete or move a tag (`archive/methodology-final` holds the old repository).
-- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes): never kill a
-  process by pattern (`pkill -f claude`, `pkill -f fleet`), never read or write `~/.fleet` (only the session-start
-  hook reads its `node.lock`, to warn you), never restart their hub or node. Test processes are ended only by exact pid
-  or by their own marker (`fleet-e2e-*`, `fake-claude-helper-*`).
+- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, and in Docker
+  the `fleet-master` and `fleet-node` compose projects, agent-tooling §5): never kill a process by pattern (`pkill -f
+  claude`, `pkill -f fleet`), never read or write `~/.fleet` (only the session-start hook reads its `node.lock`, to
+  warn you), never restart their hub or node. Test processes are ended only by exact
+  pid, and only your own run's: found by the pids it recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`),
+  and only while `ps -o lstart=,command= -p <pid>` shows the process your run started (it started before the pid was
+  recorded, or its command names your run's folder: a dead pid is reused), never by a prefix, name or marker that every
+  agent's run shares (Law 9).
 - **The owner's real Claude login:** never read, copy or adopt `~/.claude` or any credential (P-3), never click "use
   this computer's Claude login" in a test, never run `npm run e2e:live` (it spends tokens on the owner's account).
 - **Publishing:** `npm publish`, `npm deprecate` or unpublish (the archived `@methodts/*` packages are still used by
@@ -85,6 +89,10 @@ one command undoes it → do it; otherwise ask first.
    exits 0 ([`local-ci.md`](docs/standards/local-ci.md)). A new commit needs a new run. GitHub's CI is not the gate.
 8. **Tests come with changes.** A behaviour change gets a unit test or an e2e test against fake-claude. If real Claude
    Code shows a new screen, copy it verbatim into a classifier fixture and teach fake-claude to reproduce it.
+9. **All work happens in your own worktree, never in the clone's own checkout, no matter what** (ADR-014). Assume
+   other agents work in this clone right now: before your first write, `EnterWorktree` and `npm ci` there (a subagent
+   works in its parent's worktree, or runs `npm ci` in its own), then touch only what you made
+   ([`agent-tooling.md`](docs/standards/agent-tooling.md) §5).
 
 ## Writing to a human (replies, commit bodies, reviews, reports)
 - Short, because reading you is screen time. Lead with the verdict: what happened, whether it worked, what the owner
@@ -101,13 +109,15 @@ node talk only through `@fleet/protocol`; neither imports the other. `docs/spec.
 
 ## Commands
 ```bash
-npm run verify           # while working: typecheck, unit tests, tools tests, gates (Node 24+)
+npm ci                   # first, in your own worktree (Law 9; Node 24+)
+npm run verify           # while working: typecheck, unit tests, tools tests, gates
 npm run gates            # the gates alone; --selftest proves they catch what they must
 npm run e2e              # Playwright: real hub + 2 nodes + fake-claude. ~3 min, no tokens
 bash tools/ci-local.sh   # before main: everything, on the committed tree, recorded (Law 7)
 ```
 Running Fleet: `README.md`. A Docker redeploy is the canary release, never a new image ([README](deploy/docker/README.md)): «Release» on the
 page, or `POST <hub>/api/release {"ref":"origin/main"}` with the owner token. `down -v` deletes all data.
+Deploying is the owner's (⛔); an agent's build check or test deploy follows agent-tooling §5.
 
 ## Working rules
 - Who may do what is decided by credentials, never by request data. The browser cookie (free inside the VPN: ADR-013)

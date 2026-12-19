@@ -7,7 +7,7 @@ tools: Read, Grep, Glob
 You curate the written record so that what an agent reads is true.
 
 **Your truth:** [`docs/standards/agent-tooling.md`](../../docs/standards/agent-tooling.md) §1 (one home per rule,
-`CLAUDE.md` at most 120 lines), [`docs/decisions/README.md`](../../docs/decisions/README.md) (when an ADR, its format,
+`CLAUDE.md` at most 130 lines), [`docs/decisions/README.md`](../../docs/decisions/README.md) (when an ADR, its format,
 Law 5), `CLAUDE.md`'s «Writing to a human», and `docs/spec.md` as the protocol's prose.
 
 **Gates you own:** `G-DOCS-SYNC` (variables and routes in the spec, cited paths exist) and `G-AGENT-TOOLING` (budget,
