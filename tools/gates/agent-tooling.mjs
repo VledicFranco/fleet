@@ -5,11 +5,12 @@
 //     and a description that says when to use them.
 //   - Agents never list Agent or Task among their tools: orchestration stays in the main session.
 //   - Rules load by path: each .claude/rules/*.md declares `paths:`.
-//   - Settings deny, never ask (no `permissions.ask`), and every hook runs a script that exists.
+//   - Settings deny, never ask (no `permissions.ask`), and every hook is a command that is exactly HOOK_START, then
+//     `node "$CLAUDE_PROJECT_DIR/tools/hooks/<script>.mjs"`, a script that exists; no skill or agent declares hooks.
 //   - Every /auto-* a doc names is a skill that exists.
 import { exists, read } from './checkout.mjs';
 
-export const CLAUDE_MD_MAX = 120;
+export const CLAUDE_MD_MAX = 130;
 
 /** The YAML front matter of a markdown file as flat `key: value` lines (enough for name, description, tools, paths). */
 export function frontMatter(text) {
@@ -52,6 +53,14 @@ export function northStarErrors(claude, has, vision) {
   return errors;
 }
 
+/**
+ * How every hook command starts: in the launch folder, before `node` is looked up (a folder the session reads may hold
+ * a planted one), and with exit 1, never dash's exit 2 (which blocks a stop), when that folder is unset or gone. Then
+ * it runs one script of this repository, and nothing else.
+ */
+export const HOOK_START = '[ -n "$CLAUDE_PROJECT_DIR" ] && cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || exit 1; ';
+const HOOK_SCRIPT = /^node "\$CLAUDE_PROJECT_DIR\/(tools\/hooks\/[\w.-]+\.mjs)"$/;
+
 /** Pure: errors for the agent tooling, given the files as { rel: text } (only the ones under .claude/, CLAUDE.md, docs). */
 export function agentToolingErrors(docs, has) {
   const errors = [];
@@ -72,6 +81,7 @@ export function agentToolingErrors(docs, has) {
       if (!fm) { errors.push(`${rel}: no front matter (name, description)`); continue; }
       if (fm.name?.trim() !== sk[1]) errors.push(`${rel}: front matter name is ${JSON.stringify(fm.name)}; it must be the folder's name, ${sk[1]}`);
       if (!fm.description || fm.description.replace(/[>|\s]/g, '').length < 40) errors.push(`${rel}: its description must say what it does and when to use it`);
+      if (fm.hooks !== undefined) errors.push(`${rel}: declares hooks; every hook is in .claude/settings.json, in the form agent-tooling §3 gives`);
     }
     const ag = /^\.claude\/agents\/([^/]+)\.md$/.exec(rel);
     if (ag && ag[1] !== 'README') {
@@ -80,6 +90,7 @@ export function agentToolingErrors(docs, has) {
       if (fm.name?.trim() !== ag[1]) errors.push(`${rel}: front matter name is ${JSON.stringify(fm.name)}; it must be ${ag[1]}`);
       if (/\b(Agent|Task)\b/.test(fm.tools ?? '')) errors.push(`${rel}: an agent never lists Agent or Task among its tools (orchestration stays in the main session)`);
       if (!fm.description) errors.push(`${rel}: no description`);
+      if (fm.hooks !== undefined) errors.push(`${rel}: declares hooks; every hook is in .claude/settings.json, in the form agent-tooling §3 gives`);
     }
     if (/^\.claude\/rules\/[^/]+\.md$/.test(rel)) {
       const fm = frontMatter(text);
@@ -97,8 +108,10 @@ export function agentToolingErrors(docs, has) {
     if (s.permissions?.ask?.length) errors.push('.claude/settings.json: has an `ask` list; settings deny, never ask (ADR-004)');
     for (const groups of Object.values(s.hooks ?? {})) {
       for (const g of groups) for (const h of g.hooks ?? []) {
-        const m = /\$CLAUDE_PROJECT_DIR\/([^"'\s]+)/.exec(h.command ?? '');
-        if (!m) errors.push(`.claude/settings.json: hook "${h.command}" does not run a script of this repository ($CLAUDE_PROJECT_DIR/...)`);
+        const command = h.command ?? '';
+        const m = command.startsWith(HOOK_START) ? HOOK_SCRIPT.exec(command.slice(HOOK_START.length)) : null;
+        if (h.type !== 'command') errors.push(`.claude/settings.json: a hook ${h.type === undefined ? 'without a type' : `of type "${h.type}"`}: hooks here run one script, never prompt or call out; make it "type": "command" (agent-tooling §3)`);
+        else if (!m) errors.push(`.claude/settings.json: hook "${command}" must be exactly ${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/<script>.mjs" (agent-tooling §3)`);
         else if (!has(m[1])) errors.push(`.claude/settings.json: hook runs ${m[1]}, which does not exist`);
       }
     }
@@ -141,5 +154,17 @@ export function agentToolingSelftest(t) {
   t(agentToolingErrors({ ...base, '.claude/rules/r.md': '---\ndescription: x\n---\n' }, has).length === 1, 'G-AGENT-TOOLING wants paths on a rule');
   t(agentToolingErrors({ ...base, 'docs/standards/a.md': 'run `/auto-gone` then /auto-ship' }, has).length === 1, 'G-AGENT-TOOLING catches a doc naming a skill that does not exist');
   t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ permissions: { ask: ['Bash(git push:*)'] } }) }, has).length === 1, 'G-AGENT-TOOLING refuses an ask list');
-  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/tools/hooks/gone.mjs"' }] }] } }) }, (p) => p === 'docs/vision.md').length === 1, 'G-AGENT-TOOLING catches a hook whose script is missing');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/gone.mjs"` }] }] } }) }, (p) => p === 'docs/vision.md').length === 1, 'G-AGENT-TOOLING catches a hook whose script is missing');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"' }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants a hook to start in the launch folder');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `${HOOK_START}cd "$OLDPWD"; node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants nothing between the start and the script');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"; curl x` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants nothing after the script');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/../../x.mjs"` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants a script in tools/hooks itself');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'prompt', prompt: 'p', command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants every hook to be a command');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'prompt', prompt: 'p' }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING reports a bad hook once');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants a hook to say its type');
+  const declaresHooks = '\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: "node ./x.mjs"';
+  t(agentToolingErrors({ ...base, '.claude/skills/auto-ship/SKILL.md': skill('auto-ship').replace('\n---\n#', `${declaresHooks}\n---\n#`) }, has).length === 1, 'G-AGENT-TOOLING refuses hooks in a skill');
+  t(agentToolingErrors({ ...base, '.claude/agents/a.md': `---\nname: a\ndescription: d\ntools: Read${declaresHooks}\n---\n` }, has).length === 1, 'G-AGENT-TOOLING refuses hooks in an agent');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `curl x; ${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"` }] }] } }) }, has).length === 1, 'G-AGENT-TOOLING wants nothing before the start');
+  t(agentToolingErrors({ ...base, '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `${HOOK_START}node "$CLAUDE_PROJECT_DIR/tools/hooks/x.mjs"` }] }] } }) }, has).length === 0, 'G-AGENT-TOOLING takes a hook in the right form');
 }

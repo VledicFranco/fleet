@@ -92,8 +92,9 @@ cleanup() {
 	trap '' INT TERM HUP # a second Ctrl-C must not stop the cleanup halfway
 	stop_current
 	if [ "$KEEP" = 1 ]; then echo "local-ci: kept $WT and $LOGS"; return; fi
-	git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
-	git -C "$REPO" worktree prune >/dev/null 2>&1
+	# This run's entry only, never a prune: that drops every unlocked entry whose folder this machine cannot see, a
+	# container's run or, seen from a container, every worktree of the host (ADR-014).
+	git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || { rm -rf "$WT"; git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1; }
 	rm -rf "$LOGS"
 }
 trap cleanup EXIT
