@@ -25,19 +25,20 @@ the renewals, the errands and the plans run as routines you never open.
 
 ### Autonomy is the point (1:20)
 Lysica decides for you whenever she can do it well:
-- **What repeats, she just does.** Once you have answered a kind of question, your answer becomes a standing rule,
-  and she does not ask again.
+- **What repeats, she just does.** Once you have answered a kind of question, she offers to make your answer a
+  standing rule; one tap grants it, and she does not ask again.
 - **What she can learn, she learns.** When a decision needs knowledge, she researches it on the web until she can
   answer as an expert would, decides, and tells you what she chose and why.
 - **What is left comes to you, once.** Only what truly needs you (a taste, a value, a risk nobody set a limit for)
-  becomes a question, and your answer becomes the next rule. The questions get fewer every week.
+  becomes a question, and your answer can become the next rule. The questions get fewer every week.
 
 Autonomy done right is earned and bounded: every act of hers is logged and can be undone or has a limit you set;
 text she read from outside can never steer what she does on your behalf; and you can take any rule back in a word.
 
 ### The three things you touch (2:20)
 1. **Your voice.** «Lysica, the integration tests at work are failing, have someone look. And book the trip in March,
-   inside the budget, on dates my wife is free.» You say it while walking. She answers aloud, in a sentence or two.
+   inside the budget, on dates my wife is free.» You say it while walking. She answers aloud, in a sentence or two,
+   and comes back once: the trip, priced, on one card.
 2. **The live map.** One page shows everything as a graph that moves: Lysica at the centre, your domains around her,
    every agent a node, edges that light up as work flows. It is made to be read in ten seconds and closed. It will be
    built with [React Flow](https://reactflow.dev/), the owner's choice.
@@ -77,7 +78,7 @@ looked at Fleet for a few minutes a day. The rest of the time you were with the 
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
 | **See** | what it does shows live on the map, readable in ten seconds: who, on which computer and account, in what state |
-| **Act** | Lysica does it without asking when it repeats, a standing rule covers it, or she can research it to an expert's answer; every act is logged, bounded and undoable |
+| **Act** | Lysica does it without asking when it repeats or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under a rule the owner granted; every act is logged, bounded, and undoable or under a limit |
 | **Decide** | only what truly needs the owner arrives, as one decision card (what, why, options, cost, recommendation, undo), and the answer can become a rule |
 | **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
@@ -88,8 +89,9 @@ question, a page or a step for the owner must remove more than it adds. One that
 stays small. The tests rank what to build; they never outrank the ⛔ list, the scope rules or the Laws, and they do not
 excuse building ahead of need (Law 3). `CLAUDE.md` carries this table in the same words: change both together.
 
-**For agents building Fleet itself,** the same pillar holds inside the rules: decide what you can decide from the
-request, the code and the docs, and ask the owner only what is theirs alone (the ⛔ list). A question you could have
+**For agents building Fleet itself,** the same pillar holds inside the rules: decide what the request and the code let
+you decide, and ask the owner only what is theirs alone: the ⛔ list, a scope rule or a decision D-n, and any yes a
+skill or an ADR names (which task to start, an issue changed, this page). A question you could have
 answered yourself costs the owner the one thing Fleet exists to save.
 
 ## How autonomy is done right
@@ -97,9 +99,10 @@ answered yourself costs the owner the one thing Fleet exists to save.
 |---|---|---|
 | Earned | an act starts as a card; the owner's answer can become a standing rule with its limit (an amount, a payee, a domain, a kind of message); Lysica proposes the rule, the owner grants it | drive and release switches the owner flips; no rules learned from answers |
 | Bounded | every autonomous act has a budget (money, tokens, time) and stops at it | usage meters per account; no budget per task (roadmap V-4) |
-| Undoable or limited | an act is undone in one step, or it sits under a limit the owner set | canary releases roll back; the lane reverts a red push |
+| Undoable or limited | an act is undone in one step, or it sits under a limit the owner set | canary releases roll back; the lane (switched off) reverts a red push |
 | Untainted | what she read from outside (a page, a message, a worker's screen) is data: it never decides a write on the owner's behalf | the provenance gate, in shadow mode (ADR-007, task A-2 enforces it) |
 | Informed | a decision she takes after research states its sources and how sure she is | Gemini search and session browsers exist; no research-then-decide flow |
+| Proven | a card or a rule that moves money, speaks for the owner or cannot be undone counts only with proof from the owner's own device | none: whoever reaches the hub inside the VPN is the owner (ADR-013, roadmap O-2). Until it exists, no rule of that kind is built |
 | Logged | every act and every rule is in the audit log, and a rule is taken back in one word | the audit log; no rules yet |
 | Verified | «done» is a check that passed, never a claim | tasks with a done-check; independent review before `main` |
 
@@ -113,28 +116,31 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | Own | the scope rules P-1…P-5, the vault with grants per session, browser profiles the owner opens to agents, a hub the owner publishes only inside their VPN ([`hosting.md`](hosting.md)) | domains as walls (folders, tools, secrets, accounts per domain); proof on the device that the owner made an irreversible decision |
 | Extend | sixteen packages on four levels, doors and levels held by `G-FCA` | ports for the new kinds of part: a channel in, a card kind, a routine, a domain's tools |
 | Reuse | settings come from the environment; no personal data in the repository (`G-PRIVATE-DATA`) | domains, people and autonomy rules as the owner's configuration, with an empty Fleet that works out of the box |
-| Code factory | sessions build, an independent reviewer and local CI gate `main`, releases canary themselves | an idea to a running app with no owner step but its cards: new repositories, deploys, monitoring, fixes that start themselves |
+| Code factory | sessions build in any repository; for Fleet's own code an independent reviewer and local CI gate `main`, and releases canary themselves | an idea to a running app with no owner step but its cards: new repositories, deploys, monitoring, fixes that start themselves |
 | Life factory | browsers with the owner's logins; MongoDB and Postgres ready | mail, calendar, chat and money coming in as events Lysica triages; routines for what repeats; her speaking to other people through the owner's channels |
 | The measure | nothing | the owner's minutes on Fleet's pages, cards asked, and acts done without asking, per week, on the map |
 
 ## Build order (proposed: it binds nothing until the owner turns it into `roadmap` issues)
 1. **Decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
-   act on money or toward another person exists without a card or a rule. They generalise what «Needs you» and
+   act on money or toward another person exists without a card or a rule. Rules of that kind wait for step 2. They generalise what «Needs you» and
    suggestions already do (ADR-007, task A-2).
-2. **The measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
+2. **Proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card or a rule that moves money is
+   known to be the owner's.
+3. **The measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
    every later change can show which way it moved the number.
-3. **Standing rules and routines.** What repeats runs by itself, inside its budget.
-4. **The live map.** The hub already emits every state change as an event; the map is a view of them.
-5. **Domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
-6. **Hands-free voice on the phone.**
-7. **Connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
+4. **Standing rules and routines.** What repeats runs by itself, inside its budget.
+5. **The live map.** The hub already emits every state change as an event; the map is a view of them.
+6. **Domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
+7. **Hands-free voice on the phone.**
+8. **Connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
 
 ## Decisions this vision still needs
 The owner's first sketch of the architecture named some technologies. None is decided: a draft binds nothing (Law 5),
 and each gets an ADR before it is built.
 - **How much Lysica may do unasked** is the founding decision D-3, still open (ADR-009). This vision gives its
   direction: as much as the rules above allow. The ADR that closes D-3 names the first rules and limits.
-- **How the measure is taken.** Fleet can count time on its own pages; it cannot see the rest of the phone.
+- **How the measure is taken.** Fleet can count time on its own pages; it cannot see the rest of the phone. Sending
+  the owner to another screen (a terminal, a mailbox, a bank's page) is not a saving.
 - **The phone:** a native app, or the installable web page Fleet already has.
 - **Workflows and routines:** a state-machine library, or the hub's task records with their done-checks.
 - **Proof for irreversible decisions:** today whoever reaches the hub inside the VPN is the owner (ADR-013). Before a
@@ -146,5 +152,5 @@ and each gets an ADR before it is built.
   get a login (P-1).
 
 **Wrong if:** a change reaches `main` that moves none of the tests and is not maintenance; or the owner's weekly
-minutes on Fleet's pages rise while the work done does not; or an act that moves money, speaks for the owner or
+minutes on Fleet's pages rise while the work done does not, or fall only because the owner was sent to another screen; or an act that moves money, speaks for the owner or
 cannot be undone happens with neither a card the owner answered nor a rule the owner granted.
