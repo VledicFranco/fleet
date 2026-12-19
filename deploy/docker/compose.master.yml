@@ -41,6 +41,10 @@ services:
       - GEMINI_API_KEY
       # How many workers and supervisors one account runs at once (H-3); unset: no cap.
       - FLEET_MAX_SESSIONS_PER_ACCOUNT
+      # The supervisor's budget (V-4): its workers at once, its starts an hour, its studio calls a day; unset: no limit.
+      - FLEET_SUPERVISOR_MAX_WORKERS
+      - FLEET_SUPERVISOR_STARTS_PER_HOUR
+      - FLEET_SUPERVISOR_STUDIO_PER_DAY
       # Defaults spelled out: an empty value would reach the keeper as "" (a 500 ms canary watch).
       - FLEET_RELEASE_BRANCH=${FLEET_RELEASE_BRANCH:-origin/main}
       - FLEET_KEEPER_WATCH_MS=${FLEET_KEEPER_WATCH_MS:-15000}

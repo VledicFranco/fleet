@@ -37,6 +37,7 @@ test('task statuses and reasons read in plain words; unknown ones pass through',
   const { taskReasonText, taskStatusText } = await import('./tasks.ts');
   assert.equal(taskStatusText('suspended'), 'waits for you');
   assert.equal(taskReasonText('folder_busy'), 'another worker is in that folder');
+  assert.equal(taskReasonText('supervisor_budget'), "Lysica's budget has no worker free", 'a task of hers waiting on her budget (V-4)');
   assert.equal(taskReasonText('refused: outside_folder'), 'the file could not be checked (outside_folder)');
   assert.equal(taskReasonText('file missing'), 'file missing');
   assert.equal(taskStatusText('new_state'), 'new_state');

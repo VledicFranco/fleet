@@ -2,7 +2,8 @@
 // known nodes (so offline nodes still show after a hub restart), supervisor suggestions, the owner's settings
 // (key/value, such as whether Lysica drives every worker), the index of Lysica's media (the bytes are files), the
 // task records (tasks.ts, RFC 002 A-4), sessions' vault grants (grants.ts, ADR-010) and the browser profiles on record
-// with whether agents may use each (profiles.ts, ADR-010), and any other feature's state (state.ts, ADR-016).
+// with whether agents may use each (profiles.ts, ADR-010), what the supervisor spent (budget.ts, V-4), and any other
+// feature's state (state.ts, ADR-016).
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,6 +11,7 @@ import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion } from '@fleet/pro
 import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
+import { BudgetStore } from './budget.ts';
 import { FeatureState } from './state.ts';
 
 type Row = Record<string, unknown>;
@@ -20,6 +22,7 @@ export class Db {
   readonly tasks: TaskStore;
   readonly grants: GrantStore;
   readonly profiles: ProfileStore;
+  readonly budget: BudgetStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -41,6 +44,7 @@ export class Db {
     this.tasks = new TaskStore(this.db);
     this.grants = new GrantStore(this.db);
     this.profiles = new ProfileStore(this.db);
+    this.budget = new BudgetStore(this.db);
     FeatureState.create(this.db);
   }
 

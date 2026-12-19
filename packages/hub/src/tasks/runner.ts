@@ -215,6 +215,14 @@ export class TaskRunner {
     const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
     const accountId = own ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
+    // A task the supervisor filed starts its worker only while its budget has a place (V-4); it waits queued till then.
+    // Its worker is recorded as the supervisor's by the spawn id the node keeps, whatever becomes of the task.
+    let spawnId: string | null;
+    try { spawnId = this.hub.budget.taskWorker(t); } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'supervisor_budget' }, this.iso());
+      return;
+    }
     const attempts = t.attempts + 1;
     const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso() }, this.iso());
     if (!claimed) return;
@@ -223,15 +231,18 @@ export class TaskRunner {
       s = await this.hub.rpc(t.nodeId, 'session.spawn', {
         // autoRotate: a task outlives an account that runs out (P-5).
         accountId, cwd: t.cwd, name, model: t.model ?? undefined, role: 'worker', grant: 'observe', autoRotate: true,
-        prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t),
+        prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t), ...(spawnId ? { spawnId } : {}),
       });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       this.log(`task ${t.id}: spawn failed (${why})`);
+      // The node may have started it (a timeout, a lost link): her worker's place is held until it reports (V-4).
+      if (spawnId && !(e instanceof HttpError && e.unsent)) this.hub.budget.unsure(spawnId, t.nodeId);
       if (attempts >= t.maxAttempts) this.finish(claimed, 'residual', { reason: 'spawn_failed' });
       else this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed' }, this.iso());
       return;
     }
+    if (spawnId) this.hub.budget.started(s);
     // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
     const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
     if (working) this.announce(working, 'task.started');
