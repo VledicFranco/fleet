@@ -1,0 +1,39 @@
+# What both profiles share. values-prod.yaml is the owner's live Fleet; values-env.yaml is a throwaway test
+# environment. tools/k8s/cli.mjs sets image.tag, hub.nodePort and the environment's name.
+image:
+  # The registry as the cluster reaches it.
+  registry: k3d-fleet-registry:5000
+  tag: ""
+
+# The secret the hub, the node and the stores read their tokens and passwords from (keys are the variables' names).
+# Empty: the chart makes one from devSecrets (test environments only).
+secretName: ""
+devSecrets: {}
+
+# A folder of the cluster's data volume (/fleet-data/<name>). Empty: emptyDir, gone with the pod.
+dataPath: ""
+
+hub:
+  nodePort: null
+  env: {}
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 2Gi }
+
+node:
+  enabled: true
+  name: node
+  # real: the image's official Claude Code. fake: fake-claude from the release that runs, no login and no tokens.
+  claude: real
+  # A folder of the cluster's node mounted at /work. Empty: emptyDir.
+  workPath: ""
+  env: {}
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 8Gi }
+
+stores:
+  enabled: true
+
+# A wall around a test environment: no traffic to or from anything private but itself and the cluster's DNS.
+isolate: false

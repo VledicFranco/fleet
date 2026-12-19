@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+// Local CI in containers (docs/standards/local-ci.md): every check of tools/ci-local.sh at once, each lane in a Linux
+// container of its own with the dependencies already installed, against one exact tree. It records the same verdict in
+// the same place. No token reaches a container: it gets no environment of yours, and .git read-only.
+//   node tools/ci/run.mjs [<ref>]        the whole of local CI on a commit (what ci-local.sh runs on Windows)
+//   --worktree                           on this worktree as it is, uncommitted edits included; the verdict is the
+//                                        tree's, so it holds once you commit exactly these files
+//   --quick                              without the browser suite (verdict "partial", never green)
+//   --only <lane|spec>                   one lane (static, unit, tools) or one spec (sessions); records nothing
+//   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { Failure, git, run } from '../k8s/kube.mjs';
+import { snapshot } from '../k8s/snapshot.mjs';
+import { laneResults, laneScript, lanes, specFiles, verdictOf } from './plan.mjs';
+
+const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
+  worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, shards: { type: 'string' } } });
+const cwd = git(['rev-parse', '--show-toplevel'], { cwd: process.env.INIT_CWD ?? process.cwd() });
+const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
+const records = path.join(common, 'fleet-ci');
+const id = `fleet-ci-${Date.now().toString(36)}${process.pid}`;
+const ref4 = `refs/fleet-ci/${id}`;
+const running = new Set();
+
+/** The image for this commit's dependencies, built when no image has them. */
+function image(sha) {
+  const tracked = git(['ls-tree', '-r', '--name-only', sha], { cwd }).split('\n');
+  // Only what `npm ci` reads (its postinstall script and the workspaces' bins included).
+  const files = tracked.filter((f) => /^(package(-lock)?\.json|scripts\/fix-node-pty\.mjs|packages\/[^/]+\/(package\.json|bin\/.+))$/.test(f));
+  const version = JSON.parse(git(['show', `${sha}:package-lock.json`], { cwd })).packages['node_modules/@playwright/test'].version;
+  // The Dockerfile is this checkout's, like the rest of this runner.
+  const dockerfile = new URL('./Dockerfile', import.meta.url);
+  const key = crypto.createHash('sha256').update(fs.readFileSync(dockerfile)).update(git(['ls-tree', sha, '--', ...files], { cwd })).digest('hex').slice(0, 12);
+  const tag = `fleet-ci:${key}`;
+  if (spawnSync('docker', ['image', 'inspect', tag], { stdio: 'ignore' }).status === 0) return { tag, tracked };
+  console.log(`local-ci: building ${tag} (the dependencies changed; once per lockfile)`);
+  const ctx = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-ci-image-'));
+  try {
+    fs.mkdirSync(path.join(ctx, 'files'));
+    run('git', ['archive', '--format=tar', '-o', path.join(ctx, 'files.tar'), sha, '--', ...files], { cwd });
+    run('tar', ['-xf', 'files.tar', '-C', 'files'], { cwd: ctx });
+    fs.copyFileSync(dockerfile, path.join(ctx, 'Dockerfile'));
+    run('docker', ['build', '-q', '--build-arg', `PLAYWRIGHT_VERSION=${version}`, '-t', tag, '-f', path.join(ctx, 'Dockerfile'), path.join(ctx, 'files')], { show: true });
+  } finally { fs.rmSync(ctx, { recursive: true, force: true }); }
+  return { tag, tracked };
+}
+
+/** Runs one lane in its container; its whole output goes to a log file. */
+function lane(name, checks, sha, tag, logs) {
+  return new Promise((resolve) => {
+    const box = `${id}-${name}`;
+    running.add(box);
+    // --init reaps what the tests kill, or the process-cleanup tests see zombies as still alive.
+    const p = spawn('docker', ['run', '--rm', '--init', '-i', '--name', box, '--shm-size=1g',
+      // The tests' scratch space in memory: on disk, one lane copying a release's dependencies (1 GB) stalls the
+      // others' SQLite writes for seconds when the disk flushes (ADR-011), and their timeouts fail.
+      '--tmpfs', '/tmp:exec,mode=1777,size=8g', '--security-opt', 'no-new-privileges', '--label', 'fleet-ci',
+      '--mount', `type=bind,source=${common},target=/repo.git,readonly`, tag, 'bash', '-s'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const out = [];
+    for (const s of [p.stdout, p.stderr]) s.on('data', (d) => out.push(d));
+    p.stdin.on('error', () => {});
+    p.stdin.end(laneScript(sha, checks));
+    p.on('error', (e) => out.push(Buffer.from(String(e))));
+    p.on('close', (code) => {
+      running.delete(box);
+      const text = Buffer.concat(out).toString('utf8');
+      fs.writeFileSync(path.join(logs, `${name}.log`), text);
+      const steps = laneResults(checks, text, code);
+      checks.forEach((c, i) => {
+        const s = steps[i];
+        if (c.quiet && s.result === 'pass') return;
+        console.log(`  ${s.name.slice(0, 64).padEnd(66)} ${s.result} (${s.seconds}s)`);
+        if (s.result !== 'pass') {
+          const said = text.split(`@@start ${c.name}\n`)[1]?.split(/^@@end /m)[0] ?? text;
+          console.log(said.trimEnd().split('\n').filter((l) => !l.startsWith('@@')).slice(-40).map((l) => `      | ${l}`).join('\n'));
+        }
+      });
+      resolve({ steps, times: [...text.matchAll(/^@@time (.+)$/gm)].map((m) => JSON.parse(m[1])) });
+    });
+  });
+}
+
+function cleanup() {
+  if (running.size) spawnSync('docker', ['rm', '-f', ...running], { stdio: 'ignore' });
+  spawnSync('git', ['update-ref', '-d', ref4], { cwd, stdio: 'ignore' });
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup(); process.exit(130); });
+
+async function main() {
+  const t0 = Date.now();
+  const snap = o.worktree ? snapshot(cwd) : null;
+  const sha = snap?.sha ?? git(['rev-parse', '--verify', '-q', `${ref ?? 'HEAD'}^{commit}`], { cwd });
+  const tree = git(['rev-parse', `${sha}^{tree}`], { cwd });
+  const what = snap ? `this worktree${snap.dirty ? ' (with uncommitted edits)' : ''}` : `${ref ?? 'HEAD'} at ${sha.slice(0, 7)}`;
+  if (!snap && !ref && git(['status', '--porcelain'], { cwd })) console.log('local-ci: note: your uncommitted changes are not part of this run (--worktree includes them)');
+  // A snapshot is on no branch: this ref keeps git from pruning it, and lets the containers' clones find it.
+  git(['update-ref', ref4, sha], { cwd });
+  const { tag, tracked } = image(sha);
+  const timings = path.join(records, 'timings.json');
+  const seconds = (() => { try { return JSON.parse(fs.readFileSync(timings, 'utf8')); } catch { return {}; } })();
+  const e2e = !o.quick;
+  const specs = specFiles(tracked);
+  let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, e2e });
+  if (o.only) {
+    plan = new Map([...plan].filter(([n]) => n === o.only || (n.startsWith('e2e-') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
+    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, or a file of packages/e2e/tests)`);
+  }
+  const logs = path.join(records, 'logs', tree.slice(0, 12));
+  fs.mkdirSync(logs, { recursive: true });
+  console.log(`local-ci: verifying ${what} (tree ${tree.slice(0, 7)}) in ${plan.size} containers`);
+  const done = await Promise.all([...plan].map(([name, checks]) => lane(name, checks, sha, tag, logs)));
+  const steps = done.flatMap((d) => d.steps);
+  for (const [f, s] of done.flatMap((d) => d.times)) seconds[`packages/e2e/tests/${f}`] = s;
+  fs.writeFileSync(timings, JSON.stringify(seconds, null, 1));
+  const took = Math.round((Date.now() - t0) / 1000);
+  if (o.only) {
+    const bad = steps.some((s) => s.result !== 'pass');
+    console.log(`local-ci: ${o.only}: ${bad ? 'fail' : 'pass'} in ${took}s (one part of local CI: nothing recorded); log in ${logs}`);
+    return bad ? 1 : 0;
+  }
+  const verdict = verdictOf(steps, { e2e });
+  const main = spawnSync('git', ['rev-parse', '-q', '--verify', 'origin/main'], { cwd, encoding: 'utf8' }).stdout.trim() || 'unknown';
+  fs.writeFileSync(path.join(records, `${tree}.json`), JSON.stringify({ tree, commit: sha, main, verdict, what, at: new Date().toISOString(), node: `container ${tag}`, platform: 'linux container', seconds: took, steps }, null, 1) + '\n');
+  console.log(`local-ci: ${verdict} for ${what} (tree ${tree.slice(0, 7)}) in ${took}s; logs in ${logs}`);
+  return verdict === 'pass' ? 0 : 1;
+}
+let code = 1;
+try { code = await main(); } catch (e) { if (!(e instanceof Failure)) console.error(e); else console.error(`local-ci: ${e.message}`); code = 2; } finally { cleanup(); }
+process.exit(code);

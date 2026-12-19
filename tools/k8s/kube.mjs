@@ -1,0 +1,64 @@
+// The only door to Kubernetes for this repository's tools (ADR-014). Every kubectl and helm call names Fleet's own
+// kubeconfig file and context, and KUBECONFIG is dropped from the environment: the owner's default context may be a
+// company's production cluster, and nothing here can ever reach it.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const CLUSTER = 'fleet';
+export const CONTEXT = `k3d-${CLUSTER}`;
+export const KUBECONFIG = path.join(os.homedir(), '.kube', 'fleet.yaml');
+export const CHART = path.join(ROOT, 'deploy', 'helm', 'fleet');
+
+export class Failure extends Error {}
+
+/** Runs a program without a shell. Returns stdout; throws Failure with what it said. `show`: straight to the terminal. */
+export function run(cmd, args, { input, show = false, stdin = false, cwd = ROOT, env = process.env, ok = [0], binary = false } = {}) {
+  const r = spawnSync(cmd, args, { input, cwd, env, maxBuffer: 1 << 30, windowsHide: true, stdio: [input !== undefined ? 'pipe' : stdin ? 'inherit' : 'ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'] });
+  if (r.error) throw new Failure(r.error.code === 'ENOENT' ? `${cmd} is not installed (docs/standards/kubernetes.md, «Setup»)` : `${cmd}: ${r.error.message}`);
+  if (!ok.includes(r.status)) throw new Failure(`${cmd} ${args.slice(0, 6).join(' ')} … failed (${r.status ?? r.signal})\n${show ? '' : `${r.stderr}`.trim().slice(-3000)}`);
+  if (show) return '';
+  return binary ? r.stdout : r.stdout.toString('utf8');
+}
+
+/** The same without waiting, for calls that can run side by side; rejects with Failure. */
+export function runAsync(cmd, args, { input, cwd = ROOT, env = process.env } = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = []; const err = [];
+    p.stdout.on('data', (d) => out.push(d));
+    p.stderr.on('data', (d) => err.push(d));
+    p.on('error', (e) => reject(new Failure(`${cmd}: ${e.message}`)));
+    p.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out).toString('utf8')) : reject(new Failure(`${cmd} ${args.slice(0, 6).join(' ')} … failed (${code})\n${Buffer.concat(err).toString('utf8').trim().slice(-3000)}`))));
+    p.stdin.on('error', () => {}); // it exited before reading: its exit code says why
+    p.stdin.end(input);
+  });
+}
+
+const cleanEnv = () => {
+  const { KUBECONFIG: _k, HELM_KUBECONTEXT: _c, HELM_NAMESPACE: _n, HELM_KUBEAPISERVER: _a, HELM_KUBETOKEN: _t, ...env } = process.env;
+  return env;
+};
+
+/** The flags that pin a call to Fleet's cluster (exported for the test that proves every call has them). */
+export const kubectlPin = () => ['--kubeconfig', KUBECONFIG, '--context', CONTEXT];
+export const helmPin = () => ['--kubeconfig', KUBECONFIG, '--kube-context', CONTEXT];
+
+/** A pass-through command may not undo the pin: the last such flag would win. (After `--` it is a pod's own command.) */
+export function refuseOtherCluster(args) {
+  const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+  const bad = own.find((a) => /^(--(kubeconfig|context|kube-context|cluster|server|kube-apiserver|token|kube-token|user)(=|$)|-s)/.test(a));
+  if (bad) throw new Failure(`${bad}: these commands only ever reach Fleet's own cluster`);
+}
+
+function needCluster() {
+  if (!fs.existsSync(KUBECONFIG)) throw new Failure('there is no Fleet cluster on this computer yet: npm run k8s -- cluster up');
+}
+export function kubectl(args, opts = {}) { needCluster(); return run('kubectl', [...kubectlPin(), ...args], { ...opts, env: cleanEnv() }); }
+export function helm(args, opts = {}) { needCluster(); return run('helm', [...helmPin(), ...args], { ...opts, env: cleanEnv() }); }
+export function kubectlAsync(args, opts = {}) { needCluster(); return runAsync('kubectl', [...kubectlPin(), ...args], { ...opts, env: cleanEnv() }); }
+export const kubeJson = (args) => JSON.parse(kubectl([...args, '-o', 'json']));
+export const git = (args, opts) => run('git', args, opts).trim();

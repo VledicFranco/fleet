@@ -10,6 +10,7 @@
 #   bash tools/ci-local.sh --no-e2e         skip the browser suite: the verdict is then "partial", never green
 #   bash tools/ci-local.sh --post           also post a "local-ci" commit status on GitHub, if the commit is there
 #   bash tools/ci-local.sh --keep           keep the worktree and the logs
+#   bash tools/ci-local.sh --containers     every check at once, in Linux containers (tools/ci/run.mjs; Windows always)
 #
 # Steps, in order (a red one does not stop the rest, so one run shows everything): install (npm ci), the gates'
 # self-tests, the gates (G-FCA and the rest), typecheck, unit tests, tools tests, the web build, and the Playwright
@@ -21,8 +22,8 @@
 # has no green record. GitHub's CI (.github/workflows/ci.yml) runs the same checks again on Ubuntu after the push.
 set -uo pipefail
 
-usage() { sed -n '6,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-MODE=run REF="" PR="" E2E=1 POST=0 KEEP=0
+usage() { sed -n '6,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+MODE=run REF="" PR="" E2E=1 POST=0 KEEP=0 CONTAINERS=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--status) MODE=status ;;
@@ -30,6 +31,7 @@ while [ $# -gt 0 ]; do
 	--no-e2e) E2E=0 ;;
 	--post) POST=1 ;;
 	--keep) KEEP=1 ;;
+	--containers) CONTAINERS=1 ;;
 	-h | --help) usage ;;
 	-*) usage ;;
 	*) [ -z "$REF" ] && REF="$1" || usage ;;
@@ -43,6 +45,18 @@ cd "$REPO" || exit 2
 GIT_COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 RECORDS="$GIT_COMMON/fleet-ci"
 mkdir -p "$RECORDS"
+
+# post <sha> <verdict> [<steps>]: the verdict as a commit status on GitHub, if the commit is there.
+post() {
+	if ! command -v gh >/dev/null; then echo "local-ci: --post needs gh; nothing posted"
+	elif ! git branch -r --contains "$1" 2>/dev/null | grep -q 'origin/'; then echo "local-ci: ${1:0:7} is not on GitHub yet; nothing posted (push it, then run --post again)"
+	else
+		local state=failure; [ "$2" = pass ] && state=success
+		gh api -X POST "repos/{owner}/{repo}/statuses/$1" -f state="$state" -f context=local-ci \
+			-f description="$2 on $(uname -s) $(uname -m)" >/dev/null &&
+			echo "local-ci: posted status local-ci=$state on ${1:0:7}"
+	fi
+}
 
 # --- --status: is this commit's tree green? -------------------------------------------------------------------
 if [ "$MODE" = status ]; then
@@ -58,6 +72,25 @@ if [ "$MODE" = status ]; then
 		process.exit(r.verdict === "pass" ? 0 : 1);
 	' "$REC"
 	exit $?
+fi
+
+# --- in containers: every check at once (tools/ci/run.mjs) -----------------------------------------------------------
+# On Windows always (the tests need a POSIX system); elsewhere with --containers. The verdict is recorded the same way.
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) CONTAINERS=1 ;; esac
+if [ "$CONTAINERS" = 1 ]; then
+	command -v docker >/dev/null || die "docker is required (docs/standards/local-ci.md)"
+	if [ -n "$PR" ]; then
+		git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/$PR/head:refs/remotes/origin/pr/$PR" || die "fetch failed"
+		MERGED="$(git merge-tree --write-tree origin/main "origin/pr/$PR")" || die "PR #$PR does not merge cleanly with origin/main: merge main into it first"
+		REF="$(git -c user.name=local-ci -c user.email=local-ci@example.com commit-tree "$MERGED" -p origin/main -p "origin/pr/$PR" -m "PR #$PR merged with main")" || die "could not merge PR #$PR"
+	fi
+	ARGS=()
+	[ -n "$REF" ] && ARGS+=("$REF")
+	[ "$E2E" = 0 ] && ARGS+=(--quick)
+	node "$(dirname "${BASH_SOURCE[0]}")/ci/run.mjs" "${ARGS[@]}"
+	CODE=$?
+	if [ "$POST" = 1 ]; then post "$(git rev-parse "${REF:-HEAD}^{commit}")" "$([ "$CODE" = 0 ] && echo pass || echo fail)"; fi
+	exit "$CODE"
 fi
 
 # --- prerequisites ---------------------------------------------------------------------------------------------
@@ -92,8 +125,9 @@ cleanup() {
 	trap '' INT TERM HUP # a second Ctrl-C must not stop the cleanup halfway
 	stop_current
 	if [ "$KEEP" = 1 ]; then echo "local-ci: kept $WT and $LOGS"; return; fi
+	# Only this run's own worktree, never `git worktree prune`: run in a container on a mounted clone, it would see every
+	# other worktree's path as missing and drop them all, other agents' included.
 	git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
-	git -C "$REPO" worktree prune >/dev/null 2>&1
 	rm -rf "$LOGS"
 }
 trap cleanup EXIT
@@ -203,14 +237,5 @@ printf '%s\n' "${ROWS[@]}" | node -e '
 ' "$TREE" "$SHA" "$MAIN_SHA" "$VERDICT" "$WHAT" "$RECORDS/$TREE.json"
 echo "local-ci: $VERDICT for $WHAT (tree ${TREE:0:7}); recorded in ${RECORDS/#$HOME/~}/${TREE}.json"
 
-if [ "$POST" = 1 ]; then
-	if ! command -v gh >/dev/null; then echo "local-ci: --post needs gh; nothing posted"
-	elif ! git branch -r --contains "$SHA" 2>/dev/null | grep -q 'origin/'; then echo "local-ci: ${SHA:0:7} is not on GitHub yet; nothing posted (push it, then run --post again)"
-	else
-		state=failure; [ "$VERDICT" = pass ] && state=success
-		gh api -X POST "repos/{owner}/{repo}/statuses/$SHA" -f state="$state" -f context=local-ci \
-			-f description="$VERDICT on $(uname -s) $(uname -m), node $(node --version) ($N steps)" >/dev/null &&
-			echo "local-ci: posted status local-ci=$state on ${SHA:0:7}"
-	fi
-fi
+if [ "$POST" = 1 ]; then post "$SHA" "$VERDICT"; fi
 [ "$VERDICT" = pass ]

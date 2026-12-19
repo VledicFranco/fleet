@@ -1,0 +1,77 @@
+// The cluster tools' rules that need no cluster: no call can reach another cluster, a snapshot never touches the
+// checkout nor carries an ignored file, and only an environment's own namespace is ever deleted for being old.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
+import { ENV_PORTS } from './cluster.mjs';
+import { envName, freeSlot, isExpired, ttlMs } from './env.mjs';
+import { snapshot } from './snapshot.mjs';
+
+test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context', () => {
+  for (const pin of [kubectlPin(), helmPin()]) assert.ok(pin.includes(KUBECONFIG) && pin.includes(CONTEXT));
+  assert.notEqual(path.basename(KUBECONFIG), 'config', 'never the owner\'s default kubeconfig');
+  // Nothing under tools/ starts them but kube.mjs.
+  for (const dir of ['k8s', 'ci', 'ops', 'hooks']) {
+    for (const f of fs.readdirSync(path.join(ROOT, 'tools', dir)).filter((x) => /\.(mjs|sh)$/.test(x) && !x.endsWith('.test.mjs') && x !== 'kube.mjs')) {
+      const text = fs.readFileSync(path.join(ROOT, 'tools', dir, f), 'utf8');
+      assert.doesNotMatch(text, /(run|runAsync|spawn|spawnSync|execFile|execFileSync)\(\s*['"`](kubectl|helm)/, `${dir}/${f}`);
+    }
+  }
+});
+
+test('a pass-through command cannot undo the pin', () => {
+  for (const a of ['--context', '--context=x', '--kubeconfig=/x', '--kube-context', '--server=https://x', '-s', '--token=x', '--cluster']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', a]), /only ever reach/, a);
+  refuseOtherCluster(['kubectl', '-n', 'x', 'get', 'pods', '--show-labels']);
+  refuseOtherCluster(['kubectl', 'exec', 'p', '--', 'curl', '-s', 'http://hub:7300']);
+});
+
+test('names, times and ports', () => {
+  assert.equal(envName('', 'worktree-Fix_The/Thing'), 'fix-the-thing');
+  assert.ok(envName('x'.repeat(39) + '--y', '').length <= 40);
+  assert.throws(() => envName('', '///'));
+  assert.equal(ttlMs('90m'), 5_400_000);
+  for (const bad of ['', '8', '0h', '-1h', '8h; rm']) assert.throws(() => ttlMs(bad), bad);
+  assert.equal(freeSlot(new Set([30500, 30502])), 1);
+  assert.equal(freeSlot(new Set(Array.from({ length: ENV_PORTS.count }, (_, i) => ENV_PORTS.nodePort + i))), null);
+});
+
+test('only an environment past its time is removed, never another namespace', () => {
+  const ns = (name, labels, at) => ({ metadata: { name, labels, annotations: at ? { 'fleet.local/expires': at } : {} } });
+  const env = { 'fleet.local/env': 'true' };
+  const past = '2000-01-01T00:00:00Z';
+  assert.equal(isExpired(ns('fleet-env-a', env, past), Date.now()), true);
+  assert.equal(isExpired(ns('fleet-env-a', env, '2999-01-01T00:00:00Z'), Date.now()), false);
+  assert.equal(isExpired(ns('fleet-env-a', env), Date.now()), false, 'no date: kept');
+  assert.equal(isExpired(ns('fleet-prod', env, past), Date.now()), false);
+  assert.equal(isExpired(ns('fleet-env-a', {}, past), Date.now()), false);
+});
+
+test('a snapshot holds edits and new files, not ignored ones, and leaves the checkout and its index alone', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-snap-test-'));
+  const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    g('init', '-q'); g('config', 'user.name', 'x'); g('config', 'user.email', 'someone@example.com');
+    fs.writeFileSync(path.join(dir, '.gitignore'), '.env\n');
+    fs.writeFileSync(path.join(dir, 'a'), '1\n');
+    g('add', '.'); g('commit', '-qm', 'one');
+    const head = g('rev-parse', 'HEAD');
+    assert.deepEqual({ ...snapshot(dir), top: '' }, { sha: head, dirty: false, top: '' }, 'clean: HEAD itself');
+    fs.writeFileSync(path.join(dir, 'a'), '2\n');
+    fs.writeFileSync(path.join(dir, 'new'), 'n\n');
+    fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1\n');
+    const before = g('status', '--porcelain');
+    const s = snapshot(dir);
+    assert.equal(s.dirty, true);
+    assert.deepEqual(g('ls-tree', '--name-only', s.sha).split('\n').sort(), ['.gitignore', 'a', 'new']);
+    assert.equal(g('show', `${s.sha}:a`), '2');
+    assert.equal(g('rev-parse', 'HEAD'), head);
+    assert.equal(g('status', '--porcelain'), before);
+    assert.equal(snapshot(dir).sha, s.sha, 'the same files are the same commit');
+    g('add', '.'); g('commit', '-qm', 'two');
+    assert.equal(g('rev-parse', 'HEAD^{tree}'), g('rev-parse', `${s.sha}^{tree}`), 'committing them gives the tree that was verified');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

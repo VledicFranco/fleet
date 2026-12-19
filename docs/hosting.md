@@ -28,8 +28,11 @@ The configuration survives reboots; `tailscale serve --https=443 off` undoes it.
 its cookie and its offline copy all belong to the exact address. If an earlier setup also published another port
 (`--https=7443`, `--http=80`), turn it off the same way once the phone has the app from the new address.
 
+On the owner's computer port 80 answers too, only to redirect to the https address (`tailscale serve` has no flag for it;
+set with `tailscale debug localapi POST serve-config`, a `Redirect` handler).
+
 Why this shape:
-- **HTTPS only, no `--http=80`:** the owner's cookie has no `Secure` flag. Over `http://<computer>`, a device that later
+- **HTTPS only, never Fleet itself on `--http=80`:** the owner's cookie has no `Secure` flag. Over `http://<computer>`, a device that later
   resolves that name on the LAN (Tailscale off) would send it in clear to whatever answers there.
 - **Not `FLEET_HUB_HOST=0.0.0.0`, a port forward or `tailscale funnel`:** there is no password (ADR-013), so whoever
   reaches the hub is the owner, vault included. The VPN is the only wall; keep the hub on `127.0.0.1` behind it. The hub

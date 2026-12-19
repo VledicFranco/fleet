@@ -40,7 +40,7 @@ g git -C "$repo" remote set-url origin "$FLEET_REPO_URL"
 g git -C "$repo" fetch --quiet --no-tags /opt/fleet +HEAD:refs/fleet/image || echo "[fleet-entrypoint] could not fetch the image's commit" >&2
 # Best effort: the keeper fetches again when a release asks for a commit it does not have.
 if ! g timeout 60 git -C "$repo" fetch --quiet --prune origin; then
-  echo "[fleet-entrypoint] could not fetch $repo_shown now (offline?); releases fetch it again" >&2
+  echo "[fleet-entrypoint] could not fetch $(fleet-repo-url show "$FLEET_REPO_URL") now (offline?); releases fetch it again" >&2
 fi
 
 export FLEET_KEEPER_REPO="$repo"

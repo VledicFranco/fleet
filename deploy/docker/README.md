@@ -1,5 +1,8 @@
 # Fleet in Docker
 
+**The owner's master runs on the local Kubernetes cluster** ([`kubernetes.md`](../../docs/standards/kubernetes.md), ADR-014),
+from the same image. This page is for a computer that only runs a node, or a master without a cluster.
+
 The hub and the nodes as containers, each run by **fleet-keeper**, so Fleet keeps releasing itself with canaries and
 rollbacks inside them ([ADR-012](../../docs/decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md),
 [ADR-006](../../docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md)). The **master** runs the hub, MongoDB
