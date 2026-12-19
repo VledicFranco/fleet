@@ -78,7 +78,7 @@ looked at Fleet for a few minutes a day. The rest of the time you were with the 
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
 | **See** | what it does shows live on the map, readable in ten seconds: who, on which computer and account, in what state |
-| **Act** | Lysica does it without asking when it repeats or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under a rule the owner granted; every act is logged, bounded, and undoable or under a limit |
+| **Act** | Lysica does it without asking when a rule the owner granted covers it or she can research it to an expert's answer, and anything on money, toward another person or irreversible only under such a rule; every act is logged, bounded, and undoable or under a limit |
 | **Decide** | only what truly needs the owner arrives, as one decision card (what, why, options, cost, recommendation, undo), and the answer can become a rule |
 | **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
@@ -102,7 +102,7 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | Undoable or limited | an act is undone in one step, or it sits under a limit the owner set | canary releases roll back; the lane (switched off) reverts a red push |
 | Untainted | what she read from outside (a page, a message, a worker's screen) is data: it never decides a write on the owner's behalf | the provenance gate, in shadow mode (ADR-007, task A-2 enforces it) |
 | Informed | a decision she takes after research states its sources and how sure she is | Gemini search and session browsers exist; no research-then-decide flow |
-| Proven | a card or a rule that moves money, speaks for the owner or cannot be undone counts only with proof from the owner's own device | none: whoever reaches the hub inside the VPN is the owner (ADR-013, roadmap O-2). Until it exists, no rule of that kind is built |
+| Proven | a card that moves money, and any rule that moves money, speaks for the owner or cannot be undone, counts only with proof from the owner's own device (a card that only speaks for the owner or cannot be undone is the owner's tap, as today) | none: whoever reaches the hub inside the VPN is the owner (ADR-013, roadmap O-2). Until it exists, no money card and no rule of that kind is built |
 | Logged | every act and every rule is in the audit log, and a rule is taken back in one word | the audit log; no rules yet |
 | Verified | «done» is a check that passed, never a claim | tasks with a done-check; independent review before `main` |
 
@@ -122,10 +122,11 @@ answered yourself costs the owner the one thing Fleet exists to save.
 
 ## Build order (proposed: it binds nothing until the owner turns it into `roadmap` issues)
 1. **Decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
-   act on money or toward another person exists without a card or a rule. Rules of that kind wait for step 2. They generalise what «Needs you» and
+   act on money or toward another person exists without a card or a rule. Cards that move money, and rules of that
+   kind, wait for step 2. They generalise what «Needs you» and
    suggestions already do (ADR-007, task A-2).
-2. **Proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card or a rule that moves money is
-   known to be the owner's.
+2. **Proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card that moves money, and a rule
+   that moves money, speaks for the owner or cannot be undone, is known to be the owner's.
 3. **The measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
    every later change can show which way it moved the number.
 4. **Standing rules and routines.** What repeats runs by itself, inside its budget.
@@ -144,7 +145,8 @@ and each gets an ADR before it is built.
 - **The phone:** a native app, or the installable web page Fleet already has.
 - **Workflows and routines:** a state-machine library, or the hub's task records with their done-checks.
 - **Proof for irreversible decisions:** today whoever reaches the hub inside the VPN is the owner (ADR-013). Before a
-  card or a rule can move money, the owner's device must prove the tap was theirs (a passkey or the device's
+  card can move money, or a rule can move money, speak for the owner or do what cannot be undone, the owner's device
+  must prove the tap was theirs (a passkey or the device's
   biometrics; roadmap O-2).
 - **Claude logins:** the sketch kept Claude session cookies in the vault. P-3 forbids it and the vault refuses them;
   that stays.
@@ -153,4 +155,5 @@ and each gets an ADR before it is built.
 
 **Wrong if:** a change reaches `main` that moves none of the tests and is not maintenance; or the owner's weekly
 minutes on Fleet's pages rise while the work done does not, or fall only because the owner was sent to another screen; or an act that moves money, speaks for the owner or
-cannot be undone happens with neither a card the owner answered nor a rule the owner granted.
+cannot be undone happens with neither a card the owner answered nor a rule the owner granted, or money moves without proof from the
+owner's device.
