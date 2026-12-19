@@ -13,7 +13,7 @@ import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
 import { MediaStore } from './lysica/index.ts';
-import { gateModeOf } from './rules/index.ts';
+import { gateModeOf, limitFrom } from './rules/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
@@ -40,6 +40,13 @@ const hub = new Hub(db, {
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
   // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
   maxSessionsPerAccount: numberEnv('FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),
+  // The supervisor's budget (V-4); 0 forbids it. Unset: that limit caps nothing; a bad value warns and forbids (a typo
+  // never lifts a limit the owner meant to set).
+  supervisor: {
+    workers: limitEnv('FLEET_SUPERVISOR_MAX_WORKERS', 1000),
+    startsPerHour: limitEnv('FLEET_SUPERVISOR_STARTS_PER_HOUR', 10_000),
+    studioPerDay: limitEnv('FLEET_SUPERVISOR_STUDIO_PER_DAY', 100_000),
+  },
   rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
   humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
@@ -64,6 +71,12 @@ function numberEnv(name: string, min: number, max: number, whole = false): numbe
   if (Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n))) return n;
   console.error(`[fleet-hub] ${name}=${raw} is not ${whole ? 'a whole number' : 'a number'} from ${min} to ${max}: using the default`);
   return undefined;
+}
+/** A limit on the supervisor (rules/budget.ts limitFrom): unset is none; a bad value warns and is 0. */
+function limitEnv(name: string, max: number): number | undefined {
+  const { limit, warning } = limitFrom(name, env[name], max);
+  if (warning) console.error(`[fleet-hub] ${warning}`);
+  return limit;
 }
 // Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words and by meaning. Meaning comes from a
 // local model by default (FLEET_MEMORY_EMBED=local: EmbeddingGemma in a child process, downloaded once into
@@ -171,6 +184,7 @@ if (underKeeper) {
 } else {
   server.listen(port, host, () => {
     started(`listening on http://${host}:${port}`);
+    hub.budget.serving(); // the supervisor's workers on nodes the hub before this one had linked (V-4)
     hub.resumePending(); // rotations a hub before this one (a crash, a restart) did not finish resuming
   });
 }

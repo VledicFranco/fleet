@@ -40,6 +40,8 @@ the owner types, only with the drive grant or, for workers, the owner's "Lysica 
 account takes over a depleted session (`rules/rotation.ts`), which accounts are at the owner's per-account session cap
 (`rules/caps.ts`: running workers and supervisors plus starts not answered yet; `Hub.rpc` refuses a spawn, revive or
 handoff onto a full account with a 409, every pick skips it, and a rotation it blocked runs once a place frees up),
+what the supervisor may still spend (`rules/budget.ts`, V-4: its workers at once, its starts an hour and its studio
+calls a day, from its own records in `store/budget.ts`; past one, a 429 that says when a place frees),
 what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last), and what a spawn may
 ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the supervisor only those open to agents; one
@@ -49,10 +51,11 @@ and nothing else.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/` (with `grants.ts`, sessions' vault
-grants, and `profiles.ts`, the browser profiles on record), `auth/` ← `lysica/` (her
+grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/` ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
-per-account session cap's starts in flight and its 409; `keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
+per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
+`keeper.ts` keeps Lysica awake; `nodes.ts` the node links;
 `relay.ts` browsers and the
 terminal splice; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
@@ -73,7 +76,9 @@ takes the port, resume prompts and rotations across hubs, a rollout resumed, typ
 back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
 what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the per-account session cap
 on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
-alone, `fleet/caps.test.ts`); the vault's routes, grants at
+alone, `fleet/caps.test.ts`); the supervisor's budget on spawns, task filings, handoffs that restart and studio calls, in
+flight, a spawn answered late, a canceled task's worker, across a restart, a node not reported yet (503), Gemini failures billed or not, never the owner's (`api/budget.test.ts`; its state alone, `fleet/budget.test.ts`; a filed task's worker
+waiting for a place, `tasks/tasks.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).

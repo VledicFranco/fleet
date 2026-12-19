@@ -49,8 +49,9 @@ export const SpawnParams = z.object({
   /** A browser for the session: the node adds `@playwright/mcp` with this profile (ADR-010). */
   browser: SessionBrowser.optional(),
   /**
-   * The hub's random id for this one spawn, sent with a named browser profile (ADR-010 §7): the node keeps it in the
-   * session's SessionInfo, so a session from a spawn the hub got no answer to is matched to that spawn's chooser alone.
+   * The hub's random id for this one spawn, sent with a named browser profile (ADR-010 §7) and with every spawn of the
+   * supervisor's (V-4: its budget records the worker by it): the node keeps it in the session's SessionInfo, so a session
+   * from a spawn the hub got no answer to is matched to that spawn's chooser and budget alone.
    */
   spawnId: SpawnId.optional(),
   /**
