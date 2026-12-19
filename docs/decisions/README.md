@@ -20,6 +20,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-011](ADR-011-releases-share-their-dependencies.md) | A release shares its dependencies' files with the release it is built from (hard links where no clone exists), never with the checkout, its shared files read-only | Accepted 2026-12-17 |
 | [ADR-012](ADR-012-fleet-in-docker-and-the-master-datastores.md) | Fleet runs in Docker under fleet-keeper (a redeploy is the canary release), and the master carries MongoDB and Postgres with pgvector behind `@fleet/datastores` | Accepted 2026-12-17 |
 | [ADR-013](ADR-013-no-owner-password-the-vpn-is-the-wall.md) | The page needs no password: the owner's VPN is the wall, and the cookie still decides who is the owner | Accepted 2026-12-18 |
+| [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |
@@ -32,6 +33,7 @@ new ADR that names it, never edited to say something else.
 | RFC 001, «RFC §n», D-n | [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md) |
 
 Each of the four standards was written with its ADR and states its rules in full, so the ADR was a second home for
-one rule. The alternatives each ADR rejected are in git only. Their last versions, and RFC 002's and its research notes', are in git at `b0e037b2`
+one rule. The alternatives each ADR rejected are in git only. ADR-014 amended ADR-004 (which checkout's hook code a session
+runs): that is agent-tooling §5 now. Their last versions, and RFC 002's and its research notes', are in git at `b0e037b2`
 (`git show b0e037b2:docs/decisions/<file>`, `git show b0e037b2:docs/rfcs/002-agent-architecture.md`,
 `git ls-tree b0e037b2 docs/research/`). What Fleet is for is [`docs/vision.md`](../vision.md).
