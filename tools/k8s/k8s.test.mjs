@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
 import { ENV_PORTS } from './cluster.mjs';
-import { envName, freeSlot, isExpired, ttlMs } from './env.mjs';
-import { snapshot } from './snapshot.mjs';
+import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
+import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
 
 test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context', () => {
   for (const pin of [kubectlPin(), helmPin()]) assert.ok(pin.includes(KUBECONFIG) && pin.includes(CONTEXT));
@@ -25,6 +25,8 @@ test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context',
 
 test('a pass-through command cannot undo the pin', () => {
   for (const a of ['--context', '--context=x', '--kubeconfig=/x', '--kube-context', '--server=https://x', '-s', '--token=x', '--cluster']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', a]), /only ever reach/, a);
+  for (const a of [['-n', '--', 'get', 'ns', '--context=x'], ['get', 'ns', '-Ashttps://x'], ['-Rshttps://x'], ['config', 'set', 'clusters.k3d-fleet.server', 'x']]) assert.throws(() => refuseOtherCluster(['kubectl', ...a]), /only ever reach/, a.join(' '));
+  refuseOtherCluster(['kubectl', '-n', 'fleet-env-s', 'get', 'pods', '-ojson', '-lapp=postgres']);
   refuseOtherCluster(['kubectl', '-n', 'x', 'get', 'pods', '--show-labels']);
   refuseOtherCluster(['kubectl', 'exec', 'p', '--', 'curl', '-s', 'http://hub:7300']);
 });
@@ -48,6 +50,24 @@ test('only an environment past its time is removed, never another namespace', ()
   assert.equal(isExpired(ns('fleet-env-a', env), Date.now()), false, 'no date: kept');
   assert.equal(isExpired(ns('fleet-prod', env, past), Date.now()), false);
   assert.equal(isExpired(ns('fleet-env-a', {}, past), Date.now()), false);
+});
+
+test('an environment belongs to the worktree that made it', () => {
+  const ns = { metadata: { name: 'fleet-env-a-b', annotations: { 'fleet.local/from': '/w/one' } } };
+  refuseOthers(ns, '/w/one');
+  refuseOthers(undefined, '/w/one');
+  assert.throws(() => refuseOthers(ns, '/w/two'), /another worktree/);
+});
+
+test('an environment\'s image is keyed by everything a release does not replace', () => {
+  for (const f of ['deploy/docker/Dockerfile', 'packages/keeper/src/x.ts', 'package-lock.json', 'packages/hub/package.json', 'packages/hub/bin/x', 'scripts/fix-node-pty.mjs']) assert.match(f, IMAGE_INPUTS);
+  for (const f of ['packages/hub/src/x.ts', 'docs/spec.md', 'scripts/lysica/a.png']) assert.doesNotMatch(f, IMAGE_INPUTS);
+});
+
+test('production is deployed by commit and digest, never from an environment\'s image', () => {
+  const prod = fs.readFileSync(path.join(ROOT, 'tools/k8s/prod.mjs'), 'utf8');
+  assert.match(prod, /ensureImages\(sha, `main-\$\{sha\}`/);
+  assert.doesNotMatch(prod, /imageKey/);
 });
 
 test('a snapshot holds edits and new files, not ignored ones, and leaves the checkout and its index alone', () => {

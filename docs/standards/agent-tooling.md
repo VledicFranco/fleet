@@ -107,6 +107,8 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
   clone's absolute `tools/hooks` (seen 2026-12-17), so every push runs the `pre-push` of the clone's checkout.
 - **Landing:** someone may reach `main` before you: fetch, rebase your branch on `origin/main`, and run local CI again
   for the new tree (Law 7) before `git push origin HEAD:main`.
+- **To see your change run**, `npm run k8s -- env up` from your worktree ([`kubernetes.md`](kubernetes.md)): no clone, no
+  ports to pick. What follows is only for a change to the Compose files themselves.
 - **Docker** ([ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md)): the image builds only from a
   clone whose `.git` is a folder (`deploy/docker/Dockerfile:32`), which no worktree has, and the clone's checkout is not
   yours. The compose projects `fleet-master` and `fleet-node`, with their images (`fleet-master-hub`,

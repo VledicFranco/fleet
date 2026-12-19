@@ -32,7 +32,7 @@ spec:
         seccompProfile: { type: Localhost, localhostProfile: fleet/seccomp-chrome.json }
       containers:
         - name: node
-          image: "{{ .Values.image.registry }}/fleet-node:{{ required "image.tag" .Values.image.tag }}"
+          image: "{{ .Values.image.registry }}/fleet-node@{{ required "image.node" .Values.image.node }}"
           imagePullPolicy: IfNotPresent
           # SYS_CHROOT: Chrome's sandbox chroots inside its own user namespace (compose.node.yml says why it is safe).
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL], add: [SYS_CHROOT] } }

@@ -1,6 +1,7 @@
 // A worktree as a commit, uncommitted edits and new files included, without touching the checkout: a private index,
 // then commit-tree. Ignored files (.env, node_modules) are never in it. And that commit handed to a pod as a git
 // bundle, so a test environment releases it exactly as production releases origin/main.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,12 +29,19 @@ export function snapshot(cwd) {
   }
 }
 
-/** What an image is built from besides Fleet's releases: the same key means the same image will do. */
-export const IMAGE_INPUTS = ['deploy/docker', 'packages/keeper', 'packages/protocol', 'package-lock.json'];
+/**
+ * What an environment's image is built from that a release does not replace: the same key means the same image will do.
+ * Only for environments: the image also holds its commit's whole checkout, which production must not get from an
+ * agent's edits (prod.mjs names its images by commit).
+ */
+export const IMAGE_INPUTS = /^(deploy\/docker\/|packages\/(keeper|protocol)\/|scripts\/fix-node-pty\.mjs$|package(-lock)?\.json$|packages\/[^/]+\/(package\.json$|bin\/))/;
 export function imageKey(sha, cwd) {
-  const ids = IMAGE_INPUTS.map((p) => git(['rev-parse', `${sha}:${p}`], { cwd })).join('\n');
-  return run('git', ['hash-object', '--stdin'], { input: ids, cwd }).trim().slice(0, 12);
+  const files = git(['ls-tree', '-r', sha], { cwd }).split('\n').filter((l) => IMAGE_INPUTS.test(l.split('\t')[1]));
+  return crypto.createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
 }
+
+/** A ref that keeps a commit on no branch while it is copied, never shared with another run. */
+export const tempRef = (sha) => `refs/fleet-env/${sha}-${crypto.randomBytes(4).toString('hex')}`;
 
 const has = (sha, cwd) => { try { git(['cat-file', '-e', `${sha}^{commit}`], { cwd }); return true; } catch { return false; } };
 
@@ -44,8 +52,8 @@ export async function sendCommit(ns, deploy, sha, cwd) {
   const lines = state.split('\n').filter(Boolean);
   if (lines[0] === 'have') return;
   const known = [...new Set(lines)].filter((c) => /^[0-9a-f]{40}$/.test(c) && has(c, cwd));
-  // A name per pod: the two sends run side by side.
-  const ref = `refs/fleet-env/${deploy}-${sha}`;
+  // A name per send: another agent may be sending the same commit.
+  const ref = tempRef(sha);
   git(['update-ref', ref, sha], { cwd });
   try {
     const bundle = run('git', ['bundle', 'create', '-q', '-', ref, ...known.map((c) => `^${c}`)], { cwd, binary: true });

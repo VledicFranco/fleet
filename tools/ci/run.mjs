@@ -16,14 +16,16 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
-import { laneResults, laneScript, lanes, specFiles, verdictOf } from './plan.mjs';
+import { DEAD_MS, laneResults, laneScript, lanes, said, specFiles, startedAt, verdictOf } from './plan.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
   worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, shards: { type: 'string' } } });
-const cwd = git(['rev-parse', '--show-toplevel'], { cwd: process.env.INIT_CWD ?? process.cwd() });
+// Never INIT_CWD: everything started under an `npm run` inherits it, and it can name another checkout.
+const cwd = git(['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
 const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
 const records = path.join(common, 'fleet-ci');
-const id = `fleet-ci-${Date.now().toString(36)}${process.pid}`;
+const nonce = crypto.randomBytes(8).toString('hex');
+const id = `fleet-ci-run-${Date.now().toString(36)}-${nonce.slice(0, 6)}`;
 const ref4 = `refs/fleet-ci/${id}`;
 const running = new Set();
 
@@ -64,20 +66,19 @@ function lane(name, checks, sha, tag, logs) {
     const out = [];
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => out.push(d));
     p.stdin.on('error', () => {});
-    p.stdin.end(laneScript(sha, checks));
+    p.stdin.end(laneScript(sha, checks, nonce));
     p.on('error', (e) => out.push(Buffer.from(String(e))));
     p.on('close', (code) => {
       running.delete(box);
       const text = Buffer.concat(out).toString('utf8');
       fs.writeFileSync(path.join(logs, `${name}.log`), text);
-      const steps = laneResults(checks, text, code);
+      const steps = laneResults(checks, text, code, nonce);
       checks.forEach((c, i) => {
         const s = steps[i];
         if (c.quiet && s.result === 'pass') return;
         console.log(`  ${s.name.slice(0, 64).padEnd(66)} ${s.result} (${s.seconds}s)`);
         if (s.result !== 'pass') {
-          const said = text.split(`@@start ${c.name}\n`)[1]?.split(/^@@end /m)[0] ?? text;
-          console.log(said.trimEnd().split('\n').filter((l) => !l.startsWith('@@')).slice(-40).map((l) => `      | ${l}`).join('\n'));
+          console.log(said(text, i, nonce).split('\n').filter((l) => !l.startsWith('@@')).slice(-40).map((l) => `      | ${l}`).join('\n'));
         }
       });
       resolve({ steps, times: [...text.matchAll(/^@@time (.+)$/gm)].map((m) => JSON.parse(m[1])) });
@@ -89,15 +90,23 @@ function cleanup() {
   if (running.size) spawnSync('docker', ['rm', '-f', ...running], { stdio: 'ignore' });
   spawnSync('git', ['update-ref', '-d', ref4], { cwd, stdio: 'ignore' });
 }
+/** What a run that was killed outright left behind (Windows gives it no chance to clean up): only runs too old to be alive. */
+function sweep() {
+  const dead = (n) => { const t = startedAt(n); return t !== null && Date.now() - t > DEAD_MS; };
+  const boxes = run('docker', ['ps', '-a', '--filter', 'label=fleet-ci', '--format', '{{.Names}}']).split('\n').filter(dead);
+  if (boxes.length) spawnSync('docker', ['rm', '-f', ...boxes], { stdio: 'ignore' });
+  for (const old of git(['for-each-ref', '--format=%(refname)', 'refs/fleet-ci/'], { cwd }).split('\n').filter(dead)) spawnSync('git', ['update-ref', '-d', old], { cwd, stdio: 'ignore' });
+}
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup(); process.exit(130); });
 
 async function main() {
   const t0 = Date.now();
+  sweep();
   const snap = o.worktree ? snapshot(cwd) : null;
   const sha = snap?.sha ?? git(['rev-parse', '--verify', '-q', `${ref ?? 'HEAD'}^{commit}`], { cwd });
   const tree = git(['rev-parse', `${sha}^{tree}`], { cwd });
   const what = snap ? `this worktree${snap.dirty ? ' (with uncommitted edits)' : ''}` : `${ref ?? 'HEAD'} at ${sha.slice(0, 7)}`;
-  if (!snap && !ref && git(['status', '--porcelain'], { cwd })) console.log('local-ci: note: your uncommitted changes are not part of this run (--worktree includes them)');
+  if (!snap && sha === git(['rev-parse', 'HEAD'], { cwd }) && git(['status', '--porcelain'], { cwd })) console.log('local-ci: note: your uncommitted changes are not part of this run (--worktree includes them)');
   // A snapshot is on no branch: this ref keeps git from pruning it, and lets the containers' clones find it.
   git(['update-ref', ref4, sha], { cwd });
   const { tag, tracked } = image(sha);

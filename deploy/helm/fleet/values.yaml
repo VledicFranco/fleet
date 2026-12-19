@@ -1,16 +1,18 @@
 # What both profiles share. values-prod.yaml is the owner's live Fleet; values-env.yaml is a throwaway test
-# environment. tools/k8s/cli.mjs sets image.tag, hub.nodePort and the environment's name.
+# environment. tools/k8s/cli.mjs sets the images, hub.nodePort and the environment's name.
 image:
   # The registry as the cluster reaches it.
   registry: k3d-fleet-registry:5000
-  tag: ""
+  # Digests (sha256:…): what was rehearsed is what is deployed, whatever happens to a tag.
+  hub: ""
+  node: ""
 
 # The secret the hub, the node and the stores read their tokens and passwords from (keys are the variables' names).
 # Empty: the chart makes one from devSecrets (test environments only).
 secretName: ""
 devSecrets: {}
 
-# A folder of the cluster's data volume (/fleet-data/<name>). Empty: emptyDir, gone with the pod.
+# A folder of the cluster's node with one folder per component (tools/k8s/cluster.mjs mounts the volumes there). Empty: emptyDir, gone with the pod.
 dataPath: ""
 
 hub:

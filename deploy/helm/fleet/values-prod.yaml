@@ -1,4 +1,4 @@
-# The owner's live Fleet (namespace fleet-prod): data in the fleet-k8s-data volume, real Claude Code, its port on
+# The owner's live Fleet (namespace fleet-prod): data in Docker volumes outside the cluster, real Claude Code, its port on
 # 127.0.0.1:7300, published by `tailscale serve`.
 secretName: fleet-secrets
 dataPath: /fleet-data/prod

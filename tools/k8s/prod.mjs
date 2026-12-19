@@ -2,10 +2,9 @@
 //   release  Fleet's code: the keeper's canary (ADR-006), no pod restarts, nothing disconnected.
 //   deploy   the image or the chart: rehearsed first in a throwaway environment, then helm, rolled back if not ready.
 import path from 'node:path';
-import { CHART, Failure, git, helm, kubectl, kubeJson, run } from './kube.mjs';
-import { DATA_VOLUME, ensureImages } from './cluster.mjs';
-import { down, inPod, up } from './env.mjs';
-import { imageKey } from './snapshot.mjs';
+import { CHART, Failure, git, helm, kubectl, kubeJson } from './kube.mjs';
+import { ensureImages, othersOnProdData } from './cluster.mjs';
+import { down, helmStatus, imageFlags, inPod, up } from './env.mjs';
 
 export const PROD = 'fleet-prod';
 const SECRET = 'fleet-secrets';
@@ -18,48 +17,24 @@ export function secrets(file) {
   console.log(`secret ${SECRET}: ${Object.keys(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data).length} settings`);
 }
 
-/**
- * Production's data folders in the cluster's data volume, made once: empty, or copied from the Docker Compose volumes
- * (ADR-012), which are only read. It never touches data that is already there, nor copies a database still in use.
- */
-export function data(from) {
-  if (!['compose', 'empty'].includes(from)) throw new Failure('prod data compose | prod data empty');
-  const volumes = { hub: 'fleet-master_fleet-hub-data', node: 'fleet-node_fleet-node-data', mongo: 'fleet-master_fleet-mongo-data', postgres: 'fleet-master_fleet-pg-data' };
-  const mounts = [];
-  if (from === 'compose') {
-    const present = run('docker', ['volume', 'ls', '-q']).split('\n');
-    for (const [name, v] of Object.entries(volumes)) {
-      // A missing one would be made, empty, by docker run.
-      if (!present.includes(v)) throw new Failure(`there is no Docker volume ${v}`);
-      if (run('docker', ['ps', '-q', '--filter', `volume=${v}`]).trim()) throw new Failure(`${v} is in use: stop the compose deployment first (docker compose -p fleet-node down; docker compose -p fleet-master down)`);
-      mounts.push('--mount', `type=volume,source=${v},target=/from/${name},readonly`);
-    }
-  }
-  // Built aside and renamed: a copy cut short never looks like production's data.
-  const script = `set -e
-[ ! -e /to/prod ] || { echo "production has data already (/fleet-data/prod in the volume ${DATA_VOLUME}): nothing done" >&2; exit 1; }
-rm -rf /to/prod.new; mkdir -p /to/prod.new; cd /to/prod.new
-for d in hub node mongo postgres; do
-  if [ -d /from/$d ]; then cp -a /from/$d $d; [ "$(cd /from/$d && find . | wc -l)" = "$(cd $d && find . | wc -l)" ]; echo "$d: $(du -sh $d | cut -f1) copied"
-  else mkdir $d; case $d in hub|node) chown 1000:1000 $d;; *) chown 999:999 $d;; esac; echo "$d: empty"; fi
-done
-sync; mv /to/prod.new /to/prod`;
-  run('docker', ['run', '--rm', '--mount', `type=volume,source=${DATA_VOLUME},target=/to`, ...mounts, 'pgvector/pgvector:pg17', 'bash', '-c', script], { show: true });
-}
-
 export async function deploy({ cwd, rehearse = true }) {
   if (git(['status', '--porcelain'], { cwd })) throw new Failure('production is deployed from a commit: commit first');
   const sha = git(['rev-parse', 'HEAD'], { cwd });
+  if (git(['rev-parse', 'HEAD']) !== sha) throw new Failure("run this command from the checkout it belongs to: the chart is that checkout's");
   git(['fetch', '-q', 'origin', 'main'], { cwd });
   try { git(['merge-base', '--is-ancestor', sha, 'origin/main'], { cwd }); } catch { throw new Failure(`${sha.slice(0, 12)} is not on origin/main: production runs only what is there`); }
-  const tag = imageKey(sha, cwd);
-  await ensureImages(sha, tag, cwd);
+  const others = othersOnProdData();
+  if (others.length) throw new Failure(`production's data is in use by ${others.join(', ')}: two databases on the same files destroy them. Stop the Docker Compose deployment first (docs/standards/kubernetes.md, «Moving from Docker Compose»)`);
+  const was = helmStatus(PROD);
+  if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is: npm run k8s -- helm ${was === 'pending-install' ? 'uninstall' : 'rollback'} fleet -n ${PROD} --wait (the data stays), then deploy again`);
+  // By commit, and deployed by digest: an environment's image holds the checkout of whoever built it first.
+  const image = await ensureImages(sha, `main-${sha}`, cwd);
   if (rehearse) {
     console.log('rehearsal: the same image and chart in a throwaway environment');
-    await up('rehearsal', { cwd, ttl: '30m', stores: true });
+    await up('rehearsal', { cwd, ttl: '30m', stores: true, image });
     down('rehearsal', cwd);
   }
-  helm(['upgrade', '--install', 'fleet', CHART, '-n', PROD, '-f', path.join(CHART, 'values-prod.yaml'), '--set', `image.tag=${tag}`, '--atomic', '--timeout', '3m'], { show: true });
+  helm(['upgrade', '--install', 'fleet', CHART, '-n', PROD, '-f', path.join(CHART, 'values-prod.yaml'), ...imageFlags(image), '--atomic', '--timeout', '3m'], { show: true });
   inPod(PROD, ['status']);
 }
 

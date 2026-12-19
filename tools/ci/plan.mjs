@@ -12,7 +12,14 @@ export const CHECKS = [
 
 /** Never run by CI: real Claude, the owner's tokens (Playwright ignores it too). */
 const LIVE = /(^|\/)live\.spec\.ts$/;
-export const specFiles = (tracked) => tracked.filter((f) => /^packages\/e2e\/tests\/.*\.spec\.ts$/.test(f) && !LIVE.test(f));
+/** Every browser test of the commit. One that Playwright would run and the shards would not is an error, never skipped. */
+export function specFiles(tracked) {
+  const tests = tracked.filter((f) => /^packages\/e2e\/tests\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !LIVE.test(f));
+  const odd = tests.filter((f) => !f.endsWith('.spec.ts'));
+  if (odd.length) throw new Error(`name it .spec.ts, or local CI does not run it: ${odd.join(', ')}`);
+  if (!tests.length) throw new Error('no browser tests in packages/e2e/tests');
+  return tests;
+}
 
 /**
  * The suite's tests in `count` shards of about the same length: the longest first, each to the shard with the least so
@@ -43,26 +50,36 @@ export function lanes({ specs, count, seconds, e2e = true }) {
   return out;
 }
 
-/** The script a lane's container runs: the commit checked out over the installed dependencies, then each check. */
-export function laneScript(sha, checks) {
+/**
+ * The script a lane's container runs: the commit checked out over the installed dependencies, then each check. `nonce`
+ * marks its own lines, so nothing a test prints can pass for a result.
+ */
+export function laneScript(sha, checks, nonce) {
   const q = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-  return ['set -e', 'git clone -q --shared --no-checkout /repo.git /tmp/c', 'mv /tmp/c/.git .git', `git checkout -q -f --detach ${sha}`,
+  return ['set -e', 'exec 2>&1', 'git clone -q --shared --no-checkout /repo.git /tmp/c', 'mv /tmp/c/.git .git', `git checkout -q -f --detach ${sha}`,
     'test -z "$(git status --porcelain)" || { echo "the checkout is not clean:"; git status --short; exit 1; }', 'set +e',
-    // timeout's own exit code is 124 (137 when the process had to be killed).
-    ...checks.map((c) => `echo "@@start ${c.name}"; s=$(date +%s%N); timeout -k 10 ${c.limit} bash -c ${q(c.run)}; r=$?; echo "@@end $r $(( ($(date +%s%N) - s) / 1000000 ))"`),
+    // timeout's own exit code is 124 (137 when the process had to be killed). No input: what is left of it is this script.
+    ...checks.map((c, i) => `printf '\\n@@${nonce} start ${i}\\n'; s=$(date +%s%N); timeout -k 10 ${c.limit} bash -c ${q(c.run)} </dev/null; r=$?; printf '\\n@@${nonce} end ${i} %s %s\\n' "$r" "$(( ($(date +%s%N) - s) / 1000000 ))"`),
   ].join('\n');
 }
 
-/** A lane's results read back from its output: a check that never ended is a failure, never silence. */
-export function laneResults(checks, output, exit) {
-  const ends = [...output.matchAll(/^@@end (\d+) (\d+)$/gm)];
+/** A lane's results read back from its output: a check that did not end exactly once is a failure, never silence. */
+export function laneResults(checks, output, exit, nonce) {
   return checks.map((c, i) => {
-    const e = ends[i];
-    if (!e) return { name: c.name, result: `fail (did not finish, container exit ${exit})`, seconds: 0 };
-    const code = Number(e[1]);
-    return { name: c.name, seconds: Math.round(Number(e[2]) / 1000), result: code === 0 ? 'pass' : code === 124 || code === 137 ? `fail (time limit ${c.limit}s)` : 'fail' };
+    const ends = [...output.matchAll(new RegExp(`^@@${nonce} end ${i} (\\d+) (\\d+)$`, 'gm'))];
+    if (ends.length !== 1) return { name: c.name, result: `fail (did not finish, container exit ${exit})`, seconds: 0 };
+    const code = Number(ends[0][1]);
+    return { name: c.name, seconds: Math.round(Number(ends[0][2]) / 1000), result: code === 0 ? 'pass' : code === 124 || code === 137 ? `fail (time limit ${c.limit}s)` : 'fail' };
   });
 }
+
+/** What a check printed, for a person to read. */
+export const said = (output, i, nonce) => (output.split(`@@${nonce} start ${i}\n`)[1]?.split(`@@${nonce} end ${i} `)[0] ?? output).trimEnd();
+
+/** Runs older than this are dead: no lane's time limits add up to it. */
+export const DEAD_MS = 3 * 3_600_000;
+/** When a run started, from its name (a container's or a ref's); null when the name is not a run's. */
+export const startedAt = (name) => { const m = /(?:^|\/)fleet-ci-run-([0-9a-z]+)-/.exec(name); return m ? parseInt(m[1], 36) : null; };
 
 /** pass only when every check passed and the browser suite was among them. */
 export const verdictOf = (steps, { e2e }) => (steps.some((s) => s.result !== 'pass') ? 'fail' : e2e ? 'pass' : 'partial');

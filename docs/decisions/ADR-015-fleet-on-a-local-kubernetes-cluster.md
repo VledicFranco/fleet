@@ -25,9 +25,12 @@
 4. **A test environment is a namespace** made from a worktree as it is, uncommitted edits included: the files become a
    commit on no branch, sent into the pods and released by the keeper. fake-claude, no persistence, an expiry, a quota,
    and a network policy that keeps it from everything private.
-5. **Images are keyed by what a release cannot replace** (`deploy/docker`, the keeper, the protocol, the lockfile), so
-   nearly every change needs none.
-6. **Production's data is in a Docker volume outside the cluster,** so the cluster can be deleted and made again.
+5. **An environment's image is keyed by what a release cannot replace** (`deploy/docker`, the keeper, the protocol, what
+   `npm ci` reads), so nearly every change needs none. Production never uses one, since it holds an agent's files: its
+   image is built from a commit on `origin/main`, named by that commit and deployed by digest.
+6. **Production's data stays in Docker Compose's volumes,** mounted into the cluster. The cluster can be deleted and made
+   again, and moving between Compose and the cluster copies nothing: the node's volume holds the accounts' Claude logins,
+   which Fleet never copies (P-3).
 7. **Local CI runs its checks at once, each in a container** with the lockfile's dependencies already installed and its
    scratch space in memory, and can verify a worktree before it is committed (the verdict is the tree's, as before).
 8. Docker Compose (ADR-012) stays for a computer that only runs a node. This amends ADR-012's decision 3: the owner's
@@ -47,6 +50,8 @@
   owner's.
 
 ## Consequences
+- Compose and the cluster must never run production at once: they share its files. `prod deploy` refuses while a Compose
+  container has them open; Compose cannot check the other way round, so the rule is written where its commands are.
 - The release build shares files in batches and asks once whether the filesystem clones (`packages/keeper`,
   `shareTree`): 6.9 s became 1.1 s in a pod, for production's releases too.
 - One more layer to understand, and `k3d` and `helm` to install. The cluster idles at a few percent of one core.

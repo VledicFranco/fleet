@@ -12,7 +12,7 @@ const skip = !found && !process.env.CI ? 'helm is not installed' : false;
 
 /** The rendered objects of one kind, as text blocks by name (`helm template` writes `---` between objects). */
 function render(profile, ...set) {
-  const r = spawnSync('helm', ['template', 'fleet', CHART, '-f', path.join(CHART, `values-${profile}.yaml`), '--set', 'image.tag=t', ...set.flatMap((s) => ['--set', s])], { encoding: 'utf8' });
+  const r = spawnSync('helm', ['template', 'fleet', CHART, '-f', path.join(CHART, `values-${profile}.yaml`), '--set', 'image.hub=sha256:h', '--set', 'image.node=sha256:n', ...set.flatMap((s) => ['--set', s])], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return Object.fromEntries(r.stdout.split(/^---$/m).filter((d) => /^kind:/m.test(d)).map((d) => [`${/^kind: (\S+)/m.exec(d)[1]}/${/^ {2}name: (\S+)/m.exec(d)[1]}`, d]));
 }
@@ -62,6 +62,7 @@ test('production: the owner\'s secret, real Claude, data that must exist already
   const o = render('prod');
   const all = Object.values(o).join('\n');
   assert.match(all, /name: fleet-secrets/);
+  assert.ok(all.includes('/fleet-hub@sha256:h') && all.includes('/fleet-node@sha256:n'), 'deployed by digest');
   assert.ok(!o['Secret/fleet-dev-secrets']);
   assert.doesNotMatch(all, /FLEET_CLAUDE_BIN|env-owner-token/);
   for (const d of ['hub', 'node', 'mongo', 'postgres']) assert.ok(o[`Deployment/${d}`].includes(`hostPath: { path: /fleet-data/prod/${d}, type: Directory }`), d);

@@ -38,20 +38,22 @@ export function runAsync(cmd, args, { input, cwd = ROOT, env = process.env } = {
   });
 }
 
-const cleanEnv = () => {
-  const { KUBECONFIG: _k, HELM_KUBECONTEXT: _c, HELM_NAMESPACE: _n, HELM_KUBEAPISERVER: _a, HELM_KUBETOKEN: _t, ...env } = process.env;
-  return env;
-};
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KUBECONFIG$|HELM_KUBE|HELM_NAMESPACE$)/i.test(k)));
 
 /** The flags that pin a call to Fleet's cluster (exported for the test that proves every call has them). */
 export const kubectlPin = () => ['--kubeconfig', KUBECONFIG, '--context', CONTEXT];
 export const helmPin = () => ['--kubeconfig', KUBECONFIG, '--kube-context', CONTEXT];
 
-/** A pass-through command may not undo the pin: the last such flag would win. (After `--` it is a pod's own command.) */
+/**
+ * A pass-through command may not undo the pin: the last such flag would win. After `--` it is a pod's own command, but
+ * only when that `--` is not itself a flag's value (`-n --`). `config` could rewrite where Fleet's context points.
+ */
 export function refuseOtherCluster(args) {
-  const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
-  const bad = own.find((a) => /^(--(kubeconfig|context|kube-context|cluster|server|kube-apiserver|token|kube-token|user)(=|$)|-s)/.test(a));
-  if (bad) throw new Failure(`${bad}: these commands only ever reach Fleet's own cluster`);
+  const dash = args.findIndex((a, i) => a === '--' && !args[i - 1]?.startsWith('-'));
+  const own = dash === -1 ? args : args.slice(0, dash);
+  // The short -s is --server, also behind other one-letter switches (-As); letters that take a value end such a group.
+  const bad = own.find((a) => a === 'config' || /^--(kubeconfig|context|kube-context|cluster|server|kube-apiserver|token|kube-token|user)(=|$)/.test(a) || /^-[^-nolcLvk]*s/.test(a));
+  if (bad) throw new Failure(`${bad}: these commands only ever reach Fleet's own cluster (a command for a pod goes after the pod's name and --)`);
 }
 
 function needCluster() {

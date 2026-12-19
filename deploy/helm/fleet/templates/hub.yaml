@@ -27,7 +27,7 @@ spec:
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: hub
-          image: "{{ .Values.image.registry }}/fleet-hub:{{ required "image.tag" .Values.image.tag }}"
+          image: "{{ .Values.image.registry }}/fleet-hub@{{ required "image.hub" .Values.image.hub }}"
           imagePullPolicy: IfNotPresent
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           ports: [{ containerPort: 7300 }]

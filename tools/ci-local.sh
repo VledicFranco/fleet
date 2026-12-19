@@ -81,15 +81,21 @@ if [ "$CONTAINERS" = 1 ]; then
 	command -v docker >/dev/null || die "docker is required (docs/standards/local-ci.md)"
 	if [ -n "$PR" ]; then
 		git fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/$PR/head:refs/remotes/origin/pr/$PR" || die "fetch failed"
-		MERGED="$(git merge-tree --write-tree origin/main "origin/pr/$PR")" || die "PR #$PR does not merge cleanly with origin/main: merge main into it first"
-		REF="$(git -c user.name=local-ci -c user.email=local-ci@example.com commit-tree "$MERGED" -p origin/main -p "origin/pr/$PR" -m "PR #$PR merged with main")" || die "could not merge PR #$PR"
+		MERGE="$(mktemp -d "${TMPDIR:-/tmp}/fleet-ci-XXXXXX")" || die "could not create a temporary folder"
+		git worktree add -q --detach "$MERGE" "origin/pr/$PR" || die "could not create the worktree"
+		git -C "$MERGE" -c user.name=local-ci -c user.email=local-ci@example.com merge -q --no-edit origin/main >/dev/null 2>&1
+		MERGED=$?
+		REF="$(git -C "$MERGE" rev-parse HEAD)"
+		git worktree remove --force "$MERGE" >/dev/null 2>&1 # this run's own, never a prune (ADR-014)
+		[ "$MERGED" = 0 ] || die "PR #$PR does not merge cleanly with origin/main: merge main into it first"
 	fi
-	ARGS=()
-	[ -n "$REF" ] && ARGS+=("$REF")
+	# Named once: a commit made while this runs is not what was verified, nor what --post reports on.
+	REF="$(git rev-parse --verify -q "${REF:-HEAD}^{commit}")" || die "no such commit"
+	ARGS=("$REF")
 	[ "$E2E" = 0 ] && ARGS+=(--quick)
 	node "$(dirname "${BASH_SOURCE[0]}")/ci/run.mjs" "${ARGS[@]}"
 	CODE=$?
-	if [ "$POST" = 1 ]; then post "$(git rev-parse "${REF:-HEAD}^{commit}")" "$([ "$CODE" = 0 ] && echo pass || echo fail)"; fi
+	if [ "$POST" = 1 ]; then post "$REF" "$([ "$CODE" = 0 ] && echo pass || echo fail)"; fi
 	exit "$CODE"
 fi
 
