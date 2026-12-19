@@ -5,7 +5,7 @@
   main, that is a LAW»; then, asked how sessions started in the clone get current rules: «Warn, agent reads main»).
 - **Date:** 2026-12-17
 - **Decided by:** the owner.
-- **Amends:** [ADR-004](ADR-004-agent-tooling-instruction-budget-and-auto-skills.md) (a branch's hook code; see
+- **Amends:** ADR-004, now [`agent-tooling.md`](../standards/agent-tooling.md) (a branch's hook code; see
   Consequences).
 
 ## Context

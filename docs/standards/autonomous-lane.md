@@ -1,6 +1,7 @@
 # The autonomous lane: what an agent may push to main without asking, and how
 
-Decided in [ADR-003](../decisions/ADR-003-the-autonomous-lane.md). The procedure is `/auto-ship`; the classifier is
+Decided by the owner on 2026-12-11 (ADR-003, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-003-the-autonomous-lane.md`); it ships switched off.
+The procedure is `/auto-ship`; the classifier is
 `tools/ops/autonomy.mjs`. CLAUDE.md's ⛔ list still holds for everything this page does not name.
 
 ## 1. The idea
@@ -19,7 +20,7 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   and more: whichever spelling git writes last would win there, unseen by review and CI).
 - **No path the lane must not change** (matched whatever the case): `CLAUDE.md` (any), `.claude/`, `.github/`,
   `.gitattributes`, `.gitmodules` (and any submodule), `tools/`, `scripts/`, `docs/vision.md`, `docs/standards/`, `docs/decisions/`,
-  `docs/spikes/`, `docs/rfcs/001-*` (removed by ADR-009); any
+  `docs/spikes/`, `docs/rfcs/*` and `docs/research/*` (removed: ADR-009, `docs/decisions/README.md`); any
   `package.json`, the lockfile, `.npmrc`; the hub's `auth/`, all of `api/` (which routes are owner-only, arbitration
   and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's
   and the MCP server's `main.ts` (bind address, data dir, roots, which tools the supervisor gets); `@fleet/mcp`'s

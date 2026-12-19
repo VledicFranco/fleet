@@ -1,7 +1,7 @@
 # Agent tooling: where instructions live, settings, hooks, skills, agents
 
-How Claude Code (and any agent) is set up in this repository. Decided in
-[ADR-004](../decisions/ADR-004-agent-tooling-instruction-budget-and-auto-skills.md); checked by `G-AGENT-TOOLING`.
+How Claude Code (and any agent) is set up in this repository. Decided by the owner on
+2026-12-11 (ADR-004, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-004-agent-tooling-instruction-budget-and-auto-skills.md`); checked by `G-AGENT-TOOLING`.
 
 ## 1. Where an instruction lives (the instruction budget)
 `CLAUDE.md` loads on every turn of every session, so each rule has **one home** and the others link to it:

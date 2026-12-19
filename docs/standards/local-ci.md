@@ -1,6 +1,6 @@
 # Local CI: what runs before a commit reaches main
 
-Decided in [ADR-002](../decisions/ADR-002-local-ci-before-main.md); the law is CLAUDE.md's Law 7.
+Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-002-local-ci-before-main.md`); the law is CLAUDE.md's Law 7.
 
 ## Commands
 | When | Command |
@@ -37,6 +37,7 @@ gone). Never `--force`, never a prune.
 Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
 result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
 tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
+`git push --no-verify` still bypasses the hook: that breaks Law 7, and it shows (no record for that tree).
 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,

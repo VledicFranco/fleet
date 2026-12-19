@@ -1,8 +1,8 @@
 # Architecture: every unit of Fleet is a component (fractal component architecture)
 
 The same shape at every scale. A unit reached through one interface, with its inside hidden, is a **component**; a
-component made of components follows the same rules one level up. Decided in
-[ADR-001](../decisions/ADR-001-fractal-component-architecture-enforced-by-a-gate.md), carried over from the
+component made of components follows the same rules one level up. Decided by the owner on 2026-12-11
+(ADR-001, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-001-fractal-component-architecture-enforced-by-a-gate.md`), carried over from the
 methodology runtime this repository used to be (RFC 001 §7: "FCA conventions carry over"), and enforced by the gates
 `G-FCA` and `G-PACKAGE-SHAPE` (`tools/gates/`), which run on every agent stop, before every push and in local CI.
 

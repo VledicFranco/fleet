@@ -3,7 +3,7 @@
 A local text embedder for Fleet's memory, so search by meaning works out of the box and no session text leaves the
 owner's computer. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)), kind adapter: it wraps one
 outside thing, a model run by transformers.js (ONNX Runtime), and imports no other Fleet package. Designed in
-[RFC 002](../../docs/rfcs/002-agent-architecture.md) §3 (task A-6); the model was chosen on measurements in
+[ADR-007](../../docs/decisions/ADR-007-harness-kernel-and-fleet-memory.md) (RFC 002 §3, task A-6); the model was chosen on measurements in
 [`docs/spikes/local-embedder.md`](../../docs/spikes/local-embedder.md).
 
 ## Interface
