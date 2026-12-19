@@ -121,20 +121,22 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | Life factory | browsers with the owner's logins; MongoDB and Postgres ready | mail, calendar, chat and money coming in as events Lysica triages; routines for what repeats; her speaking to other people through the owner's channels |
 | The measure | nothing | the owner's minutes on Fleet's pages, cards asked, and acts done without asking, per week, on the map |
 
-## Build order (proposed: it binds nothing until the owner turns it into `roadmap` issues)
-1. **Decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
+## Build order
+The owner made this order the roadmap on 2026-12-18: each step is a `roadmap` issue, F-1 to F-8 (#236 to #243). The
+order ranks them; a step is built when the owner names it.
+1. **F-1: decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
    act on money or toward another person exists without a card or a rule. Cards that move money, and rules of that
    kind, wait for step 2. They generalise what «Needs you» and
    suggestions already do (ADR-007, task A-2).
-2. **Proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card that moves money, and a rule
+2. **F-2: proof from the owner's device** (a passkey or biometrics, roadmap O-2), so a card that moves money, and a rule
    that moves money, speaks for the owner or cannot be undone, is known to be the owner's.
-3. **The measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
+3. **F-3: the measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
    every later change can show which way it moved the number.
-4. **Standing rules and routines.** What repeats runs by itself, inside its budget.
-5. **The live map.** The hub already emits every state change as an event; the map is a view of them.
-6. **Domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
-7. **Hands-free voice on the phone.**
-8. **Connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
+4. **F-4: standing rules and routines.** What repeats runs by itself, inside its budget.
+5. **F-5: the live map, completed.** A first map is built; domains, tasks, accounts and the phone are missing.
+6. **F-6: domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
+7. **F-7: hands-free voice on the phone.**
+8. **F-8: connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
 
 ## Decisions this vision still needs
 The owner's first sketch of the architecture named some technologies. None is decided: a draft binds nothing (Law 5),

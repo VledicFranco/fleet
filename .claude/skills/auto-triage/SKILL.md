@@ -21,8 +21,8 @@ gets duplicated and hides what matters.
 
 - Name the north-star test each item moves (`docs/vision.md`: Talk, See, Act, Decide, Own, Extend, Reuse) and whether it
   takes screen time from the owner. One that moves
-  none and protects nothing is Defer or Close. The vision's build order is proposed: it ranks a recommendation, and
-  makes nothing «Do now» until the owner accepts it.
+  none and protects nothing is Defer or Close. The vision's build order (roadmap issues F-1 to F-8) ranks a
+  recommendation; a step is «Do now» only when the owner names it.
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.
 - Output: a table of item → verdict → one-line reason. Closing, editing or opening issues (ADR-009, decision 5) needs
   the owner's yes, item by item.
