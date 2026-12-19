@@ -36,14 +36,13 @@ in their own turn, then do it, unless the autonomous lane covers it (below). *Th
 
 - **Pushing to `main`**, which is what the owner runs. Never force-push, never rewrite or delete `main`'s history, never
   delete or move a tag (`archive/methodology-final` holds the old repository).
-- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, the cluster's
-  namespace `fleet-prod`, and the `fleet-master*` and `fleet-node*` Docker containers and volumes): never kill a process
-  by pattern (`pkill -f claude`, `pkill -f fleet`), never read or write `~/.fleet` (only the session-start hook reads
-  its `node.lock`, to warn you), never restart their hub or node. Test processes are ended only by exact pid, and only
-  your own run's: found by the pids it recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`), and only while
-  `ps -o lstart=,command= -p <pid>` shows the process your run started (it started before the pid was recorded, or its
-  command names your run's folder: a dead pid is reused), never by a prefix, name or marker that every agent's run
-  shares (Law 9).
+- **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, namespace
+  `fleet-prod`, Docker's `fleet-master*` and `fleet-node*`): never kill a process by pattern (`pkill -f claude`, `pkill
+  -f fleet`), never read or write `~/.fleet` (only the session-start hook reads its `node.lock`, to warn you), never
+  restart their hub or node. Test processes are ended only by exact pid, and only your own run's: found by the pids it
+  recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`), and only while `ps -o lstart=,command= -p <pid>` shows
+  the process your run started (it started before the pid was recorded, or its command names your run's folder: a dead
+  pid is reused), never by a prefix, name or marker that every agent's run shares (Law 9).
 - **The owner's real Claude login:** never read, copy or adopt `~/.claude` or any credential (P-3), never click "use
   this computer's Claude login" in a test, never run `npm run e2e:live` (it spends tokens on the owner's account).
 - **Publishing:** `npm publish`, `npm deprecate` or unpublish (the archived `@methodts/*` packages are still used by
