@@ -26,7 +26,7 @@ deciding.
 2. **The live map.** One page shows everything that is happening as a graph that moves: Lysica at the centre, your
    domains around her, every agent a node, edges that light up as work flows, a node that turns amber when it waits
    for you. In ten seconds you know what your fleet is doing, on which computer, on which account, and what it
-   finished. It is built with [React Flow](https://reactflow.dev/).
+   finished. It will be built with [React Flow](https://reactflow.dev/), the owner's choice.
 3. **Decision cards.** An agent never interrupts you with a terminal. When something needs you (pay this, send this
    message, merge this, pick one of these three flights) Lysica builds a card: what it is, why now, the options, what
    each costs, what she recommends, and how it is undone. One tap decides. Anything that moves money, speaks for you to
@@ -35,7 +35,8 @@ deciding.
 ### What is underneath (3:00)
 - **It is yours.** Fleet runs on your own computers, inside your own private network, on your own accounts, each
   logged in by you. It never reads or stores a Claude credential. Your other secrets sit encrypted on your machine,
-  and an agent gets only the ones you grant it. There is no service behind it and nobody else's server in the path.
+  and an agent gets only the ones you grant it. There is no Fleet service: the only outside parties are the model providers you chose (Claude for the agents,
+  Gemini for her voice).
 - **It keeps going.** Fleet holds several Claude subscriptions; when one runs out, the work moves to another and the
   conversation continues. It updates itself with a canary and goes back if the new version fails.
 - **Domains are walls.** Work for one employer never sees the files, tools or secrets of another, or of your home.
@@ -66,7 +67,9 @@ happened that they had not asked for or approved.
 | **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
 | **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
-A change names the test it moves. One that moves none is maintenance: it stays small.
+A change names the test it moves. One that moves none is maintenance: it stays small. The tests rank what to build;
+they never outrank the ⛔ list, the scope rules or the Laws, and they do not excuse building ahead of need (Law 3).
+`CLAUDE.md` carries this table in the same words: change both together.
 
 ## Where Fleet stands, piece by piece
 | Piece | Today | Missing |
@@ -74,12 +77,12 @@ A change names the test it moves. One that moves none is maintenance: it stays s
 | Talk | Lysica's page speaks her replies and transcribes recordings (Gemini, on the hub); the page installs on a phone | a hands-free, continuous conversation; spoken answers short enough to hear while walking |
 | See | a dashboard of session cards with live terminal previews, led by what needs the owner | the map: a React Flow graph of Lysica, domains, agents and tasks, animated from the hub's events |
 | Decide | one-click answers for Claude Code's own questions (approve, trust a folder, switch account), Lysica's suggestions, tasks the owner confirms | one card shape for every decision, built by Lysica, with options, cost, recommendation and undo; autonomy rules per kind of act |
-| Own | the scope rules P-1…P-5, the vault with grants per session, browser profiles the owner opens to agents, a hub reachable only inside the VPN | domains as walls (folders, tools, secrets, accounts per domain); proof on the device that the owner made an irreversible decision |
-| Extend | fourteen packages on four levels, doors and levels held by `G-FCA` | ports for the new kinds of part: a channel in, a card kind, a domain's tools |
+| Own | the scope rules P-1…P-5, the vault with grants per session, browser profiles the owner opens to agents, a hub the owner publishes only inside their VPN ([`hosting.md`](hosting.md)) | domains as walls (folders, tools, secrets, accounts per domain); proof on the device that the owner made an irreversible decision |
+| Extend | sixteen packages on four levels, doors and levels held by `G-FCA` | ports for the new kinds of part: a channel in, a card kind, a domain's tools |
 | Reuse | settings come from the environment; no personal data in the repository (`G-PRIVATE-DATA`) | domains, people and autonomy rules as the owner's configuration, with an empty Fleet that works out of the box |
 | Life | Claude Code sessions in repositories; browsers with the owner's logins; MongoDB and Postgres ready | mail, calendar, chat and money coming in as events Lysica triages; her speaking to other people through the owner's channels |
 
-## Build order (proposed; it binds once the owner turns it into `roadmap` issues)
+## Build order (proposed: it binds nothing until the owner turns it into `roadmap` issues)
 1. **Decision cards.** They carry the safety of everything after: no act on money or toward another person exists
    without one. They generalise what «Needs you» and suggestions already do.
 2. **The live map.** The hub already emits every state change as an event; the map is a view of them.

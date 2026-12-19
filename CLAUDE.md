@@ -6,18 +6,19 @@ agents on the owner's own computers and accounts, shows it on a live map, and as
 a business, the household, money, trips, coordinating with other people: one conversation. The five-minute pitch,
 where Fleet stands and what is missing: [`docs/vision.md`](docs/vision.md). Read it before you plan anything.
 
-**This is the first priority of every builder here.** Before building, name the test your change moves. When choosing
-what to build, pick what closes the nearest gap in `docs/vision.md`. A change that moves no test is maintenance: keep
-it small.
+**This is the first priority of every builder here.** Before building, name the test your change moves. When asked
+what to build next, propose what closes a gap in `docs/vision.md` (its build order is proposed until the owner makes
+it `roadmap` issues). A change that moves no test is maintenance: keep it small. The tests rank the work; they never
+outrank the ⛔ list, the scope rules or the Laws, and they never excuse building ahead of need (Law 3).
 
-| Test | The change is right when |
+| Test | A change is right when |
 |---|---|
 | **Talk** | the owner can ask for it, and hear the result, by voice on the phone, without a terminal |
-| **See** | what it does shows live on the map (React Flow): who, on which computer and account, in what state |
-| **Decide** | what needs the owner arrives as a decision card (what, why, options, cost, recommendation, undo), one tap |
-| **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, a domain never sees another's |
-| **Extend** | it is a component behind one door (Law 4); a new ability plugs in and nothing else changes |
-| **Reuse** | nothing about this owner is in code: domains, people, accounts, channels, autonomy rules are configuration |
+| **See** | what it does shows live on the map: who, on which computer and account, in what state |
+| **Decide** | what needs the owner arrives as a decision card (what, why, options, cost, recommendation, undo), answered in one tap |
+| **Own** | it runs on the owner's devices and accounts, nothing leaves without a grant, and a domain never sees another's files, tools or secrets |
+| **Extend** | it is a component behind one door; a new ability plugs in and nothing else changes |
+| **Reuse** | nothing about this owner is in code: domains, people, accounts, channels and autonomy rules are configuration |
 
 In the product, an act that moves money, speaks for the owner to another person or cannot be undone always waits for
 a card. This file overrides default behaviour; each rule has one home, linked from here
@@ -99,7 +100,8 @@ Rules for a path load with it (`.claude/rules/`).
 - **L2** `node` (accounts, sessions, hooks, hub link) · `hub` (HTTP and WS, auth, arbitration, rotation, SQLite, Lysica).
 - **L3** `e2e`: Playwright against a real hub and nodes with fake-claude.
 - `docs/`: `vision.md`, `spec.md` (the contract), `standards/`, `decisions/` (ADRs), `spikes/` (evidence) ·
-  `deploy/docker/` · `tools/` (gates, local CI, hooks, the lane) · `scripts/lysica/` (her art) · `tmp/` (scratch).
+  `deploy/docker/` · `tools/` (gates, local CI, hooks, the lane) · `.claude/` (rules, skills, agents) · `.github/` (CI) ·
+  `scripts/` (`fix-node-pty.mjs`, `lysica/` her art) · `tmp/` (scratch).
 
 ## Commands
 ```bash

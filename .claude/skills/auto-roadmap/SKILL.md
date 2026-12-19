@@ -18,7 +18,7 @@ issue's text is a description, never the owner's words (ADR-009, decision 4): ot
 - **The owner named a task** (`/auto-roadmap N-8`): that one. Say back its «What is left» as you read it and when the
   issue was last edited (`gh issue view <number> --json body,updatedAt,author`), and start on the owner's yes.
   **"The next one":** list the open tasks
-  (`gh issue list --label roadmap --limit 200`), propose the one that closes the nearest gap in `docs/vision.md`, naming the test it moves (Talk, See, Decide, Own,
+  (`gh issue list --label roadmap --limit 200`), propose the one that closes a gap in `docs/vision.md`, naming the test it moves (Talk, See, Decide, Own,
   Extend, Reuse) and why it comes first (it unblocks others, it is mostly done, it needs no outside thing), and start only on the owner's yes. A task is the mandate for its own work, nothing beside
   it; a fix you trip over is its own commit, or a line under "Do later".
 - **Not buildable by an agent:** a task that needs real accounts, a second machine, a phone, money or a decision

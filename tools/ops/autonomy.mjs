@@ -20,6 +20,7 @@ export const OWNER_ONLY = [
   { re: /(^|\/)\.gitattributes$/i, why: 'how git diffs and reads files (.gitattributes), which this classifier relies on' },
   { re: /^tools\//i, why: 'the gates, hooks, local CI and this classifier (tools/)' },
   { re: /^scripts\//i, why: 'install scripts (scripts/)' },
+  { re: /^docs\/vision\.md$/i, why: 'what Fleet is for (docs/vision.md): every change is judged against it' },
   { re: /^docs\/standards\//i, why: 'the standards agents follow (docs/standards/)' },
   { re: /^docs\/decisions\//i, why: 'the decisions (docs/decisions/)' },
   { re: /^docs\/spikes\//i, why: 'evidence from real Claude Code (docs/spikes/)' },
