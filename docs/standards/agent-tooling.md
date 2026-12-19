@@ -8,7 +8,7 @@ How Claude Code (and any agent) is set up in this repository. Decided by the own
 
 | Home | Loads | Holds |
 |---|---|---|
-| `CLAUDE.md` | every turn | the north star, its one number (the owner's screen time) and its tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, where things are, the commands. **At most 130 lines** |
+| `CLAUDE.md` | every turn | the north star, its one number (the owner's screen time) and its tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, where things are, the commands. **At most 125 lines** |
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
 | `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |
@@ -102,16 +102,18 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
 - **Subagents:** a subagent works in the worktree its parent names and counts as the parent's own (a reviewer may run
   `npm run verify` there). Subagents that write in parallel each get their own worktree (`isolation: "worktree"` on
   the Agent call) and run `npm ci` there before their first build or test, as any agent does.
-- **Never touch what is not yours:** the clone's own checkout (no edit, `checkout`, `switch`, `reset`, `clean`, install
-  or build there), another agent's worktree, branch, local CI run or test processes, and the repository's git config. The stash is shared: set work aside with a WIP commit on your branch, never a
-  bare `git stash`/`pop`. `git worktree list` and `git branch` show the others: leave them alone. A git error
-  `Unable to create '….lock': File exists` means another agent holds that lock right now: wait and retry; if it is
-  still there after a few minutes, tell the owner its path and age. Never delete a lock you did not create.
+- **Never touch what is not yours:** the clone's own checkout (no edit, `checkout`, `switch`, `reset`, `clean`,
+  install or build there), another agent's worktree, branch, local CI run or test processes, the repository's git
+  config, and `~/.fleet` (only the session-start hook reads anything there: its `node.lock`, to warn you). The stash
+  is shared: set work aside with a WIP commit on your branch, never a bare `git stash`/`pop`. `git worktree list` and
+  `git branch` show the others: leave them alone. A git error `Unable to create '….lock': File exists` means another
+  agent holds that lock right now: wait and retry; if it is still there after a few minutes, tell the owner its path
+  and age. Never delete a lock you did not create.
 - **Ending a test process** (CLAUDE.md ⛔): only by exact pid, and only your own run's. Find it by the pids your run
   recorded or by its own unique temp folder (`fleet-e2e-XXXXXX`), and end it only while
   `ps -o lstart=,command= -p <pid>` shows the process your run started: it started before the pid was recorded, or its
   command names your run's folder (a dead pid is reused). Never by a prefix, name or marker that every agent's run
-  shares. Of `~/.fleet`, only the session-start hook reads anything: its `node.lock`, to warn you.
+  shares.
 - **Hooks:** the Stop and SessionStart hooks report on the session's own worktree, and name it: the one in their input's
   `cwd` when Claude Code locked it for this session (a `claude session <name> (pid … start …)` lock naming this
   session's `claude` process and its start time; an isolated subagent's worktree is locked `claude agent <id> (…)` with

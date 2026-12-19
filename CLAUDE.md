@@ -39,7 +39,8 @@ in their own turn, then do it, unless the autonomous lane covers it (below). *Th
 - **The owner's live Fleet on this machine** (data in `~/.fleet`, real `claude --resume …` processes, namespace
   `fleet-prod`, Docker's `fleet-master*` and `fleet-node*`): never kill a process by pattern (`pkill -f claude`, `pkill
   -f fleet`), never read or write `~/.fleet`, never restart their hub or node. Test processes are ended only by exact
-  pid, and only your own run's: [`agent-tooling.md`](docs/standards/agent-tooling.md) §5 says how to tell.
+  pid, and only your own run's, checked again just before the signal (a dead pid is reused), never found by a prefix or
+  marker every agent's run shares: the steps are in [`agent-tooling.md`](docs/standards/agent-tooling.md) §5.
 - **The owner's real Claude login:** never read, copy or adopt `~/.claude` or any credential (P-3), never click "use
   this computer's Claude login" in a test, never run `npm run e2e:live` (it spends tokens on the owner's account).
 - **Publishing:** `npm publish`, `npm deprecate` or unpublish (the archived `@methodts/*` packages are still used by
