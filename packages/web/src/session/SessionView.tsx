@@ -260,7 +260,7 @@ function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolea
       const r = await post<{ accepted?: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text });
       if (r && r.accepted === false) setError('The prompt was typed in, but Claude did not pick it up. It may be busy or waiting on a question above.');
     } catch (e) {
-      putBack(text);
+      putBack(text, e);
       setError(errorText(e));
     } finally {
       setBusy(false);

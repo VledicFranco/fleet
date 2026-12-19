@@ -29,10 +29,14 @@ const fromHub = async (ms: number) => (await get<{ values: Record<string, unknow
 
 async function send(): Promise<void> {
   for (const k of unsent()) {
-    const raw = read(k);
+    let raw = read(k);
     try {
       // The last reply seen only moves forward: a page open for days may know less than the hub.
-      if (k === 'lysica.seen') { const theirs = (await fromHub(5000))[k]; if (Number(theirs) >= Number(raw)) { setUnsent(unsent().filter((x) => x !== k)); continue; } }
+      if (k === 'lysica.seen') {
+        const theirs = (await fromHub(5000))[k];
+        raw = read(k); // it may have moved on meanwhile
+        if (Number(theirs) >= Number(raw)) { write(k, JSON.stringify(theirs)); setUnsent(unsent().filter((x) => x !== k)); continue; }
+      }
       if (raw !== null) await put(`/api/state/${k}`, { value: parse(raw) });
       if (read(k) === raw) setUnsent(unsent().filter((x) => x !== k)); else later(SEND_MS); // saved again meanwhile
     } catch (e) {

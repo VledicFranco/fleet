@@ -1,5 +1,6 @@
 // UI-only state: which dialog is open, toasts, and small persisted preferences.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError } from './api.ts';
 
 export type Dialog =
   | null
@@ -48,29 +49,32 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
-/** The page is being reloaded or closed: requests it cuts short fail, though what they carried may have arrived. */
-let leaving = false;
-if (typeof window !== 'undefined') {
-  for (const e of ['beforeunload', 'pagehide']) window.addEventListener(e, () => { leaving = true; });
-  window.addEventListener('pageshow', () => { leaving = false; });
-}
+/** A request the network cut short may have arrived, and a page being reloaded cuts its own: wait this long to undo. */
+const PUT_BACK_MS = 3000;
 
 /**
  * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
  * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
- * once. `putBack` is for a send that failed: the text returns unless newer words are there or the page is leaving.
+ * once. `putBack` is for a send that failed: the text returns, unless newer words are there. Refused by the hub, at
+ * once; without an answer, after a moment that a page being reloaded never reaches.
  */
-export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string) => void] {
+export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string, e: unknown) => void] {
   const key = `fleet.draft.${box}`;
-  const now = useRef<string | null>(null);
-  const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return now.current ?? ''; } };
+  const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
   const [text, setText] = useState(stored);
-  now.current ??= text;
+  const now = useRef(text);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const set = (next: string | ((now: string) => string)) => {
-    const v = typeof next === 'function' ? next(stored()) : next;
+    // The box on screen counts; once it is gone, what is stored (the owner may have written there since).
+    const v = typeof next === 'function' ? next(mounted.current ? now.current : stored()) : next;
     now.current = v;
     try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* private mode */ }
     setText(v);
   };
-  return [text, set, (sent) => { if (!leaving) set((t) => t || sent); }];
+  const putBack = (sent: string, e: unknown) => {
+    const back = () => set((t) => t || sent);
+    if (e instanceof ApiError) back(); else setTimeout(back, PUT_BACK_MS);
+  };
+  return [text, set, putBack];
 }

@@ -23,7 +23,7 @@ export function Composer({ onSend, onStop, busy, disabled, voice, recorder, mani
     const v = t.trim();
     if (!v || disabled) return;
     setText('');
-    try { await onSend(v); } catch (e) { putBack(v); onError(errorText(e)); }
+    try { await onSend(v); } catch (e) { putBack(v, e); onError(errorText(e)); }
   };
 
   const finishVoice = async (blob: Blob) => {
