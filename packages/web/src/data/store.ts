@@ -48,21 +48,29 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
+/** The page is being reloaded or closed: requests it cuts short fail, though what they carried may have arrived. */
+let leaving = false;
+if (typeof window !== 'undefined') {
+  for (const e of ['beforeunload', 'pagehide']) window.addEventListener(e, () => { leaving = true; });
+  window.addEventListener('pageshow', () => { leaving = false; });
+}
+
 /**
  * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
  * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
- * once, and a send that fails later can still put the text back (`set((t) => t || sent)` keeps newer words).
+ * once. `putBack` is for a send that failed: the text returns unless newer words are there or the page is leaving.
  */
-export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void] {
+export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string) => void] {
   const key = `fleet.draft.${box}`;
   const now = useRef<string | null>(null);
   const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return now.current ?? ''; } };
   const [text, setText] = useState(stored);
   now.current ??= text;
-  return [text, (next) => {
+  const set = (next: string | ((now: string) => string)) => {
     const v = typeof next === 'function' ? next(stored()) : next;
     now.current = v;
     try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* private mode */ }
     setText(v);
-  }];
+  };
+  return [text, set, (sent) => { if (!leaving) set((t) => t || sent); }];
 }

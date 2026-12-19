@@ -248,7 +248,7 @@ function KeyBar({ sessionId }: { sessionId: string }) {
 }
 
 function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolean }) {
-  const [text, setText] = useDraft(sessionId);
+  const [text, setText, putBack] = useDraft(sessionId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -260,7 +260,7 @@ function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolea
       const r = await post<{ accepted?: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text });
       if (r && r.accepted === false) setError('The prompt was typed in, but Claude did not pick it up. It may be busy or waiting on a question above.');
     } catch (e) {
-      setText((now) => now || text);
+      putBack(text);
       setError(errorText(e));
     } finally {
       setBusy(false);

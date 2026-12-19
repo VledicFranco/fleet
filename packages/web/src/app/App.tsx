@@ -174,8 +174,8 @@ function Shell() {
 
 /**
  * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
- * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose an open dialog or a terminal half-typed
- * (the composers keep their text only in the page).
+ * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose an open dialog (the
+ * prompt boxes keep their text: useDraft).
  */
 function NewRelease() {
   const fleet = useFleet();

@@ -11,7 +11,7 @@ export function Composer({ onSend, onStop, busy, disabled, voice, recorder, mani
   onSend: (text: string) => Promise<void>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   recorder: Recorder; manifest: LysicaManifest | null; onError: (e: string) => void;
 }) {
-  const [text, setText] = useDraft('lysica');
+  const [text, setText, putBack] = useDraft('lysica');
   const [hearing, setHearing] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [stickers, setStickers] = useState(false);
@@ -23,7 +23,7 @@ export function Composer({ onSend, onStop, busy, disabled, voice, recorder, mani
     const v = t.trim();
     if (!v || disabled) return;
     setText('');
-    try { await onSend(v); } catch (e) { setText((now) => now || v); onError(errorText(e)); }
+    try { await onSend(v); } catch (e) { putBack(v); onError(errorText(e)); }
   };
 
   const finishVoice = async (blob: Blob) => {
