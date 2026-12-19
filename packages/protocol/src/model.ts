@@ -74,7 +74,7 @@ export type VaultEntry = z.infer<typeof VaultEntry>;
 export const SessionBrowser = z.object({ profile: VaultName.nullable() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
-/** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7): a spawn's session is matched to it by this alone. */
+/** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7, V-4): a spawn's session is matched to it by this alone. */
 export const SpawnId = z.string().min(1).max(64);
 
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */

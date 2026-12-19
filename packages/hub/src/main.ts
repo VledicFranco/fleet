@@ -181,6 +181,7 @@ if (underKeeper) {
 } else {
   server.listen(port, host, () => {
     started(`listening on http://${host}:${port}`);
+    hub.budget.serving(); // the supervisor's workers on nodes the hub before this one had linked (V-4)
     hub.resumePending(); // rotations a hub before this one (a crash, a restart) did not finish resuming
   });
 }

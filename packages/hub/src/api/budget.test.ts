@@ -336,3 +336,14 @@ test('a handoff the node fails after it started the session again on its own acc
     assert.equal((await spawn(w, 'supervisor')).status, 429);
   } finally { await w.done(); }
 });
+
+test('a hub given the public port counts her workers on nodes the hub before it had linked from then (V-4)', async () => {
+  const w = await world();
+  try {
+    w.db.budget.worker('spawn:z');
+    w.db.budget.seen(['spawn:z'], 'n7', 's-z', true);
+    assert.equal(w.db.budget.running()[0].leftAt, null);
+    w.hub.activate();
+    assert.notEqual(w.db.budget.running()[0].leftAt, null, 'stamped once it serves');
+  } finally { await w.done(); }
+});

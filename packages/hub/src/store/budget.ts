@@ -91,8 +91,14 @@ export class BudgetStore {
   /** A node's inventory: none of its sessions is live, nor its unsure starts, until it says so (its sessions follow). */
   nodeReported(nodeId: string): void { this.db.prepare('UPDATE supervisor_workers SET live = 0, unsure = 0, left_at = NULL WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(nodeId); }
 
-  /** A node's link closed: what runs there counts as last seen from now. */
-  nodeLeft(nodeId: string, at = new Date()): void {
+  /**
+   * A node's link closed: what runs there counts as last seen from now. A start it did not answer longer than `unsureMs`
+   * ago, while linked all along (a drop in between would have been followed by an inventory, which settles it), was
+   * never started: it is let go.
+   */
+  nodeLeft(nodeId: string, at = new Date(), unsureMs = 0): void {
+    this.db.prepare('UPDATE supervisor_workers SET unsure = 0 WHERE node_id = ? AND unsure = 1 AND left_at IS NULL AND at < ?')
+      .run(nodeId, new Date(at.getTime() - unsureMs).toISOString());
     this.db.prepare('UPDATE supervisor_workers SET left_at = ? WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(at.toISOString(), nodeId);
   }
 

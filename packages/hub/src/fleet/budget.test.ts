@@ -19,6 +19,8 @@ const is429 = (re: RegExp) => (e: unknown) => e instanceof HttpError && e.status
 
 type Reported = { all: boolean; nodes: Set<string> };
 const linksOf = (r: Reported) => ({ allReported: () => r.all, reported: (n: string) => r.nodes.has(n) });
+/** A hub that starts and serves (the public port is its own), seeing no node reported yet. */
+const serving = (db: Db, now: () => number, limits = {}) => { const b = new SupervisorBudget(limits, db, new Map(), linksOf({ all: true, nodes: new Set() }), now); b.serving(); return b; };
 
 function setup(limits = {}, reported: Reported = { all: true, nodes: new Set(['n1']) }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-budget-'));
@@ -163,7 +165,9 @@ test('her workers where the hub cannot see them count as last recorded: after a 
     budget.seen(w('wd', { spawnId: 'd', nodeId: 'n4' }));
     advance(3 * 24 * 60 * 60_000);
     assert.deepEqual([...fresh.workers().live], [], 'three days on, n4 never back');
-    const restarted = new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now);
+    new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now); // a canary that never serves
+    assert.deepEqual([...fresh.workers().live], [], 'stamps nothing');
+    const restarted = serving(db, now);
     assert.deepEqual([...restarted.workers().live], ['wd'], 'a hub that just started counts the records from its start');
     budget.offline('n4');
     advance(2 * 24 * 60 * 60_000 - 1);
@@ -175,13 +179,13 @@ test('her workers where the hub cannot see them count as last recorded: after a 
     budget.offline('n4');
     for (let i = 0; i < 3; i++) {
       advance(20 * 60 * 60_000);
-      const again = new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now);
+      const again = serving(db, now);
       assert.deepEqual([...again.workers().live], i < 2 ? ['wd'] : [], `a hub started ${(i + 1) * 20} hours after n4 left`);
     }
     // n4 back (reported again), then a hub that crashed: it counts from the next hub's start, not from when n4 left before.
     budget.seen(w('wd', { spawnId: 'd', nodeId: 'n4' }));
     advance(24 * 60 * 60_000);
-    assert.deepEqual([...new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now).workers().live], ['wd']);
+    assert.deepEqual([...serving(db, now).workers().live], ['wd']);
   } finally { done(); }
 });
 
@@ -207,6 +211,13 @@ test('a start the node did not answer holds a place by its record: until its nod
     budget.start('supervisor', 'spawn')!.unsure('n9');
     budget.inventory('n9');
     assert.deepEqual([[...fresh.workers().live], fresh.workers().unsure], [[], 0], 'its inventory settles both');
+    // Unanswered past its 2 minutes while n1 stayed linked: never started; n1's link closing later does not revive it.
+    const lapsed = budget.start('supervisor', 'spawn')!;
+    lapsed.unsure('n1');
+    advance(3 * 60_000);
+    budget.offline('n1');
+    assert.equal(new SupervisorBudget({}, db, new Map(), linksOf({ all: true, nodes: new Set() }), now).workers().unsure, 0);
+    budget.inventory('n1');
     budget.start('supervisor', 'restart', 'again')!.unsure('n1');
     assert.deepEqual([...budget.workers().live], ['again'], 'a restart the node did not answer is that session');
     assert.equal(db.budget.workers(['session:again']).size, 1);

@@ -43,13 +43,19 @@ export class SupervisorBudget {
   constructor(
     private readonly limits: SupervisorLimits, private readonly db: Db, private readonly sessions: ReadonlyMap<string, SessionInfo>,
     private readonly links: BudgetLinks, private readonly now = () => Date.now(),
-  ) { db.budget.hubStarted(new Date(now())); }
+  ) {}
+
+  /**
+   * This hub serves now (the public port is its own): what ran on a node linked to a hub before it, with no close
+   * recorded (a crash), counts as last seen from now. Not at construction: a canary that never serves stamps nothing.
+   */
+  serving(): void { this.db.budget.hubStarted(new Date(this.now())); }
 
   /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
   inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
 
   /** A node's link closed: her workers there count as last seen. */
-  offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now())); }
+  offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now()), UNSURE_START_MS); }
 
   /** A session as its node reported it: where her worker runs and whether it is live is recorded. */
   seen(s: SessionInfo): void {
