@@ -1,18 +1,18 @@
-// Lysica's launcher on every other page: her portrait in a ring that shows what she is doing (calm teal when ready,
+// Lysica's launcher on every page that does not already show her (not her own page, not the fleet page): her
+// portrait in a ring that shows what she is doing (calm teal when ready,
 // violet pulse while she works, amber when she needs the owner), and a dot when she answered since the owner last
 // looked. One click opens her page. `DriveWarning` sits in the top bar of every page while "Lysica drives every worker"
 // is on, with one-click off, so the switch is never on out of sight (re-read whenever the switch's audit event arrives).
 import { useEffect, useState } from 'react';
-import { errorText, lysicaApi, ui, type LysicaManifest } from '../data/index.ts';
+import { errorText, lysicaApi, ui } from '../data/index.ts';
 import { Icon, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { DRIVE_ALL_TITLE, herStatus, markSeen, seenReply } from './her.ts';
-import { useLysica } from './useLysica.ts';
+import { useLysica, useManifest } from './useLysica.ts';
 
 export function LysicaOrb() {
   const fleet = useFleet();
-  const [manifest, setManifest] = useState<LysicaManifest | null>(null);
-  useEffect(() => { void lysicaApi.manifest().then(setManifest); }, []);
+  const manifest = useManifest();
   const { s, status } = useLysica();
   const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours() });
   const lastReply = s ? fleet.events.filter((e) => e.sessionId === s.id && e.kind === 'hook.Stop').at(-1)?.id ?? 0 : 0;

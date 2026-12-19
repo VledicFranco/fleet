@@ -36,8 +36,9 @@ fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 
 fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true, filter: (f) => fs.statSync(f).isDirectory() || f.endsWith('.png') });
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
-const viewCss = ['lysica/lysica.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
-fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, appCss, ...viewCss].join('\n'));
+const flowCss = fs.readFileSync(require.resolve('@xyflow/react/dist/style.css'), 'utf8');
+const viewCss = ['lysica/lysica.css', 'decisions/decisions.css', 'map/map.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
+fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, flowCss, appCss, ...viewCss].join('\n'));
 const art = path.join(here, 'assets', 'lysica');
 if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
 // The page names its bundle by content (app.js?v=…): a browser never pairs a new page with the bundle of the build
