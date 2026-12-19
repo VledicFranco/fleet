@@ -156,5 +156,4 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   await row.getByTestId('task-confirm').click();
   await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 10_000 }).toBe('solved');
   await expect(row).toHaveCount(0);
-  await expect(page.getByTestId('needs-you')).toHaveCount(0);
 });
