@@ -1,26 +1,42 @@
-// Lysica on the fleet page (ADR-008): the commander at the head of her fleet, always there. Her face and what she is
-// doing, her last words, and one line to give her an order without leaving the page (it opens her page, where the
-// reply arrives). While she is not running it says what the hub's keeper is doing, with "Try now" when it is stuck; at
-// her folder question, "Let her in" is one click (UX.md: trust is one click).
-import { useEffect, useState } from 'react';
-import { errorText, lysicaApi, ui, type LysicaManifest } from '../data/index.ts';
+// Lysica on the fleet page (ADR-008): the commander at the head of her fleet, always there. What she is doing, her
+// last words, and one line to give her an order without leaving the page (it opens her page, where the reply arrives).
+// While she is not running it says what the hub's keeper is doing, with "Try now" when it is stuck; at her folder
+// question, "Let her in" is one click (UX.md: trust is one click). Her face is on the card, or at the centre of the
+// live map when the page shows it (`LysicaFace`): never twice.
+import { useState } from 'react';
+import { errorText, lysicaApi, ui } from '../data/index.ts';
 import { Icon, accountLabel, burst, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { herStatus } from './her.ts';
-import { useLysica } from './useLysica.ts';
+import { useLysica, useManifest } from './useLysica.ts';
 
 /** Her last reply as one plain line: no markdown, no pictures. */
 const plain = (t: string): string => t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
 
-export function LysicaCard() {
-  const fleet = useFleet();
+function useHer() {
   const { s, status } = useLysica();
-  const [manifest, setManifest] = useState<LysicaManifest | null>(null);
-  useEffect(() => { void lysicaApi.manifest().then(setManifest); }, []);
+  return { s, status, st: herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours() }) };
+}
+
+/** Her face, name and state in a few words: the centre of the live map. One click opens her page. */
+export function LysicaFace({ size = 84 }: { size?: number }) {
+  const manifest = useManifest();
+  const { st } = useHer();
+  return (
+    <button className={`lys-face tone-${st.tone}`} onClick={() => navigate('/lysica')} title={`Lysica: ${st.text}`} aria-label={`Lysica: ${st.text}. Open her page`}
+      data-testid="lys-face">
+      <Portrait manifest={manifest} size={size} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
+      <span className="map-lysica-name">Lysica</span>
+    </button>
+  );
+}
+
+export function LysicaCard({ face = true }: { face?: boolean }) {
+  const fleet = useFleet();
+  const manifest = useManifest();
+  const { s, status, st } = useHer();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours() });
-  const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited').length;
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const canTalk = !!s && s.state !== 'gate' && s.state !== 'limited' && s.state !== 'spawning';
@@ -41,20 +57,17 @@ export function LysicaCard() {
 
   return (
     <section className={`card lys-card tone-${st.tone}`} data-testid="lys-card" data-state={s?.state ?? 'asleep'}>
-      <button className="lys-card-face" onClick={() => navigate('/lysica')} aria-label="Open Lysica's page">
-        <Portrait manifest={manifest} size={76} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
-      </button>
+      {face && (
+        <button className="lys-card-face" onClick={() => navigate('/lysica')} aria-label="Open Lysica's page">
+          <Portrait manifest={manifest} size={64} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
+        </button>
+      )}
       <div className="lys-card-body">
         <div className="lys-card-head">
-          <h2>Lysica</h2>
+          <h2><a href="#/lysica" data-testid="lys-card-open">Lysica</a></h2>
           <span className={`lys-status tone-${st.tone}`} role="status" data-testid="lys-card-status"><i className="dot" />{st.text}</span>
-          <span className="grow" />
-          <a className="small" href="#/lysica" data-testid="lys-card-open">Open her page <Icon name="chevron" size={13} /></a>
+          {s && <span className="muted small">on {node?.name ?? 'a computer'} · {accountLabel(account, 'an account')}</span>}
         </div>
-        <p className="muted small lys-card-sub">
-          Your commander: she runs your Claude Code agents for you{workers ? <> · <b>{workers}</b> worker{workers === 1 ? '' : 's'} running</> : null}
-          {s ? <> · on {node?.name ?? 'a computer'}, {accountLabel(account, 'an account')}</> : null}
-        </p>
         {last && <p className="lys-card-last" data-testid="lys-card-last" title={last}>“{last}”</p>}
         {s?.state === 'gate' && s.gate === 'trust' && (
           <div className="row gap wrap">

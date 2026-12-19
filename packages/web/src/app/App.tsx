@@ -152,8 +152,8 @@ function Shell() {
         <DriveWarning />
         <NewRelease />
         <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
-        <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>
-        <button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
+        <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session" aria-label="New session"><Icon name="plus" /> <span className="wide-only">New session</span> <Kbd>N</Kbd></button>
+        <button className="icon-btn wide-only" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
       </header>
       <main className="content" key={route.name === 'session' ? `s-${route.id}` : route.name}>
         {route.name === 'fleet' && <Dashboard />}
@@ -162,7 +162,7 @@ function Shell() {
         {route.name === 'lysica' && <LysicaView />}
         {route.name === 'vault' && <VaultView />}
       </main>
-      {route.name !== 'lysica' && <LysicaOrb />}
+      {route.name !== 'lysica' && route.name !== 'fleet' && <LysicaOrb />}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}

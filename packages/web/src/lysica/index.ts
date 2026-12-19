@@ -4,6 +4,6 @@
 // LysicaView; Card and Orb use Avatar, her.ts and useLysica.
 export { LysicaView } from './LysicaView.tsx';
 export { DriveWarning, LysicaOrb } from './Orb.tsx';
-export { LysicaCard } from './Card.tsx';
+export { LysicaCard, LysicaFace } from './Card.tsx';
 export { isLysica } from './her.ts';
 export { useLysica } from './useLysica.ts';

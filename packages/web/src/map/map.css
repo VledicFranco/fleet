@@ -1,0 +1,38 @@
+/* The live map (map/FleetMap.tsx). React Flow's own sheet is in the CSS layer `xyflow`, so these plain rules win.
+   Box sizes match SIZE in map/layout.ts. Motion: an edge's dashes move only while work flows along it; amber and red
+   edges are still (the node says why in words); everything stops under prefers-reduced-motion (app.css). */
+.fleet-map { padding: 0; overflow: hidden; margin-bottom: 16px; }
+.fleet-map .react-flow { background: transparent; --xy-background-color: transparent; --xy-edge-stroke: rgba(255, 255, 255, .16); --xy-edge-stroke-width: 1.5; }
+.fleet-map .react-flow__node { cursor: default; background: none; border: 0; padding: 0; border-radius: 0; box-shadow: none; color: inherit; text-align: left; font-size: inherit; }
+/* React Flow switches pointer events off on a node that cannot be dragged, selected or connected; ours are links. */
+.fleet-map .react-flow__node-session, .fleet-map .react-flow__node-lysica { pointer-events: all !important; }
+.fleet-map .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; }
+.fleet-map .react-flow__attribution { background: none; opacity: .35; font-size: 9px; }
+.fleet-map .react-flow__attribution a { color: var(--muted); }
+
+.map-edge.flow-busy .react-flow__edge-path { stroke: var(--violet); stroke-width: 2; filter: drop-shadow(0 0 5px rgba(140, 150, 255, .7)); }
+.map-edge.flow-waiting .react-flow__edge-path { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.map-edge.flow-limited .react-flow__edge-path { stroke: var(--err); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.map-edge.flow-off .react-flow__edge-path { stroke: rgba(255, 255, 255, .07); }
+
+.map-lysica { width: 104px; height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.map-lysica button { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.map-lysica .map-lysica-name { font-weight: 650; font-size: 13px; }
+
+.map-computer { width: 176px; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 13px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(14, 16, 24, .92); }
+.map-computer > span { display: flex; flex-direction: column; }
+.map-computer small { font-size: 11px; }
+.map-computer .icon { flex: none; color: var(--ok); }
+.map-computer.flow-busy { border-color: rgba(140, 150, 255, .55); } .map-computer.flow-busy .icon { color: var(--violet); }
+.map-computer.flow-waiting { border-color: rgba(242, 184, 75, .6); } .map-computer.flow-waiting .icon { color: var(--warn); }
+.map-computer.flow-limited { border-color: rgba(255, 107, 107, .55); } .map-computer.flow-limited .icon { color: var(--err); }
+.map-computer.flow-off { opacity: .5; } .map-computer.flow-off .icon { color: var(--muted); }
+
+.map-session { width: 248px; height: 78px; padding: 9px 12px; gap: 3px; border-radius: 12px; border: 1px solid var(--line); background: rgba(14, 16, 24, .92); animation: none; }
+.map-session.wants { animation: glow 2.2s ease-in-out infinite; }
+.map-session > * { flex: none; }
+.map-session-last { font-size: 12px; color: #cfd4e2; min-height: 1.45em; }
+
+.view-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.view-switch button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 11px; cursor: pointer; }
+.view-switch button[aria-pressed='true'] { background: var(--glass-2); color: var(--text); }

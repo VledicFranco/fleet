@@ -341,8 +341,9 @@ test('"Lysica drives every worker" is the owner\'s switch: off, her prompts are 
   expect(JSON.parse((await call('fleet_last_message', { session: 'scout' })).text).lastMessage).toBe('Echo: map the repo');
   // Never another supervisor: a prompt to Lysica's own session is still a suggestion.
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'Lysica', text: 'hi me' })).text).suggested).toBe(true);
-  // The switch is never on out of sight: every other page warns, and turns it off in one click.
-  await page.getByTestId('nav-fleet').click();
+  // The switch is never on out of sight: every other page warns, and turns it off in one click. (Her launcher is on
+  // the pages that do not show her already: the fleet page has her card.)
+  await page.getByTestId('nav-vault').click();
   await expect(page.getByTestId('lysica-view')).toBeHidden();
   await expect(page.getByTestId('lys-orb')).toBeVisible();
   await expect(page.getByTestId('lys-drive-warning')).toBeVisible();

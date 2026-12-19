@@ -65,9 +65,10 @@ text she read from outside can never steer what she does on your behalf; and you
 ### Where it stands (4:20)
 Working today: Claude Code sessions on several computers, driven from one page that installs on a phone; rotation
 between accounts; Lysica, always awake, with a voice, a memory and tasks that carry their own done-check; the vault;
-browsers that keep your logins; releases that roll themselves back. Still to build: standing rules and routines, her
-research before a decision, a hands-free conversation on the phone, the live map, decision cards, domains, and the
-connections to the rest of a life (mail, calendar, chat, money).
+browsers that keep your logins; releases that roll themselves back; a first live map (Lysica, computers, sessions) and
+one-tap cards for what Claude Code itself asks. Still to build: standing rules and routines, her research before a
+decision, a hands-free conversation on the phone, decision cards Lysica builds (options, cost, recommendation, undo),
+domains on the map, and the connections to the rest of a life (mail, calendar, chat, money).
 
 ### The measure (4:45)
 Minutes on a screen. A good week is one in which your work shipped, your businesses grew, your household ran, and you
@@ -110,9 +111,9 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | Piece | Today | Missing |
 |---|---|---|
 | Talk | Lysica's page speaks her replies and transcribes recordings (Gemini, on the hub); the page installs on a phone | a hands-free, continuous conversation; spoken answers short enough to hear while walking |
-| See | a dashboard of session cards with live terminal previews, led by what needs the owner | the map: a React Flow graph of Lysica, domains, agents and tasks, animated from the hub's events |
+| See | a live map on the fleet page (React Flow): Lysica, the computers and every session, edges that move with work and turn amber when one waits; a list of cards with terminal previews on a phone | domains and tasks on the map; the account each agent runs on as a node; the map on the phone |
 | Act | tasks with a done-check and one writer per folder; rotation; self-release with rollback; an autonomous lane for Fleet's own code (off) | standing rules, routines that run on a schedule or an event, research before a decision, budgets |
-| Decide | one-click answers for Claude Code's own questions (approve, trust a folder, switch account), Lysica's suggestions, tasks the owner confirms | one card shape for every decision, built by Lysica, with options, cost, recommendation and undo, and «make it a rule» |
+| Decide | one card shape, answered in one tap, for Claude Code's own questions (approve, trust a folder, switch account) and tasks the owner confirms; Lysica's suggestions | one card shape for every decision, built by Lysica, with options, cost, recommendation and undo, and «make it a rule» |
 | Own | the scope rules P-1…P-5, the vault with grants per session, browser profiles the owner opens to agents, a hub the owner publishes only inside their VPN ([`hosting.md`](hosting.md)) | domains as walls (folders, tools, secrets, accounts per domain); proof on the device that the owner made an irreversible decision |
 | Extend | sixteen packages on four levels, doors and levels held by `G-FCA` | ports for the new kinds of part: a channel in, a card kind, a routine, a domain's tools |
 | Reuse | settings come from the environment; no personal data in the repository (`G-PRIVATE-DATA`) | domains, people and autonomy rules as the owner's configuration, with an empty Fleet that works out of the box |

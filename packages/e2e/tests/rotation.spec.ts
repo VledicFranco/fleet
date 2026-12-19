@@ -20,8 +20,10 @@ test('usage probe (/usage panel, no tokens) fills the meters; new sessions go to
   fleet.setFakeUsage(personal, { weekPct: 70, sessionPct: 20 });
   fleet.setFakeUsage(work, { weekPct: 15, sessionPct: 5 });
   await login(page, fleet);
-  await page.getByTestId('account-probe-personal').click();
-  await page.getByTestId('account-probe-work').click();
+  for (const name of ['personal', 'work']) {
+    await page.getByTestId(`account-menu-${name}`).click();
+    await page.getByTestId(`account-probe-${name}`).click();
+  }
   await expect(page.getByTestId('account-row-personal')).toContainText('70%');
   await expect(page.getByTestId('account-row-work')).toContainText('15%');
   await page.screenshot({ path: test.info().outputPath('accounts-usage.png'), fullPage: true });
