@@ -6,8 +6,8 @@ paths:
   - "packages/*/README.md"
 ---
 # The docs
-- [`docs/vision.md`](../../docs/vision.md) is what Fleet is for; `CLAUDE.md` opens with its six tests, in the same
-  words (`G-AGENT-TOOLING` checks the section, the link and the six rows). It is the owner's to change, like
+- [`docs/vision.md`](../../docs/vision.md) is what Fleet is for; `CLAUDE.md` opens with its one number (the
+  owner's screen time) and its tests, in the same words (`G-AGENT-TOOLING` checks the section, the link and each row). It is the owner's to change, like
   `CLAUDE.md`: when a piece is built, propose its move from «Missing» to «Today» as its own commit.
 - One home per rule ([`agent-tooling.md`](../../docs/standards/agent-tooling.md) §1); `CLAUDE.md` stays at or under 120 lines.
 - The roadmap is the GitHub issues labelled `roadmap` ([ADR-009](../../docs/decisions/ADR-009-the-roadmap-lives-in-github-issues.md)), not a
