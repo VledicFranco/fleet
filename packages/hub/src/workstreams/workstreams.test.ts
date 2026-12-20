@@ -39,7 +39,7 @@ test('opening needs an objective and when it is finished; texts are bounded, and
   assert.equal(ws.open({ ...trip }, 'supervisor').domain, undefined);
 }));
 
-test('a parent must exist and be open, and never form a loop, however long the chain', () => on((ws) => {
+test('A-21 AC-3: a parent must exist and be open, and never form a loop, however long the chain', () => on((ws) => {
   refuses(() => ws.open({ ...trip, parent: 7 }, 'human'), 404, /no workstream 7/);
   ws.open(trip, 'human');
   ws.open({ ...trip, parent: 1 }, 'human');
@@ -63,7 +63,7 @@ test('a loop already in the file (two releases writing at once) is refused, not 
   refuses(() => ws.open({ ...trip, parent: 2 }, 'human'), 409, /loop/);
 }));
 
-test('closing needs a lesson and no open workstream under it, names those, and takes nothing after', () => on((ws) => {
+test('A-21 AC-4: closing needs a lesson and no open workstream under it, names those, and takes nothing after', () => on((ws) => {
   ws.open(trip, 'human');
   ws.open({ ...trip, parent: 1 }, 'human');
   ws.open({ ...trip, parent: 1 }, 'human');
@@ -117,7 +117,7 @@ test('the record holds nobody else\'s words: the mark is refused there, never dr
   assert.equal(ws.update(1, { next: 'Answer the agent', outside: false }, 'supervisor').next?.step, 'Answer the agent');
 }));
 
-test('the next step and what it waits for: a person, a document or a real day; a new step replaces both, and the timeline keeps each', () => on((ws) => {
+test('A-21 AC-3: the next step and what it waits for: a person, a document or a real day; a new step replaces both, and the timeline keeps each', () => on((ws) => {
   ws.open(trip, 'human');
   refuses(() => ws.update(1, {}, 'human'), 400, /next, waits or parent/);
   refuses(() => ws.update(1, { waits: { kind: 'mood', what: 'x' } }, 'human'), 400, /person, date, document/);
@@ -141,7 +141,7 @@ test('the next step and what it waits for: a person, a document or a real day; a
   assert.equal(ws.get(1).last, undefined, 'a plan is not something that happened');
 }));
 
-test('the timeline only grows: each entry is a row of its own, and the list\'s last one is never outside words', () => on((ws, db) => {
+test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and the list\'s last one is never outside words', () => on((ws, db) => {
   ws.open(trip, 'human');
   ws.add(1, { kind: 'decision', text: 'We fly, we do not drive' }, 'human');
   const raw = db.state('workstream.1', (v) => v);
@@ -178,7 +178,7 @@ test('a list is bounded and says how many there are; so is how many can be open,
   assert.deepEqual([workstreams.map((w) => w.id), total, ws.list().workstreams.length], [[7, 101], 100, WORKSTREAM_LIMITS.list.default]);
 }));
 
-test('a task is linked by its id, and its end is written once, by Fleet, from the task\'s record and not from the event', () => on((ws, db) => {
+test('A-21 AC-2: a task is linked by its id, and its end is written once, by Fleet, from the task\'s record and not from the event', () => on((ws, db) => {
   const bus = new EventEmitter();
   const hub = { db, bus, handingOver: false };
   followTasks(hub as unknown as Hub);

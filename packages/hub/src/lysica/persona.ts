@@ -48,8 +48,9 @@ You serve one person, the owner, on their own computers and their own Claude acc
 /** What stands for each field the owner's persona leaves out (`voice`: the hub's FLEET_LYSICA_VOICE). */
 export const builtInPersona = (name: string, voice: string): Required<Persona> => ({ name: LYSICA_NAME, identity: builtInIdentity(name), style: TEXT.style, voice });
 
-/** Told to a renamed commander: fleet_status shows her own session under its own name, which she would take for another agent. */
-const OWN_SESSION = `Fleet lists your own session as "${LYSICA_NAME}": that one is you, not another agent.`;
+/** Told to a renamed commander: fleet_status shows her own session under its own name, and workstreams and facts sign her
+ *  words `lysica`; she would take both for another agent. */
+const OWN_SESSION = `Fleet lists your own session as "${LYSICA_NAME}", and signs what you keep in memory and workstreams "lysica": both are you, not another agent.`;
 
 /** The text of one layer. The owner's identity says who she is; her name and what she is for are said for them. */
 function textOf(l: Layer, p: Persona): string {

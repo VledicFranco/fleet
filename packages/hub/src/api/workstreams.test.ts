@@ -24,7 +24,7 @@ async function call(w: World, as: 'owner' | 'lysica', p: string, body?: Record<s
 const listed = (w: World) => until('the computer to be listed', () => w.hub.sessions.has('s-n1'));
 const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.kind.startsWith('audit.workstream.')).reverse();
 
-test('a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
+test('A-21 AC-1: a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
   const w = await world();
   const opened = await call(w, 'lysica', '', { objective: 'Renew the passports', done: 'both are in the drawer', domain: 'household' });
   assert.equal(opened.status, 200);
@@ -38,7 +38,9 @@ test('a workstream with its plan and timeline is the same after a redeploy, and 
   await w.done(true);
   const r = await world(w.dir);
   try {
-    assert.deepEqual((await call(r, 'owner', '/1')).body, before);
+    const after = (await call(r, 'owner', '/1')).body;
+    assert.deepEqual(after, before);
+    assert.deepEqual([after.workstream.objective, after.workstream.domain, after.workstream.done], ['Renew the passports', 'household', 'both are in the drawer']);
     assert.equal((await call(r, 'owner', '/1/close', {})).status, 400);
     assert.equal((await call(r, 'owner', '/1/close', { lesson: 'Photos are taken there: bring nothing.' })).status, 200);
     assert.deepEqual([(await call(r, 'lysica', '')).body.total, (await call(r, 'lysica', '?closed=1')).body.workstreams[0].closed?.lesson], [0, 'Photos are taken there: bring nothing.']);
@@ -47,7 +49,7 @@ test('a workstream with its plan and timeline is the same after a redeploy, and 
   fs.rmSync(w.dir, { recursive: true, force: true });
 });
 
-test('the source is the credential\'s, whatever the request says; every write is audited by id, never with its words, and hers pass the gate', async () => {
+test('A-21 AC-2: the source is the credential\'s, whatever the request says; every write is audited by id, never with its words, and hers pass the gate', async () => {
   const w = await world();
   try {
     const claims = { source: 'owner', by: 'owner', actor: 'human', at: '1999-01-01T00:00:00Z' };

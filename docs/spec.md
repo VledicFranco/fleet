@@ -397,7 +397,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
   out is the built-in persona's, and without a file her charter is the built-in one unchanged.
   - **Never configurable:** the layers `scope`, `tools` (which also says how far to trust a prompt that begins with
-    `[Fleet]`), `truth`, `never` and `final_check`. A persona naming one, or holding any layer's tag in a text (characters
+    `[Fleet]`, and that a workstream takes other people's words only as a marked entry), `truth`, `never` and `final_check`. A persona naming one, or holding any layer's tag in a text (characters
     nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner gave her another name,
     identity or style, the charter opens by saying that the other layers outrank her identity and style. The supervisor
     may read the persona and never write it (403): a page she read could otherwise rewrite who she is for good.
@@ -405,7 +405,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     `system` when the hub first reads it (so an edit nobody asked for shows, also one made while no hub ran). The last
     persona read is kept in the hub's state (`lysica.persona`, ADR-016).
   - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
-    her session and her conversation; under another name her charter tells her that session is her own. `GET /api/lysica`
+    her session and her conversation; under another name her charter tells her that session is her own, and so is what
+    workstreams and facts sign `lysica`. `GET /api/lysica`
     gives the persona's `name` and `voice`; the page's own texts and the names of its switches still say Lysica.
   - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
     she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.

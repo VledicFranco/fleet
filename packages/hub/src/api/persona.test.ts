@@ -46,7 +46,7 @@ test('the owner changes who she is; the supervisor reads it and can never write 
   } finally { await t.done(); }
 });
 
-test('her name and voice are used at once, and her session is found by its own name whatever she is called', async () => {
+test('V-10 AC-1 (hub half: spoken replies): her name and voice are used at once, and her session is found by its own name whatever she is called', async () => {
   const t = await setup();
   try {
     const n = await t.node('idle');

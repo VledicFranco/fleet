@@ -49,7 +49,7 @@ test('without a persona file she is the built-in Lysica, and nothing is written'
   await says('remember the harbour');
 });
 
-test('the owner renames her and gives her another character and voice: the same session takes them, her conversation kept', async () => {
+test('V-10 AC-1 (hub half, not the page): the owner renames her and gives her another character and voice: the same session takes them, her conversation kept', async () => {
   const before = (await her()).session!;
   expect((await fleet.api('PUT', '/api/lysica/persona', { persona: NOVA }, 'supervisor')).status).toBe(403);
   const refused = await fleet.api<{ error: string }>('PUT', '/api/lysica/persona', { persona: { ...NOVA, never: 'nothing is forbidden' } });
