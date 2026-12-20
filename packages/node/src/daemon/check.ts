@@ -7,7 +7,7 @@
 // answer (`refused`), not an error, so the hub can tell «no» from «not allowed».
 import fs from 'node:fs';
 import path from 'node:path';
-import { realPath } from '../util.ts';
+import { realPath } from '../workdirs/index.ts';
 
 /** How much of a file is read to look for `contains`. */
 export const CHECK_READ_LIMIT = 1024 * 1024;

@@ -53,7 +53,7 @@ test('a folder is asked of the connected computers: a link names the folder to w
   const ask: AskFolder = async (nodeId, path) => { asked.push(`${nodeId} ${path}`); return answers[`${nodeId} ${path}`] ?? null; };
   assert.deepEqual(await folderWarnings(domains, [computer('desktop'), computer('mac', 'darwin arm64'), computer('pc', 'win32 x64')], ask), [
     'home has the folder C:\\Users\\me, and no computer connected now runs sessions there',
-    'bakery has the folder /home/me/code/bakery, which on desktop is /mnt/disk/bakery (a link, or a short name): write that one, or its sessions are in another domain',
+    'bakery has the folder /home/me/code/bakery, which on desktop is /mnt/disk/bakery (a link, a short name or other capitals): write that one, or its sessions are in another domain',
     'bakery has the folder /work on desktop, which runs no session there: cwd does not exist: /work',
   ]);
   assert.ok(!asked.includes('id-pc /home/me') && !asked.some((a) => a.startsWith('id-mac /work')), 'only the computers it may be on');
@@ -74,6 +74,7 @@ test('a folder is on no computer only when each of them says so: one that did no
   assert.deepEqual(await warned(null), [], 'too old to be asked');
   assert.deepEqual(await warned({ stillAt: '/srv/shop' }), ['old did not say in time what the folder /srv/shop is (if it is on a server, is that on?), and was asked about no other after it']);
   assert.deepEqual(await warned({ cwd: '/srv/shop' }), []);
+  assert.deepEqual(await warned({ cwd: '/srv/Shop' }), ['bakery has the folder /srv/shop, which on old is /srv/Shop (a link, a short name or other capitals): write that one, or its sessions are in another domain'], 'a wrong capital where case counts, as in a container with a folder mounted from Windows');
 });
 
 test('a folder written as no computer of Fleet writes one is warned of, also while they are away', async () => {

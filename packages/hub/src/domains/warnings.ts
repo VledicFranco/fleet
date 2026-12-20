@@ -41,7 +41,8 @@ async function folderWarning(domain: string, f: DomainFolder, nodes: readonly No
   }
   return answers.flatMap(({ n, a }) => {
     if (a && 'stillAt' in a) return [`${n.name} did not say in time what the folder ${a.stillAt} is (if it is on a server, is that on?), and was asked about no other after it`];
+    if (a && 'unasked' in a) return [`${n.name} answers slowly, and the time for this report was up before it was asked about every folder of the file: some were not checked`];
     if (!a || !('cwd' in a) || folderKey(a.cwd, ignoresCase(n.os)) === folderKey(f.path, ignoresCase(n.os))) return [];
-    return [`${domain} has the folder ${f.path}, which on ${n.name} is ${a.cwd} (a link, or a short name): write that one, or its sessions are in another domain`];
+    return [`${domain} has the folder ${f.path}, which on ${n.name} is ${a.cwd} (a link, a short name or other capitals): write that one, or its sessions are in another domain`];
   });
 }

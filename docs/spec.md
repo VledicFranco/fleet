@@ -297,16 +297,18 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   of JSON hides what comes after it), opens neither its port nor its database, and exits with code 2
   (`HUB_EXIT_REFUSED`; what its keeper does: «Releases»).
 - **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a folder that a
-  connected computer runs no session in, or that has another path there (a link, or a Windows short name such as
-  `BAKERY~1`: the file names the real one); a folder written as no computer of Fleet writes one, connected or not
-  (`/c/code` when all run Windows); a folder a computer is still looking for after 5 s, such as one on a server that is off
-  (it is asked about one at a time, those on a server last, and about no other until it answers); and each session whose
-  recorded domain is not the one the file gives its folder now.
+  connected computer runs no session in, or that has another path there (a link, a Windows short name such as
+  `BAKERY~1`, or other capitals on a computer that reports Linux: the file names the real one); a folder written as no
+  computer of Fleet writes one, connected or not (`/c/code` when all run Windows); a folder a computer is still looking for
+  5 s after it was asked, such as one on a server that is off (it is asked about one at a time, those on a server last, and
+  about no other until it answers); a computer so slow that the report's 30 s were up before it was asked about all of them;
+  and each session whose recorded domain is not the one the file gives its folder now.
   `GET /api/domains` has them all as of now; the log has the computers and accounts when the hub starts to serve.
 - **A session's domain** (`SessionInfo.domain`, an id): the hub's word, written over whatever a computer reports; no
-  request can name one. It is the domain with the deepest folder around the session's, links followed, letter case ignored
-  on Windows and macOS. In no domain's folder it is `default`, which is in no list of domains; without a file every worker
-  is there. Only a worker has one: Lysica works for every domain, and login and probe sessions for none.
+  request can name one. It is the domain with the deepest folder around the session's, links followed. Letter case is
+  ignored on a computer that reports Windows or macOS; on any other a session's folder has the spelling the disk lists, however
+  it was asked for, also in a container that has it mounted from Windows or macOS. In no domain's folder it is `default`,
+  which is in no list of domains; without a file every worker is there. Only a worker has one: Lysica works for every domain, and login and probe sessions for none.
 - **It stays:** the first time its computer reports a session in a domain of the file, the hub records it (`session.domain
   {domain}`) and keeps it for as long as the session is listed, whatever the file says later: through a handoff, a revive, a
   restart of its computer or of the hub, and a release. One in `default` joins a domain when the file first lists its folder;
@@ -496,7 +498,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
-  roots, symlinks resolved, on Windows also short names, and a mapped drive kept as it is; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
+  roots, symlinks resolved, every name as the disk lists it (capitals and Windows short names included, also in a container
+  with a folder mounted from Windows or macOS), and a mapped drive kept; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer

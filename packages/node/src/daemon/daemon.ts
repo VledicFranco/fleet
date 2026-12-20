@@ -15,8 +15,8 @@ import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } fro
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
-import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { dropTemps, now, realPath, safely } from '../util.ts';
+import { listWorkdirItems, realPath, resolveCwd } from '../workdirs/index.ts';
+import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';

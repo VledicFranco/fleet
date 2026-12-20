@@ -6,8 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { NodeToHub } from '@fleet/protocol';
-import { realPath, realPathAsync } from '../util.ts';
-import { resolveCwd } from '../workdirs/index.ts';
+import { realPath, resolveCwd } from '../workdirs/index.ts';
 import { checkFile } from './check.ts';
 import { Daemon } from './daemon.ts';
 
@@ -39,7 +38,7 @@ test('a folder nobody can find yet (its server is off) holds up nothing else the
   const { stat } = fs.promises;
   let giveUp = (_e: Error): void => undefined;
   t.mock.method(fs.promises, 'stat', (p: string) => (p === dead ? new Promise((_resolve, reject) => { giveUp = reject; }) : stat(p)));
-  const held = ['existsSync', 'statSync', 'realpathSync'].map((name) => t.mock.method(fs, name as 'existsSync'));
+  const held = ['existsSync', 'statSync', 'lstatSync', 'readdirSync', 'realpathSync'].map((name) => t.mock.method(fs, name as 'existsSync'));
   const lost = inside.onHubMessage({ t: 'rpc', id: 1, method: 'workdirs.resolve', params: { cwd: dead } });
   await inside.onHubMessage({ t: 'rpc', id: 2, method: 'workdirs.resolve', params: { cwd: path.join(root, 'app') } });
   assert.deepEqual(answers, [{ t: 'rpc.result', id: 2, ok: true, result: { cwd: path.join(root, 'app') } }]);
@@ -47,26 +46,6 @@ test('a folder nobody can find yet (its server is off) holds up nothing else the
   giveUp(new Error('the network path was not found'));
   await lost;
   assert.deepEqual(answers.at(-1), { t: 'rpc.result', id: 1, ok: false, error: `cwd does not exist: ${dead}` });
-});
-
-test('a folder has the system\'s spelling, but on a mapped drive it keeps the drive, since cmd.exe runs in no server\'s path', async () => {
-  const cases: Array<[why: string, given: string, system: string | null, walked: string, spelled: string]> = [
-    ['a short name', 'C:\\BAKERY~1', 'C:\\Bakery', 'C:\\BAKERY~1', 'C:\\Bakery'],
-    ['a mapped drive', 'Z:\\work', '\\\\server\\share\\work', 'Z:\\work', 'Z:\\work'],
-    ['a link on a mapped drive', 'Z:\\link', '\\\\server\\share\\work', 'Z:\\work', 'Z:\\work'],
-    ['a server\'s path, given as one', '\\\\SERVER\\share', '\\\\server\\share', '\\\\SERVER\\share', '\\\\server\\share'],
-    ['a drive the system has no word for', 'R:\\work', null, 'R:\\work', 'R:\\work'],
-    ['Linux', '/srv/link', '/srv/shop', '/srv/shop', '/srv/shop'],
-  ];
-  for (const [why, given, system, walked, spelled] of cases) {
-    const native = (p: string) => { assert.equal(p, given); if (system === null) throw new Error('EISDIR'); return system; };
-    const walk = (p: string) => { assert.equal(p, given); return walked; };
-    assert.equal(realPath(given, native, walk), spelled, why);
-    assert.equal(await realPathAsync(given, async (p) => native(p), async (p) => walk(p)), spelled, why);
-  }
-  const none = path.join(base, 'none');
-  assert.throws(() => realPath(none), { code: 'ENOENT' });
-  await assert.rejects(realPathAsync(none), { code: 'ENOENT' });
 });
 
 /** The short name Windows gave a folder (`BAKERY~1`), in its full path; null: none (a volume may be set not to make them). */

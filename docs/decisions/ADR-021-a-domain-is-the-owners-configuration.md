@@ -43,8 +43,9 @@
    is connected, does not have or resolves to another path, one written as no computer Fleet knows writes paths (`/c/code`
    when all run Windows; nobody is asked), and a session on record in another domain than the file gives its folder now.
    A computer is asked about one folder at a time, those on a server last, and about no other until it answers: a server that
-   is off takes it 20 s or more. Past 5 s the warning is the folder it is still looking for. Without a computer's name, a folder
-   is on none only when every one asked said so.
+   is off takes it 20 s or more. Past 5 s over one folder the warning is the one it is still looking for; one that answers, but
+   so slowly that 30 s do not do for all of them, is said to be slow, and no server is blamed. Without a computer's name, a
+   folder is on none only when every one asked said so.
    All of them, as of now, are in `GET /api/domains`; the log of a hub that starts to serve has the computers and accounts
    it has never seen (no computer is connected yet to be asked).
    Tools and channels have no registry yet: their names are kept and not checked.
@@ -60,11 +61,15 @@
 9. Paths are compared as text (`folderKey`): `\` is `/` on Windows only, a `/` at the end or twice does not count, accents
    are compared in one form, and case is ignored on Windows and macOS (by the system the computer reports). In the file
    itself case never tells two folders apart, so that whether it is right does not depend on which computers were seen.
+   A container that has a folder mounted from Windows or macOS reports Linux: case counts there, and point 10 makes it safe.
 10. Links are not followed in the file: it holds the real path, and a link gets the warning of point 4 with the path to write.
-    So does a Windows short name (`BAKERY~1`): the computer gives every folder in the one spelling the disk has
-    (`fs.realpathSync.native`; the plain one leaves short names). A folder on a server is `\\server\share`, never `//server/share`.
-    One on a mapped drive keeps its drive (`Z:\work`), though the native call gives the server's path: `cmd.exe` cannot run
-    there, and `npm run` in such a session would run in `C:\Windows` and report success.
+    So does a Windows short name (`BAKERY~1`), and on Linux a wrong capital: the computer gives every folder in the one
+    spelling the disk has (`node/src/workdirs/real-path.ts`). On Windows that is what `fs.realpathSync.native` says (the
+    plain one leaves short names). In a container, that call repeats what it was asked of a folder mounted from Windows,
+    capitals and short name alike: a name its own folder does not list is replaced by the one listed for the same file.
+    A folder on a server is `\\server\share`, never `//server/share`. One on a mapped drive keeps its drive (`Z:\work`)
+    where the native call says the drive's path on its server: `cmd.exe` cannot run there, and `npm run` in such a session
+    would run in `C:\Windows` and report success.
 
 **A session**
 
@@ -140,6 +145,8 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
 - The keeper is not released with the hub: until it is updated too, a refused file still sends the hub back to an older
   release, and one from before this ADR starts without domains.
 - An older hub refuses a file with a key of a newer release. Going back past such a release means taking the key out.
+- A session started before this release keeps the spelling it was started with: its transcript is found by it. When that is
+  another than the disk's, on a computer that reports Linux, the file's folder does not match it.
 - A new computer name (a host name that changes with the network) loses its `node` folders, with a warning: set
   `FLEET_NODE_NAME` on a computer the file names.
 

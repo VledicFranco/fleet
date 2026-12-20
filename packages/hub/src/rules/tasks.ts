@@ -92,7 +92,10 @@ export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineA
 export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskMove =>
   t.attempts < t.maxAttempts ? { to: 'retry', reason: 'the worker went away' } : { to: 'residual', reason: 'worker_exited' };
 
-/** Whether a computer's usual file system takes `App` and `app` for one folder, by the system it reports (`win32 x64`). */
+/**
+ * Whether a computer's usual file system takes `App` and `app` for one folder, by the system it reports (`win32 x64`). A
+ * container that has a folder mounted from such a computer reports Linux: there the node gives the one spelling the disk has.
+ */
 export const ignoresCase = (nodeOs?: string): boolean => /^(win32|darwin)/.test(nodeOs ?? '');
 
 /**

@@ -4,7 +4,8 @@
 // folder on a server that is off takes 20 s to be found missing, and the node has every terminal and hook to serve meanwhile.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isWithin, realPathAsync } from '../util.ts';
+import { isWithin } from '../util.ts';
+import { realPathAsync } from './real-path.ts';
 
 export async function resolveCwd(roots: string[], cwd: string): Promise<string> {
   const abs = path.resolve(cwd);

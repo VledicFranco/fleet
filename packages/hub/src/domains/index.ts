@@ -4,5 +4,5 @@
 // here: a domain is a label until the walls (A-15).
 export { domainsOrExit, type DomainsConfig } from './file.ts';
 export { SessionDomains } from './sessions.ts';
-export { oneFolderAtATime } from './ask.ts';
+export { oneFolderAtATime, type AskLimits } from './ask.ts';
 export { folderWarnings, nameWarnings } from './warnings.ts';

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { DomainsFile, type DomainsReport, type FleetState, type SessionInfo } from '@fleet/protocol';
+import { DomainsFile, type DomainsReport, type FleetState, type HubToBrowser, type SessionInfo } from '@fleet/protocol';
 import type { DomainsConfig } from '../domains/index.ts';
 import { domainRoutes } from './domains.ts';
 import { Router, type Ctx } from './router.ts';
@@ -154,11 +154,17 @@ test('a mistake in the file is taken back: the hub names the sessions it left wh
     const { base, cookie } = await owner(r);
     const page = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
     const shown: unknown[] = [];
-    page.on('message', (raw) => { const m = JSON.parse(String(raw)) as { t: string; session?: SessionInfo }; if (m.t === 'session') shown.push(m.session?.domain); });
+    const told: string[] = [];
+    page.on('message', (raw) => {
+      const m = JSON.parse(String(raw)) as HubToBrowser;
+      if (m.t === 'session') shown.push(m.session.domain);
+      if (m.t === 'event') told.push(`${m.event.kind} ${m.event.sessionId}`);
+    });
     await new Promise((resolve) => page.once('message', resolve)); // it has the fleet's state: from here on it hears every change
     const back = await asOwner(r, 'DELETE', '/api/sessions/s-n1/domain');
     assert.deepEqual([back.status, (back.body as SessionInfo).domain], [200, 'bakery']);
-    await until('the open page to hear it', () => shown.includes('bakery'));
+    await until('the open page to hear it', () => shown.includes('bakery') && told.length === 2);
+    assert.deepEqual(told, ['session.domain s-n1', 'audit.domain s-n1'], 'and the events, as memory does');
     page.close();
     assert.deepEqual([domainOf(r), records(r)], ['bakery', [['s-n1', 'bakery']]]);
     assert.ok(!(await warned(r)).some((x) => x.includes('stays in')));
@@ -340,7 +346,7 @@ test('a folder is warned of when its computer refuses it, or does not say in tim
     const n = await w.node('idle', { accounts, hold: ['workdirs.resolve'] });
     await reported(w);
     const r = new Router();
-    domainRoutes(r, w.hub, NO_VAULT, 50);
+    domainRoutes(r, w.hub, NO_VAULT, { askMs: 50, reportMs: 10_000 });
     const ask = async () => (await r.match('GET', '/api/domains')!.route.h({} as Ctx) as DomainsReport).warnings;
     const slow = ['n1 did not say in time what the folder /w is (if it is on a server, is that on?), and was asked about no other after it'];
     assert.deepEqual([await ask(), await ask()], [slow, slow], 'it took too long');
@@ -357,6 +363,28 @@ test('a folder is warned of when its computer refuses it, or does not say in tim
   } finally { await w.done(); }
 });
 
+test('while a computer looks for a folder on a server that is off, report after report asks it nothing more', { timeout: 30_000 }, async (t) => {
+  const w = await start({ file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/srv/shop' }, { path: '/w' }] }] }) });
+  try {
+    const n = await w.node('idle', { accounts, hold: ['workdirs.resolve'] });
+    await reported(w);
+    const r = new Router();
+    domainRoutes(r, w.hub, NO_VAULT); // with the hub's own limits, on a clock that is the test's
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    for (const found = Date.now() + 30_000; Date.now() < found;) { // Windows takes 20 s or more to give up on a server
+      const report = r.match('GET', '/api/domains')!.route.h({} as Ctx) as Promise<DomainsReport>;
+      let done = false;
+      void report.then(() => { done = true; });
+      while (!done) {
+        await new Promise((resolve) => setImmediate(resolve)); // what the link carries is heard before more time passes
+        if (n.held.length) t.mock.timers.tick(500);
+      }
+      assert.deepEqual((await report).warnings, ['n1 did not say in time what the folder /srv/shop is (if it is on a server, is that on?), and was asked about no other after it']);
+    }
+    assert.equal(n.held.length, 1);
+  } finally { t.mock.timers.reset(); await w.done(); }
+});
+
 test('what the file says is the owner\'s to read, with what Fleet does not have now', async () => {
   const domains = file('/srv/shop', '/w');
   const w = await start(domains);
@@ -368,8 +396,8 @@ test('what the file says is the owner\'s to read, with what Fleet does not have 
     assert.deepEqual(body, { ...domains, warnings: [
       'home has the account nobody, and Fleet has none of that name',
       'the vault is not open, so the secrets were not checked',
-      'bakery has the folder /srv/shop, which on n1 is /mnt/shop (a link, or a short name): write that one, or its sessions are in another domain',
-      'home has the folder /w, which on n1 is /mnt/shop (a link, or a short name): write that one, or its sessions are in another domain',
+      'bakery has the folder /srv/shop, which on n1 is /mnt/shop (a link, a short name or other capitals): write that one, or its sessions are in another domain',
+      'home has the folder /w, which on n1 is /mnt/shop (a link, a short name or other capitals): write that one, or its sessions are in another domain',
     ] });
     assert.deepEqual(n.calls.filter((c) => c.method === 'workdirs.resolve').map((c) => c.params.cwd), ['/srv/shop', '/w']);
     assert.equal(await asSupervisor(w, 'GET', '/api/domains'), 403, 'it names secrets Lysica may not know of');
