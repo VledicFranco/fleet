@@ -9,7 +9,7 @@
 // `untrusted` conversation is held for the owner, CreditComex's measured rule (ADR-206 there). Unknown tools, other MCP
 // servers' tools and a conversation whose start is out of sight count as untrusted: the gate fails closed.
 import { decideEffect, meet, type EffectRules, type EffectVerdict, type Integrity } from '@fleet/harness';
-import type { FleetEvent } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
 
 /** Fleet's tools whose results carry nothing that could steer the next call (they act, or answer with ids and states). */
 const ACTS_ONLY = new Set([
@@ -42,8 +42,9 @@ const FRESH = new Set(['startup', 'clear']);
 
 /**
  * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool result
- * and every `memory.read` since Claude Code last started it fresh. Prompts (the owner's, Lysica's, the hub's
- * `continue`) do not reset it; nothing but a fresh start does. With no fresh start in sight, `untrusted`.
+ * and every `memory.read` since Claude Code last started it fresh; Fleet's own note on a release counts as
+ * `untrusted`, as `fleet_status` does, which shows the same: it quotes commit subjects and what a failed build printed. Prompts (the owner's, Lysica's, the hub's `continue`) do not reset it; nothing but a
+ * fresh start does. With no fresh start in sight, `untrusted`.
  */
 export function conversationTaint(events: readonly FleetEvent[]): Integrity {
   let taint: Integrity = 'principal';
@@ -52,6 +53,7 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     const d = (e.data ?? {}) as Record<string, unknown>;
     if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
     if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
+    if (e.kind === 'hook.UserPromptSubmit' && String(d.prompt ?? '').startsWith(NOTE_FROM_FLEET)) taint = meet(taint, 'untrusted');
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';

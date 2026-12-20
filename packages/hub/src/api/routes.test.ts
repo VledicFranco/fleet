@@ -79,7 +79,7 @@ test('forget is arbitrated and audited: never the supervisor on a login or probe
 
 test('a prompt to a session the hub must not type into now is refused with the reason, and reaches no node', async () => {
   const { hub, audits, rpcs } = stubHub({ state: 'idle' });
-  Object.assign(hub, { submitRefusal: () => 'Lysica is restarting to take her current charter; send it again in a moment', markHuman: () => {} });
+  Object.assign(hub, { telling: new Map(), submitRefusal: () => 'Lysica is restarting to take her current charter; send it again in a moment', markHuman: () => {} });
   const hit = apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!;
   const c = { ...ctx('human', ['s1']), body: { text: 'hello' } } as unknown as Ctx;
   await assert.rejects(async () => hit.route.h(c), (e: unknown) => e instanceof HttpError && e.status === 409 && /restarting/.test(e.message));
