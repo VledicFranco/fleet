@@ -117,6 +117,12 @@ export const SessionInfo = z.object({
   secrets: z.array(VaultName).optional(),
   /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
   spawnId: SpawnId.optional(),
+  /**
+   * The id of the domain a worker works for (ADR-021): the hub's word, written over whatever its computer reports. Absent:
+   * not a worker (Lysica works for all of them), or an older hub; a worker without one counts as in DEFAULT_DOMAIN. It may
+   * name a domain the owner's file no longer has.
+   */
+  domain: z.string().optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 

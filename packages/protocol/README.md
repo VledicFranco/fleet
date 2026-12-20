@@ -10,6 +10,10 @@ when the two disagree, this package wins.
   - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`, the task record (`TaskInfo`, `DoneCheck`, `TASK_STATUSES`, `TASK_RESIDUALS`; RFC 002 A-4),
     `WorkdirItem`, the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
+  - the domains (`src/domains.ts`, A-14, ADR-021): the owner's file (`DomainsFile`, `Domain`, `DomainFolder`, `DomainId`) with
+    every reason to refuse one, `folderKey` (how two folders are compared), `DEFAULT_DOMAIN`, what is shown of them
+    (`DomainBrief`, `DomainsReport`), and the exit code that tells the hub's keeper a file was refused (`HUB_EXIT_REFUSED`, in
+    `src/keeper.ts`);
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
   - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between

@@ -11,6 +11,12 @@ import { Actor } from './model.ts';
 export const NODE_EXIT_REFUSED = 2;
 /** A node's exit code for a data dir held by a node a keeper killed hard left, still stopping: its keeper retries. */
 export const NODE_EXIT_HELD = 3;
+/**
+ * The hub's exit code for a configuration it refuses (a domains file with a mistake in it, ADR-021): no release's fault, so
+ * its keeper tries the same release again until the file is right, and never goes back to an older one. The same rule: never
+ * renumber it.
+ */
+export const HUB_EXIT_REFUSED = 2;
 
 /** A release id: the full sha of the commit it was built from. */
 export const RELEASE_ID = /^[0-9a-f]{40}$/;

@@ -23,6 +23,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
 | [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
 | [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
+| [ADR-021](ADR-021-a-domain-is-the-owners-configuration.md) | The owner describes each domain (a job, a business, the home) in one JSON file the hub reads when it starts and refuses with the line of a mistake; a worker belongs to the domain with the deepest folder around its own, for as long as its conversation lasts | Accepted 2026-12-20 |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

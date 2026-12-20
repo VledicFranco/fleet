@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
 
+import type { DomainBrief } from './domains.ts';
+
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
   t: z.literal('hello'),
@@ -182,6 +184,8 @@ export interface FleetState {
   sessions: SessionInfo[];
   events: FleetEvent[];
   suggestions: Suggestion[];
+  /** The domains the owner described, in their order, without DEFAULT_DOMAIN (ADR-021). Absent or empty: none. */
+  domains?: DomainBrief[];
   /** Absent from hubs that predate releases. */
   hub?: HubInfo;
 }
