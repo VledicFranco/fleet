@@ -101,10 +101,11 @@ test('an account that runs out while reading says so; a text that opens as a com
 
 test('a turn that fails ends the reading at once: nobody waits for an answer that cannot come', async () => {
   for (const hook of [{ hook_event_name: 'StopFailure', error: 'server_error' }, { hook_event_name: 'Stop' }]) {
-    const { s } = session([]);
-    const asked = readerAnswer(s, 'Summarise.'), began = Date.now();
-    setTimeout(() => s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x' }), 500);
-    setTimeout(() => s.handleHook(hook), 700);
+    const { s, typed } = session([]), asked = readerAnswer(s, 'Summarise.');
+    while (!typed.includes('\r')) await new Promise((r) => setTimeout(r, 20));
+    const began = Date.now();
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    setTimeout(() => s.handleHook(hook), 200);
     await assert.rejects(asked, /gave no answer \(idle\)/);
     assert.ok(Date.now() - began < 5000);
     s.dispose();
