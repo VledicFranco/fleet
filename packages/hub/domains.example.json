@@ -1,0 +1,28 @@
+{
+  "domains": [
+    {
+      "id": "bakery",
+      "name": "The bakery",
+      "folders": [
+        { "path": "/home/me/code/bakery" },
+        { "path": "D:\\work\\bakery", "node": "desktop" }
+      ],
+      "accounts": ["team"],
+      "secrets": ["bakery-shop"],
+      "tools": ["github"],
+      "channels": ["bakery-chat"]
+    },
+    {
+      "id": "band",
+      "name": "The band",
+      "folders": [{ "path": "/home/me/music/band" }],
+      "accounts": ["mine"]
+    },
+    {
+      "id": "home",
+      "name": "Home",
+      "folders": [{ "path": "/home/me" }],
+      "accounts": ["mine", "team"]
+    }
+  ]
+}

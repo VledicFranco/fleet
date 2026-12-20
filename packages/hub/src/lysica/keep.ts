@@ -7,8 +7,8 @@
 // that timed out but happened, or a superseded one the owner is typing into when its computer comes back), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
-import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { pickAccount } from '../rules/index.ts';
+import { folderKey, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { ignoresCase, pickAccount } from '../rules/index.ts';
 import { LYSICA_NAME } from './persona.ts';
 
 /** A session a new start supersedes, with the computer it was on (so it can be judged after a hub restart, before that
@@ -64,6 +64,11 @@ export interface KeepInput {
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
 export const campKey = (nodeId: string, cwd: string): string => `${nodeId}\n${cwd}`;
+/** Whether the owner let her into this folder before, however its computer (its system: `os`) spelled it then: a newer release or FLEET_ROOTS typed anew may change its letters. */
+export function letIn(trusted: ReadonlySet<string>, s: Pick<SessionInfo, 'nodeId' | 'cwd'>, os?: string): boolean {
+  const key = (cwd: string) => campKey(s.nodeId, folderKey(cwd, ignoresCase(os)));
+  return [...trusted].some((k) => k.startsWith(campKey(s.nodeId, '')) && key(k.slice(s.nodeId.length + 1)) === key(s.cwd));
+}
 
 const newestFirst = (a: SessionInfo, b: SessionInfo) => b.createdAt.localeCompare(a.createdAt);
 const lastUsedFirst = (a: SessionInfo, b: SessionInfo) => b.updatedAt.localeCompare(a.updatedAt);
@@ -91,7 +96,7 @@ export function planKeep(i: KeepInput): KeepPlan {
   }
   if (live.length === 1) {
     const s = live[0];
-    if (s.state === 'gate' && s.gate === 'trust' && i.trusted.has(campKey(s.nodeId, s.cwd))) return { do: 'trust', session: s };
+    if (s.state === 'gate' && s.gate === 'trust' && letIn(i.trusted, s, nodes.get(s.nodeId)?.os)) return { do: 'trust', session: s };
     return { do: 'nothing', session: s };
   }
 

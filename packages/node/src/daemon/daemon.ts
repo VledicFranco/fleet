@@ -17,7 +17,7 @@ import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefus
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
-import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
+import { listWorkdirItems, realPath, resolveCwd } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
@@ -60,7 +60,7 @@ export class Daemon implements RpcTarget {
   private recovered = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner, reader: ResourceReader = systemReader()) {
-    this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
+    this.roots = cfg.roots.map((r) => realPath(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
     this.accounts = new AccountBook({
@@ -230,7 +230,7 @@ export class Daemon implements RpcTarget {
   readWith(id: string, text: string, model?: string): Promise<{ answer: string }> { return this.accounts.read(id, text, model); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
-  resolveFolder(cwd: string): string {
+  resolveFolder(cwd: string): Promise<string> {
     return resolveCwd(this.roots, cwd);
   }
 
@@ -300,10 +300,13 @@ export class Daemon implements RpcTarget {
   private noRoom(role: SessionInfo['role']): string | null { return roomRefusal(role, this.sessions.values(), this.cfg.maxSessions, this.resources); }
 
   /**
-   * Nothing in it waits: the session is there before anything can happen to the link, so a hub that lost the answer finds
-   * it once the link is back, and does not start another for the same task.
+   * Its one wait is the folder's lookup (A-14), before every check: two starts at once never both take the last place, the
+   * last memory or one browser profile. After it nothing waits (O-12): the session is there as soon as it is judged, so a hub
+   * that lost the answer finds it once the link is back, and does not start another for the same task.
    */
   async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
+    // The one wait, before every check: two starts at once must not both find the last place, the last memory or a browser profile free.
+    const cwd = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
     if (this.shuttingDown) throw new Error('node is shutting down');
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
@@ -313,7 +316,6 @@ export class Daemon implements RpcTarget {
     }
     const holder = profileHolder(p.browser?.profile, this.liveSessions());
     if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
-    const cwd = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
     const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: acc.id, cwd, name: `${path.basename(cwd)}-${id.slice(0, 4)}`, at: now() });
     const extras = launchExtras(p, mcpCommand());

@@ -44,6 +44,7 @@ npm run build:web
 # No owner password (ADR-013): keep the hub on 127.0.0.1 behind your VPN, since whoever reaches it is the owner.
 npm run hub
 #   FLEET_HUB_PORT=7300  FLEET_HUB_HOST=127.0.0.1  FLEET_HUB_DATA=~/.fleet/hub
+#   Your jobs, businesses and home as domains: copy packages/hub/domains.example.json to <data>/domains.json, edit it, restart.
 #   Reach it through `tailscale serve`, or a reverse proxy only your VPN can reach; never from the internet.
 
 # A node (each computer). Dials out to the hub; nothing listens on the network.

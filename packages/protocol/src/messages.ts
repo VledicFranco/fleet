@@ -2,6 +2,7 @@
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { DomainBrief } from './domains.ts';
 import type { PluginState } from './plugin.ts';
 import { ResourcesMessage } from './resources.ts';
 import type { ReleaseChanges } from './keeper.ts';
@@ -203,6 +204,8 @@ export interface FleetState {
   sessions: SessionInfo[];
   events: FleetEvent[];
   suggestions: Suggestion[];
+  /** The domains the owner described, in their order, without DEFAULT_DOMAIN (ADR-021). Absent or empty: none. */
+  domains?: DomainBrief[];
   /** Absent from hubs that predate releases. */
   hub?: HubInfo;
 }

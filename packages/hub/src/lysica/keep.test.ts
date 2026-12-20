@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { addToList, campKey, handoffRefusal, keepBackoffMs, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepInput } from './index.ts';
+import { addToList, campKey, handoffRefusal, keepBackoffMs, letIn, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepInput } from './index.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const node = (id: string, online = true, lastSeen = '2026-12-14T12:00:00Z'): NodeInfo => ({ id, name: id, online, roots: [`/${id}/root`], lastSeen } as unknown as NodeInfo);
@@ -67,6 +67,18 @@ test('the folder question is answered only for a folder the owner let her into',
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated] })).do, 'nothing');
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'trust');
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [{ ...gated, gate: 'login' }], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'nothing');
+});
+
+test('a folder the owner let her into is the same one when its computer spells it in other letters, not on another computer or on Linux', () => {
+  const before = new Set([campKey('n1', 'c:\\Users\\me\\ZZ-root'), campKey('n1', '/home/me/Camp')]);
+  const now = { nodeId: 'n1', cwd: 'C:\\Users\\me\\zz-Root' };
+  assert.equal(letIn(before, now, 'win32 x64'), true);
+  assert.equal(letIn(before, { ...now, cwd: `${now.cwd}\\inside` }, 'win32 x64'), false);
+  assert.equal(letIn(before, { ...now, nodeId: 'n2' }, 'win32 x64'), false);
+  assert.equal(letIn(before, { nodeId: 'n1', cwd: '/home/me/camp' }, 'linux x64'), false);
+  assert.equal(letIn(before, { nodeId: 'n1', cwd: '/home/me/Camp' }), true, 'a computer that never said its system');
+  const gated = lys('a', 'n1', { state: 'gate', gate: 'trust', cwd: now.cwd });
+  assert.equal(planKeep(input({ nodes: [{ ...node('n1'), os: 'win32 x64' }], sessions: [gated], trusted: before })).do, 'trust');
 });
 
 test('waits while the hub boots or a computer has not reported its sessions', () => {

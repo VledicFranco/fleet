@@ -95,7 +95,7 @@ test('no failure of Docker makes cluster up create over or remove a volume', () 
 });
 
 test('a setting production would ignore is named', () => {
-  for (const n of ['FLEET_NODE_TOKEN', 'FLEET_OWNER_TOKEN', 'GEMINI_API_KEY', 'FLEET_PG_PASSWORD', 'FLEET_MONGO_PASSWORD', 'FLEET_HUB_PUBLIC_URL', 'FLEET_RELEASE_BRANCH']) assert.equal(chartReads(n), true, n);
+  for (const n of ['FLEET_NODE_TOKEN', 'FLEET_OWNER_TOKEN', 'GEMINI_API_KEY', 'FLEET_PG_PASSWORD', 'FLEET_MONGO_PASSWORD', 'FLEET_HUB_PUBLIC_URL', 'FLEET_RELEASE_BRANCH', 'FLEET_DOMAINS']) assert.equal(chartReads(n), true, n);
   for (const n of ['FLEET_PORT', 'FLEET_WORK', 'FLEET_MONGO_USER', 'FLEET_NODE_NAME', 'FLEET_NODE', 'API_TOKEN', 'NODE_TOKEN']) assert.equal(chartReads(n), false, n);
 });
 

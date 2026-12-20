@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { NodeToHub, type NodeResources, type ResourceReading } from '@fleet/protocol';
+import { DomainsFile, NodeToHub, type NodeResources, type ResourceReading } from '@fleet/protocol';
 import { EventDesk, type EventDoor } from '../events/index.ts';
 import { owner, sleep, until, world } from './world.testkit.ts';
 
@@ -73,8 +73,9 @@ test('a node past its memory limit refuses a spawn: 409, in its own words', asyn
   } finally { await w.done(); }
 });
 
-test('an outside event that starts a task on a computer without room is settled as started: its task is filed, waits there, and runs later', async () => {
-  const w = await world(undefined, null, undefined, {}, { tasks: true });
+test('an outside event that starts a task on a computer without room is settled as started: its task is filed, waits there, and runs later, in the domain of its folder', async () => {
+  const domains = { file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'shop', name: 'The shop', folders: [{ path: '/fix' }] }] }) };
+  const w = await world(undefined, null, undefined, { domains }, { tasks: true });
   const words = 'node memory cap reached: its sessions take 6400 MB and may take 6000 MB together (FLEET_MAX_MEMORY_MB)';
   let door!: EventDoor;
   const desk = new EventDesk(w.hub, [{ name: 'chat', origins: () => [{ id: 'a' }], start: (d) => { door = d; } }]);
@@ -97,5 +98,6 @@ test('an outside event that starts a task on a computer without room is settled 
     await says(null);
     await w.tasks!.tick();
     assert.deepEqual([now(), desk.get(1).state], [['working', null, 1], 'started'], 'nothing is left for her to do once there is room');
+    assert.equal(w.hub.sessions.get('w1')?.domain, 'shop', 'its worker works for the domain of its folder (A-14)');
   } finally { desk.standby(); await w.done(); }
 });

@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
+import { SessionDomains, type DomainsConfig } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
@@ -17,6 +18,7 @@ import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
+import { SessionWaits } from './waits.ts';
 
 export interface HubConfig {
   publicUrl: string;
@@ -37,6 +39,8 @@ export interface HubConfig {
   releaseBranch?: string;
   /** The id of the web UI build the hub serves, read each time it tells a page (`webBuildId` from `@fleet/web`). */
   webBuild?: () => string | null;
+  /** The owner's domains, from their file (A-14, ADR-021); none: every worker is in the one built in. */
+  domains?: DomainsConfig;
 }
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -73,8 +77,6 @@ export class Hub {
   relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
-  /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
-  private stopping = false;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
@@ -85,6 +87,7 @@ export class Hub {
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
   private activatedAt = 0;
   readonly bus = new EventEmitter();
+  private readonly waits = new SessionWaits(this.bus, this.sessions);
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
@@ -98,11 +101,15 @@ export class Hub {
   private readonly rotation: Rotation;
   /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
   private readonly recall: Recall;
+  /** Which of the owner's domains each worker is in (A-14, domains/). */
+  readonly domains: SessionDomains;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.recall = new Recall(db, this, () => !this.standingBy);
     this.recall.load();
+    this.domains = new SessionDomains(cfg.domains, db, this);
+    this.domains.load();
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
@@ -160,6 +167,7 @@ export class Hub {
       sessions: [...this.sessions.values()],
       events: this.db.recentEvents(200),
       suggestions: this.db.pendingSuggestions(),
+      domains: this.domains.brief(),
       hub: this.releases.info(),
     };
   }
@@ -175,10 +183,11 @@ export class Hub {
     return (m) => this.broadcast(m);
   }
 
-  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
-    const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
+  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent { return this.announce(this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() })); }
+  /** An event in the database is told to the open pages and to memory (hub/src/memory/feed.ts). */
+  announce(ev: FleetEvent): FleetEvent {
     this.broadcast({ t: 'event', event: ev });
-    this.bus.emit('event', ev); // memory listens (hub/src/memory/feed.ts)
+    this.bus.emit('event', ev);
     return ev;
   }
 
@@ -187,6 +196,7 @@ export class Hub {
   }
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
+  showSession(s: SessionInfo): void { this.broadcast({ t: 'session', session: s }); }
 
   /** Something about nodes, accounts or sessions changed (the Lysica keeper listens). */
   private changed(): void { this.bus.emit('changed'); }
@@ -218,11 +228,10 @@ export class Hub {
    * (they answer timedOut, as on standby, instead of holding the stop until its grace and being cut).
    */
   closeAll(): void {
-    this.stopping = true;
     this.recall.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
-    this.bus.emit('waits.end');
+    this.waits.stop();
   }
 
   /**
@@ -235,7 +244,7 @@ export class Hub {
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
-    this.bus.emit('waits.end');
+    this.waits.end();
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -245,6 +254,7 @@ export class Hub {
     this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
     this.recall.load();
+    this.domains.load();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
@@ -252,8 +262,8 @@ export class Hub {
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
   }
 
-  /** Sends the resume prompts of rotations a hub before this one started (rotation.ts). */
-  resumePending(): void { this.rotation.resumePending(); }
+  /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions on links it still has. */
+  resumePending(): void { this.rotation.resumePending(); this.domains.serving(); }
 
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
@@ -307,8 +317,9 @@ export class Hub {
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
         this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
-        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
+        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do, and domains.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
+        this.domains.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);
         this.placeFreed(nodeId); // it may have dropped sessions that held places under the cap
         this.changed();
@@ -359,15 +370,17 @@ export class Hub {
   }
 
   /**
-   * A removed session's browser-profile chooser goes with it, but not on standby: the database is shared with the hub
+   * A removed session's browser-profile chooser and domain go with it, but not on standby: the database is shared with the hub
    * that replaced this one, which may know the session still (as SessionGrants does for grants).
    */
   private forgetChoice(sessionId: string): void {
     if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
+    this.domains.forget(sessionId);
   }
 
   private setSession(s: SessionInfo, react = true): void {
     const prev = this.heard(s.id);
+    this.domains.mark(s); // on the object itself: an RPC's answer, given on to whoever asked, carries it too
     this.sessions.set(s.id, s);
     this.recall.session(prev, s);
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
@@ -375,6 +388,7 @@ export class Hub {
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
     if (!this.standingBy) this.budget.seen(s);
     this.broadcast({ t: 'session', session: s });
+    this.domains.keep(s);
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
     if (react) this.sessionChanged(prev, s);
@@ -464,30 +478,8 @@ export class Hub {
   /** A rotation's resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
   hasPendingResume(sessionId: string): boolean { return this.rotation.hasPendingResume(sessionId); }
 
-  /**
-   * Resolves true when pred holds; false on timeout, removal or abort (the caller went away). A standby or a stop
-   * ends the waits already open with false (the caller asks again, of the hub that has the port then). A wait asked
-   * while the hub stops gets false at once unless its condition holds; one asked on standby waits as usual (a
-   * rollback may make this hub the active one again).
-   */
+  /** Resolves true when pred holds; false on timeout, removal or abort, and when this hub stops or stands by (waits.ts). */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
-    const cur = this.sessions.get(sessionId);
-    if (!cur || signal?.aborted) return Promise.resolve(false);
-    if (pred(cur)) return Promise.resolve(true);
-    if (this.stopping) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      const key = `session:${sessionId}`;
-      const on = () => {
-        const s = this.sessions.get(sessionId);
-        if (!s) { done(false); return; }
-        if (pred(s)) done(true);
-      };
-      const abort = () => done(false);
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('waits.end', abort); signal?.removeEventListener('abort', abort); resolve(v); };
-      const t = setTimeout(() => done(false), timeoutMs);
-      this.bus.on(key, on);
-      this.bus.on('waits.end', abort);
-      signal?.addEventListener('abort', abort, { once: true });
-    });
+    return this.waits.wait(sessionId, pred, timeoutMs, signal);
   }
 }

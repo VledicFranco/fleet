@@ -7,6 +7,7 @@ import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
+import { domainRoutes } from './domains.ts';
 import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
 import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
@@ -58,6 +59,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
+    // Which domain a session is in is the hub's registry's own (fleet/hub.ts), so there is nothing to start here.
+    { name: 'domains', routes: (r) => domainRoutes(r, hub, vault) },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
     // Sources run only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => events.desk?.serve(), standby: () => events.desk?.standby() },

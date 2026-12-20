@@ -1,6 +1,7 @@
 # ADR-020 · What happens outside Fleet comes in through one door, waits in one queue, and Lysica decides what it is worth
 
-- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept; the owner has not read it yet)
+- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, «you are authorized to run full autonomous
+  […] merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
 - **Date:** 2026-12-20
 - **Decided by:** an agent, for task E-1 (issue #277). Two parts touch what the owner accepted, and are the ones to read first:
   §7, which amends ADR-013, and the first of the Consequences, on how far the «Wrong if» of ADR-017 holds here

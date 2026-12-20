@@ -55,6 +55,19 @@ export class Db {
   /** A feature's own state, kept across restarts and releases (state.ts): `parse` checks what is read. */
   state<T>(feature: string, parse: (v: unknown) => T): FeatureState<T> { return new FeatureState(this.db, feature, parse); }
 
+  /** Everything `write` writes here, or nothing of it when it throws. It waits for nothing, and tells nobody before this returns. */
+  atomic<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = write();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK'); // a full disk may have ended it already
+      throw e;
+    }
+  }
+
   addEvent(e: NewFleetEvent): FleetEvent {
     const r = this.db.prepare('INSERT INTO events (at, node_id, session_id, account_id, kind, actor, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(e.at, e.nodeId ?? null, e.sessionId ?? null, e.accountId ?? null, e.kind, e.actor ?? null, JSON.stringify(e.data ?? {}));

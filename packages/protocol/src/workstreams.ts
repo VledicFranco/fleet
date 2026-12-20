@@ -41,7 +41,7 @@ export const Workstream = z.object({
   objective: z.string(),
   /** When it is finished, in words. */
   done: z.string(),
-  /** A label and nothing more: it opens and closes nothing until domains are built (A-14). */
+  /** A label in whoever's words opened it, and nothing more: it is not checked against the owner's domains (domains.ts), and opens and closes nothing. */
   domain: z.string().optional(),
   /** The workstream it is part of. */
   parent: z.number().optional(),

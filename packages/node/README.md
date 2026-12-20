@@ -54,7 +54,9 @@ question is the only one known is no proof: where the dialog speaks against it (
 connection), or does not tell which of several it is, none is typed. Then an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
-owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12).
+owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). A folder has one spelling
+(`workdirs/real-path.ts`): the disk's own, also in a container that has it mounted from Windows or macOS; on a mapped
+drive it keeps the drive, since `cmd.exe` runs in no `\\server` path.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
@@ -82,7 +84,7 @@ the memory limit and the session cap, who they refuse and who they never do (`da
 session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
-(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
 (`resources.spec.ts`).

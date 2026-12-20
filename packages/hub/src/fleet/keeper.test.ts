@@ -36,6 +36,15 @@ test('a session it starts in a camp the owner already let her into gets that ans
   assert.deepEqual(t.audits, ['lysica.start', 'lysica.trust']);
 });
 
+test('so does one in a camp its computer spells in other letters since', async () => {
+  const t = stub();
+  Object.assign(t.hub.nodes.get('n1')!, { os: 'win32 x64', roots: ['C:\\Users\\me\\Camp'] });
+  t.settings.set(LYSICA_TRUSTED, JSON.stringify([campKey('n1', 'c:\\users\\me\\CAMP')]));
+  await t.keeper.wakeNow();
+  await t.keeper.wakeNow();
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.spawn', 'session.trust']);
+});
+
 test('her exited session is revived, not doubled', async () => {
   const t = stub();
   t.hub.sessions.set('old', { id: 'old', nodeId: 'n1', accountId: 'a1', role: 'supervisor', name: 'Lysica', state: 'exited', cwd: '/camp', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);

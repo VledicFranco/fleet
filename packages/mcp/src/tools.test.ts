@@ -82,6 +82,20 @@ test('status says how many outside events wait, or why it cannot, and stands wit
   assert.deepEqual([broken.said.eventsWaiting, broken.said.sessions.length], ['unknown: 500: database disk image is malformed', 1]);
 });
 
+test('once the owner has domains, the status lists them and every answer about a worker says which it works for', async () => {
+  const { tools, server } = fakeServer();
+  const st = state([session({ domain: 'bakery' }), session({ id: 's2', name: 'loose', domain: 'default' }), session({ id: 's3', name: 'old', domain: 'sold' }), session({ id: 's4', name: 'Lysica', role: 'supervisor' })]);
+  const client = { ...stubClient([], () => ({ status: 200, data: st.sessions[0] })), fleet: async () => st } as unknown as FleetClient;
+  registerFleetTools(server as never, client);
+  const ask = async (tool: string, args: Record<string, unknown> = {}) => JSON.parse((await tools.get(tool)!(args)).content[0].text);
+  const each = async () => Object.fromEntries((await ask('fleet_list_sessions')).map((s: { name: string; domain?: unknown }) => [s.name, s.domain]));
+  assert.deepEqual([await each(), (await ask('fleet_status')).domains], [{ builder: undefined, loose: undefined, old: undefined, Lysica: undefined }, undefined], 'without domains, as before');
+  st.domains = [{ id: 'bakery', name: 'The bakery' }];
+  assert.deepEqual(await each(), { builder: { id: 'bakery', name: 'The bakery' }, loose: { id: 'default' }, old: { id: 'sold' }, Lysica: undefined });
+  assert.deepEqual((await ask('fleet_status')).domains, st.domains);
+  assert.deepEqual((await ask('fleet_spawn', { node: 'alpha', cwd: '/w' })).domain, { id: 'bakery', name: 'The bakery' });
+});
+
 test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
   const changes = { subjects: ['Cards answer in one tap'], total: 3, dropped: 0 };
   for (const [known, said] of [[changes, changes], [undefined, null]]) {
@@ -265,4 +279,30 @@ test('status shows what each session and each node takes, and still answers on a
   const counted = await only('/api/events', { waiting: 3 }), measured = await only('/api/resources', { nodes: [reading] });
   assert.deepEqual([counted.eventsWaiting, counted.nodes[0].takes], [3, undefined]);
   assert.deepEqual([measured.eventsWaiting, measured.nodes[0].takes.sessionsMb], ['unknown: 500: it broke', 1400]);
+});
+
+test('status carries the events that wait, what things take and the domains together, and one that fails takes no other with it', async () => {
+  const reading = { nodeId: 'n1', at: '2026-01-01T00:00:00Z', tookMs: 6, node: { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, limitMb: 6000 }, sessions: [{ sessionId: 's1', memMb: 1400, cpuPct: 35, procs: 4 }] };
+  const domains = [{ id: 'bakery', name: 'The bakery' }];
+  const ask = async (works: Array<'events' | 'resources'>) => {
+    const { tools, server } = fakeServer();
+    const client = stubClient([], (_method, path) => {
+      if (path.startsWith('/api/events') && works.includes('events')) return { status: 200, data: { waiting: 2 } };
+      if (path.startsWith('/api/resources') && works.includes('resources')) return { status: 200, data: { nodes: [reading] } };
+      throw new Error('500: it broke');
+    });
+    const st = await client.fleet();
+    st.domains = domains;
+    st.sessions[0]!.domain = 'bakery';
+    registerFleetTools(server as never, client);
+    const r = await tools.get('fleet_status')!({});
+    assert.notEqual(r.isError, true);
+    const said = JSON.parse(r.content[0].text);
+    return [said.eventsWaiting, said.sessions[0].takes, said.domains, said.sessions[0].domain];
+  };
+  const domain = { id: 'bakery', name: 'The bakery' };
+  assert.deepEqual(await ask(['events', 'resources']), [2, { memMb: 1400, cpuPct: 35 }, domains, domain]);
+  assert.deepEqual(await ask(['resources']), ['unknown: 500: it broke', { memMb: 1400, cpuPct: 35 }, domains, domain], 'the count failed: the readings and the domains stand');
+  assert.deepEqual(await ask(['events']), [2, undefined, domains, domain], 'the readings failed: the count and the domains stand');
+  assert.deepEqual(await ask([]), ['unknown: 500: it broke', undefined, domains, domain], 'both failed: the domains stand');
 });

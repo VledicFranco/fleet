@@ -37,6 +37,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 
 - **Hub**
   - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
+  - `FLEET_DOMAINS` (default `<FLEET_HUB_DATA>/domains.json`, which may be missing): the file that describes the owner's domains (see «Domains»). Set, the file must be there. A mistake in it stops the start.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
@@ -118,8 +119,12 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 ```
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
 GET    /api/me                          -> {actor}                  (401 if not logged in)
-GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
+GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending), domains: {id, name}[]}
 GET    /api/resources                   -> {nodes: NodeResources[]}  (each online node's last reading: {nodeId, at, tookMs, node, sessions}; see «What sessions take»)
+GET    /api/domains                     (human only) -> DomainsReport {file: path|null, domains: Domain[], warnings: string[]}  (what the hub took from
+                                            the domains file, and what is not right about it now; see «Domains»)
+DELETE /api/sessions/:id/domain         (human only) -> SessionInfo  (takes back the domain recorded for a worker: the file decides again; 409 not
+                                            a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`, both or neither written; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
@@ -326,6 +331,51 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Tests** against real servers run when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` point at throwaway ones
   (`pgvector/pgvector:pg17`, `mongo:8`), and are skipped, saying so, otherwise.
 
+### Domains (A-14, ADR-021)
+
+- **What:** a domain is one of the owner's lives (a job, a side business, the home). The owner describes them in one JSON
+  file, `FLEET_DOMAINS`; [`packages/hub/domains.example.json`](../packages/hub/domains.example.json) is one with made-up domains. Nothing in
+  Fleet writes it and no request changes it. The hub reads it once, when it starts: a change takes effect at the next start.
+  Putting it in place: [in the cluster](standards/kubernetes.md), [with Docker Compose](../deploy/docker/README.md).
+- **The file:** `{"domains": [{id, name, folders?, accounts?, secrets?, tools?, channels?}]}`. `id`: lowercase letters,
+  digits and `-`, starting with a letter, at most 32 long, never `default`; everything refers to a domain by it, so it
+  stays when the `name` changes, and is never given to another life. `folders`: `{path, node?}`, a full path without `~`,
+  `..` or `*` (on Windows `C:\code`, `C:/code` or `\\server\share`; a path that starts with `//` is refused; a folder on a
+  mapped drive by its drive, `Z:\work`, when `FLEET_ROOTS` has it so), on the computer named `node` (its `FLEET_NODE_NAME`) or, without it, on every computer that has the path.
+  `accounts`: names of Claude accounts. `secrets`: names of vault secrets. `tools` and `channels`: names, kept and not
+  checked yet. A list left out is empty: what a domain does not list it does not have. Only a folder belongs to one domain.
+- **Refused:** text that is not JSON (no comments, no trailing commas, UTF-8, a `\` inside quotes written `\\`), a key
+  written twice or not listed above, two domains with one id, and one folder in two domains (also written in another case,
+  or when only one of them names the computer). The hub says every problem on stderr as `<file>:<line>: <what>` (a mistake
+  of JSON hides what comes after it), opens neither its port nor its database, and exits with code 2
+  (`HUB_EXIT_REFUSED`; what its keeper does: «Releases»).
+- **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a secret whose name is
+  kept for a plugin (`plugin.…`, `plugin-key.…`), which no session is ever given; a folder that a
+  connected computer runs no session in (one with a root of that computer inside it is right: its sessions are below the root), or that has another path there (a link, a Windows short name such as
+  `BAKERY~1`, or other capitals on a computer that reports Linux: the file names the real one); a folder written as no
+  computer of Fleet writes one, connected or not (`/c/code` when all run Windows); a folder a computer is still looking for
+  5 s after it was asked, such as one on a server that is off (it is asked about one at a time, those on a server last, and
+  about no other until it answers); a computer so slow that the report's 30 s were up before it was asked about all of them;
+  and each session whose recorded domain is not the one the file gives its folder now.
+  `GET /api/domains` has them all as of now; the log has the computers and accounts when the hub starts to serve.
+- **A session's domain** (`SessionInfo.domain`, an id): the hub's word, written over whatever a computer reports; no
+  request can name one. It is the domain with the deepest folder around the session's, links followed. Letter case is
+  ignored on a computer that reports Windows or macOS; on any other a session's folder has the spelling the disk lists, however
+  it was asked for, also in a container that has it mounted from Windows or macOS. In no domain's folder it is `default`,
+  which is in no list of domains; without a file every worker is there. Only a worker has one: Lysica works for every domain, and login and probe sessions for none.
+- **It stays:** the first time its computer reports a session in a domain of the file, the hub records it (`session.domain
+  {domain}`) and keeps it for as long as the session is listed, whatever the file says later: through a handoff, a revive, a
+  restart of its computer or of the hub, and a release. One in `default` joins a domain when the file first lists its folder;
+  while its computer is away that is shown and not recorded. A session keeps the id of a domain the file no longer has. A
+  new session, a task's next worker included, follows the file.
+- **The way back from a mistake in the file:** put the file right, start the hub again, and for each session that
+  `GET /api/domains` names, `DELETE /api/sessions/:id/domain` (the owner's only): what was recorded goes, and the file
+  decides as for a new session. The conversation goes on, with all it has read. Nobody names a domain by hand.
+- **Shown:** `domains` and each session's `domain` in `GET /api/fleet` and `/ws`; to Lysica, in `fleet_status` and
+  `fleet_list_sessions`, once there are domains. **The page has both and shows neither yet** (A-14 is open until it does):
+  not a session's domain, nor the warnings and the way back; only the events `session.domain` and `audit.domain` have words there.
+  **Not enforced yet:** a domain is a label until the walls (A-15).
+
 ### Arbitration
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
@@ -527,8 +577,8 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
   `{step, by, at}` (≤ 300), `waits` `{kind: person|date|document, what, by, at}` (≤ 200; a date is a day, `YYYY-MM-DD`),
   `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at}`. Characters that print as
-  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label:** it opens
-  and closes nothing until domains are built (A-14).
+  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label,** in the
+  words of whoever opened it: it is not checked against the owner's domains («Domains»), and opens and closes nothing.
 - **The timeline only grows.** An entry is `{at, kind, source, text, outside?, task?}` (text ≤ 1,000), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
   of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
@@ -566,7 +616,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
-  roots, symlinks resolved; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
+  roots, symlinks resolved, every name as the disk lists it (capitals and Windows short names included, also in a container
+  with a folder mounted from Windows or macOS), and a mapped drive kept; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer
@@ -868,7 +919,9 @@ folder without its marker).
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
   one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
-  node that exits with code 2 (bad configuration, or another node, run by a live keeper or none, on its data dir) is
+  hub that exits with code 2 refused its configuration (a mistake in the domains file, «Domains»), which is no release's
+  fault: the same release is started again, at most 30 s apart, until it takes it, and never another; a new release that
+  refuses it is not switched to. A node that exits with code 2 (bad configuration, or another node, run by a live keeper or none, on its data dir) is
   not restarted. One that exits with code 3 (its data dir held by a node a keeper killed hard left behind, still
   stopping) is started again every 2 s for a minute from the first such exit, not counted as a crash; held still, the
   keeper stops.

@@ -38,6 +38,12 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
 });
 
+test('a session that joins a domain says which, and the way back from a mistake has words (A-14)', () => {
+  const joined = event('session.domain', { domain: 'bakery' });
+  assert.deepEqual([eventText(joined), eventDetail(joined)], ['Session joined a domain', 'bakery']);
+  assert.equal(eventText(event('audit.domain', { from: 'home', to: 'bakery' })), 'Had your domains file decide a session\'s domain again');
+});
+
 test('task statuses and reasons read in plain words; unknown ones pass through', async () => {
   const { taskReasonText, taskStatusText } = await import('./tasks.ts');
   assert.equal(taskStatusText('suspended'), 'waits for you');

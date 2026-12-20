@@ -42,12 +42,15 @@ tools are left out, and stderr says so.
 
 ## Domain
 `fleet_status` adds to the fleet's state how many outside events wait (`GET /api/events`, ADR-020) and what each session and node
-takes (`GET /api/resources`, O-12), each left out on a hub from before it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
+takes (`GET /api/resources`, O-12), each left out on a hub from before it; one that fails takes neither the other nor the
+domains with it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
 current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
-`secrets` grants a worker only those; the hub audits each by name (ADR-010). A plugin's tool never takes the name of one of
+`secrets` grants a worker only those; the hub audits each by name (ADR-010). Once the owner has domains (ADR-021),
+`fleet_status` lists them and every answer about a worker has its `domain`; which folders, accounts and secrets a domain
+has is the owner's to read. A plugin's tool never takes the name of one of
 Fleet's; when the list is asked and what a hub that is away means is in the spec («Plugins»).
 
 ## Inside

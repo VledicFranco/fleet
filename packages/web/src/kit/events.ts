@@ -75,6 +75,8 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.lysica.persona': 'Changed who Lysica is',
   'lysica.persona.failed': 'Could not use Lysica\'s persona file',
   'session.revived': 'Session started again',
+  'session.domain': 'Session joined a domain',
+  'audit.domain': 'Had your domains file decide a session\'s domain again',
   'audit.lysica.drive': 'Changed whether Lysica drives every worker',
   'audit.lysica.image': 'Painted a picture',
   'audit.lysica.edit': 'Retouched a picture',
@@ -171,7 +173,7 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
 /** The one detail worth showing next to an event, if any. */
 export function eventDetail(e: FleetEvent): string {
   const d = e.data;
-  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd
+  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);

@@ -235,6 +235,7 @@ class WsManager {
           sessions: msg.sessions,
           events: msg.events.slice(-MAX_EVENTS),
           suggestions: msg.suggestions.filter((x) => x.status === 'pending' || x.status === 'sending'),
+          domains: msg.domains,
           hub: msg.hub,
           connected: true,
           loaded: true,
