@@ -36,6 +36,12 @@ test('a payload past the limit is not kept, and its size still shows', () => {
   assert.deepEqual([kept({}).payloadBytes, kept({}).payload], [0, null]);
 });
 
+test('a kind shaped like a secret is not kept, also once a source has put it in small letters', () => {
+  const aws = `ak${'ia'}abcdefghijklmnop`;
+  for (const kind of [token, aws, `build.${token}`]) assert.deepEqual([kept({ kind }).kind, kept({ kind, summary: '\u200b' }).summary], ['event', 'event'], kind);
+  for (const kind of ['issue.opened', 'password.changed', 'token-expired', 'a'.repeat(64)]) assert.equal(kept({ kind }).kind, kind);
+});
+
 test('two keys never become one by being cleaned', () => {
   assert.equal(keyKept('<a.b@example.com>'), '<a.b@example.com>');
   const hidden = [`${token}1`, `${token}2`, 'a\u200bb', 'ab ', 'a\nb'].map(keyKept);

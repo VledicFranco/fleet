@@ -55,7 +55,7 @@ export class WebhookSource implements EventSource {
       let key: Buffer | null = null;
       try { key = keyOf(this.vault!.get(e.name) ?? ''); } catch { /* tampered: said below */ }
       out.set(origin, e.tampered ? 'its secret was changed outside Fleet: replace it on the Vault page'
-        : e.agents ? 'its secret is open to agents, who could sign as the sender: close it to agents on the Vault page'
+        : e.agents ? 'its secret is open to agents, who may have read it and could sign as the sender: replace it on the Vault page with a new secret, closed to agents'
           : key ?? 'its secret is not whsec_ and the base64 of 24 to 64 bytes');
     }
     return out;

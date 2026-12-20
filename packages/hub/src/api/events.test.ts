@@ -16,6 +16,7 @@ import { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { WebhookSource } from '../webhook/index.ts';
 import { createServer } from './server.ts';
+import { soon } from './world.testkit.ts';
 
 const KEY = Buffer.alloc(32, 7);
 const SECRET = `whsec_${KEY.toString('base64')}`;
@@ -132,6 +133,16 @@ test('a body past 64 KiB is 413 for any name, signed or not; one that is no obje
     assert.equal((await w.owner('GET', '/api/events/1')).body.payloadBytes, EVENT_LIMITS.payload);
     assert.deepEqual(await w.post('ci', '[1]', w.headersOf('[1]', { id: 'msg_2' })), { status: 400, retryAfter: null, text: '{"error":"the body is not a JSON object"}' });
   } finally { await w.done(); }
+});
+
+test('a body that never ends is cut once it is past 1 MiB, whoever sends it', async () => {
+  const w = await eventWorld();
+  const req = http.request(`${w.base}/api/webhooks/nobody`, { method: 'POST', headers: { 'content-type': 'application/json' } });
+  try {
+    const cut = new Promise<string>((resolve) => { req.on('error', () => resolve('cut')); req.on('response', (res) => { res.resume(); resolve('cut'); }); });
+    for (let sent = 0; sent < (1 << 20) + 65_536; sent += 65_536) req.write(Buffer.alloc(65_536, 120));
+    assert.equal(await soon(cut, 10_000), 'cut', 'the request has not ended, and nothing else would end it');
+  } finally { req.destroy(); await w.done(); }
 });
 
 test('past 100 waiting a sender is told to come back, and one event says how many times it was turned away', async () => {

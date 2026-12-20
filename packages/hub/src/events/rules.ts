@@ -35,6 +35,12 @@ export function cleanJson(v: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), (typeof x === 'string' || typeof x === 'number') && namesSecret(k) ? REDACTED : cleanJson(x, depth + 1)]));
 }
 
+/** A kind as it is kept: one shaped like a secret is `event`, also one a source has put in small letters. */
+const kindKept = (kind: string): string => ([kind, kind.toUpperCase()].every((k) => clean(k) === k) ? kind : 'event');
+
+/** The source's own domain as it is kept. */
+export const domainKept = (domain: string | undefined): string | undefined => (domain ? cut(oneLine(domain), EVENT_LIMITS.domain) : undefined);
+
 /** The key as it is kept: one that cleaning would change is kept as its digest, so two events never become one. */
 export const keyKept = (key: string): string => (oneLine(key) === key ? key : `sha256:${crypto.createHash('sha256').update(key).digest('hex')}`);
 
@@ -43,10 +49,11 @@ export function keptOf(source: string, domain: string | undefined, e: NewOutside
   const happened = e.at === undefined ? NaN : Date.parse(e.at);
   const payload = e.payload === undefined ? null : JSON.stringify(cleanJson(e.payload));
   const payloadBytes = payload === null ? 0 : Buffer.byteLength(payload);
+  const kind = kindKept(e.kind);
   return {
-    source, key: keyKept(e.key), kind: e.kind, ...(domain ? { domain: cut(oneLine(domain), EVENT_LIMITS.domain) } : {}),
+    source, key: keyKept(e.key), kind, ...(domain ? { domain: domainKept(domain) } : {}),
     at: Number.isNaN(happened) ? now : new Date(happened).toISOString(), receivedAt: now,
-    summary: cut(oneLine(e.summary), EVENT_LIMITS.summary) || e.kind,
+    summary: cut(oneLine(e.summary), EVENT_LIMITS.summary) || kind,
     payload: payloadBytes > EVENT_LIMITS.payload ? null : payload, payloadBytes,
   };
 }

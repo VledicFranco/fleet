@@ -39,7 +39,8 @@ A feature that must remember something takes `db.state('<feature>', parse)` (`st
 across restarts and releases. Its shape grows by optional fields only, since two releases share the file.
 
 `EventSource` (`events/port.ts`, ADR-020 §3) is the port of whatever brings outside events: a new source is its own folder that
-implements it and one element of the list in `main.ts`, never a change in `events/`.
+implements it and one element of the list in `main.ts`, never a change in `events/`. It is stopped while another hub has the port
+(`Hub.standby`) and started again by a rollback (`Hub.activate`), which `events/desk.ts` hears on the hub's `bus`.
 
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while

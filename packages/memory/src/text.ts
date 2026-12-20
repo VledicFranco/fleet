@@ -86,7 +86,10 @@ export const digest = (...parts: string[]): string => createHash('sha256').updat
 /**
  * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google API keys),
  * JSON Web Tokens, and «password: …»-style assignments. Memory never holds one (P-3): an episode has them replaced
- * by `[redacted]`, a fact that holds one is refused.
+ * by `[redacted]`, a fact that holds one is refused. Anyone outside Fleet may have written the text (ADR-020), so none may
+ * take more than linear time. A web token's three parts are not bounded and its `eyJ` may begin at any `-`: the lookahead
+ * finds the first such place of a run once and, being atomic, is not tried again at the next. What the run held before it
+ * is `keep`, and stays.
  */
 const SECRETS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -97,7 +100,7 @@ const SECRETS: RegExp[] = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /(?<![A-Za-z0-9_-])(?=(?<keep>[A-Za-z0-9_-]*?)\b(?<head>eyJ[A-Za-z0-9_-]{8,}))\k<keep>\k<head>\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\b(password|passwd|pwd|secret|token|api[_-]?key|oauth[_-]?token)\b(\s*[:=]\s*|\s+is\s+)["']?[^\s"']{6,}/gi,
 ];
 
@@ -105,7 +108,12 @@ const SECRETS: RegExp[] = [
 export function redact(text: string): { text: string; redacted: number } {
   let n = 0;
   let out = text;
-  for (const re of SECRETS) out = out.replace(re, () => { n++; return '[redacted]'; });
+  for (const re of SECRETS) {
+    out = out.replace(re, (...m) => {
+      n++;
+      return `${(m.at(-1) as { keep?: string }).keep ?? ''}[redacted]`; // the named groups; the text, which has no `keep`, for a shape without any
+    });
+  }
   return { text: out, redacted: n };
 }
 

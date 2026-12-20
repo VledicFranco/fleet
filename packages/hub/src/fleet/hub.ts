@@ -222,6 +222,7 @@ export class Hub {
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
     this.bus.emit('waits.end');
+    this.bus.emit('standby'); // the sources of outside events stop (events/desk.ts)
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -236,6 +237,7 @@ export class Hub {
     this.resumePending();
     // A link the hand-over had not closed yet (an RPC in flight on it) sends no new inventory: its sessions are current.
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
+    this.bus.emit('active'); // and start again
   }
 
   /** Sends the resume prompts of rotations a hub before this one started (rotation.ts). */

@@ -77,6 +77,7 @@ test('a vault entry webhook.<origin> is a sender; one open to agents, changed ou
   const problems = () => Object.fromEntries(source.origins().map((o) => [o.id, o.problem ?? '']));
   assert.deepEqual(Object.keys(problems()), ['ci', 'open', 'bad', 'torn']);
   assert.deepEqual([problems().ci, /open to agents/.test(problems().open), /whsec_/.test(problems().bad), /changed outside/.test(problems().torn)], ['', true, true, true]);
+  assert.match(problems().open, /replace it .* with a new secret/, 'closing it is not enough: an agent may have read it');
   for (const origin of ['open', 'bad', 'torn', 'a.b', 'nobody', '', '__proto__']) assert.equal(source.receive(origin, signed(), body), 'refused', origin);
 
   assert.equal(source.receive('ci', signed({ at: now - 3_600_000 }), body), 'refused');

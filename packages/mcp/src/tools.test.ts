@@ -62,19 +62,21 @@ test('status hides probe sessions', async () => {
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
 });
 
-test('status says how many outside events wait, and stands without the count on a hub from before them', async () => {
+test('status says how many outside events wait, or why it cannot, and stands without the count on a hub from before them', async () => {
   const status = async (reply: () => { status: number; data: unknown }) => {
     const { tools, server } = fakeServer();
     const calls: Array<[string, string, unknown]> = [];
     registerFleetTools(server as never, stubClient(calls, reply));
     const r = await tools.get('fleet_status')!({});
     assert.equal(r.isError, undefined);
-    return { calls, said: JSON.parse(r.content[0].text) as { eventsWaiting?: number; sessions: unknown[] } };
+    return { calls, said: JSON.parse(r.content[0].text) as { eventsWaiting?: number | string; sessions: unknown[] } };
   };
   const now = await status(() => ({ status: 200, data: { waiting: 3, sources: [], events: [] } }));
   assert.deepEqual([now.said.eventsWaiting, now.calls], [3, [['GET', '/api/events?limit=0', undefined]]]);
   const before = await status(() => { throw new Error('404: not found'); });
   assert.deepEqual(['eventsWaiting' in before.said, before.said.sessions.length], [false, 1]);
+  const broken = await status(() => { throw new Error('500: database disk image is malformed'); });
+  assert.deepEqual([broken.said.eventsWaiting, broken.said.sessions.length], ['unknown: 500: database disk image is malformed', 1]);
 });
 
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {

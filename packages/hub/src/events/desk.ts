@@ -1,38 +1,57 @@
 // The event door's inside (ADR-020): it takes what the sources bring, keeps each event once, pushes back when too many
 // wait, and records what is decided about each. The log of what Fleet did gets a line when one is kept and when one is
 // decided, with ids and states only: that log goes to every page and to the memory. A hub on standby shares the
-// database with the one that replaced it (ADR-006) and writes nothing.
+// database with the one that replaced it (ADR-006): its sources are stopped until a rollback, and it writes nothing.
 import crypto from 'node:crypto';
 import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { EventDoor, EventOriginInfo, EventSource, Offered } from './port.ts';
-import { isFull, keptOf, mayDecide } from './rules.ts';
+import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 
 const DAY_MS = 86_400_000;
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class EventDesk {
   private timer: NodeJS.Timeout | null = null;
+  private running = false;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver' | 'bus'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
     for (const s of sources) if (!EventSourceName.safeParse(s.name).success) throw new Error(`an event source cannot be named ${JSON.stringify(s.name)}`);
     if (new Set(sources.map((s) => s.name)).size !== sources.length) throw new Error('two event sources have the same name');
   }
 
   // ------------------------------------------------------------------ the sources
-  /** Starts every source with its door; one that fails is logged and holds up no other. */
+  /** The sources run from here to `stop`, but for the time another hub has the port. */
   start(): void {
-    for (const s of this.sources) this.safely(s, 'start', () => s.start?.(this.doorOf(s)));
+    if (this.timer) return;
+    this.hub.bus.on('standby', this.stopSources);
+    this.hub.bus.on('active', this.startSources);
+    this.startSources();
     this.prune();
-    this.timer ??= setInterval(() => this.prune(), DAY_MS).unref();
+    this.timer = setInterval(() => this.prune(), DAY_MS).unref();
   }
 
   stop(): void {
-    for (const s of [...this.sources].reverse()) this.safely(s, 'stop', () => s.stop?.());
+    this.hub.bus.off('standby', this.stopSources);
+    this.hub.bus.off('active', this.startSources);
+    this.stopSources();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
+
+  /** Starts every source with its door; one that fails is logged and holds up no other. */
+  private readonly startSources = (): void => {
+    if (this.running) return;
+    this.running = true;
+    for (const s of this.sources) this.safely(s, 'start', () => s.start?.(this.doorOf(s)));
+  };
+
+  private readonly stopSources = (): void => {
+    if (!this.running) return;
+    this.running = false;
+    for (const s of [...this.sources].reverse()) this.safely(s, 'stop', () => s.stop?.());
+  };
 
   /** The name is the hub's to join, so no component speaks in another's. */
   private doorOf(s: EventSource): EventDoor {
@@ -53,14 +72,15 @@ export class EventDesk {
     if (!from) throw new Error(`${JSON.stringify(origin)} is not an origin of the event source ${s.name}`);
     const source = `${s.name}.${origin}`;
     const now = this.now().toISOString();
-    const e = keptOf(source, from.domain, NewOutsideEvent.parse(offered), now);
+    const e = NewOutsideEvent.parse(offered);
     const store = this.hub.db.outside;
-    if (store.has(source, e.key)) return 'seen';
+    // Only one that is kept is cleaned: a sender tries again as often as it likes.
+    if (store.has(source, keyKept(e.key))) return 'seen';
     if (isFull(store.waiting(), source)) {
-      this.turnedAway(source, e.domain, now);
+      this.turnedAway(source, domainKept(from.domain), now);
       return 'full';
     }
-    const id = store.add(e);
+    const id = store.add(keptOf(source, from.domain, e, now));
     if (id === null) return 'seen'; // the other hub of a release kept it in between
     this.logKept(id, source);
     return 'kept';

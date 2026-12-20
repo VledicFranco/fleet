@@ -494,10 +494,11 @@ what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and t
 source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
 `FleetEvent`, which is a line of the log of what Fleet did.
 - **A source** implements `EventSource` in its own folder and is one element of the list in `main.ts`; nothing in `events/`
-  changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`).
+  changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`). It is started with the hub, stopped when
+  the hub ends or another one takes the port, and started again if a rollback gives the port back.
 - **Kept once** per source and key, across restarts and releases, in a table of its own in `fleet.db`. Invisible characters
-  and secret-shaped text are taken out before anything is stored; a key this would change is kept as its SHA-256. The summary
-  is one line of at most 500 characters; a payload over 64 KiB is not kept, and `payloadBytes` still says its size.
+  and secret-shaped text are taken out before anything is stored; a key this would change is kept as its SHA-256, a kind as
+  `event`. The summary is one line of at most 500 characters; a payload over 64 KiB is not kept, and `payloadBytes` still says its size.
 - **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
@@ -505,19 +506,22 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   waiting, and the owner's never by Lysica. A decided event goes after 90 days or once 5,000 newer ones were decided; a
   waiting one never.
 - **Logged** by id and source, never with a word from outside: `event.kept` (actor `system`) and `audit.event.triage` `{event,
-  source, outcome, ref?}`. Triage does not pass the provenance gate: what Lysica does about an event does.
+  source, outcome, ref?}`. Triage does not pass the provenance gate: what Lysica does about an event does, and the gate only
+  records for now (`gate.shadow`): until A-2 enforces it, nothing is held, and what stands between an event's words and her tools is
+  the fence, her charter and the limits on every call of hers.
 - **The signed webhook** is [Standard Webhooks](https://www.standardwebhooks.com): `webhook-id` (the event's key; one with a full
   stop is refused), `webhook-timestamp` (seconds, at most 5 minutes off either way) and `webhook-signature` (`v1,<base64>`, any one
   of several parted by spaces), HMAC-SHA256 over `id.timestamp.` and the exact body, a JSON object: `type` is the kind,
   `timestamp` (ISO 8601) when it happened, `summary` the line. A request sent again answers `{ok:true}` and adds nothing.
 - **Adding a sender:** the vault entry `webhook.<origin>` (letters, digits, `-` and `_`, at most 40; a name with another dot is no
-  sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender.
+  sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender. The vault opens an
+  entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.
   Why a sender brings nothing is its `problem` in `GET /api/events`; the sender itself always hears 401 `not accepted`. The hub's
   reads of these secrets are not audited (one per request would let anyone fill the log). The sender must be inside the VPN.
 - **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
   marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
-  `fleet_status` has `eventsWaiting`. An event never becomes a prompt, and nothing wakes her for one yet (E-2).
+  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say. An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
 ## Browser WebSocket `/ws`
 

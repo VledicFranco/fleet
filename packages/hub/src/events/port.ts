@@ -10,9 +10,9 @@ export interface EventSource {
   readonly name: string;
   /** Where its events come from now. Read at each listing and each offer, so it may change. */
   origins(): EventOriginInfo[];
-  /** Begin, and keep the door. Called again after a `stop` when a rollback gives this hub the port back. */
+  /** Begin, and keep the door: with the hub, and again after a `stop` when a rollback gives this hub the port back. */
   start?(door: EventDoor): void;
-  /** Another hub has the port, or this one ends: bring nothing more. */
+  /** Another hub has the port, or this one ends: bring nothing more. One still in hand is answered `standby`: do not acknowledge it. */
   stop?(): void;
 }
 

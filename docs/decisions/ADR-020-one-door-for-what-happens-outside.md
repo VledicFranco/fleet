@@ -34,8 +34,8 @@
    own id of it, the state. A larger payload is not kept and its size still shows. The domain belongs to the source, never to
    what arrived, and is a label that opens and closes nothing until domains are built (A-14). The door takes out invisible
    characters and secret-shaped text (the memory's `redact`) before anything is stored; a key that this would change is
-   kept as its SHA-256, so two events never become one by being cleaned. All of it is outside text, whatever source brought
-   it.
+   kept as its SHA-256, so two events never become one by being cleaned, and a kind as `event`. All of it is outside text,
+   whatever source brought it.
 3. **The port.** A component brings events by implementing `EventSource` and being one element of the list in `main.ts`:
    ```ts
    // packages/hub/src/events (its door, index.ts)
@@ -44,9 +44,9 @@
      readonly name: string;
      /** Where its events come from now: one per mailbox, workspace or sender. Read at each listing, so it may change. */
      origins(): Array<{ id: string; domain?: string; problem?: string }>;
-     /** Begin, and keep the door. Called again after a `stop` when a rollback gives this hub the port back. */
+     /** Begin, and keep the door: with the hub, and again after a `stop` when a rollback gives this hub the port back. */
      start?(door: EventDoor): void;
-     /** Another hub has the port, or this one ends: bring nothing more. */
+     /** Another hub has the port, or this one ends: bring nothing more. One still in hand is answered `standby`: do not acknowledge it. */
      stop?(): void;
    }
    export interface EventDoor {
@@ -58,10 +58,11 @@
    ```
    The hub joins name and origin into the source's id (`webhook.ci`), so no component can speak in another's name. A mailbox
    or a chat moves its cursor on `kept` and `seen` only. A clock uses the planned time as the key: one that fires twice is
-   kept once. Today `main.ts` starts and stops the list with the hub, as it does the tasks, and `offer` answers `standby`
-   once another hub serves; a hub on trial beside it may poll for a moment, and the key keeps that to one event. A plugin
-   (ADR-017, not on `main` as this is written) can be a source later through one component that offers for its connections,
-   and only the words the owner's level for that connection lets out.
+   kept once. The desk starts the list with the hub and stops it when the hub ends or another one takes the port, so a service
+   that hands each message to one open connection alone is not read by a hub that can keep nothing; a rollback starts it
+   again. A new hub's sources run from its start, also while it is on trial beside the old one: both may poll for a moment,
+   and the key keeps that to one event. A plugin (ADR-017, not on `main` as this is written) can be a source later through one
+   component that offers for its connections, and only the words the owner's level for that connection lets out.
 4. **Five outcomes** beside `waiting`: `ignored`, `noted`, `attached`, `started`, `carded`. The last three must say where:
    `workstream:3`, `task:12`, `session:<id>`, `card:7`. **The reference is not checked yet**, of any kind: workstreams (A-21)
    and cards (B-1) are not on `main`, and whoever lands them adds the check. Who decided comes from the credential. A
@@ -80,12 +81,13 @@
    HMAC-SHA256 over `id.timestamp.` and the exact body, compared in constant time, refused when more than 5 minutes off
    either way. The id is the event's key, and one with a full stop is refused, as the published scheme asks: the stop is what
    parts the signed text, so an id that holds one could be cut elsewhere.
-   - **The body** is read as the scheme suggests: `type` is the kind (`event` when it is not a token of the hub's, or begins
-     with `fleet.`), `timestamp` when it happened, `summary` the line (without it, the `type`), and the whole object the
+   - **The body** is read as the scheme suggests: `type` is the kind (`event` when it is not a token of the hub's, begins
+     with `fleet.` or is shaped like a secret), `timestamp` when it happened, `summary` the line (without it, the `type`), and the whole object the
      payload. The sender's domain is not set until domains are built (A-14): the vault entry has no place for it.
    - **The secret** is the vault entry `webhook.<origin>`, as `whsec_` and the base64 of 24 to 64 bytes. Adding the entry
      adds the sender and deleting it ends it, from the phone, without a release. An entry open to agents is refused, since an
-     agent could then sign as the sender; the vault opens entries to agents by default, so the source's `problem` says it.
+     agent could then sign as the sender. The vault opens entries to agents by default, so one may have read it by then: the
+     source's `problem` asks for a new secret, closed to agents, and not only for the switch.
    - **This amends ADR-013, Decision 3 and its «Wrong if».** A signature is a credential too, on this route alone
      (`Credential` gains `signature`, pinned by `routes.test.ts` as the others are). It makes the caller nobody: not the
      owner, not Lysica, only a sender whose event is kept. Every other route is unchanged, and the check on a browser's
@@ -124,15 +126,21 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
 - **The secret in an environment variable:** it lies in a chart or an `.env`, and each sender would need a release.
 - **Passing triage through the provenance gate:** whoever decides an event has just read it, so once the gate is enforced
   (A-2) every decision would wait for the owner. Triage changes only the event's own row. What she does about it (a task, a
-  prompt) passes the gate.
+  prompt) passes the gate, which holds nothing until then (see the Consequences).
 - **Telling Lysica by a prompt the moment one arrives:** text from outside would choose when she works. E-2 decides that
   with limits.
 
 ## Consequences
 - A new source is a folder and one element of a list. E-2 gets records it can match: a source, a kind, a domain, a payload.
 - **Until E-2, an event can wait for hours.** Nothing on the page shows the queue either: the owner asks Lysica.
-- An injected text can still talk Lysica into ignoring an event, its own or another. It is in the log by whom and when, and
-  the owner can change it.
+- **Until A-2, no gate stands between an event's words and Lysica's tools.** The provenance gate only records what it would
+  have held, and the call goes ahead (`shadowGate`, `packages/hub/src/api/common.ts`). A stranger's text that persuades her can
+  lead to whatever she may do: start a worker, prompt one she drives, ignore this event or another. What stands against it is
+  the fence, her charter, and the limits on every call of hers (who she may drive, her budget where the owner set one). What
+  she did is in the log, and a decision the owner can change.
+- The page has no words yet for `event.kept` and `audit.event.triage`: it shows the bare names, and six webhooks in a row push
+  everything else out of the home page's last events. The branch that is rewriting the page gives each a sentence, and counts
+  `event.kept` among the quiet ones (`QUIET_EVENTS`, `packages/web/src/dashboard/Dashboard.tsx`).
 - The secret's protection ends at the VPN: any process there can take the owner's cookie and reveal it (ADR-013).
 - The payload lies in clear in `fleet.db` and its backups, as tasks and the memory do. At the limits that is some 350 MB; a
   payload is usually a few KB.

@@ -1,6 +1,6 @@
 // The outside events' routes (ADR-020, docs/spec.md «Outside events»), the owner's and Lysica's alike: what waits, one
 // event whole, and the decision about one. Who decided is the credential's to say. Lysica's decisions do not pass the
-// provenance gate: whoever decides an event has just read it, and what she does about it passes it.
+// provenance gate: whoever decides an event has just read it. What she does about it passes it, and the gate only records for now (A-2).
 import { EVENT_LIMITS, EventState, EventTriage } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { EventDesk } from '../events/index.ts';

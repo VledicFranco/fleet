@@ -2,12 +2,14 @@
 // and leaves its mark, decisions are logged without a word anyone outside wrote, and old ones go.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
+import { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { EventDesk, type EventDoor, type EventOriginInfo, type EventSource } from './index.ts';
 
@@ -25,7 +27,7 @@ function bench(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-events-'))) {
   const log: Array<Pick<NewFleetEvent, 'kind' | 'actor' | 'data'>> = [];
   const clock = { now: Date.parse('2027-01-01T00:00:00.000Z') };
   const hub = {
-    db, handingOver: false,
+    db, handingOver: false, bus: new EventEmitter(),
     event: (e: NewFleetEvent) => { log.push({ kind: e.kind, actor: e.actor, data: e.data }); },
     audit: (actor: 'human', action: string, _refs: object, data: Record<string, unknown>) => { log.push({ kind: `audit.${action}`, actor, data }); },
   };
@@ -49,6 +51,33 @@ test('what a component brings waits whole, under its source\'s name and domain, 
     assert.deepEqual(b.one.get(1), { ...events[0], payload: { by: 'PLANTED' } });
     assert.deepEqual(b.log, [{ kind: 'event.kept', actor: 'system', data: { event: 1, source: 'sensor.door' } }]);
     assert.throws(() => b.one.get(2), status(404));
+  } finally { b.close(); }
+});
+
+test('nothing shaped like a secret and nothing invisible is stored, in any field', () => {
+  const b = bench();
+  try {
+    const secret = `gh${'p'}_abcdefghijklmnopqrstuvwxyz`;
+    b.sensor.from = [{ id: 'door', domain: `home ${secret}` }];
+    assert.equal(b.sensor.door!.offer('door', { kind: secret, key: secret, summary: `use\u200b ${secret}`, payload: { [secret]: true, deep: [{ text: `a\u200bb ${secret}` }] } }), 'kept');
+    const { kind, domain, summary, payload } = b.one.get(1);
+    assert.deepEqual({ kind, domain, summary, payload }, { kind: 'event', domain: 'home [redacted]', summary: 'use [redacted]', payload: { '[redacted]': true, deep: [{ text: 'ab [redacted]' }] } });
+    const file = new DatabaseSync(path.join(b.dir, 'fleet.db'), { readOnly: true });
+    const row = JSON.stringify(file.prepare('SELECT * FROM outside_events').all());
+    file.close();
+    assert.ok(row.includes('[redacted]') && !row.includes(secret) && !row.includes('\u200b'));
+  } finally { b.close(); }
+});
+
+test('an event sent again, or turned away, is not cleaned: it costs the hub next to nothing', () => {
+  const b = bench();
+  try {
+    let read = 0;
+    const offer = (key: string) => b.sensor.door!.offer('door', opened(key, { payload: { data: { get text() { read++; return 'x'; } } } }));
+    assert.deepEqual([offer('k'), read], ['kept', 1]);
+    assert.deepEqual([offer('k'), read], ['seen', 1]);
+    for (let i = 1; i < EVENT_LIMITS.waitingPerSource; i++) b.sensor.door!.offer('door', opened(`k${i}`));
+    assert.deepEqual([offer('over'), read], ['full', 1]);
   } finally { b.close(); }
 });
 
@@ -177,7 +206,31 @@ test('a decided event goes after 90 days or once 5,000 newer ones are decided, i
     assert.deepEqual([b.one.get(2).state, b.one.get(3).state], ['waiting', 'noted']);
     assert.equal(b.sensor.door!.offer('door', opened('old')), 'kept');
     b.db.outside.prune('', 0);
-    assert.deepEqual(b.one.list().events.map((e) => e.key), ['waits', 'old']);
+    assert.deepEqual([b.one.list().events.map((e) => e.key), b.one.list({ state: 'noted' }).events], [['waits', 'old'], []]);
+  } finally { b.close(); }
+});
+
+test('past the cap the events decided longest ago go, at the decision that passes it', () => {
+  const b = bench();
+  try {
+    const { door } = b.sensor;
+    const keys = (state: 'waiting' | 'noted') => b.db.outside.list({ state, limit: 9999 }).map((e) => e.key);
+    for (const k of ['a', 'b', 'c', 'waits', 'last']) door!.offer('door', opened(k));
+    for (const id of [2, 1, 3]) { b.clock.now += 1000; b.one.triage(id, { outcome: 'noted' }, 'supervisor'); }
+    b.db.outside.prune('', 2);
+    assert.deepEqual([keys('noted'), keys('waiting')], [['c', 'a'], ['waits', 'last']], 'b was decided first');
+
+    // Filled to the cap with events decided between those two and now.
+    const at = new Date(b.clock.now + 1000).toISOString();
+    const file = new DatabaseSync(path.join(b.dir, 'fleet.db'));
+    file.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${EVENT_LIMITS.decided - 2})
+      INSERT INTO outside_events (source, key, kind, at, received_at, summary, payload_bytes, state, decided_by, decided_at) SELECT 'sensor.door', 'n' || i, 'x', '', '', 'x', 0, 'noted', 'supervisor', '${at}' FROM n`);
+    file.close();
+    b.clock.now += 2000;
+    b.one.triage(5, { outcome: 'noted' }, 'supervisor');
+    const left = keys('noted');
+    assert.deepEqual([left.length, left[0], left.at(-1)], [EVENT_LIMITS.decided, 'last', 'c'], 'a went, and nothing else');
+    assert.deepEqual(keys('waiting'), ['waits']);
   } finally { b.close(); }
 });
 
@@ -197,6 +250,28 @@ test('a hub on standby keeps nothing and decides nothing; the one that replaced 
     other.stop();
     db.close();
   } finally { b.close(); }
+});
+
+test('the sources stop while another hub has the port and start again when a rollback gives it back', () => {
+  const b = bench();
+  const hub = new Hub(b.db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: '', humanActiveMs: 200, heartbeatMs: 60_000 });
+  try {
+    const did: string[] = [];
+    const source: EventSource = { name: 'chat', origins: () => [{ id: 'a' }], start: (door) => { did.push(`start ${door.offer('a', opened(`k${did.length}`))}`); }, stop: () => { did.push('stop'); } };
+    const desk = new EventDesk(hub, [source]);
+    desk.start();
+    hub.activate(); // the keeper says so to a hub that just started, too
+    assert.deepEqual(did, ['start kept']);
+    hub.standby();
+    hub.standby();
+    assert.deepEqual(did, ['start kept', 'stop']);
+    hub.activate();
+    assert.deepEqual(did, ['start kept', 'stop', 'start kept'], 'the door is open again by then');
+    hub.standby();
+    desk.stop();
+    hub.activate();
+    assert.deepEqual(did, ['start kept', 'stop', 'start kept', 'stop'], 'stopped once, and not started by a hub that ends');
+  } finally { hub.closeAll(); b.close(); }
 });
 
 test('the queue survives a restart, and a source that is gone while its events wait is still listed, and says so', () => {

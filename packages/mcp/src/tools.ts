@@ -44,8 +44,10 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
   tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), sessions (state, last message) and how many outside events wait for you (eventsWaiting: fleet_events).', {}, async () => {
-    // A hub from before outside events has no such route: the count is then left out, and the rest stands.
-    const [st, eventsWaiting] = await Promise.all([c.fleet(), c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, () => undefined)]);
+    // The rest stands without the count. A hub from before outside events has no such route (404): left out. Any other
+    // failure is said, or events could wait with nobody knowing.
+    const uncounted = (e: unknown) => { const why = e instanceof Error ? e.message : String(e); return why.startsWith('404:') ? undefined : `unknown: ${why}`; };
+    const [st, eventsWaiting] = await Promise.all([c.fleet(), c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, uncounted)]);
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout, changes: st.hub.changes ?? null } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),

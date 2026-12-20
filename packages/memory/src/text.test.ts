@@ -36,6 +36,24 @@ test('redact: provider tokens, keys, JWTs and password assignments go; ordinary 
   assert.equal(redact(`${pem('BEGIN')}\nabc\n${pem('END')}`).text, '[redacted]');
 });
 
+test('redact: a web token goes wherever it begins, also glued behind a dash, and what stood before it stays', () => {
+  const jwt = ['ey' + 'JhbGciOiJI', 'ey' + 'JzdWIiOiIx', 'c2lnbmF0dXJl'].join('.');
+  for (const before of ['', 'Bearer ', 'id-', 'a-b_c-', 'ey' + 'J-', 'aaaaaaaa.bbbbbbbb.', 'aaaaaaaa.']) {
+    const held = before === 'aaaaaaaa.bbbbbbbb.' ? before : before === 'ey' + 'J-' ? '' : before;
+    assert.deepEqual(redact(`${before}${jwt}, next`), { text: `${held}[redacted], next`, redacted: 1 }, before);
+  }
+  for (const not of [jwt.split('.').slice(0, 2).join('.'), `x${jwt}`, `_${jwt}`]) assert.equal(redact(not).redacted, 0, not);
+});
+
+test('redact: text made to be slow takes no longer than any other', () => {
+  // The processor's time, not the clock's, so a busy computer does not fail it. A filter that begins again at each
+  // «-eyJ» takes many seconds for the first; one that does not, a few milliseconds for them all.
+  const begun = process.cpuUsage();
+  for (const s of ['-eyJ', '-eyJaaaaaaaa.', '-----BEGIN ', '-----BEGIN PRIVATE KEY', 'sk-', 'token ', 'token:', 'password is ', ' ']) redact(s.repeat(Math.ceil(256_000 / s.length)));
+  const { user, system } = process.cpuUsage(begun);
+  assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`);
+});
+
 test('helpers: context line, digest, invisible characters', () => {
   assert.equal(contextLine('build', 'laptop · ~/x', '2026-12-14T10:00:00Z'), 'build · laptop · ~/x · 2026-12-14');
   assert.equal(digest('a', 'b'), digest('a', 'b'));
