@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { fleetGraph, SIZE, type Spot } from './layout.ts';
+import { fleetGraph } from './graph.ts';
+import type { Box } from './layout.ts';
 
 const node = (id: string, online = true): NodeInfo => ({ id, name: id, hostname: `${id}.local`, online, roots: [], claudeVersion: '2.1.999', lastSeen: '2026-01-01T00:00:00Z' } as unknown as NodeInfo);
 const session = (id: string, nodeId: string, state: SessionInfo['state'], more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -12,8 +13,7 @@ const session = (id: string, nodeId: string, state: SessionInfo['state'], more: 
 const accounts = [{ id: 'acc', name: 'personal' }] as unknown as AccountInfo[];
 const none = new Map<string, number>();
 
-const box = (s: Spot) => ({ ...s, ...(s.kind === 'lysica' ? SIZE.lysica : s.kind === 'computer' ? SIZE.computer : SIZE.session) });
-const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 test('map layout: Lysica at the centre, computers on both sides, sessions beside their computer, nothing overlapping', () => {
   const sessions = [
@@ -21,21 +21,21 @@ test('map layout: Lysica at the centre, computers on both sides, sessions beside
     session('dddd', 'two', 'idle'), session('eeeee', 'three', 'busy'), session('ffffff', 'three', 'idle'),
   ];
   const g = fleetGraph([node('one'), node('two'), node('three')], sessions, accounts, none);
-  const boxes = g.spots.map(box);
+  const boxes = g.spots;
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.equal(overlap(boxes[i], boxes[j]), false, `${boxes[i].id} overlaps ${boxes[j].id}`);
   const lysica = boxes.find((b) => b.kind === 'lysica')!;
   assert.deepEqual([lysica.x + lysica.w / 2, lysica.y + lysica.h / 2], [0, 0]);
+  const side = (b: Box) => (b.x > 0 ? 'right' : 'left');
   const computers = g.spots.filter((s) => s.kind === 'computer');
   // By name, right and left in turn: a session starting or ending never moves a computer to the other side.
-  assert.deepEqual(computers.map((c) => [c.id, c.side]).sort(), [['n-one', 'right'], ['n-three', 'left'], ['n-two', 'right']]);
+  assert.deepEqual(computers.map((c) => [c.id, side(c)]).sort(), [['n-one', 'right'], ['n-three', 'left'], ['n-two', 'right']]);
   const fewer = fleetGraph([node('one'), node('two'), node('three')], sessions.slice(0, 1), accounts, none);
-  assert.deepEqual(fewer.spots.filter((s) => s.kind === 'computer').map((c) => [c.id, c.side]).sort(), computers.map((c) => [c.id, c.side]).sort());
+  assert.deepEqual(fewer.spots.filter((s) => s.kind === 'computer').map((c) => [c.id, side(c)]).sort(), computers.map((c) => [c.id, side(c)]).sort());
   for (const s of g.spots) {
     if (s.kind !== 'session') continue;
     const mine = computers.find((c) => c.id === `n-${s.session.nodeId}`)!;
-    assert.equal(s.side, mine.side);
-    assert.ok(s.side === 'right' ? s.x > mine.x : s.x < mine.x, `${s.id} is beyond its computer`);
-    assert.equal(s.account, 'personal');
+    assert.equal(side(s), side(mine));
+    assert.ok(side(s) === 'right' ? s.x > mine.x : s.x < mine.x, `${s.id} is beyond its computer`);
   }
   assert.equal(g.links.length, computers.length + sessions.length);
 });

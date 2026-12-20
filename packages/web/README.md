@@ -1,7 +1,7 @@
 # @fleet/web
 
 The page the owner drives everything from: the fleet at a glance (decision cards for what needs them, then a live map
-of Lysica, the computers and every session), live terminals of every
+of Lysica, the computers, the account each session runs on and the tasks), live terminals of every
 session, the dialogs to start sessions and add accounts, and Lysica's page: the commander the owner talks to by text or
 voice, with her living avatar, her studio and her stickers (ADR-005). React and xterm.js, bundled with esbuild into
 `dist/`, which the hub serves. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only
@@ -35,8 +35,8 @@ Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
 What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`, releases and updates included),
-what waits for the owner as decision cards (`decisions/decide.ts`), where everything stands on the live map
-(`map/layout.ts`), what Fleet runs and the «Release» button with its rollout (`dashboard/Computers.tsx`, ADR-006), Lysica's conversation built from
+what waits for the owner as decision cards (`decisions/decide.ts`), what becomes a node of the live map and where it stands
+(`map/tree.ts`, `map/graph.ts`), what Fleet runs and the «Release» button with its rollout (`dashboard/Computers.tsx`, ADR-006), Lysica's conversation built from
 her session's hook events and her code-picked mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin
 each moving picture shows under reduced motion (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md): sessions
 are the page, forms are dialogs with working defaults, trust, approve and switch-account are one click.
@@ -44,17 +44,18 @@ are the page, forms are dialogs with working defaults, trust, approve and switch
 ## Inside
 Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← views (`dashboard`,
 `session`, `new-session`, `accounts`, `audit`, `lysica`, `vault`, `decisions`, `map`) ← `app` ← `main.tsx`. `decisions`
-builds the decision cards (`decide.ts`, pure) and sends their answers; `map` is the live map: `layout.ts` (where each node stands and how each
-edge reads, pure) drawn by `FleetMap.tsx` with React Flow (`@xyflow/react`); it knows nothing of Lysica: the dashboard
-puts her face at its centre. `kit` holds the shared pieces (format,
+builds the decision cards (`decide.ts`, pure) and sends their answers; `map` is the live map, in one direction: `layout.ts` (its words:
+nodes, edges, how an edge reads) ← `tree.ts` (computers, their accounts, the sessions and tasks on each, and what folds into
+a count) ← `graph.ts` (where each stands for the width it has), all pure, drawn by `spots.tsx` (each kind of node) and
+`FleetMap.tsx` with React Flow (`@xyflow/react`); it knows nothing of Lysica: the dashboard puts her face at its centre. `kit` holds the shared pieces (format,
 events, attention, routing hooks, icons, widgets, particles, the vault's name and spawn rules); `session` owns the xterm.js terminal (`Terminal.tsx`). The
 dashboard composes them: the accounts panel comes through `accounts`' door, its own `Computers.tsx` holds the computers
-and the «Release» button, `SessionCard.tsx` the list view, and `Tasks.tsx` the running tasks (one whose check is the
+and the «Release» button, `SessionCard.tsx` the list view, and `Tasks.tsx` the running tasks' details (one whose check is the
 owner is a decision card; RFC 002 A-4).
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`, `kit/vault.test.ts`, `decisions/decide.test.ts`, `map/layout.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie), the install surface against
+`lysica/lysica.test.ts`, `kit/vault.test.ts`, `decisions/decide.test.ts`, `map/layout.test.ts`, `map/tree.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie), the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.

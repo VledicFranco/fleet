@@ -1,6 +1,7 @@
 // The owner's Claude accounts on the fleet page: who is ready, how much of the week and of the five hours each has
 // used, and when it comes back. A row shows one action only when the account needs it (Log in); the rare ones (check
-// usage, re-check the login, remove) sit behind one menu, so nothing destructive is a stray click away.
+// usage, re-check the login, remove) sit behind one menu, so nothing destructive is a stray click away. Beside the live
+// map (`onMap`), whose account nodes carry the usage, a row leaves it out: nothing is said twice (UX rule 14).
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
@@ -8,7 +9,7 @@ import { Icon, Meter, navigate, relTime, shortPath } from '../kit/index.ts';
 
 const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'depleted' };
 
-export function AccountsPanel({ nodes, accounts, sessions }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[] }) {
+export function AccountsPanel({ nodes, accounts, sessions, onMap }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; onMap: boolean }) {
   const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
   return (
     <section className="card panel" data-testid="accounts-panel">
@@ -18,14 +19,14 @@ export function AccountsPanel({ nodes, accounts, sessions }: { nodes: NodeInfo[]
       </div>
       {accounts.length === 0 && <p className="muted small">No accounts yet. Add the one you already use, or log in another subscription.</p>}
       {accounts.map((a) => (
-        <AccountRow key={a.id} a={a} node={nodes.length > 1 ? nodeName.get(a.nodeId) : undefined}
+        <AccountRow key={a.id} a={a} onMap={onMap} node={nodes.length > 1 ? nodeName.get(a.nodeId) : undefined}
           running={sessions.filter((s) => s.accountId === a.id && s.state !== 'exited' && (s.role === 'worker' || s.role === 'supervisor')).length} />
       ))}
     </section>
   );
 }
 
-function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; running: number }) {
+function AccountRow({ a, node, running, onMap }: { a: AccountInfo; node?: string; running: number; onMap: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const base = `/api/accounts/${encodeURIComponent(a.id)}`;
@@ -57,8 +58,8 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
   };
   const needsLogin = a.status === 'needs-login' || a.status === 'unknown';
   const foot = [
-    a.status === 'depleted' && a.depletedUntil ? `back ${relTime(a.depletedUntil)}` : a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
-    running > 0 ? `${running} session${running === 1 ? '' : 's'}` : null,
+    a.status === 'depleted' && a.depletedUntil ? (onMap ? null : `back ${relTime(a.depletedUntil)}`) : a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
+    running > 0 && !onMap ? `${running} session${running === 1 ? '' : 's'}` : null,
   ].filter(Boolean).join(' · ');
   return (
     <div className={`account acc-${a.status}`} data-testid={`account-row-${a.name}`}>
@@ -91,7 +92,7 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
           <div className="muted small ellipsis">{[a.email, a.plan, node].filter(Boolean).join(' · ') || (needsLogin ? 'Not logged in yet' : '')}</div>
         </div>
       </div>
-      {!needsLogin && (
+      {!needsLogin && !onMap && (
         <div className="meters">
           <Meter label="Week" pct={a.usage?.weekPct} testId="account-week" />
           <Meter label="5 hours" pct={a.usage?.sessionPct} testId="account-session" />
