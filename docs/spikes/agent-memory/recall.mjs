@@ -1,7 +1,7 @@
 // S-15's measurement: loads fixture.json into the real MemoryStore, runs the real search, and prints how often the
 // answer comes first and in the first five, how many questions without an answer still get one, and a sweep of the
-// similarity floor. It sits here because no package may hold it: @fleet/memory and @fleet/embed are both level 1
-// (G-FCA), and this needs the two together.
+// similarity floor. It sits here because neither @fleet/memory nor @fleet/embed may hold it: both are level 1 (G-FCA),
+// and this needs the two together.
 //
 //   node --import tsx docs/spikes/agent-memory/recall.mjs                     words only, no download
 //   node --import tsx docs/spikes/agent-memory/recall.mjs --model <folder>    also by meaning (downloads ~320 MB once)
@@ -117,6 +117,8 @@ const GRAMMAR = new Set(`am is are was were be been being have has had having do
  tener tiene tienen tenemos tenia ir va van vamos voy poder puede pueden puedo deber debe y o u ni pero si no ya mas muy tan tambien al del a de en`.split(/\s+/));
 const bare = (q) => q.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().match(/[\p{L}\p{N}_-]+/gu).filter((w) => !GRAMMAR.has(w)).join(' ') || q;
 const wall = (h, q) => !foreign(h, q);
+/** The wall as the hub could draw it today: Lysica runs above every domain's folder, so what is said to her has none. */
+const wallByFolder = (h, q) => wall(h, q) && (recordOfHit(h)?.s !== 'lysica' || recordOfHit(h).d === 'general');
 
 /** Every standing row with its vector and the question's cosine to it, nearest first: facts and episodes in one list. */
 let stored = [];
@@ -148,7 +150,10 @@ if (embedder) {
   line('  grammar words dropped', await run({ query: bare }));
   line('  only what meaning also found', await run({ keep: (h) => h.by.includes('meaning') }));
   line('  inside the domain', await run({ keep: wall }));
+  line('  the same, her session unlabelled', await run({ keep: wallByFolder }));
   line('  one meaning list', await run({ how: oneMeaningList }));
+  line('floor 0.40, inside the domain', await run({ floor: 0.4, keep: wall }));
+  line('  the same, her session unlabelled', await run({ floor: 0.4, keep: wallByFolder }));
   line('floor 0.35', await run({ floor: 0.35 }));
   line('  inside the domain', await run({ floor: 0.35, keep: wall }));
   line('  one meaning list', await run({ floor: 0.35, how: oneMeaningList }));
