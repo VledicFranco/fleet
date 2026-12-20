@@ -2,7 +2,9 @@
 // background jobs) must not outlive it. Uses `ps` (macOS, Linux); on Windows these helpers do nothing.
 import { execFile } from 'node:child_process';
 
-export interface ProcInfo { pid: number; ppid: number; pgid: number; command: string }
+/** Where a process stands: itself, its parent and its process group. */
+export interface ProcPlace { pid: number; ppid: number; pgid: number }
+export interface ProcInfo extends ProcPlace { command: string }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -24,13 +26,13 @@ export function processTable(): Promise<Map<number, ProcInfo>> {
 }
 
 /** All descendants of `root` (children, grandchildren, ...), whatever process group they moved to. */
-export function descendantsOf(table: Map<number, ProcInfo>, root: number): ProcInfo[] {
-  const children = new Map<number, ProcInfo[]>();
+export function descendantsOf<P extends ProcPlace>(table: Map<number, P>, root: number): P[] {
+  const children = new Map<number, P[]>();
   for (const p of table.values()) {
     const list = children.get(p.ppid);
     if (list) list.push(p); else children.set(p.ppid, [p]);
   }
-  const out: ProcInfo[] = [];
+  const out: P[] = [];
   const seen = new Set([root]);
   const stack = [root];
   while (stack.length) {
@@ -133,7 +135,7 @@ export async function terminateKnown(known: ProcInfo[], opts: { graceMs?: number
 }
 
 /** What a running process has started so far: its descendants plus the other members of its process group. */
-export function treeOf(table: Map<number, ProcInfo>, rootPid: number): ProcInfo[] {
+export function treeOf<P extends ProcPlace>(table: Map<number, P>, rootPid: number): P[] {
   const out = new Map(descendantsOf(table, rootPid).map((p) => [p.pid, p]));
   for (const p of table.values()) if (p.pgid === rootPid && p.pid !== rootPid) out.set(p.pid, p);
   return [...out.values()];

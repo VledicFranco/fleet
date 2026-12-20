@@ -11,9 +11,11 @@ import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
+import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
+import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
@@ -22,32 +24,7 @@ import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
-import { Updater, type KeeperPort } from './update.ts';
-
-export interface DaemonConfig {
-  name: string;
-  dataDir: string;
-  hubUrl: string;
-  nodeToken: string;
-  roots: string[];
-  claudeBin: string;
-  maxSessions: number;
-  accountTemplate?: string | null;
-  version: string;
-  /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
-  heartbeatMs?: number;
-  /** The release this daemon runs (ADR-006), or null for a source checkout. */
-  release?: string | null;
-  /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
-  keeper?: KeeperPort | null;
-  /**
-   * A new release in its keeper's canary: until it is committed, a resumed session that dies unasked stays saved as it
-   * was, so that the release before, started again on a rollback, resumes it.
-   */
-  onTrial?: boolean;
-  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
-  browser?: string | null;
-}
+import { Updater } from './update.ts';
 
 export class Daemon implements RpcTarget {
   nodeId = '';
@@ -69,6 +46,8 @@ export class Daemon implements RpcTarget {
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
+  /** What each session takes, told to the hub, and the owner's limit on their memory together (O-12). */
+  private readonly resources: ResourceWatch;
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
   /**
@@ -80,7 +59,7 @@ export class Daemon implements RpcTarget {
   /** The sessions of the last run are back in `sessions`: before that, saving would write an empty list over them. */
   private recovered = false;
 
-  constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
+  constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner, reader: ResourceReader = systemReader()) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
@@ -111,6 +90,10 @@ export class Daemon implements RpcTarget {
       shuttingDown: () => this.shuttingDown,
       event: (kind, data) => this.emit(null, kind, data),
     });
+    this.resources = new ResourceWatch(reader, {
+      running: () => [...this.sessions.values()].flatMap((s) => (s.pty ? [{ id: s.id, name: s.info.name, pid: s.pty.pid }] : [])),
+      send: (reading) => this.send({ t: 'resources', reading }),
+    }, cfg.memoryLimit);
   }
 
   private get stateFile() { return path.join(this.cfg.dataDir, 'state.json'); }
@@ -154,6 +137,7 @@ export class Daemon implements RpcTarget {
     this.persist();
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
+    this.resources.start();
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
       onMessage: (m) => { this.onHubMessage(m).catch((e) => console.error('[fleet-node] hub message failed:', e)); },
@@ -172,6 +156,7 @@ export class Daemon implements RpcTarget {
     this.shutdownPromise = (async () => {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
+      this.resources.stop();
       safely('persist', () => this.flushPersist());
       this.link?.close();
       await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
@@ -310,14 +295,25 @@ export class Daemon implements RpcTarget {
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
   private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null || s.handingOff })); }
 
+  /**
+   * Throws when the sessions are past the owner's memory limit and this one is new work (resources/watch.ts refusal), or
+   * when the node began to stop while a start waited for a reading.
+   */
+  private mayTakeMemory(role: SessionInfo['role']): void {
+    const refused = this.shuttingDown ? 'node is shutting down' : this.resources.refusal(role);
+    if (refused) throw new Error(refused);
+  }
+
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
     if (this.shuttingDown) throw new Error('node is shutting down');
+    if (p.role === 'worker') await this.resources.fresh(); // nothing below waits: what it checks still holds at the start
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
       if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
       if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
+      this.mayTakeMemory(p.role);
     }
     const holder = profileHolder(p.browser?.profile, this.liveSessions());
     if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
@@ -366,7 +362,7 @@ export class Daemon implements RpcTarget {
     if (s.pty) return s.info;
     const acc = this.accounts.must(s.info.accountId);
     const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
-    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, profileHeldBy });
+    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, overMemory: this.resources.refusal(s.info.role), profileHeldBy });
     if (refused) throw new Error(refused);
     this.relaunch(s, p);
     s.clearLimit();
@@ -411,6 +407,7 @@ export class Daemon implements RpcTarget {
     const holder = profileHolder(s.info.browser?.profile, this.liveSessions(), s.id);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     const wasRunning = s.pty !== null;
+    if (!wasRunning) this.mayTakeMemory(s.info.role); // a running one is replaced: it takes what it took
     await s.stop({ replacing: true });
     // Someone stopped the session while we waited, or the node is going down: do not bring it back.
     // (A session that had already exited may still be handed off: that resumes it on the new account.)

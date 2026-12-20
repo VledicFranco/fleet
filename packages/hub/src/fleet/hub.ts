@@ -14,6 +14,7 @@ import { Rotation } from './rotation.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
+import { LatestResources } from './resources.ts';
 
 export interface HubConfig {
   publicUrl: string;
@@ -48,6 +49,8 @@ export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
+  /** What each node's sessions take, as it last measured (O-12). */
+  readonly resources = new LatestResources(this.sessions);
   /** Online nodes whose inventory arrived since they connected: for those the hub knows every session. */
   readonly reported = new Set<string>();
   /** When this hub started (the keeper gives nodes a moment to report in). */
@@ -245,6 +248,7 @@ export class Hub {
     const n = this.nodes.get(nodeId);
     if (n) this.nodes.set(n.id, { ...n, online: false, lastSeen: new Date().toISOString() });
     this.reported.delete(nodeId);
+    this.resources.gone(nodeId);
     this.relay.nodeGone(nodeId);
     this.changed();
     // Handed over to the hub that replaced this one: not offline. The database is shared with that hub, which records
@@ -295,6 +299,7 @@ export class Hub {
         this.changed();
         break;
       }
+      case 'resources': this.resources.take(nodeId, m.reading); break;
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.
       case 'event':
         if (m.event.kind === 'session.exited' && m.event.sessionId) {

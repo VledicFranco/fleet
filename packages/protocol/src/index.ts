@@ -8,3 +8,4 @@ export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './media.ts';
+export * from './resources.ts';

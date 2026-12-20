@@ -56,6 +56,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
   - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_MAX_MEMORY_MB` (default unset: no limit; a whole number of MB, 1 or more): the most memory this node's sessions may take together before it refuses new work (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed: a typo never lifts a limit.
   - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
@@ -112,6 +113,7 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
+GET    /api/resources                   -> {nodes: NodeResources[]}  (each online node's last reading: {nodeId, at, tookMs, node, sessions}; see «What sessions take»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
@@ -489,7 +491,7 @@ in `store/tasks.ts` (the hub's SQLite file).
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
-6. Hook-derived and lifecycle events go up as `event`.
+6. Hook-derived and lifecycle events go up as `event`. What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
 8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 
@@ -680,6 +682,34 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - One handoff of a session at a time: a second one meanwhile (asked by another hub during a release, say) fails with
   409 `a handoff of this session is already under way`.
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).
+
+**What sessions take** (O-12, `packages/node/src/resources`, `packages/protocol/src/resources.ts`)
+- A session is its `claude` and everything it started: its process tree and group, and what outlived the shell that
+  started it, once a reading saw it there. Every 10 s the node asks the operating system once for all sessions (nothing
+  while none runs) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
+  one core (250 is two and a half cores; null in its first reading), with the node's own total.
+- Memory is what its processes hold for themselves, so sessions can be added up: Linux `RssAnon` + `RssShmem`, Windows
+  the private working set (Task Manager's «Memory»); macOS has only `ps`'s resident size, which counts shared program
+  files too and so reads higher.
+- The node's total is the computer's, or on Linux the container's or service's own where a cgroup v2 above the node has
+  a limit (`memory.max`, `cpu.max`); under cgroup v1 it is the whole computer's.
+- A command that starts and ends between two readings counts on Linux only, where its parent is given its CPU time.
+- The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started); Windows 10 to 40 ms with
+  650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
+  short commands per reading (`ps`, `vm_stat`), not measured. A reading takes a twentieth of the time at most: a slow one
+  moves the next one away. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
+- The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
+  after 2 minutes without another.
+- **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
+  `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
+  2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
+  a worker that is not running.
+- **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
+  resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
+  (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused.
+- A spawn is judged on a reading taken for it (waiting 3 s at most), a revive or handoff on the last one. A session counts
+  as what it takes now, so several started within seconds can pass it together; `FLEET_MAX_SESSIONS` still bounds them.
+  With no reading in the last 2 minutes the limit refuses nothing.
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the

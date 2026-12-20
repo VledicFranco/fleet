@@ -18,6 +18,7 @@ import { taskRoutes } from './tasks.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import { releaseRoutes } from './release.ts';
+import { resourceRoutes } from './resources.ts';
 import { Router, type Ctx, type VaultSession } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { suggestionRoutes } from './suggestions.ts';
@@ -48,6 +49,7 @@ export function apiRouter(
   vaultRoutes(router, hub, vault);
   datastoreRoutes(router, datastores);
   stateRoutes(router, hub);
+  resourceRoutes(router, hub);
   return router;
 }
 

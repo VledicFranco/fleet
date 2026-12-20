@@ -190,3 +190,21 @@ test('fleet_spawn passes vault secrets and a browser to the hub', async () => {
   assert.equal(p, '/api/sessions');
   assert.deepEqual([(body as Record<string, unknown>).secrets, (body as Record<string, unknown>).browser], [['GITHUB_TOKEN'], { profile: 'whatsapp' }]);
 });
+
+test('status shows what each session and each node takes, and still answers on a hub that cannot say', async () => {
+  const reading = { nodeId: 'n1', at: '2026-01-01T00:00:00Z', tookMs: 6, node: { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, limitMb: 6000 }, sessions: [{ sessionId: 's1', memMb: 1400, cpuPct: 35, procs: 4 }] };
+  const ask = async (reply: () => { status: number; data: unknown }) => {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    registerFleetTools(server as never, stubClient(calls, reply));
+    const r = await tools.get('fleet_status')!({});
+    assert.notEqual(r.isError, true);
+    assert.deepEqual(calls, [['GET', '/api/resources', undefined]]);
+    return JSON.parse(r.content[0].text);
+  };
+  const st = await ask(() => ({ status: 200, data: { nodes: [reading] } }));
+  assert.deepEqual(st.sessions[0].takes, { memMb: 1400, cpuPct: 35 });
+  assert.deepEqual(st.nodes[0].takes, { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, sessionsLimitMb: 6000 });
+  const old = await ask(() => { throw new Error('404: not found'); });
+  assert.deepEqual([old.sessions[0].name, old.sessions[0].takes, old.nodes[0].takes], ['builder', undefined, undefined]);
+});

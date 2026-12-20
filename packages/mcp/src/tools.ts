@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type NodeResources, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -43,13 +43,23 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message). With the memory (MB) and CPU (% of one core) each session takes with everything it started, and each node; a node with sessionsLimitMb starts no new worker while its sessions take more than that.', {}, async () => {
     const st = await c.fleet();
+    // A hub from before it has no such route: the overview comes without what things take.
+    const takes = await c.call<{ nodes?: NodeResources[] }>('GET', '/api/resources', undefined, 10_000).then((r) => r.data.nodes ?? [], () => []);
+    const nodeTakes = (id: string) => {
+      const n = takes.find((t) => t.nodeId === id)?.node;
+      return n && { memMb: n.memMb, totalMb: n.totalMb, cpuPct: n.cpuPct, cores: n.cores, sessionsMb: n.sessionsMb, sessionsLimitMb: n.limitMb };
+    };
+    const sessionTakes = (s: SessionInfo) => {
+      const u = takes.find((t) => t.nodeId === s.nodeId)?.sessions.find((x) => x.sessionId === s.id);
+      return u && { memMb: u.memMb, cpuPct: u.cpuPct };
+    };
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
-      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
+      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null, takes: nodeTakes(n.id) })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
-      sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
+      sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => ({ ...brief(s, st), takes: sessionTakes(s) })),
       pendingSuggestions: st.suggestions.length,
     };
   });

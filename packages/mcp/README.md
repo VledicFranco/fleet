@@ -33,7 +33,8 @@ tool error, not a stuck supervisor. Every deadline stays under 300 s, where Node
 the deadline says: `fleet_wait` waits 270 s at most per call and answers `timedOut`, so the supervisor calls again.
 
 ## Domain
-How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
+`fleet_status` adds to the fleet's state what each session and node takes (`GET /api/resources`; left out on a hub from before
+it, O-12). How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
@@ -46,7 +47,7 @@ current tip (403). `vault_read` reads only a secret the owner left open to agent
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
+probe sessions hidden, what sessions take (and a hub that cannot say), the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
 browser; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the

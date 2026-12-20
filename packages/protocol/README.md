@@ -18,7 +18,8 @@ when the two disagree, this package wins.
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
   - the frame codec and keys below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
-    media store and the supervisor's studio tools share (ADR-005).
+    media store and the supervisor's studio tools share (ADR-005);
+  - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
   `bracketedPaste` and `chunkInput`.
@@ -36,7 +37,7 @@ a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION
 
 ## Inside
 Files with one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `keeper.ts` (the keeper
-channel), `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
+channel), `media.ts` (picture types), `resources.ts` (memory and CPU readings), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door

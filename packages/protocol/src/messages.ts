@@ -1,6 +1,7 @@
 // Wire messages. Node<->hub over /ws/node, browser<->hub over /ws. JSON text frames; terminal output
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
+import { ResourcesMessage } from './resources.ts';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
 
 // ---------------------------------------------------------------- node -> hub
@@ -26,6 +27,7 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session'), session: SessionInfo }),
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
+  ResourcesMessage,
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;

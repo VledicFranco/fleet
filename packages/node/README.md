@@ -28,17 +28,20 @@ profile outlives its sessions.
 ## Ports
 `PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
 `@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+`ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
 
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, and `restartBlocker`: whether a session
 may be stopped for an update now), an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
-everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
+everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
+owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12).
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `resources/` (`watch.ts` a reading every 10 s
+and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
+`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
 reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
@@ -51,16 +54,18 @@ end of the keeper channel) ← `main.ts`.
 what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
-(`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
+(`daemon/vault-browser.test.ts`); the memory limit, who it refuses and who it never does (`daemon/memory-limit.test.ts`); what a
+session takes, the systems' own texts, a real busy process on this computer, a slow or failing question (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
-updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
+updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
+(`resources.spec.ts`).
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks,
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
-(`node.update.*`). The process logs to stderr with
+(`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation
