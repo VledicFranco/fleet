@@ -39,24 +39,34 @@ export async function world(shared?: string, release: string | null = null, vaul
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
-  /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */
-  const dial = () => new Promise<number | 'open'>((resolve) => {
+  /** Dials /ws/node as a node; resolves with the close code, 'open' if the hub answered on the link and kept it 300 ms more, or 'silent' after 10 s of neither. */
+  const dial = () => new Promise<number | 'open' | 'silent'>((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
-    const t = setTimeout(() => { ws.close(); resolve('open'); }, 300);
+    const kept = (as: 'open' | 'silent', ms: number) => setTimeout(() => { ws.close(); resolve(as); }, ms);
+    let t = kept('silent', 10_000);
+    ws.on('open', () => ws.ping()); // a link the hub closes at once gets its close, never an answer
+    ws.on('pong', () => { clearTimeout(t); t = kept('open', 300); });
     ws.on('close', (code) => { clearTimeout(t); resolve(code); });
     ws.on('error', () => undefined);
   });
   /**
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, and the digests it is sent (`told`).
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
+   * It is given once the hub has its inventory (sent after `before`); `heard` waits for the hub to take all it sent since,
+   * `left` for its link to be closed there.
    */
-  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const held: Array<{ method: string; id: number }> = [];
     const told: StandIn['told'] = [];
+    // The hub takes a link's messages one at a time, each to its end, and answers a ping in its turn.
+    let [asked, answered] = [0, 0];
+    ws.on('pong', () => { answered++; });
+    const heard = () => { const n = ++asked; ws.ping(); return until(`the hub to hear ${nodeId}`, () => answered >= n); };
+    const left = () => until(`the hub to see ${nodeId} gone`, () => !hub.nodes.get(nodeId)?.online);
     const t = new Date().toISOString();
     const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
     ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
@@ -65,13 +75,15 @@ export async function world(shared?: string, release: string | null = null, vaul
       const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };
       if (m.t === 'welcome') {
         welcomed = true;
-        const inventory = () => {
+        const inventory = async () => {
+          await o.before?.();
           ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
-          resolve({ calls, held, told, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
+          await heard();
+          resolve({ calls, held, told, heard, left, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
         };
-        if (o.inventoryDelayMs) setTimeout(inventory, o.inventoryDelayMs); else inventory();
+        inventory().catch(reject);
       } else if (m.t === 'digest') told.push(m as unknown as StandIn['told'][number]);
       else if (m.t === 'rpc') {
         calls.push({ method: m.method ?? '', params: m.params ?? {} });

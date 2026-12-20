@@ -78,7 +78,9 @@ export const said = (output, i, nonce) => (output.split(`@@${nonce} start ${i}\n
 
 /** Runs older than this are dead: no lane's time limits add up to it. */
 export const DEAD_MS = 3 * 3_600_000;
-/** When a run started, from its name (a container's or a ref's); null when the name is not a run's. */
+/** A run's name, for its containers and its ref: it says when the run began its checks, at `at`, and is its own by `nonce`. */
+export const runName = (nonce, at) => `fleet-ci-run-${at.toString(36)}-${nonce.slice(0, 6)}`;
+/** When a run began its checks, from its name (a container's or a ref's); null when the name is not a run's. */
 export const startedAt = (name) => { const m = /(?:^|\/)fleet-ci-run-([0-9a-z]+)-/.exec(name); return m ? parseInt(m[1], 36) : null; };
 
 /** pass only when every check passed and the browser suite was among them. */

@@ -56,9 +56,9 @@ where code goes), and `.claude/rules/` for those paths.
 - A blocker you discover goes in your report as the command that records it (`roadmap.mjs link <ID> --blocked-by <ID>`).
 
 ## 4. Finish
-Commit (one line saying what changes for the owner), `/auto-review` until clean, `bash tools/ci-local.sh`, then
-`/auto-ship` (the lane) or `/auto-release` (the owner's grant). It stays claimed until it lands, so nobody builds beside
-it on an old base; a session that gives up releases it. Report with `/auto-brief`'s shape: what the task
+Commit (one line saying what changes for the owner), `/auto-review` until clean, `bash tools/ci-local.sh` (in the
+background: it may wait for its turn), then `/auto-ship` (the lane) or `/auto-release` (the owner's grant). It stays
+claimed until it lands, so nobody builds beside it on an old base; a session that gives up releases it. Report with `/auto-brief`'s shape: what the task
 does now, the criteria and the test that holds each, what is left, and what its closing unblocked (`ready`).
 
 **Wrong if:** an issue this skill closed has a criterion with no code or no test naming it, the commit touched work

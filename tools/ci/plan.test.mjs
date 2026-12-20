@@ -1,7 +1,7 @@
 // Local CI's plan: every spec runs exactly once, and a lane that dies, hangs or is cut short is a failure, not silence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { laneResults, laneScript, lanes, shards, specFiles, startedAt, verdictOf } from './plan.mjs';
+import { laneResults, laneScript, lanes, runName, shards, specFiles, startedAt, verdictOf } from './plan.mjs';
 
 const at = (n) => `packages/e2e/tests/${n}.spec.ts`;
 
@@ -44,9 +44,10 @@ test('results: a test cannot print its way to green, and never reads the script 
   assert.match(laneScript('s', checks, 'n1'), /bash -c 'x' <\/dev\/null/);
 });
 
-test('a run\'s name says when it started; another tool\'s container is never taken for one', () => {
-  assert.equal(startedAt(`fleet-ci-run-${(1e12).toString(36)}-abc-e2e-1`), 1e12);
-  assert.equal(startedAt(`refs/fleet-ci/fleet-ci-run-${(1e12).toString(36)}-abc`), 1e12);
+test('a run\'s name says when it began its checks; another tool\'s container is never taken for one', () => {
+  assert.equal(startedAt(`${runName('abcdef0123', 1e12)}-e2e-1`), 1e12);
+  assert.equal(startedAt(`refs/fleet-ci/${runName('abcdef0123', 1e12)}`), 1e12);
+  assert.match(runName('abcdef0123', 1e12), /-abcdef$/, 'its own by the nonce');
   assert.equal(startedAt('fleet-ci-north-star-2'), null);
 });
 

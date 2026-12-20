@@ -64,14 +64,13 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    - Wrong if: over ten similar tasks each, medium builds need more reviews than high ones.
 
 7. **Ration the full test run.** While working: `npm run verify` and the one browser test file you touch
-   ([`local-ci.md`](local-ci.md)). Start a full run only when fewer than two are running
-   (`docker ps --filter label=fleet-ci` names each run) and no other project's containers are busy
-   (`docker stats --no-stream`).
-   - Evidence, here: a full run takes a median 107 s alone. One pair that ran mostly together took 155 and 158 s,
-     against 214 in turn (weak: one pair, one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team:
-     a 5.5-minute suite took 8 beside another; 72 of 203 runs hit a time limit
-     ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
-   - Wrong if: a full run is red only on the gates, or two at once take over 214 s or fail more often than one alone.
+   ([`local-ci.md`](local-ci.md)). Full runs take turns: start one in the background, and it waits while another runs
+   (it says whose). Start it when no other project's containers are busy (`docker stats --no-stream`).
+   - Evidence, here: a full run takes a median 107 s alone. Side by side, two ended after about 157 s each; in turn
+     they end after about 107 and 214 s, 160 on average: the same time, and neither disturbs the other (weak: one pair,
+     one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team: a 5.5-minute suite took 8 beside
+     another; 72 of 203 runs hit a time limit ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
+   - Wrong if: a full run is red only on the gates, or two in turn end later on average than two side by side.
 
 8. **Read your own diff cold, then get one strong fresh reviewer** (`/auto-review`). Give it the issue's text and the
    change, never your opinion that it works, and ask for everything it finds.
@@ -166,6 +165,8 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | One of those merges loosened a test's assertion to get it green; the reviewer found it by breaking what it no longer saw | In a merge, every changed assertion is named in the report and checked by the reviewer |
 | 2026-12-20 | Three reviews found the same kind of fault in one place. The fourth was asked to build the other design and measure both: the design stayed, for a reason nobody had known (21 s per start), and one small fix was left | Before a redesign (step 9), have the reviewer try it and measure |
 | 2026-12-20 | Agents share the lead's worktree and scratch folder: one unpacked files over another's, and the lead switched branches under a running review | Every agent makes a folder of its own and checks that the name is free; the lead switches branches only when no reviewer runs there |
+| 2026-12-20 | Tests that timed a stop in short looks, a late look counted as 16 ms, passed a stop blocked 5 s in pieces and a kill sent 4.5 s late on a starved computer | A test that bounds a time takes off only what Linux says its process waited for a CPU; it never guesses the load from how late its looks come. A busy-wait still hides on a starved computer: a calm run catches it |
+| 2026-12-20 | That clock, handed a stop already called, began after the stop's first await: a stop that blocked 4 s before it passed | A clock is handed the call, never its promise, and starts before it |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
