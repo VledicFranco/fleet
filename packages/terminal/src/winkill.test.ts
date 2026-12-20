@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isAlive, nodePtySpawner, stopPty, type PtyProcess } from './index.ts';
+import { closeReturnsAtOnce } from './winkill.ts';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/console.mjs', import.meta.url));
 const windows = { skip: process.platform !== 'win32' && 'Windows only', timeout: 25_000 };
+const closing = { ...windows, skip: windows.skip || (!closeReturnsAtOnce() && 'Windows 11 24H2 or later only') };
 
 function start(mode: string): { p: PtyProcess; ready: Promise<void>; notes: () => string[]; end: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-winkill-'));
@@ -26,7 +28,7 @@ function start(mode: string): { p: PtyProcess; ready: Promise<void>; notes: () =
   };
 }
 
-test('on Windows, stopPty hangs up and the process has time to run what it runs on exit', windows, async () => {
+test('on Windows, stopPty hangs up and the process has time to run what it runs on exit', closing, async () => {
   const s = start('normal');
   try {
     await s.ready;
@@ -37,7 +39,7 @@ test('on Windows, stopPty hangs up and the process has time to run what it runs 
   } finally { s.end(); }
 });
 
-test('on Windows, stopPty ends a process that ignores the hangup; typing and resizing meanwhile are harmless', windows, async () => {
+test('on Windows, stopPty ends a process that ignores the hangup; typing and resizing meanwhile are harmless', closing, async () => {
   const s = start('stubborn');
   try {
     await s.ready;
@@ -68,4 +70,40 @@ test('on Windows, a kill ends the process at once, and a stop right after a star
     assert.equal(isAlive(killed.p.pid), false, 'killed');
     assert.deepEqual(killed.notes(), [], 'with no hangup first');
   } finally { early.end(); killed.end(); }
+});
+
+test('on Windows, a stop while a large write is still under way does not end this process', windows, async () => {
+  const s = start('deaf');
+  const uncaught: unknown[] = [];
+  const note = (e: unknown) => { uncaught.push(e); };
+  process.on('uncaughtException', note);
+  try {
+    await s.ready;
+    s.p.write('x'.repeat(1_000_000));
+    await stopPty(s.p, 300);
+    assert.equal(isAlive(s.p.pid), false, 'the process is gone');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(uncaught, []);
+  } finally { process.off('uncaughtException', note); s.end(); }
+});
+
+test('on Windows, a stop ends a child that shares the console and ignores the hangup, and stays bounded', windows, async () => {
+  const s = start('shared');
+  try {
+    await s.ready;
+    const child = Number(/^CHILD (\d+)$/.exec(s.notes()[0])?.[1]);
+    assert.ok(isAlive(child), 'the child is up');
+    const t0 = Date.now();
+    await stopPty(s.p, 700);
+    assert.equal(isAlive(s.p.pid), false, 'the process is gone');
+    assert.ok(Date.now() - t0 < 4000, 'bounded by the grace period, not by the child');
+    for (let i = 0; i < 280 && isAlive(child); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(isAlive(child), false, 'the child is gone');
+  } finally { s.end(); }
+});
+
+test('closing a console returns at once from Windows 11 24H2 on', () => {
+  assert.equal(closeReturnsAtOnce('10.0.26100'), true);
+  assert.equal(closeReturnsAtOnce('10.0.22631'), false, 'Windows 11 23H2');
+  assert.equal(closeReturnsAtOnce('10.0.19045'), false, 'Windows 10');
 });
