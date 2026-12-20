@@ -13,13 +13,14 @@ import { Db } from '../store/index.ts';
 import { followTasks, Workstreams } from './index.ts';
 import { WORKSTREAM_LIMITS } from './rules.ts';
 
-/** Runs `f` on an empty database, with a clock that moves a second each time it is read. */
-function on(f: (ws: Workstreams, db: Db) => void): void {
+/** Runs `f` on an empty database, with a clock that moves a second each time it is read, and by `skip` milliseconds. */
+function on(f: (ws: Workstreams, db: Db, skip: (ms: number) => void) => void): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-workstreams-'));
   const db = new Db(dir);
   let t = Date.parse('2027-01-01T00:00:00Z');
-  try { f(new Workstreams(db, () => (t += 1000)), db); } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  try { f(new Workstreams(db, () => (t += 1000)), db, (ms) => { t += ms; }); } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
+const DAY = 86_400_000;
 const trip = { objective: 'Two weeks away in March', done: 'we are back home' };
 const refuses = (f: () => unknown, status: number, words: RegExp) => assert.throws(f, (e: HttpError) => e.status === status && words.test(e.message));
 const fileTask = (db: Db, key: string) => db.tasks.add({ key, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' }).task.id;
@@ -29,8 +30,10 @@ test('opening needs an objective and when it is finished; texts are bounded, and
   refuses(() => ws.open({ objective: 'x', done: '  ' }, 'human'), 400, /done is required/);
   refuses(() => ws.open({ ...trip, objective: 'x'.repeat(WORKSTREAM_LIMITS.objective + 1) }, 'human'), 400, /longer than 300/);
   refuses(() => ws.open({ ...trip, done: 'the password is hunter2hunter2' }, 'human'), 400, /the vault/);
+  refuses(() => ws.open({ ...trip, done: 'sk-a\u200bnt-api03-abcdefghijklmnop' }, 'human'), 400, /the vault/);
+  refuses(() => ws.open({ ...trip, done: '\u200b\u2060' }, 'human'), 400, /done is required/);
   assert.equal(ws.list().total, 0, 'a refused one leaves nothing');
-  const w = ws.open({ ...trip, domain: 'family' }, 'human');
+  const w = ws.open({ ...trip, domain: 'fam\u200bily' }, 'human');
   assert.deepEqual([w.id, w.domain, w.by], [1, 'family', 'owner']);
   assert.deepEqual(ws.timeline(1), { entries: [], total: 0 });
   assert.equal(ws.open({ ...trip }, 'supervisor').domain, undefined);
@@ -46,7 +49,7 @@ test('a parent must exist and be open, and never form a loop, however long the c
   assert.equal(ws.get(1).parent, undefined);
   assert.equal(ws.update(3, { parent: 1 }, 'human').parent, 1, 'moved');
   assert.equal(ws.update(3, { parent: null }, 'human').parent, undefined, 'on its own');
-  ws.close(3, 'It was smaller than we thought.', 'human');
+  ws.close(3, { lesson: 'It was smaller than we thought.' }, 'human');
   refuses(() => ws.open({ ...trip, parent: 3 }, 'human'), 409, /workstream 3 is closed/);
   refuses(() => ws.update(2, { parent: 3 }, 'human'), 409, /workstream 3 is closed/);
   refuses(() => ws.update(2, { parent: 'x' }, 'human'), 400, /parent is an id/);
@@ -65,16 +68,53 @@ test('closing needs a lesson and no open workstream under it, names those, and t
   ws.open({ ...trip, parent: 1 }, 'human');
   ws.open({ ...trip, parent: 1 }, 'human');
   ws.open({ ...trip, parent: 2 }, 'human');
-  refuses(() => ws.close(1, 'Book the flights before the hotel.', 'human'), 409, /open ones under it: 2, 3\./);
-  for (const lesson of [undefined, '', 'done', 'nothing new']) refuses(() => ws.close(4, lesson, 'human'), 400, /lesson is required|what was learned/);
-  for (const id of [4, 2, 3]) ws.close(id, 'Ask a month ahead.', 'supervisor');
+  refuses(() => ws.close(1, { lesson: 'Book the flights before the hotel.' }, 'human'), 409, /open ones under it: 2, 3\./);
+  for (const lesson of [undefined, '', 'done', 'nothing new']) refuses(() => ws.close(4, { lesson }, 'human'), 400, /lesson is required|what was learned/);
+  for (const id of [4, 2, 3]) ws.close(id, { lesson: 'Ask a month ahead.' }, 'supervisor');
   ws.update(1, { next: 'Unpack' }, 'human');
-  const w = ws.close(1, 'Book the flights before the hotel.', 'human');
+  const w = ws.close(1, { lesson: 'Book the flights before the hotel.' }, 'human');
   assert.deepEqual([w.closed?.lesson, w.closed?.by, w.next], ['Book the flights before the hotel.', 'owner', undefined]);
-  for (const f of [() => ws.add(1, { kind: 'note', text: 'late' }, 'human'), () => ws.update(1, { next: 'x' }, 'human'), () => ws.close(1, 'Book the flights before the hotel.', 'human')]) refuses(f, 409, /workstream 1 is closed/);
+  for (const f of [() => ws.add(1, { kind: 'note', text: 'late' }, 'human'), () => ws.update(1, { next: 'x' }, 'human'), () => ws.close(1, { lesson: 'Book the flights before the hotel.' }, 'human')]) refuses(f, 409, /workstream 1 is closed/);
   assert.equal(ws.get(1).objective, trip.objective, 'still readable');
-  assert.deepEqual(ws.timeline(1).entries.map((e) => e.text), ['Next: Unpack']);
+  assert.deepEqual(ws.timeline(1).entries.map((e) => [e.kind, e.source, e.text]), [['plan', 'owner', 'Next: Unpack'], ['closed', 'owner', 'Book the flights before the hotel.']]);
   assert.deepEqual([ws.list().total, ws.list({ closed: true }).workstreams.map((x) => x.id)], [0, [1, 3, 2, 4]]);
+}));
+
+test('a closed one can be taken up again: the close and its lesson stay on the timeline, and so do its tasks', () => on((ws, db) => {
+  ws.open(trip, 'human');
+  ws.open({ ...trip, parent: 1 }, 'human');
+  const task = fileTask(db, 'a');
+  ws.add(2, { kind: 'task_started', text: 'Compare the flights', task }, 'supervisor');
+  refuses(() => ws.reopen(2, 'human'), 409, /workstream 2 is open/);
+  refuses(() => ws.reopen(9, 'human'), 404, /no workstream 9/);
+  ws.close(2, { lesson: 'Nothing to see here at all.' }, 'supervisor');
+  db.tasks.update(task, { attempts: 0 }, { status: 'solved', reason: 'file found' });
+  ws.catchUp();
+  assert.equal(ws.timeline(2).total, 2, 'a closed one takes nothing more');
+  ws.close(1, { lesson: 'We stayed at home after all.' }, 'human');
+  refuses(() => ws.reopen(2, 'human'), 409, /workstream 1 is closed/);
+  ws.reopen(1, 'human');
+  const w = ws.reopen(2, 'human');
+  assert.deepEqual([w.closed, w.parent, w.tasks, w.last?.text], [undefined, 1, [task], 'Compare the flights']);
+  ws.catchUp();
+  assert.deepEqual(ws.timeline(2).entries.map((e) => [e.kind, e.source, e.text]), [
+    ['task_started', 'lysica', 'Compare the flights'],
+    ['closed', 'lysica', 'Nothing to see here at all.'],
+    ['reopened', 'owner', 'Open again'],
+    ['task_finished', 'fleet', `Task ${task} ended: solved (file found)`],
+  ]);
+  assert.equal(ws.update(2, { next: 'Buy them' }, 'human').next?.step, 'Buy them');
+  assert.deepEqual([ws.list().total, ws.list({ closed: true }).total], [2, 0]);
+}));
+
+test('the record holds nobody else\'s words: the mark is refused there, never dropped, and belongs to an entry', () => on((ws) => {
+  ws.open(trip, 'human');
+  for (const outside of [true, 'true', 1]) {
+    for (const f of [() => ws.open({ ...trip, outside }, 'supervisor'), () => ws.update(1, { next: 'PLANTED', outside }, 'supervisor'),
+      () => ws.update(1, { waits: { kind: 'person', what: 'PLANTED' }, outside }, 'supervisor'), () => ws.close(1, { lesson: 'PLANTED is what we learned', outside }, 'supervisor')]) refuses(f, 400, /an entry/);
+  }
+  assert.ok(!JSON.stringify([ws.list({}), ws.timeline(1)]).includes('PLANTED'));
+  assert.equal(ws.update(1, { next: 'Answer the agent', outside: false }, 'supervisor').next?.step, 'Answer the agent');
 }));
 
 test('the next step and what it waits for: a person, a document or a real day; a new step replaces both, and the timeline keeps each', () => on((ws) => {
@@ -114,23 +154,35 @@ test('the timeline only grows: each entry is a row of its own, and the list\'s l
   refuses(() => ws.add(1, { kind: 'note', text: 'x'.repeat(WORKSTREAM_LIMITS.entry + 1) }, 'human'), 400, /longer than 1000/);
   for (let i = 2; i < WORKSTREAM_LIMITS.entries; i++) ws.add(1, { kind: 'note', text: `n${i}` }, 'human');
   refuses(() => ws.add(1, { kind: 'note', text: 'one too many' }, 'human'), 409, /1000 entries/);
+  refuses(() => ws.update(1, { next: 'one too many' }, 'human'), 409, /1000 entries/);
   const last = ws.timeline(1, 2);
   assert.deepEqual([last.entries.map((e) => e.text), last.total], [['n998', 'n999'], WORKSTREAM_LIMITS.entries], 'in the order they came, past nine and ninety-nine');
   assert.equal(ws.timeline(1).entries.length, WORKSTREAM_LIMITS.timeline.default);
+  ws.close(1, { lesson: 'A full one can still be closed.' }, 'human');
+  refuses(() => ws.reopen(1, 'human'), 409, /1000 entries/);
+  assert.equal(ws.timeline(1).total, WORKSTREAM_LIMITS.entries + 1);
 }));
 
-test('a list is bounded and says how many there are; so is how many can be open', () => on((ws) => {
-  for (let i = 0; i < WORKSTREAM_LIMITS.open; i++) ws.open(trip, 'supervisor');
+test('a list is bounded and says how many there are; so is how many can be open, and opened in a day, closed ones counted', () => on((ws, _db, skip) => {
+  for (let i = 1; i <= WORKSTREAM_LIMITS.perDay; i++) { ws.open(trip, 'supervisor'); ws.close(i, { lesson: 'Nothing to be learned here.' }, 'supervisor'); }
+  refuses(() => ws.open(trip, 'supervisor'), 429, /at most 60 workstreams a day/);
+  for (let i = 1; i <= WORKSTREAM_LIMITS.perDay; i++) ws.reopen(i, 'human');
+  skip(DAY);
+  while (ws.list().total < WORKSTREAM_LIMITS.open) ws.open(trip, 'supervisor');
   refuses(() => ws.open(trip, 'supervisor'), 409, /100 workstreams are open/);
+  ws.close(8, { lesson: 'One place is free again.' }, 'human');
+  ws.open(trip, 'human');
+  refuses(() => ws.reopen(8, 'human'), 409, /100 workstreams are open/);
   ws.add(7, { kind: 'note', text: 'touched' }, 'human');
   const { workstreams, total } = ws.list({ limit: 2 });
-  assert.deepEqual([workstreams.map((w) => w.id), total, ws.list().workstreams.length], [[7, 100], 100, WORKSTREAM_LIMITS.list.default]);
+  assert.deepEqual([workstreams.map((w) => w.id), total, ws.list().workstreams.length], [[7, 101], 100, WORKSTREAM_LIMITS.list.default]);
 }));
 
 test('a task is linked by its id, and its end is written once, by Fleet, from the task\'s record and not from the event', () => on((ws, db) => {
   const bus = new EventEmitter();
   const hub = { db, bus, handingOver: false };
   followTasks(hub as unknown as Hub);
+  const ticked = () => bus.emit('tasks.ticked');
   const ended = (task: unknown, kind = 'task.solved') => bus.emit('event', { kind, data: { task, reason: 'PLANTED' } } as unknown as FleetEvent);
   for (const _ of [1, 2, 3]) ws.open(trip, 'human');
   const [a, b, c] = ['a', 'b', 'c'].map((k) => fileTask(db, k));
@@ -142,30 +194,55 @@ test('a task is linked by its id, and its end is written once, by Fleet, from th
   assert.deepEqual(ws.get(1).tasks, [a]);
   ended(a);
   ended('x');
+  ticked();
   assert.equal(ws.timeline(1).total, 1, 'the event says it ended; its record does not');
-  ws.close(2, 'One search is enough for both.', 'human');
+  ws.close(2, { lesson: 'One search is enough for both.' }, 'human');
   db.tasks.update(a, { attempts: 0 }, { status: 'solved', reason: 'file found' });
   hub.handingOver = true;
   ended(a);
+  ticked();
   assert.equal(ws.timeline(1).total, 1, 'on standby it is the new hub\'s');
   hub.handingOver = false;
+  ticked();
   ended(a);
-  ended(a);
+  ticked();
   const { entries } = ws.timeline(1);
   assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task, e.text]), [
     ['task_started', 'lysica', a, 'Compare the flights'],
     ['task_finished', 'fleet', a, `Task ${a} ended: solved (file found)`],
   ]);
   assert.equal(ws.get(1).last?.source, 'fleet');
-  assert.equal(ws.timeline(2).total, 1, 'a closed one takes nothing more');
+  assert.deepEqual(ws.timeline(2).entries.map((e) => e.kind), ['task_started', 'closed'], 'a closed one takes nothing more');
   db.tasks.update(b, { attempts: 0 }, { status: 'canceled', reason: 'canceled' });
   ws.add(3, { kind: 'task_started', text: 'It was over before it was linked', task: b }, 'supervisor');
   assert.deepEqual(ws.timeline(3).entries.map((e) => e.text), ['It was over before it was linked', `Task ${b} ended: canceled`]);
   // What goes wrong here never reaches the runner that ended the task.
   ws.add(3, { kind: 'task_started', text: 'x', task: c }, 'supervisor');
-  (db as unknown as { state(): never }).state = () => { throw new Error('database is locked'); };
+  const locked = db as unknown as { state?: () => never };
+  locked.state = () => { throw new Error('database is locked'); };
   db.tasks.update(c, { attempts: 0 }, { status: 'solved', reason: null });
   assert.doesNotThrow(() => ended(c));
+  assert.doesNotThrow(ticked);
+  delete locked.state;
+  ticked();
+  assert.equal(ws.timeline(3).entries.at(-1)?.text, `Task ${c} ended: solved`, 'and is written once the database answers');
+}));
+
+test('two hubs that share the database during a release and write the same end at the same moment leave one entry', () => on((ws, db) => {
+  ws.open(trip, 'human');
+  const task = fileTask(db, 'a');
+  ws.add(1, { kind: 'task_started', text: 'Compare the flights', task }, 'supervisor');
+  db.tasks.update(task, { attempts: 0 }, { status: 'solved', reason: 'file found' });
+  // The other hub, a process of its own, writes it between this one's look at the timeline and its own write.
+  const { pid } = process;
+  const asPid = (value: number) => Object.defineProperty(process, 'pid', { value, configurable: true, enumerable: true, writable: true });
+  const state: Db['state'] = (feature, parse) => {
+    const real = db.state(feature, parse);
+    if (feature === 'workstream.1') { const all = real.all.bind(real); real.all = () => { const seen = all(); asPid(pid + 1); ws.finished(task); asPid(pid); return seen; }; }
+    return real;
+  };
+  try { new Workstreams({ state, tasks: db.tasks }).finished(task); } finally { asPid(pid); }
+  assert.deepEqual(ws.timeline(1).entries.map((e) => e.kind), ['task_started', 'task_finished']);
 }));
 
 test('after a rollback: what a newer release wrote is kept, what it alone can read is left, and ids never repeat', () => on((ws, db) => {

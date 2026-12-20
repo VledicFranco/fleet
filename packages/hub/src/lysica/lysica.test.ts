@@ -19,7 +19,7 @@ test('the charter joins every layer once, in order, each tagged', () => {
     at = i;
   }
   assert.match(c, /You are Lysica/);
-  for (const t of ['fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstreams']) assert.ok(c.includes(t), `the charter names ${t}`);
+  for (const t of ['fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen', 'fleet_workstreams']) assert.ok(c.includes(t), `the charter names ${t}`);
   for (const tool of ['fleet_status', 'fleet_spawn', 'fleet_wait', 'fleet_last_message', 'fleet_answer_permission', 'fleet_handoff', 'fleet_release', 'gemini_design_image', 'gemini_edit_image', 'gemini_look', 'gemini_search', 'gemini_gallery']) {
     assert.ok(c.includes(tool), `the charter names ${tool}`);
   }

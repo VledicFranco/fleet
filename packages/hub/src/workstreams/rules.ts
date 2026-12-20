@@ -1,8 +1,8 @@
 // What a workstream accepts, pure (A-21): whose words an entry holds (from the credential, never from the request), which
-// workstream may hold another, when one may end, and how long everything may be. Each refusal is an HttpError the routes
-// pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that count as acting only
-// (supervisor-gate.ts).
-import { redact } from '@fleet/memory';
+// workstream may hold another, when one may end, and how long and how many everything may be. Each refusal is an
+// HttpError the routes pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that
+// count as acting only (supervisor-gate.ts).
+import { redact, visible } from '@fleet/memory';
 import { ADDED_KINDS, WAIT_KINDS, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 
@@ -16,8 +16,9 @@ export const WORKSTREAM_LIMITS = {
   lesson: 1000,
   /** A lesson is a sentence: «done» or «nothing new» teaches nobody. */
   lessonWords: 4,
-  /** Open at once, and entries in one timeline: a writer that runs away stops at a bound. */
+  /** Open at once, opened in a day (closed since or not), and entries in one timeline: a writer that runs away stops at a bound. */
   open: 100,
+  perDay: 60,
   entries: 1000,
   list: { default: 50, max: 200 },
   timeline: { default: 50, max: 1000 },
@@ -26,13 +27,24 @@ export const WORKSTREAM_LIMITS = {
 /** Whose words these are, from who is calling. */
 export const sourceOf = (actor: Actor): WorkstreamSource => (actor === 'human' ? 'owner' : actor === 'supervisor' ? 'lysica' : 'fleet');
 
-/** A required text within its length; a secret belongs in the vault (as for memory's facts). */
+/**
+ * A required text within its length, without the characters that print as nothing (one inside a secret would hide it); a
+ * secret belongs in the vault. Both as for memory's facts.
+ */
 export function textOf(v: unknown, name: string, max: number): string {
-  const t = typeof v === 'string' ? v.trim() : '';
+  const t = typeof v === 'string' ? visible(v).trim() : '';
   if (!t) throw new HttpError(400, `${name} is required`);
   if (t.length > max) throw new HttpError(400, `${name} is longer than ${max} characters`);
   if (redact(t).redacted) throw new HttpError(400, `${name} looks like it holds a password or a token: that goes in the vault`);
   return t;
+}
+
+/**
+ * Refuses the `outside` mark on the record itself: every list returns the record, so it holds nobody else's words, and a
+ * mark it cannot keep is never dropped in silence.
+ */
+export function ownWords(outside: unknown): void {
+  if (outside !== undefined && outside !== null && outside !== false) throw new HttpError(400, 'somebody else\'s words are kept only in an entry, with outside: true. Say it here in your own words');
 }
 
 export function kindOf(v: unknown): (typeof ADDED_KINDS)[number] {

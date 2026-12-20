@@ -1,5 +1,6 @@
 // The workstream routes (A-21) on a real hub and server: whose words an entry holds comes from the credential, every write
-// is audited without its words, outside words stay out of the list, and a restart or a release loses nothing.
+// is audited without its words, outside words stay out of the list, a close can be undone, and a restart or a release
+// loses nothing, the end of a linked task included.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,7 +39,7 @@ test('a workstream with its plan and timeline is the same after a redeploy, and 
     assert.equal((await call(r, 'owner', '/1/close', {})).status, 400);
     assert.equal((await call(r, 'owner', '/1/close', { lesson: 'Photos are taken there: bring nothing.' })).status, 200);
     assert.deepEqual([(await call(r, 'lysica', '')).body.total, (await call(r, 'lysica', '?closed=1')).body.workstreams[0].closed?.lesson], [0, 'Photos are taken there: bring nothing.']);
-    assert.deepEqual((await call(r, 'owner', '/1')).body.entries, before.entries, 'readable afterwards');
+    assert.deepEqual((await call(r, 'owner', '/1')).body.entries.slice(0, -1), before.entries, 'readable afterwards');
   } finally { await r.done(true); }
   fs.rmSync(w.dir, { recursive: true, force: true });
 });
@@ -81,6 +82,40 @@ test('outside words are kept with their mark, and the list never returns them', 
   } finally { await w.done(); }
 });
 
+test('outside words are refused where no mark can be kept: the list returns those fields', async () => {
+  const w = await world();
+  try {
+    await call(w, 'owner', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    for (const [p, body] of [['', { objective: 'PLANTED', done: 'x' }], ['/1', { next: 'PLANTED', waits: { kind: 'person', what: 'PLANTED' } }], ['/1/close', { lesson: 'PLANTED is what we learned' }]] as const) {
+      const r = await call(w, 'lysica', p, { ...body, outside: true });
+      assert.deepEqual([r.status, /outside: true/.test(r.body.error ?? '')], [400, true], p);
+    }
+    assert.equal(audits(w).length, 1, 'a refused one leaves no record');
+    assert.ok(!JSON.stringify([(await call(w, 'lysica', '')).body, (await call(w, 'lysica', '/1')).body]).includes('PLANTED'));
+  } finally { await w.done(); }
+});
+
+test('what Lysica closed the owner can take up again, with its timeline, its lesson and its tasks', async () => {
+  const w = await world();
+  try {
+    await call(w, 'owner', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    await call(w, 'owner', '/1/entries', { kind: 'decision', text: 'Tiles, not tin' });
+    await call(w, 'lysica', '/1/close', { lesson: 'nothing to see here' });
+    assert.equal((await call(w, 'owner', '/1', { next: 'Call the roofer' })).status, 409);
+    const back = await call(w, 'owner', '/1/reopen', {});
+    assert.deepEqual([back.status, back.body.closed], [200, undefined]);
+    assert.equal((await call(w, 'owner', '/1', { next: 'Call the roofer' })).status, 200);
+    assert.deepEqual((await call(w, 'owner', '/1')).body.entries.map((e) => [e.kind, e.source, e.text]), [
+      ['decision', 'owner', 'Tiles, not tin'], ['closed', 'lysica', 'nothing to see here'], ['reopened', 'owner', 'Open again'], ['plan', 'owner', 'Next: Call the roofer'],
+    ]);
+    assert.equal((await call(w, 'lysica', '/1/reopen', {})).status, 409, 'it is open');
+    assert.deepEqual(audits(w).slice(-2).map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.reopen', 'human', { workstream: 1 }],
+      ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next'] }],
+    ]);
+  } finally { await w.done(); }
+});
+
 test('a ?limit= holds both lists, and what does not exist or is no id says so', async () => {
   const w = await world();
   try {
@@ -103,7 +138,7 @@ test('a hub replaced by a new release writes nothing, and the new one has it all
     await call(old, 'owner', '', { objective: 'Move house', done: 'the keys are handed over' });
     old.hub.standby();
     next.hub.activate();
-    for (const [p, body] of [['', { objective: 'x', done: 'y' }], ['/1', { next: 'x' }], ['/1/entries', { kind: 'note', text: 'x' }], ['/1/close', { lesson: 'Never do this again.' }]] as const) {
+    for (const [p, body] of [['', { objective: 'x', done: 'y' }], ['/1', { next: 'x' }], ['/1/entries', { kind: 'note', text: 'x' }], ['/1/close', { lesson: 'Never do this again.' }], ['/1/reopen', {}]] as const) {
       const r = await call(old, 'lysica', p, body);
       assert.deepEqual([r.status, /ask again/.test(r.body.error ?? '')], [503, true], p);
     }
@@ -128,4 +163,40 @@ test('a task the runner ends is on its workstream\'s timeline', async () => {
     assert.deepEqual(workstream.tasks, [task.id]);
     assert.equal(w.db.tasks.get(task.id)?.status, 'canceled', 'the task is as it was');
   } finally { await w.done(); }
+});
+
+test('a linked task that ends on a hub already replaced is on the timeline once the new one looks, and once only', async () => {
+  const old = await world(undefined, null, undefined, {}, { tasks: true });
+  const next = await world(old.dir, null, undefined, {}, { tasks: true });
+  try {
+    for (const w of [old, next]) followTasks(w.hub);
+    old.tasks!.start(); // it listens for the worker's stop
+    const at = new Date().toISOString();
+    const worker = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/movers', role: 'worker', state: 'busy', createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' };
+    const node = await old.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], hold: ['session.check'], refuse: { 'workdirs.resolve': 'unknown method workdirs.resolve' }, results: { 'session.spawn': worker } });
+    await sleep(50);
+    await call(old, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
+    const file = async (cwd: string, done: unknown) => (await old.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd, done }, 'human')).task.id;
+    const checked = await file('/movers', { kind: 'file', path: 'list.md' });
+    await old.tasks!.tick();
+    const link = (task: number) => call(old, 'lysica', '/1/entries', { kind: 'task_started', text: 'A worker looks', task });
+    await link(checked);
+    // The worker stops, and the answer to its check is still on its way when the port goes to the new hub.
+    old.hub.event({ kind: 'hook.Stop', actor: 'system', sessionId: 's-n1', nodeId: 'n1', data: {} });
+    await sleep(50);
+    assert.deepEqual(node.held.map((h) => h.method), ['session.check']);
+    const canceled = await file('/lawyers', { kind: 'owner' });
+    await link(canceled);
+    old.hub.standby();
+    next.hub.activate();
+    node.send({ t: 'rpc.result', id: node.held[0].id, ok: true, result: { exists: true, bytes: 40, contains: null, refused: null } });
+    old.tasks!.cancel(canceled); // a request the replaced hub still served
+    await sleep(50);
+    assert.deepEqual([checked, canceled].map((t) => next.db.tasks.get(t)?.status), ['solved', 'canceled']);
+    for (const _ of [1, 2]) await next.tasks!.tick();
+    const { entries } = (await call(next, 'owner', '/1')).body;
+    assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [
+      ['task_started', 'lysica', checked], ['task_started', 'lysica', canceled], ['task_finished', 'fleet', checked], ['task_finished', 'fleet', canceled],
+    ]);
+  } finally { await old.done(true); await next.done(); }
 });

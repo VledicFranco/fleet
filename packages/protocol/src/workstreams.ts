@@ -15,8 +15,11 @@ export type WaitsFor = z.infer<typeof WaitsFor>;
 
 /** What the owner or Lysica adds. `task_started` links a task to the workstream. */
 export const ADDED_KINDS = ['note', 'event', 'decision', 'task_started'] as const;
-/** Every entry: `plan` records each change of the next step, and `task_finished` is written by the hub alone. */
-export const ENTRY_KINDS = [...ADDED_KINDS, 'plan', 'task_finished'] as const;
+/**
+ * Every entry: `plan` records each change of the next step, `closed` (with the lesson) and `reopened` each end and each
+ * return, and `task_finished` is written by the hub alone.
+ */
+export const ENTRY_KINDS = [...ADDED_KINDS, 'plan', 'closed', 'reopened', 'task_finished'] as const;
 
 /** One entry of a timeline: written once, never changed. */
 export const WorkstreamEntry = z.object({
@@ -49,9 +52,9 @@ export const Workstream = z.object({
   waits: WaitsFor.extend(said).optional(),
   /** The tasks linked to it, by id. */
   tasks: z.array(z.number()).optional(),
-  /** The latest thing that happened, in the owner's, Lysica's or the hub's words: never an `outside` entry. */
+  /** The latest thing that happened, in the owner's, Lysica's or the hub's words: never an `outside` entry, a plan, a close or a return. */
   last: WorkstreamEntry.optional(),
-  /** Present once it ended. */
+  /** Present while it is closed; the timeline keeps the lesson of every close. */
   closed: z.object({ lesson: z.string(), ...said }).optional(),
 });
 export type Workstream = z.infer<typeof Workstream>;

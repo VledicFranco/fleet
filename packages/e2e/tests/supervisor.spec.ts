@@ -41,7 +41,7 @@ test('fleet MCP exposes the supervisor tools and a cross-node status', async () 
   const tools = (await mcp.listTools()).tools.map((t) => t.name).sort();
   expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
-    'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstreams',
+    'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstream_reopen', 'fleet_workstreams',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',
     'vault_list', 'vault_read'].sort());

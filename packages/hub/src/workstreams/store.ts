@@ -6,16 +6,21 @@ import { Workstream, WorkstreamEntry, type Actor, type TaskInfo } from '@fleet/p
 import { HttpError } from '../errors.ts';
 import { FINAL } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
-import { checkClose, checkParent, kindOf, lessonOf, planText, sourceOf, textOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
+import { checkClose, checkParent, kindOf, lessonOf, ownWords, planText, sourceOf, textOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
 /** What a request gave, unchecked. */
 export type Input = Record<string, unknown>;
 
 const whole = <T>(schema: { parse(v: unknown): T }) => (v: unknown): T => { schema.parse(v); return v as T; };
 const given = (v: unknown): boolean => v !== undefined && v !== null;
+const DAY_MS = 86_400_000;
+/** Entries about the record itself: never `last`, which is something that happened. */
+const OF_THE_RECORD: readonly WorkstreamEntry['kind'][] = ['plan', 'closed', 'reopened'];
 
 export class Workstreams {
   private readonly records: FeatureState<Workstream>;
+  /** The ends known to be on a timeline, as `<workstream>:<task>`: catchUp looks for each once. */
+  private readonly ended = new Set<string>();
 
   constructor(private readonly db: Pick<Db, 'state' | 'tasks'>, private readonly now: () => number = Date.now) {
     this.records = db.state('workstreams', whole(Workstream));
@@ -42,6 +47,7 @@ export class Workstreams {
   }
 
   open(input: Input, actor: Actor): Workstream {
+    ownWords(input.outside);
     const all = this.all();
     const at = this.iso();
     const w: Workstream = {
@@ -53,7 +59,9 @@ export class Workstreams {
     };
     if (given(input.domain)) w.domain = textOf(input.domain, 'domain', MAX.domain);
     if (given(input.parent)) { w.parent = idOf(input.parent, 'parent'); checkParent(all, null, w.parent); }
-    if ([...all.values()].filter((x) => !x.closed).length >= MAX.open) throw new HttpError(409, `${MAX.open} workstreams are open already, the most there can be: close one first`);
+    checkRoom(all);
+    const dayAgo = new Date(Date.parse(at) - DAY_MS).toISOString();
+    if ([...all.values()].filter((x) => x.createdAt > dayAgo).length >= MAX.perDay) throw new HttpError(429, `at most ${MAX.perDay} workstreams a day`);
     this.save(w);
     return w;
   }
@@ -79,6 +87,7 @@ export class Workstreams {
    * `null` clears. The timeline keeps every plan.
    */
   update(id: number, input: Input, actor: Actor): Workstream {
+    ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
     const { next, waits, parent } = input;
     if (next === undefined && waits === undefined && parent === undefined) throw new HttpError(400, 'give next, waits or parent');
@@ -93,33 +102,69 @@ export class Workstreams {
     return this.append(w, this.entry(actor, 'plan', planText(w)));
   }
 
-  /** Ends it with what was learned; it stays readable and takes nothing more. */
-  close(id: number, lesson: unknown, actor: Actor): Workstream {
+  /** Ends it with what was learned; it stays readable and takes nothing more until it is taken up again. */
+  close(id: number, input: Input, actor: Actor): Workstream {
+    ownWords(input.outside);
     const w = this.mustOpen(id);
     checkClose(this.all(), id);
-    const at = this.iso();
-    return this.save({ ...w, next: undefined, waits: undefined, updatedAt: at, closed: { lesson: lessonOf(lesson), by: sourceOf(actor), at } });
+    const e = this.entry(actor, 'closed', lessonOf(input.lesson));
+    return this.append({ ...w, next: undefined, waits: undefined, closed: { lesson: e.text, by: e.source, at: e.at } }, e);
+  }
+
+  /** Takes a closed one up again, under the parent it had. The timeline keeps the close, its lesson and the plan it had. */
+  reopen(id: number, actor: Actor): Workstream {
+    const w = this.get(id);
+    if (!w.closed) throw new HttpError(409, `workstream ${id} is open`);
+    const all = this.all();
+    if (w.parent !== undefined) checkParent(all, id, w.parent);
+    checkRoom(all);
+    return this.append({ ...w, closed: undefined }, this.entry(actor, 'reopened', 'Open again'));
   }
 
   /** Writes the end of a task on every open workstream it is linked to, once, from the task's own record. */
   finished(taskId: number): void {
     const t = this.db.tasks.get(taskId);
     if (!t || !FINAL.includes(t.status)) return;
+    for (const w of this.all().values()) if (!w.closed && w.tasks?.includes(t.id)) this.end(w, t);
+  }
+
+  /**
+   * Writes every end nobody wrote: the task ended on a hub already replaced, or while its workstream was closed, or the
+   * write failed.
+   */
+  catchUp(): void {
     for (const w of this.all().values()) {
-      if (w.closed || !w.tasks?.includes(t.id)) continue;
-      if ([...this.entries(w.id).all().values()].some((e) => e.kind === 'task_finished' && e.task === t.id)) continue;
-      this.append(w, { ...this.entry('system', 'task_finished', `Task ${t.id} ended: ${t.status}${t.reason && t.reason !== t.status ? ` (${t.reason})` : ''}`), task: t.id });
+      if (w.closed) continue;
+      for (const id of w.tasks ?? []) {
+        const t = this.ended.has(`${w.id}:${id}`) ? null : this.db.tasks.get(id);
+        if (t && FINAL.includes(t.status)) this.end(w, t);
+      }
     }
   }
 
-  private append(w: Workstream, e: WorkstreamEntry): Workstream {
-    const timeline = this.entries(w.id);
-    const n = timeline.count() + 1;
-    // The hub's own entries are few (one per linked task) and are never refused.
-    if (n > MAX.entries && e.source !== 'fleet') throw new HttpError(409, `workstream ${w.id} has ${MAX.entries} entries, the most there can be: close it, or go on in a new one`);
-    // In the order they came. With the process in the key, two hubs on the file during a release never take the same one.
-    timeline.set(`${String(n).padStart(6, '0')}-${process.pid}`, e);
-    return this.save({ ...w, updatedAt: e.at, last: e.outside || e.kind === 'plan' ? w.last : e });
+  private end(w: Workstream, t: TaskInfo): void {
+    // Its place is taken before the look, and named after the task: another hub on the file that writes the same end in
+    // between, during a release, takes the same key, and there is still one entry.
+    const key = this.key(w.id, `t${t.id}`);
+    if (![...this.entries(w.id).all().values()].some((e) => e.kind === 'task_finished' && e.task === t.id)) {
+      this.append(w, { ...this.entry('system', 'task_finished', `Task ${t.id} ended: ${t.status}${t.reason && t.reason !== t.status ? ` (${t.reason})` : ''}`), task: t.id }, key);
+    }
+    this.ended.add(`${w.id}:${t.id}`);
+  }
+
+  private append(w: Workstream, e: WorkstreamEntry, key = this.key(w.id)): Workstream {
+    // Never refused: the hub's own entries, one per linked task, and the close, which is how a full one ends.
+    if (Number.parseInt(key, 10) > MAX.entries && e.source !== 'fleet' && e.kind !== 'closed') throw new HttpError(409, `workstream ${w.id} has ${MAX.entries} entries, the most there can be: go on in a new one`);
+    this.entries(w.id).set(key, e);
+    return this.save({ ...w, updatedAt: e.at, last: e.outside || OF_THE_RECORD.includes(e.kind) ? w.last : e });
+  }
+
+  /**
+   * The next place in a timeline, in the order they came. With the process in it, two hubs on the file during a release
+   * never take the same one.
+   */
+  private key(id: number, by: string | number = process.pid): string {
+    return `${String(this.entries(id).count() + 1).padStart(6, '0')}-${by}`;
   }
 
   private entry(actor: Actor, kind: WorkstreamEntry['kind'], text: string): WorkstreamEntry {
@@ -142,6 +187,11 @@ export class Workstreams {
     if (!t) throw new HttpError(404, `there is no task ${id}`);
     return t;
   }
+}
+
+/** Refuses one more open workstream when there are as many as there can be. */
+function checkRoom(all: ReadonlyMap<number, Workstream>): void {
+  if ([...all.values()].filter((w) => !w.closed).length >= MAX.open) throw new HttpError(409, `${MAX.open} workstreams are open already, the most there can be: close one first`);
 }
 
 /** An id as a request gives it: a whole number from 1. */

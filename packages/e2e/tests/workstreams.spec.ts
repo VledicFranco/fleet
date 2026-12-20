@@ -1,5 +1,6 @@
 // Workstreams (A-21): an objective Lysica opens through her tools, its timeline and its plan, the same after the hub
-// restarts; Fleet writes the end of a linked task on it; it is closed with what was learned and stays readable.
+// restarts; Fleet writes the end of a linked task on it; it is closed with what was learned, stays readable
+// and can be taken up again. Somebody else's words are refused anywhere but on the timeline.
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -46,14 +47,24 @@ test('a workstream opened through the tool keeps its timeline across a hub resta
   expect(open.workstreams.map((w) => [w.objective, w.next?.step, w.waits?.what, w.last?.text])).toEqual([['Renew the passports', 'Take the photos', '2027-01-15', 'The appointment is booked']]);
   expect(JSON.stringify(open), 'somebody else\'s words are not in the list').not.toContain('Dear customer');
 
+  for (const [name, args] of [['fleet_workstream_open', { objective: 'Dear customer', done: 'x' }], ['fleet_workstream_next', { id, next: 'Dear customer' }], ['fleet_workstream_close', { id, lesson: 'Dear customer, bring two photos' }]] as const) {
+    await expect(call(name, { ...args, outside: true }), name).rejects.toThrow(/400.*outside: true/);
+  }
+
   const child = await call('fleet_workstream_open', { objective: 'The photos', done: 'four prints', parent: id });
   await expect(call('fleet_workstream_close', { id, lesson: 'Photos are taken at the office.' })).rejects.toThrow(new RegExp(`409.*under it: ${child.id}`));
   await call('fleet_workstream_close', { id: child.id, lesson: 'The booth at the station is cheaper.' });
   await expect(call('fleet_workstream_close', { id, lesson: 'ok' })).rejects.toThrow(/400.*learned/);
   expect((await call('fleet_workstream_close', { id, lesson: 'Photos are taken at the office.' })).status).toBe('closed');
-  expect((await call('fleet_workstream', { id })).entries).toEqual(before.entries);
+  const closed = (await call('fleet_workstream', { id })).entries;
+  expect(closed.slice(0, -1)).toEqual(before.entries);
+  expect([closed.at(-1)?.kind, closed.at(-1)?.text]).toEqual(['closed', 'Photos are taken at the office.']);
   expect((await call<{ workstreams: Shown[] }>('fleet_workstreams', { closed: true })).workstreams.map((w) => w.closed?.lesson)).toEqual(['Photos are taken at the office.', 'The booth at the station is cheaper.']);
   expect((await call<{ total: number }>('fleet_workstreams')).total).toBe(0);
+
+  await expect(call('fleet_workstream_reopen', { id: child.id })).rejects.toThrow(new RegExp(`409.*${id} is closed`));
+  expect((await call('fleet_workstream_reopen', { id })).status).toBe('open');
+  expect((await call('fleet_workstream', { id })).entries.map((e) => e.kind)).toEqual([...closed.map((e) => e.kind), 'reopened']);
 });
 
 test('Fleet writes the end of a linked task on the timeline', async () => {

@@ -17,7 +17,7 @@ test('toolIntegrity: fleet tools that act steer nothing; kept facts count throug
 });
 
 test('workstream tools: those that write steer nothing, those that return words count as read (A-21)', () => {
-  for (const t of ['open', 'add', 'next', 'close']) assert.equal(toolIntegrity(`mcp__fleet__fleet_workstream_${t}`), 'principal', t);
+  for (const t of ['open', 'add', 'next', 'close', 'reopen']) assert.equal(toolIntegrity(`mcp__fleet__fleet_workstream_${t}`), 'principal', t);
   for (const t of ['mcp__fleet__fleet_workstreams', 'mcp__fleet__fleet_workstream']) assert.equal(toolIntegrity(t), 'untrusted', t);
 });
 

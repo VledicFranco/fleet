@@ -1,7 +1,7 @@
 // The workstream routes (A-21): list the owner's objectives, read one with its timeline, open one, add to its timeline,
-// change its next step, what it waits for or its parent, and close it. The owner and Lysica both call them; whose words
-// an entry holds is decided by the credential. Every write is audited by id, never with its words, and Lysica's pass the
-// provenance gate.
+// change its next step, what it waits for or its parent, close it and take it up again. The owner and Lysica both call
+// them; whose words an entry holds is decided by the credential. Every write is audited by id, never with its words, and
+// Lysica's pass the provenance gate.
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { idOf, Workstreams } from '../workstreams/index.ts';
@@ -33,5 +33,8 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor) }),
     ({ entry }) => ({ workstream: id(c), kind: entry.kind, outside: entry.outside ?? false, task: entry.task ?? null })));
 
-  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body.lesson, c.actor), (w) => ({ workstream: w.id })));
+  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body, c.actor), (w) => ({ workstream: w.id })));
+
+  // Both may: a close of hers can be undone, and the owner asks for it by talking to her.
+  r.route('POST', '/api/workstreams/:id/reopen', (c) => write(c, 'reopen', () => store().reopen(id(c), c.actor), (w) => ({ workstream: w.id })));
 }

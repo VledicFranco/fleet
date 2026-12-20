@@ -171,11 +171,12 @@ GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
-POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already)
+POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
-POST   /api/workstreams/:id {next?, waits?, parent?} -> Workstream  (null clears; a new next replaces waits too; 409 closed, or the parent would form a loop)
+POST   /api/workstreams/:id {next?, waits?, parent?} -> Workstream  (null clears; a new next replaces waits too; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
 POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
 POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
+POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
 GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
                                             `tampered: true` on a row that does not open with the flag the file shows)
 PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
@@ -436,24 +437,30 @@ routes in `api/workstreams.ts`, shapes in `packages/protocol/src/workstreams.ts`
 replaces neither: a linked task keeps its done-check, its lease and its one writer per folder.
 - **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
   `{step, by, at}` (≤ 300), `waits` `{kind: person|date|document, what, by, at}` (≤ 200; a date is a day, `YYYY-MM-DD`),
-  `tasks` (ids), `last` (the latest thing that happened) and, once ended, `closed {lesson, by, at}`. Secret-shaped text is refused
-  (400), as for memory's facts. **`domain` is only a label:** it opens and closes nothing until domains are built (A-14).
+  `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at}`. Characters that print as
+  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label:** it opens
+  and closes nothing until domains are built (A-14).
 - **The timeline only grows.** An entry is `{at, kind, source, text, outside?, task?}` (text ≤ 1,000), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
-  of the plan adds a `plan`, so a step that was replaced is not lost; `task_finished` is the hub's alone, written when a
-  linked task ends (or at once, if it had ended already), once, from the task's record: its status and closed reason.
+  of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
+  `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
+  status and closed reason. One that ended on a hub already replaced (ADR-006), while its workstream was closed, or while the
+  database did not answer is written after the next pass of the task runner (every 5 s).
 - **Whose words:** `source` (and `by`) is `owner`, `lysica` or `fleet`, from the credential or the hub itself; what the request says
   about it is ignored. `outside: true` marks the words of a worker, a page or another person, whoever added them. The
   request can only give that mark, so it can lower what its words count for and never raise it. Such an entry is data: it is
-  never `last`, so the list never returns it.
+  never `last`, so the list never returns it. The record itself (objective, `done`, the plan, the lesson) is what the list returns and
+  keeps no mark, so `outside: true` there is refused (400) and says where those words go; the tools pass it on.
 - **Parents and the end:** a parent must exist, be open and not be the workstream itself or anything under it. Closing
-  needs the lesson, four words or more, and is refused while one under it is open. A closed one stays readable and takes nothing more.
+  needs the lesson, four words or more, and is refused while one under it is open. A closed one stays readable and takes nothing more,
+  until the owner or Lysica takes it up again (`reopen`): under the parent it had, which must be open, with its timeline and its tasks.
+- **Bounds:** 100 open at once, 60 opened in a day, 1,000 entries each; past that only a linked task's end and the close are written.
 - **Kept** through `db.state` (ADR-016): `workstreams`, one value each, and `workstream.<id>`, one value per entry. A hub on
   standby answers a write with 503.
-- **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`; Lysica's pass the provenance gate.
+- **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
-  outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next` and `fleet_workstream_close`. The last four
-  answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
+  outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
+  `fleet_workstream_close` and `fleet_workstream_reopen`. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)

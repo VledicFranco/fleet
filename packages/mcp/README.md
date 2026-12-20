@@ -13,8 +13,8 @@ can never widen its own permissions (D-3). Level 1
   `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
   `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
-  `fleet_task_cancel`; RFC 002 A-4). `registerWorkstreamTools(server, client)` registers the six workstream tools (`fleet_workstreams`,
-  `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`) on `/api/workstreams*` (A-21).
+  `fleet_task_cancel`; RFC 002 A-4). `registerWorkstreamTools(server, client)` registers the seven workstream tools (`fleet_workstreams`,
+  `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`, `fleet_workstream_reopen`) on `/api/workstreams*` (A-21).
   `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
   vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010);
