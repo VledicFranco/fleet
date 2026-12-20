@@ -120,6 +120,8 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
 
   // Delete, with a confirm.
   await fleet.ok('PUT', '/api/vault/OLD_ONE', { value: 'e2e-vault-old', note: 'to delete' });
+  // A closed dialog takes its entry of the history away a moment after it is off the page, and that step back would abort the reload.
+  await page.waitForFunction(() => !(history.state as { dialog?: boolean } | null)?.dialog);
   await page.reload();
   const old = page.getByTestId('vault-row-OLD_ONE');
   await old.getByTestId('vault-delete').click();
