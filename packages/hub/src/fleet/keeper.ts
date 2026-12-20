@@ -6,10 +6,10 @@
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import { createHash } from 'node:crypto';
-import type { SessionInfo } from '@fleet/protocol';
+import type { Persona, SessionInfo } from '@fleet/protocol';
 import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
-import type { Hub } from './hub.ts';
+import type { Hub, Relaunch } from './hub.ts';
 import { NewsTeller } from './teller.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
@@ -33,6 +33,8 @@ export interface KeeperOptions {
   apiToken: string;
   /** Her model (FLEET_LYSICA_MODEL); Claude Code's default when unset. */
   model?: string;
+  /** What the owner's persona file sets now (V-10); the built-in persona when absent. */
+  persona?: () => Persona;
   /** Off only for test fleets that do not want her (FLEET_LYSICA_KEEP=off). */
   enabled: boolean;
   strandedGraceMs?: number;
@@ -53,11 +55,14 @@ export interface KeeperStatus {
   nextTryAt: string | null;
 }
 
+/** What she is started, revived or handed off with. */
+interface Launch extends Relaunch { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null }
+
 /** How long she must stay up before the keeper forgets earlier failures and starts. */
 const STABLE_MS = 60_000;
 /** A restart for the current charter that has not brought her back by then no longer holds prompts back. */
 const REFRESH_MAX_MS = 180_000;
-const REFRESHING = 'Lysica is restarting to take her current charter; send it again in a moment';
+const refreshing = (name: string) => `${name} is restarting to take her current charter; send it again in a moment`;
 
 export class LysicaKeeper {
   private timer: NodeJS.Timeout | null = null;
@@ -93,17 +98,17 @@ export class LysicaKeeper {
     this.teller = new NewsTeller(hub);
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
     hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
-    // ...recorded as what she runs with once the handoff succeeded (a refused one leaves her as she was).
-    hub.relaunched = (s) => { if (isLysica(s)) this.recordLaunch(s.id); };
+    // ...recorded as what she runs with once that handoff succeeded (a refused one leaves her as she was).
+    hub.relaunched = (s, launch) => { if (isLysica(s)) this.recordLaunch(s.id, launch); };
     // A prompt to her while she restarts for her charter would be lost: the owner is told to send it again.
     // Read live, not at the keeper's next step: once she is idle with the current launch she takes prompts again.
     hub.submitRefusal = (s) => {
       if (this.refreshing?.id !== s.id) return null;
       if ((s.state === 'idle' && this.launchedNow(s.id)) || Date.now() - this.refreshing.at > REFRESH_MAX_MS) { this.refreshing = null; return null; }
-      return REFRESHING;
+      return refreshing(this.name());
     };
     // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
-    hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)) });
+    hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)), name: this.name() });
   }
 
   start(): void {
@@ -313,7 +318,7 @@ export class LysicaKeeper {
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
           // Asleep is a stop, not a retirement: she wakes into the same conversation (lysica.rest), unlike a duplicate.
-          if (plan.why === 'duplicate') hub.audit('system', 'lysica.retire', refs(s), { reason: 'another Lysica is running', keep: plan.keep?.id ?? null });
+          if (plan.why === 'duplicate') hub.audit('system', 'lysica.retire', refs(s), { reason: `another ${this.name()} is running`, keep: plan.keep?.id ?? null });
           else hub.audit('system', 'lysica.rest', refs(s), { reason: 'the owner put her to sleep' });
         }
         if (plan.why === 'asleep') { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
@@ -326,8 +331,9 @@ export class LysicaKeeper {
         this.notTooFast();
         this.allowTrust(s);
         try {
-          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...this.launch() }, 60_000);
-          this.recordLaunch(s.id);
+          const launch = this.launch();
+          const r = await hub.rpc(s.nodeId, 'session.revive', { sessionId: s.id, ...launch }, 60_000);
+          this.recordLaunch(s.id, launch);
           this.starts.push(Date.now());
           hub.audit('system', 'lysica.revive', refs(r), {});
         } catch (e) {
@@ -350,11 +356,12 @@ export class LysicaKeeper {
       case 'spawn': {
         this.waking();
         this.notTooFast();
+        const launch = this.launch();
         const s = await hub.rpc(plan.nodeId, 'session.spawn', {
           accountId: plan.accountId, cwd: plan.cwd, name: LYSICA_NAME, role: 'supervisor', grant: 'observe', autoRotate: true,
-          ...this.launch(), model: this.o.model,
+          ...launch, model: this.o.model,
         }, 60_000);
-        this.recordLaunch(s.id);
+        this.recordLaunch(s.id, launch);
         // Only once she is started does the new conversation supersede the earlier ones: a failed start retires nothing.
         // Decided on what computers have reported (lysica/keep.ts supersedable); she is her current session from now.
         this.supersede(plan.supersede);
@@ -378,17 +385,21 @@ export class LysicaKeeper {
   }
 
   /** What she is started with, now: her charter, her MCP server (this hub's URL and API token) and her model. */
-  private launch(): { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null } {
-    return { appendSystemPrompt: lysicaCharter(), mcp: { hubUrl: this.hub.cfg.publicUrl, apiToken: this.o.apiToken }, model: this.o.model ?? null };
+  private launch(): Launch {
+    return { appendSystemPrompt: lysicaCharter(this.o.persona?.()), mcp: { hubUrl: this.hub.cfg.publicUrl, apiToken: this.o.apiToken }, model: this.o.model ?? null };
   }
+
+  /** What the owner calls her; her session keeps its own name (LYSICA_NAME). */
+  private name(): string { return this.o.persona?.().name ?? LYSICA_NAME; }
 
   /** A hash of launch(): changes with her charter, this hub's URL or API token, or her model. */
-  private fingerprint(): string {
-    return createHash('sha256').update(JSON.stringify(this.launch())).digest('hex').slice(0, 32);
+  private fingerprint(launch: Relaunch = this.launch()): string {
+    return createHash('sha256').update(JSON.stringify(launch)).digest('hex').slice(0, 32);
   }
 
-  private recordLaunch(id: string): void {
-    this.hub.db.setSetting(LYSICA_LAUNCHED, JSON.stringify({ id, fp: this.fingerprint() }));
+  /** `launch` is what she was given, not what she would be given now: an edit meanwhile must still reach her. */
+  private recordLaunch(id: string, launch: Relaunch): void {
+    this.hub.db.setSetting(LYSICA_LAUNCHED, JSON.stringify({ id, fp: this.fingerprint(launch) }));
   }
 
   /** Her restart for the current launch is over: she is back with it, she was put to sleep or retired, or it took too long. */
@@ -465,7 +476,7 @@ export class LysicaKeeper {
     this.nextTryAt = Date.now() + keepBackoffMs(this.failures);
     this.lastError = error;
     this.state = 'waiting';
-    this.reason = act === 'stop' ? 'could not stop a Lysica; trying again soon' : 'could not wake her; trying again soon';
+    this.reason = act === 'stop' ? `could not stop a ${this.name()}; trying again soon` : 'could not wake her; trying again soon';
     this.hub.event({ kind: act === 'stop' ? 'lysica.stop.failed' : 'lysica.wake.failed', actor: 'system', data: { error, retryInMs: keepBackoffMs(this.failures) } });
   }
 }

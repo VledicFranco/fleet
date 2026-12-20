@@ -44,6 +44,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
+  - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds Lysica's persona (see «Lysica»). No file there: the built-in persona.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
@@ -160,6 +161,8 @@ GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; de
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
+GET    /api/lysica/persona              -> PersonaInfo: {persona: {name?, identity?, style?, voice?}, builtIn: {name, identity, style, voice}, problem: string|null}
+PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
@@ -170,6 +173,13 @@ GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; d
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
+GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
+POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
+GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
+POST   /api/workstreams/:id {next?, waits?, parent?} -> Workstream  (null clears; a new next replaces waits too; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
+POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
+POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
+POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
 GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
                                             `tampered: true` on a row that does not open with the flag the file shows)
 PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
@@ -381,6 +391,38 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
+- **Her persona is configuration (V-10):** one JSON file (`FLEET_LYSICA_PERSONA`) is its only home, written by hand or by
+  `PUT /api/lysica/persona`, for example `{"name": "Nova", "identity": "A calm lighthouse keeper.", "voice": "Kore"}`.
+  It may set `name` (at most 40 characters, and not `Fleet` or `owner`, which sign their own words), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
+  replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
+  out is the built-in persona's, and without a file her charter is the built-in one unchanged.
+  - **Never configurable:** the layers `scope`, `tools` (which also says how far to trust a prompt that begins with
+    `[Fleet]`, and that a workstream takes other people's words only as a marked entry), `truth`, `never` and `final_check`. A persona naming one, or holding any layer's tag in a text (characters
+    nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner gave her another name,
+    identity or style, the charter opens by saying that the other layers outrank her identity and style. The supervisor
+    may read the persona and never write it (403): a page she read could otherwise rewrite who she is for good.
+  - **Every change is audited** (`lysica.persona`) with what it replaced: a `PUT` as the owner's, an edit of the file as
+    `system` when the hub first reads it (so an edit nobody asked for shows, also one made while no hub ran). The last
+    persona read is kept in the hub's state (`lysica.persona`, ADR-016).
+  - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
+    her session and her conversation; under another name her charter tells her that session is her own, and so is what
+    workstreams and facts sign `lysica`, except an entry marked as outside. `GET /api/lysica`
+    gives the persona's `name` and `voice`; the page's own texts and the names of its switches still say Lysica.
+  - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
+    she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.
+  - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
+    at the next spoken reply, without a restart.
+  - **A file that cannot be used** (broken JSON, not UTF-8, a key refused, over 64 KiB) stops nothing: she keeps the last
+    persona that could be read, across hub restarts and releases too, and the owner is told once (event
+    `lysica.persona.failed`), in the log and in `problem`. After going back to an older release that accepts less of
+    it (shorter names, say), she keeps the fields that one accepts, and the newer release finds the rest again unless the
+    owner changed her meanwhile.
+  - **A `PUT` mends it:** the file it replaces is first copied, as it is, to `<file>.unusable` beside it (over an
+    earlier copy), and the audit entry names the copy (`keptAs`). One that cannot even be read (an I/O error, a folder in
+    its place) is not replaced: the `PUT` answers 500.
+  - **A key this release does not know** is ignored and named in `problem` (a newer release may have written it), and a
+    `PUT` leaves it in the file; asked for in a `PUT` it is refused. A `voice` that is not one of Gemini's prebuilt ones
+    is used and named there too: if it is a typing mistake, her spoken replies fail.
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
@@ -434,6 +476,38 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`).
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
   call these routes as the supervisor.
+
+## Workstreams (A-21)
+A workstream is an objective the owner states once and Fleet holds until it ends. Code: `packages/hub/src/workstreams/`,
+routes in `api/workstreams.ts`, shapes in `packages/protocol/src/workstreams.ts`. It groups tasks and other workstreams and
+replaces neither: a linked task keeps its done-check, its lease and its one writer per folder.
+- **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
+  `{step, by, at}` (≤ 300), `waits` `{kind: person|date|document, what, by, at}` (≤ 200; a date is a day, `YYYY-MM-DD`),
+  `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at}`. Characters that print as
+  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label:** it opens
+  and closes nothing until domains are built (A-14).
+- **The timeline only grows.** An entry is `{at, kind, source, text, outside?, task?}` (text ≤ 1,000), and no route changes or
+  deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
+  of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
+  `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
+  status and closed reason. One that ended on a hub already replaced (ADR-006), while its workstream was closed, or while the
+  database did not answer is written after the next pass of the task runner (every 5 s).
+- **Whose words:** `source` (and `by`) is `owner`, `lysica` or `fleet`, from the credential or the hub itself; what the request says
+  about it is ignored. `outside: true` marks the words of a worker, a page or another person, whoever added them. The
+  request can only give that mark, so it can lower what its words count for and never raise it. Such an entry is data: it is
+  never `last`, so the list never returns it. The record itself (objective, `done`, the plan, the lesson) is what the list returns and
+  keeps no mark, so `outside: true` there is refused (400) and says where those words go; the tools pass it on.
+- **Parents and the end:** a parent must exist, be open and not be the workstream itself or anything under it. Closing
+  needs the lesson, four words or more, and is refused while one under it is open. A closed one stays readable and takes nothing more,
+  until the owner or Lysica takes it up again (`reopen`): under the parent it had, which must be open, with its timeline and its tasks.
+- **Bounds:** 100 open at once, 60 opened in a day, 1,000 entries each; past that only a linked task's end and the close are written.
+- **Kept** through `db.state` (ADR-016): `workstreams`, one value each, and `workstream.<id>`, one value per entry. A hub on
+  standby answers a write with 503.
+- **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
+- **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
+  outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
+  `fleet_workstream_close` and `fleet_workstream_reopen`. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
+  reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)
 A task is a brief the hub hands a new worker, with an outcome only its done-check can make `solved` (Mili's mailbox

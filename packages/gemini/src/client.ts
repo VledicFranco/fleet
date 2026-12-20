@@ -13,6 +13,12 @@ export interface GeminiModels { image: string; text: string; tts: string; embed:
 /** The models this key was verified against on 2026-12-12 (`GET /v1beta/models`). */
 export const DEFAULT_MODELS: GeminiModels = { image: 'gemini-3-pro-image', text: 'gemini-3.8-flash', tts: 'gemini-3.8-flash-tts', embed: 'gemini-embedding-001' };
 export const DEFAULT_VOICE = 'Leda';
+/** The prebuilt voices `speak` can use (Gemini's speech generation docs, read on 2026-12-20). Gemini may add others. */
+export const VOICES: readonly string[] = [
+  'Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina',
+  'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix',
+  'Sadachbia', 'Sadaltager', 'Sulafat',
+];
 
 export interface GeminiConfig {
   apiKey: string;
