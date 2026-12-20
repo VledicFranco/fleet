@@ -1,7 +1,8 @@
 // Wire messages. Node<->hub over /ws/node, browser<->hub over /ws. JSON text frames; terminal output
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
-import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { PluginState } from './plugin.ts';
 import type { ReleaseChanges } from './keeper.ts';
 
 // ---------------------------------------------------------------- node -> hub
@@ -82,7 +83,8 @@ export const RpcMethods = {
   'session.input': z.object({ sessionId: z.string(), data: z.string() }),
   'session.submit': z.object({ sessionId: z.string(), text: z.string() }),
   'session.interrupt': z.object({ sessionId: z.string() }),
-  'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9) }),
+  /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
+  'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),
   'session.resize': z.object({ sessionId: z.string(), cols: z.number().int().min(20).max(500), rows: z.number().int().min(5).max(200) }),
   'session.snapshot': z.object({ sessionId: z.string() }),
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
@@ -96,6 +98,12 @@ export const RpcMethods = {
   'account.refresh': z.object({ accountId: z.string() }),
   'account.probe': z.object({ accountId: z.string() }),
   'account.remove': z.object({ accountId: z.string() }),
+  /**
+   * One answer to one text, from a hidden session with no tools at all (ADR-017 §10), on the account's usage. A node from
+   * before it answers "unknown method", and one on Windows refuses (it cannot end the session yet): no summary there, and nothing else
+   * changes.
+   */
+  'account.read': z.object({ accountId: z.string(), text: z.string().min(1).max(60_000), model: z.string().max(100).optional() }),
   'workdirs.list': z.object({ query: z.string().optional() }),
   /** The folder a session would run in: inside the node's roots, symlinks resolved (the one-writer-per-folder rule compares these). */
   'workdirs.resolve': z.object({ cwd: z.string().min(1).max(1000) }),
@@ -119,7 +127,12 @@ export interface RpcResults {
   'session.forget': { ok: true };
   'session.trust': { ok: true };
   'session.input': { ok: true };
-  'session.submit': { accepted: boolean };
+  /**
+   * `queued`: not to be sent again. It was typed while Claude works, which reads it when it is done; or a question opened before its
+   * Enter, which then waits for the answer (if it can never be pressed, the event `session.submit.undelivered` says so). Neither:
+   * nothing says it was taken.
+   */
+  'session.submit': { accepted: boolean; queued?: true };
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };
@@ -133,6 +146,7 @@ export interface RpcResults {
   'account.refresh': AccountInfo;
   'account.probe': AccountInfo;
   'account.remove': { ok: true };
+  'account.read': { answer: string };
   'workdirs.list': { dirs: string[]; items: WorkdirItem[] };
   'workdirs.resolve': { cwd: string };
   'session.check': { exists: boolean; bytes: number | null; contains: boolean | null; fresh: boolean | null; refused: string | null };
@@ -157,6 +171,8 @@ export const BrowserToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('detach'), sessionId: z.string() }),
   z.object({ t: z.literal('input'), sessionId: z.string(), data: z.string() }),
   z.object({ t: z.literal('resize'), sessionId: z.string(), cols: z.number().int(), rows: z.number().int() }),
+  /** Answered with `pong` on the same socket: a page cannot see the pings below it, and an answer over http says nothing of this socket. */
+  z.object({ t: z.literal('ping') }),
 ]);
 export type BrowserToHub = z.infer<typeof BrowserToHub>;
 
@@ -199,6 +215,11 @@ export type HubToBrowser =
   | { t: 'event'; event: FleetEvent }
   | { t: 'suggestion'; suggestion: Suggestion }
   | { t: 'hub'; hub: HubInfo }
+  /** Every plugin with its connections and cards (ADR-017), on connect. Only a browser gets it, as the next one. */
+  | { t: 'plugins'; plugins: PluginState[] }
+  /** One plugin changed: it replaces what the page had of it. */
+  | { t: 'plugin'; plugin: PluginState }
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  | { t: 'pong' };

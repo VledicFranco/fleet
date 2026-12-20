@@ -1,5 +1,5 @@
-// UI-only state: which dialog is open, toasts, and small persisted preferences.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+// UI-only state: which dialog is open, toasts, small persisted preferences, and what is written in each prompt box.
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError } from './api.ts';
 
 export type Dialog =
@@ -14,7 +14,7 @@ export type Dialog =
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';
-export interface Toast { id: number; tone: ToastTone; title: string; body?: string }
+export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown> }
 
 interface UiState { dialog: Dialog; toasts: Toast[] }
 
@@ -22,17 +22,23 @@ let state: UiState = { dialog: null, toasts: [] };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<UiState>) => { state = { ...state, ...patch }; for (const l of listeners) l(); };
 let nextToast = 1;
+function add(t: Omit<Toast, 'id'>, ms: number): void {
+  const id = nextToast++;
+  // Said again, it stands there once: a pile of the same would lie over what it is about.
+  const others = state.toasts.filter((x) => x.undo || x.title !== t.title || x.body !== t.body);
+  set({ toasts: [...others.slice(-3), { id, ...t }] });
+  setTimeout(() => ui.dismiss(id), ms);
+}
 
 export const ui = {
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   get: () => state,
   open(dialog: Dialog) { set({ dialog }); },
   close() { set({ dialog: null }); },
-  toast(tone: ToastTone, title: string, body?: string, ms = 5200) {
-    const id = nextToast++;
-    set({ toasts: [...state.toasts.slice(-3), { id, tone, title, body }] });
-    setTimeout(() => ui.dismiss(id), ms);
-  },
+  /** What went wrong stays longer: there is more to read in it, and to do. */
+  toast(tone: ToastTone, title: string, body?: string) { add({ tone, title, body }, tone === 'err' ? 12_000 : 5200); },
+  /** Something was done that can be taken back, while the toast stands. */
+  undoable(title: string, undo: () => Promise<unknown>) { add({ tone: 'ok', title, undo }, 8000); },
   dismiss(id: number) { set({ toasts: state.toasts.filter((t) => t.id !== id) }); },
 };
 
@@ -53,31 +59,46 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
 const PUT_BACK_MS = 3000;
 
 /**
- * What is being written in a prompt box, kept in this browser so a reload into a new release does not lose it. Written
- * as it changes, not in an effect: a box cleared as its text is sent stays cleared even if the owner leaves the page at
- * once. `putBack` is for a send that failed: the text returns, unless newer words are there. Refused by the hub, at
- * once; without an answer, after a moment that a page being reloaded never reaches (losing the text is safer than
- * sending it twice), and not at all if the owner wrote or sent something meanwhile.
+ * What is being written in one prompt box, kept in this browser so a reload into a new release does not lose it, and one for
+ * whoever draws the box: the dock and her panel have the same. Stored as it changes, not in an effect: a box cleared as its
+ * text is sent stays cleared even if the owner leaves the page at once.
  */
-export function useDraft(box: string): [string, (next: string | ((now: string) => string)) => void, (sent: string, e: unknown) => void] {
-  const key = `fleet.draft.${box}`;
-  const stored = () => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
-  const [text, setText] = useState(stored);
-  const now = useRef(text);
-  const mounted = useRef(false);
-  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const set = (next: string | ((now: string) => string)) => {
-    clearTimeout(pending.current);
-    // The box on screen counts; once it is gone, what is stored (the owner may have written there since).
-    const v = typeof next === 'function' ? next(mounted.current ? now.current : stored()) : next;
-    now.current = v;
-    try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* private mode */ }
-    setText(v);
+class Draft {
+  private readonly drawn = new Set<() => void>();
+  /** Null while nobody draws it: what is stored counts then (another tab may have written there since). */
+  private text: string | null = null;
+  private pending: ReturnType<typeof setTimeout> | undefined;
+  constructor(private readonly key: string) {}
+
+  private stored(): string { try { return localStorage.getItem(this.key) ?? ''; } catch { return ''; } }
+  get = (): string => this.text ?? this.stored();
+  subscribe = (fn: () => void): (() => void) => {
+    this.text = this.get();
+    this.drawn.add(fn);
+    return () => { this.drawn.delete(fn); if (!this.drawn.size) this.text = null; };
   };
-  const putBack = (sent: string, e: unknown) => {
-    const back = () => set((t) => t || sent);
-    if (e instanceof ApiError) back(); else pending.current = setTimeout(back, PUT_BACK_MS);
+  set = (next: string | ((now: string) => string)): void => {
+    clearTimeout(this.pending);
+    const v = typeof next === 'function' ? next(this.get()) : next;
+    if (this.drawn.size) this.text = v;
+    try { if (v) localStorage.setItem(this.key, v); else localStorage.removeItem(this.key); } catch { /* private mode */ }
+    for (const fn of this.drawn) fn();
   };
-  return [text, set, putBack];
+  /**
+   * For a send that failed: the text returns, before what is in the box by then. Refused by the hub, at once; without an
+   * answer, after a moment that a page being reloaded never reaches (losing the text is safer than sending it twice), and
+   * not at all if the owner wrote or sent something meanwhile.
+   */
+  putBack = (sent: string, e: unknown): void => {
+    const back = () => this.set((t) => (t ? `${sent}\n${t}` : sent));
+    if (e instanceof ApiError) back(); else this.pending = setTimeout(back, PUT_BACK_MS);
+  };
+}
+const drafts = new Map<string, Draft>();
+
+/** The draft of one box: its text, how to change it, and how to put back what could not be sent. */
+export function useDraft(box: string): [string, Draft['set'], Draft['putBack']] {
+  let draft = drafts.get(box);
+  if (!draft) drafts.set(box, draft = new Draft(`fleet.draft.${box}`));
+  return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack];
 }

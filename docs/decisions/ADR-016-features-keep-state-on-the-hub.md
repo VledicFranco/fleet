@@ -32,8 +32,8 @@
 - **Sharing drafts between devices:** the owner's unsent words would leave the browser they were typed in.
 
 ## Consequences
-- `fleet.db` now holds each session's last screen lines and message, and the accounts' names, emails and usage, as
-  `state.json` does on the node. Never a credential (P-3).
+- `fleet.db` now holds each session's last screen lines and message, and the accounts' names, emails and usage; the
+  node's `state.json` holds the same but for the screen lines. Never a credential (P-3).
 - A session that only refreshed its preview is written at most a second later: a killed hub loses that second, and the
   node's next report brings it back.
 - A node killed outright while the hub is down loses the events queued since it last saved its state.

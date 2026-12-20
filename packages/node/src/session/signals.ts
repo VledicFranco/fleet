@@ -1,17 +1,45 @@
 // The session state machine (RFC §4.1, docs/spec.md «State transitions»), as pure functions: what a Claude Code hook
 // means for the session, what the screen classifier's reading means, and whether the node may restart under the
-// session now (ADR-006). ManagedSession applies the results; this file decides them, so every transition is tested
-// without a PTY.
-import type { SessionInfo, SessionState } from '@fleet/protocol';
-import type { ScreenClass } from '@fleet/claude';
+// session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
+// applies the results; these files decide them, so every transition is tested without a PTY.
+import type { Asked, SessionInfo, SessionState } from '@fleet/protocol';
+import type { Given, ScreenClass } from '@fleet/claude';
 
-/** The short form of a tool call's input an event and a permission prompt show. */
-export const summarize = (input: unknown): string => {
+/** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
+const inputOf = (input: unknown, otherwise: (o: object) => string): string => {
   if (!input || typeof input !== 'object') return '';
   const o = input as Record<string, unknown>;
-  const v = o.file_path ?? o.command ?? o.url ?? o.path ?? o.pattern ?? '';
-  return String(v).slice(0, 200);
+  const v = o.file_path ?? o.command ?? o.url ?? o.path ?? o.pattern;
+  return typeof v === 'string' ? v : Object.keys(o).length ? otherwise(o) : '';
 };
+/** Every text and number in it, however deep: what a dialog draws of a call whose tool Fleet does not know. Of a long one its start: no screen shows more. */
+const valuesOf = (input: unknown): string[] =>
+  typeof input === 'string' || typeof input === 'number' ? [String(input).slice(0, MAX_VALUE)] : input && typeof input === 'object' ? Object.values(input).flatMap(valuesOf).slice(0, MAX_VALUES) : [];
+const MAX_VALUE = 10_000, MAX_VALUES = 1000;
+const givenIn = (input: unknown): Given => {
+  const own = input && typeof input === 'object' ? Object.entries(input) : [];
+  return { values: valuesOf(input), ...(own.length <= MAX_VALUES ? { args: own.map(([k, v]) => [k, (JSON.stringify(v) ?? '').slice(0, MAX_VALUE)]) } : {}) };
+};
+/** The names alone, for what is written down (an event, the audit log): a value can be a password typed into a page (ADR-010 §4). */
+const namesOnly = (o: object): string => `{${Object.keys(o).join(', ')}}`;
+
+/** Its short form, for an event. */
+export const summarize = (input: unknown): string => { const s = inputOf(input, namesOnly); return s.length > 200 ? `${s.slice(0, 199)}…` : s; };
+
+/** What prints as nothing, or turns the line round: a command must read as it runs. */
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const MAX_ASKED = 4000;
+
+/** All of it, what cannot be seen in it made visible, and where it is too long how much is missing, so that nobody takes the part for the whole. */
+const whole = (s: string): string => {
+  const shown = s.slice(0, MAX_ASKED).replace(UNSEEN, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+  return s.length > MAX_ASKED ? `${shown}… (${s.length - MAX_ASKED} more characters: read them in the terminal)` : shown;
+};
+
+/** What a yes would allow, for whoever answers. */
+const askedFor = (input: unknown): string => whole(inputOf(input, JSON.stringify));
+/** The same for the audit log, which keeps it. */
+const briefOf = (input: unknown): string => whole(inputOf(input, namesOnly));
 
 export interface HookOutcome {
   /** The event's data (`hook.<name>`). */
@@ -23,12 +51,20 @@ export interface HookOutcome {
   clearedLimit: string | null;
   /** The account ran out: the session becomes limited with this message. */
   limited: string | null;
+  /** The turn ended, well or not. */
+  turnEnded: boolean;
+  /** A permission is asked for. */
+  asked: Asked | null;
+  /** What that call was given, to know its dialog by (asksFor). It stays in the node: one can be a password typed into a page. */
+  given: Given;
+  /** The call that ended, done or failed, by the words it was asked about with. */
+  ran: { tool: string; summary: string } | null;
 }
 
 /** What a hook means, or null for a hook Fleet does not follow. */
 export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): HookOutcome | null {
   const ev = String(p.hook_event_name ?? '');
-  const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null };
+  const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null, turnEnded: false, asked: null, given: {}, ran: null };
   const data = o.data;
   switch (ev) {
     case 'SessionStart':
@@ -39,24 +75,29 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
       o.promptTaken = true;
       data.prompt = String(p.prompt ?? '').slice(0, 2000);
       if (info.limitHit) o.clearedLimit = info.limitHit.message;
-      o.patch = { state: 'busy', lastPrompt: String(p.prompt ?? ''), limitHit: null, pendingPermission: null, gate: null };
+      o.patch = { state: 'busy', lastPrompt: String(p.prompt ?? ''), limitHit: null, gate: null };
       break;
     case 'PreToolUse':
       data.tool = p.tool_name; data.input = summarize(p.tool_input);
-      if (info.state !== 'awaiting-permission') o.patch = { state: 'busy' };
+      o.patch = { state: 'busy' };
       break;
     case 'PermissionRequest':
       data.tool = p.tool_name; data.input = summarize(p.tool_input);
-      o.patch = { state: 'awaiting-permission', pendingPermission: { tool: String(p.tool_name ?? 'tool'), summary: summarize(p.tool_input) } };
+      o.asked = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input), brief: briefOf(p.tool_input) };
+      o.given = givenIn(p.tool_input);
       break;
     case 'PostToolUse':
+    case 'PostToolUseFailure':
       data.tool = p.tool_name;
-      o.patch = { state: 'busy', pendingPermission: null };
+      o.ran = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input) };
+      // Claude reads what failed and goes on, unless the failure is that somebody stopped it.
+      if (p.is_interrupt !== true) o.patch = { state: 'busy' };
       break;
     case 'Stop': {
       const msg = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : null;
       data.lastMessage = msg?.slice(0, 4000);
-      o.patch = { state: 'idle', lastMessage: msg ?? info.lastMessage, pendingPermission: null };
+      o.patch = { state: 'idle', lastMessage: msg ?? info.lastMessage };
+      o.turnEnded = true;
       break;
     }
     case 'StopFailure': {
@@ -64,6 +105,7 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
       data.error = p.error; data.message = p.error_message;
       if (/rate.?limit|limit/i.test(errText)) o.limited = String(p.error_message ?? 'Usage limit reached');
       else o.patch = { state: 'idle' };
+      o.turnEnded = true;
       break;
     }
     case 'Notification':
@@ -79,9 +121,20 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
 }
 
 /**
+ * Takes every word said out of a sealed session's outcome (its prompt is other people's messages): what goes to the hub
+ * says that a turn began or ended, never what was in it. Returns the answer, when this hook brought one.
+ */
+export function sealOutcome(o: HookOutcome): string | null {
+  const answer = typeof o.patch?.lastMessage === 'string' ? o.patch.lastMessage : null;
+  for (const k of ['prompt', 'lastMessage', 'message', 'input']) delete o.data[k];
+  if (o.patch) { delete o.patch.lastPrompt; delete o.patch.lastMessage; }
+  return answer;
+}
+
+/**
  * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
- * prompt box ends a gate or a start; a permission dialog while busy is a permission wait; a limit notice is new only
- * if it is not the one the owner already moved past (`clearedLimit`).
+ * prompt box ends a gate or a start; a limit notice is new only if it is not the one the owner already moved past
+ * (`clearedLimit`). A permission dialog is for questions.ts.
  */
 export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: string | null): { patch: Partial<SessionInfo>; limited: string | null } {
   const st = info.state;
@@ -89,9 +142,8 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
   let limited: string | null = null;
   if (st !== 'exited') {
     if (c.gate && ['spawning', 'gate', 'idle'].includes(st)) { patch.state = 'gate'; patch.gate = c.gate; }
-    else if (!c.gate && st === 'gate') { patch.state = c.idlePrompt ? 'idle' : 'spawning'; patch.gate = null; }
-    else if (st === 'spawning' && c.idlePrompt) patch.state = 'idle';
-    if (c.permission && st === 'busy') { patch.state = 'awaiting-permission'; patch.pendingPermission = c.permission; }
+    else if (!c.gate && st === 'gate') { patch.state = c.box ? 'idle' : 'spawning'; patch.gate = null; }
+    else if (st === 'spawning' && c.box) patch.state = 'idle';
     const recentlyCleared = st !== 'limited' && info.limitHit === null && clearedLimit === c.limit;
     if (c.limit && (st !== 'limited' || info.limitHit?.message !== c.limit) && !recentlyCleared) limited = c.limit;
   }
@@ -137,7 +189,7 @@ export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> &
   // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
   if (typedAgoMs < humanActiveMs) return `${s.name} (being typed in)`;
   if (s.role === 'login') return `${s.name} (a login)`;
-  if (s.role === 'probe') return `${s.name} (a usage check)`;
+  if (s.role === 'probe') return `${s.name} (a short check of Fleet\'s own)`;
   if (s.state === 'busy') return `${s.name} (working)`;
   if (s.state === 'awaiting-permission') return `${s.name} (waiting for permission)`;
   if (s.state === 'spawning') return `${s.name} (starting)`;

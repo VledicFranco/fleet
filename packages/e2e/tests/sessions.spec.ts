@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
-import { login, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
+import { login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
@@ -16,7 +16,7 @@ test('add an account and log in through the browser terminal (onboarding -> OAut
   await login(page, fleet);
   // First run: nothing but an invitation to connect an account.
   await expect(page.getByTestId('onboarding')).toBeVisible();
-  await page.getByTestId('add-account').click();
+  await page.getByTestId('onboard-login').click();
   await page.getByTestId('acc-name').fill('personal');
   // "Log in another subscription" creates the isolated account and opens Claude Code's own login.
   await page.getByTestId('acc-submit').click();
@@ -36,7 +36,11 @@ test('add an account and log in through the browser terminal (onboarding -> OAut
   await page.keyboard.press('Enter');
   // The node auto-trusts its own scratch dir, sees the main screen, checks `claude auth status`, closes the login session.
   await expect.poll(async () => (await fleet.account('personal')).status, { timeout: 15_000 }).toBe('ready');
-  await page.getByTestId('nav-fleet').click();
+  // The login is over: back to the canvas by itself, with the word that it worked.
+  await page.waitForURL(/:\d+\/(#\/)?$/);
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  await expect(page.getByTestId('toast').filter({ hasText: 'personal is ready' })).toBeVisible();
+  await openPanel(page, 'accounts');
   await expect(page.getByTestId('account-row-personal').getByTestId('account-status')).toHaveText(/ready/);
   await expect(page.getByTestId('account-row-personal')).toContainText('fake+');
 });
@@ -56,13 +60,13 @@ test('spawn from the form: the Claude Code TUI renders in the browser and matche
   const s = await fleet.session('w1');
   await page.waitForFunction((id) => (window as unknown as { __fleetTerm?: { sessionId: string } }).__fleetTerm?.sessionId === id, s.id);
   await expectScreen(page, /Quick safety check/);
-  await expect(page.getByTestId('state-badge')).toHaveText(/gate/);
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveAttribute('data-state', 'gate');
   await expectBrowserMatchesServer(page, fleet, s.id);
   await page.screenshot({ path: test.info().outputPath('03-trust-gate.png') });
   // Answer the gate with the key bar (mobile-friendly path).
   await page.getByTestId('key-down').click();
   await page.getByTestId('key-enter').click();
-  await expect(page.getByTestId('state-badge')).toHaveText(/idle/);
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/);
   await expectScreen(page, /Claude Code v2\.1\.999/);
   await expectBrowserMatchesServer(page, fleet, s.id);
 });
@@ -91,7 +95,7 @@ test('loading a session page does not jitter: the terminal is born at the sessio
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
   const seen = await page.evaluate(() => {
     const w = window as unknown as { __grids: string[]; __widths: number[] };
-    return { grids: w.__grids, widths: w.__widths, gutter: getComputedStyle(document.documentElement).scrollbarGutter };
+    return { grids: w.__grids, widths: w.__widths, gutter: getComputedStyle(document.querySelector('.panel-body')!).scrollbarGutter };
   });
   expect(seen.gutter).toBe('stable');
   expect(new Set(seen.grids), 'every grid the terminal had').toEqual(new Set([`${s.cols}x${s.rows}`]));
@@ -118,7 +122,7 @@ test('composer prompt and direct typing in the terminal both reach Claude; Stop 
   await page.screenshot({ path: test.info().outputPath('04-conversation.png') });
 });
 
-test('permission dialog: panel appears, Approve writes the file, events are recorded', async ({ page }) => {
+test('permission dialog: panel appears, words sent meanwhile never answer it, Approve writes the file, events are recorded', async ({ page }) => {
   await login(page, fleet);
   const s = await fleet.session('w1');
   await openSession(page, fleet, s.id);
@@ -128,8 +132,20 @@ test('permission dialog: panel appears, Approve writes the file, events are reco
   await expect(page.getByTestId('permission-panel')).toContainText('approved.txt');
   await expectScreen(page, /Do you want to create approved\.txt\?/);
   await page.screenshot({ path: test.info().outputPath('05-permission.png') });
+  // Claude Code drops what is typed into its question, and the Enter after it takes the marked «Yes».
+  await page.getByTestId('composer').fill('no, do not write that');
+  await expect(page.getByTestId('composer-send')).toBeDisabled();
+  await page.getByTestId('composer').press('Control+Enter');
+  await expect(page.getByTestId('composer-waits')).toContainText('answer that first. What you wrote stays here.');
+  const sent = await fleet.api<{ error: string }>('POST', `/api/sessions/${s.id}/prompt`, { text: 'no, do not write that' });
+  expect([sent.status, sent.data.error]).toEqual([409, 'It asks for a permission: answer that first']);
+  expect((await fleet.session('w1')).state).toBe('awaiting-permission');
+  expect(fs.existsSync(path.join(s.cwd, 'approved.txt')), 'nobody said yes').toBe(false);
   await page.getByTestId('perm-1').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Created approved.txt');
+  await expect(page.getByTestId('composer')).toHaveValue('no, do not write that');
+  await expect(page.getByTestId('composer-send')).toBeEnabled();
+  await page.getByTestId('composer').fill('');
   expect(fs.readFileSync(path.join(s.cwd, 'approved.txt'), 'utf8')).toBe('ok\n');
   const ev = await fleet.ok<{ events: Array<{ kind: string }> }>('GET', `/api/sessions/${s.id}/events?limit=200`);
   const kinds = ev.events.map((e) => e.kind);
@@ -164,7 +180,7 @@ test('kill and forget', async ({ page }) => {
   await openSession(page, fleet, s.id);
   page.on('dialog', (d) => void d.accept());
   await page.getByTestId('kill-session').click();
-  await expect(page.getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
   await page.getByTestId('forget-session').click();
   await expect.poll(async () => (await fleet.state()).sessions.some((x) => x.id === s.id)).toBe(false);
 });

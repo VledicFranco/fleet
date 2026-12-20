@@ -5,18 +5,50 @@ import type { ScreenClass } from '@fleet/claude';
 import { canaryHealth, exitCodeOf, hookOutcome, restartBlocker, screenOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
-const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, idlePrompt: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
+const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, box: false, menu: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
 
 test('hooks drive the state machine: prompt → busy → permission → busy → idle', () => {
   const sub = hookOutcome(info({ limitHit: { at: 't', message: 'old limit' } }), { hook_event_name: 'UserPromptSubmit', prompt: 'hi' })!;
   assert.equal(sub.patch?.state, 'busy');
   assert.equal(sub.promptTaken, true);
   assert.equal(sub.clearedLimit, 'old limit', 'the notice the owner moved past is remembered');
-  assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: '/w/a.txt' } })!.patch?.pendingPermission?.summary, '/w/a.txt');
-  assert.equal(hookOutcome(info({ state: 'awaiting-permission' }), { hook_event_name: 'PreToolUse' })!.patch, null, 'a pre-tool hook does not end a permission wait');
-  assert.equal(hookOutcome(info({ state: 'awaiting-permission' }), { hook_event_name: 'PostToolUse' })!.patch?.state, 'busy');
+  const write = { tool_name: 'Write', tool_input: { file_path: '/w/a.txt' } };
+  const asked = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', ...write })!;
+  assert.deepEqual([asked.asked, asked.patch], [{ tool: 'Write', summary: '/w/a.txt', brief: '/w/a.txt' }, null], 'what is asked goes over the state: questions.ts');
+  for (const hook_event_name of ['PostToolUse', 'PostToolUseFailure']) {
+    const ran = hookOutcome(info({ state: 'awaiting-permission' }), { hook_event_name, ...write })!;
+    assert.deepEqual([ran.ran, ran.patch], [{ tool: 'Write', summary: '/w/a.txt' }, { state: 'busy' }], hook_event_name);
+  }
+  assert.equal(hookOutcome(info({ state: 'idle' }), { hook_event_name: 'PostToolUseFailure', ...write, is_interrupt: true })!.patch, null, 'who stopped a tool stopped the turn');
   const stop = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'Stop', last_assistant_message: 'done' })!;
-  assert.deepEqual([stop.patch?.state, stop.patch?.lastMessage], ['idle', 'done']);
+  assert.deepEqual([stop.patch, stop.turnEnded, sub.turnEnded], [{ state: 'idle', lastMessage: 'done' }, true, false]);
+});
+
+test('a permission asks with all a yes would allow: the end of a long command, a tool Fleet does not know, what cannot be seen', () => {
+  const ask = (tool_input: unknown) => { const o = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!; return [o.asked?.summary, o.data.input] as string[]; };
+  const long = `npm run build ${'-- --filter=api '.repeat(30)}&& git push --force`;
+  assert.deepEqual(ask({ command: long }), [long, `${long.slice(0, 199)}…`], 'an event keeps the start, and says it is one');
+  assert.equal(ask({ to: 'Ana', text: 'yes' })[0], '{"to":"Ana","text":"yes"}');
+  assert.equal(ask({ command: 'echo \u202eab\u200b\r\nls' })[0], 'echo \\u{202e}ab\\u{200b}\\u{d}\nls');
+  assert.match(ask({ command: 'x'.repeat(4100) })[0], /^x{4000}… \(100 more characters/);
+  assert.deepEqual([ask({})[0], ask(null)[0]], ['', '']);
+  const values = (tool_input: unknown) => hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!.given.values!;
+  assert.deepEqual(values({ url: 'https://example.com', all: true, n: 900, to: ['Ana', { name: 'Bob' }] }), ['https://example.com', '900', 'Ana', 'Bob'], 'what its dialog draws of it, beside the summary');
+  assert.deepEqual([values({ body: 'x'.repeat(1e6) })[0].length, values({ rows: Array(1e5).fill(1) }).length, values(null)], [10_000, 1000, []]);
+  const args = (tool_input: unknown) => hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!.given.args;
+  assert.deepEqual(args({ url: 'a "b"', all: true, to: ['Ana'] }), [['url', '"a \\"b\\""'], ['all', 'true'], ['to', '["Ana"]']], 'as it is written out');
+  assert.deepEqual([args({ body: 'x'.repeat(1e6) })![0][1].length, args(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`k${i}`, i]))), args(null)], [10_000, undefined, []]);
+});
+
+test('what is typed into a page is in no event and not in what is written down of the question: whoever answers sees it', () => {
+  const p = { tool_name: 'mcp__playwright__browser_fill_form', tool_input: { element: 'Password field', text: 'hunter2-secret', fields: [{ name: 'pin', value: 'hunter2-secret' }], more: { 'hunter2-secret': 1 } } };
+  const names = '{element, text, fields, more}';
+  const asked = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', ...p })!;
+  assert.match(asked.asked!.summary, /hunter2-secret/);
+  assert.deepEqual([asked.data.input, asked.asked!.brief], [names, names]);
+  for (const hook_event_name of ['PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']) assert.ok(!JSON.stringify(hookOutcome(info({ state: 'busy' }), { hook_event_name, ...p })!.data).includes('hunter2'), hook_event_name);
+  const known = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: `echo ${'x'.repeat(300)}` } })!.asked!;
+  assert.equal(known.brief, known.summary, 'the audit log keeps all of a command that was allowed');
 });
 
 test('SessionStart ends a start or a gate; a rate limit stops the session as limited', () => {
@@ -24,14 +56,14 @@ test('SessionStart ends a start or a gate; a rate limit stops the session as lim
   assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'SessionStart' })!.patch?.state, undefined);
   const lim = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'rate_limit', error_message: 'weekly limit' })!;
   assert.deepEqual([lim.limited, lim.patch], ['weekly limit', null]);
-  assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'server_error' })!.patch?.state, 'idle');
+  const failed = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'server_error' })!;
+  assert.deepEqual([failed.patch, failed.turnEnded], [{ state: 'idle' }, true]);
   assert.equal(hookOutcome(info(), { hook_event_name: 'SubagentStop' }), null, 'unknown hooks are ignored');
 });
 
-test('the screen: gates before hooks, the prompt box after, permission while busy, a new limit notice only', () => {
+test('the screen: gates before hooks, the prompt box after, a new limit notice only', () => {
   assert.deepEqual(screenOutcome(info({ state: 'spawning' }), screen({ gate: 'trust' }), null).patch, { state: 'gate', gate: 'trust' });
-  assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ idlePrompt: true }), null).patch, { state: 'idle', gate: null });
-  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ permission: { tool: 'Write', summary: 'a' } }), null).patch.state, 'awaiting-permission');
+  assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ box: true }), null).patch, { state: 'idle', gate: null });
   assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), null).limited, 'weekly limit');
   assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), 'weekly limit').limited, null, 'the notice the owner moved past stays on screen without re-firing');
   assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), null).limited, null);
@@ -51,7 +83,7 @@ test('a node restarts under a session only between its turns', () => {
   assert.equal(restartBlocker(s({ state: 'awaiting-permission' }), true), 'w (waiting for permission)');
   assert.equal(restartBlocker(s({ state: 'spawning' }), false), 'w (starting)', 'a start under way, even before its PTY');
   assert.equal(restartBlocker(s({ role: 'login', state: 'idle' }), true), 'w (a login)', 'a login cannot be resumed');
-  assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a usage check)');
+  assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a short check of Fleet\'s own)');
   assert.equal(restartBlocker(s({ role: 'login', state: 'exited' }), false), null, 'a finished login is no reason to wait');
 });
 

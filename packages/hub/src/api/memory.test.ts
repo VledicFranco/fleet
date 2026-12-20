@@ -6,7 +6,7 @@ import { MemoryStore } from '@fleet/memory';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { MemoryFeed } from '../memory/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
 const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId: 'n1', accountId: 'a1', name: 'builder', cwd: '/w/app', role: 'worker', state: 'idle', ...over }) as SessionInfo;
@@ -37,7 +37,7 @@ const ctx = (actor: Actor, o: { params?: string[]; body?: Record<string, unknown
 test('memory routes: the credential decides the author, Lysica cannot overwrite or forget the owner, writes are audited', async () => {
   const { hub, audits } = fakeHub();
   const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 180, tickMs: 60_000 });
-  const router = apiRouter(hub, undefined, { feed });
+  const router = apiRouter(hub, { memory: { feed } });
   const remember = router.match('POST', '/api/memory/facts')!.route;
   const owner = await remember.h(ctx('human', { body: { subject: 'owner', text: 'Prefers short answers', kind: 'preference', author: 'lysica' } })) as { fact: { id: number; author: string } };
   assert.equal(owner.fact.author, 'owner', 'the body cannot claim an author');
@@ -60,7 +60,7 @@ test('memory routes: off answers 503 except stats; search needs q', async () => 
   const off = apiRouter(hub);
   await assert.rejects(async () => off.match('GET', '/api/memory/search')!.route.h(ctx('human', { query: '?q=x' })), (e: unknown) => e instanceof HttpError && e.status === 503);
   assert.deepEqual(await off.match('GET', '/api/memory/stats')!.route.h(ctx('human')), { enabled: false });
-  const on = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 60_000 }) });
+  const on = apiRouter(hub, { memory: { feed: new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 60_000 }) } });
   await assert.rejects(async () => on.match('GET', '/api/memory/search')!.route.h(ctx('human')), (e: unknown) => e instanceof HttpError && e.status === 400);
 });
 
@@ -69,7 +69,7 @@ test('memory routes: a ?limit= that is not a positive whole number falls back to
   const store = new MemoryStore(':memory:');
   // One fact a day: the store takes at most 60 new facts a day from one author.
   for (let i = 0; i < 120; i++) store.remember({ kind: 'project', subject: `deploy ${i}`, text: `Deploy step ${i} runs the gates first`, author: 'owner' }, new Date(Date.UTC(2026, 0, 1 + i)).toISOString());
-  const router = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, store, null, { retentionDays: 180, tickMs: 60_000 }) });
+  const router = apiRouter(hub, { memory: { feed: new MemoryFeed(hub, store, null, { retentionDays: 180, tickMs: 60_000 }) } });
   const count = async (route: string, query: string) => {
     const out = await router.match('GET', route)!.route.h(ctx('human', { query })) as { facts?: unknown[]; hits?: unknown[] };
     return (out.facts ?? out.hits)!.length;

@@ -1,9 +1,16 @@
 // The UI kit every view shares: pure formatting, events in plain words, the attention rule, routing and store hooks,
-// icons, small widgets, the particle field and the vault's rules. Views import it from here, never a file behind it.
+// the six states everything is in, what of the plugins waits or is wrong, the host a link goes to, what to show when something cannot be drawn,
+// the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field and the vault's rules. Views import it from here, never a file behind it.
 export * from './format.ts';
 export * from './events.ts';
 export * from './attention.ts';
+export * from './host.tsx';
 export * from './route.ts';
+export * from './tone.tsx';
+export * from './plugins.ts';
+export { Safe } from './safe.tsx';
+export { SETTLE_MS, steady, useArriving, useMoved, useSteady, type Steady } from './moved.ts';
+export { useQuestion } from './question.ts';
 export * from './icons.tsx';
 export * from './widgets.tsx';
 export * from './particles.tsx';

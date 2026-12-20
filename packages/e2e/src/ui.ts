@@ -8,6 +8,17 @@ export async function login(page: Page, fleet: Fleet): Promise<void> {
   await expect(page.getByTestId('nav-fleet')).toBeVisible();
 }
 
+/** Opens a page of the top bar over the canvas (accounts, computers, list, plugins…), and waits for it. */
+export async function openPanel(page: Page, name: 'lysica' | 'list' | 'plugins' | 'accounts' | 'computers' | 'vault' | 'audit'): Promise<void> {
+  const link = page.getByTestId(`nav-${name}`);
+  if ((await link.getAttribute('aria-current')) !== 'page') {
+    // A large panel covers the bar, for the owner too: it is closed first.
+    if (await page.locator('[data-testid="panel"][aria-modal="true"]').count()) await page.getByTestId('back-to-fleet').click();
+    await link.click();
+  }
+  await expect(page.getByTestId('panel')).toBeVisible();
+}
+
 export async function openSession(page: Page, fleet: Fleet, sessionId: string): Promise<void> {
   await page.goto(`${fleet.url}/#/session/${sessionId}`);
   await page.waitForFunction((id) => (window as unknown as { __fleetTerm?: { sessionId: string } }).__fleetTerm?.sessionId === id, sessionId);

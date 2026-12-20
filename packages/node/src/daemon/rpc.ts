@@ -1,6 +1,6 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
 // handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
-import type { AccountInfo, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { checkFile } from './check.ts';
@@ -16,6 +16,7 @@ export interface RpcTarget {
   refreshAccount(id: string): Promise<AccountInfo>;
   probeAccount(id: string): Promise<AccountInfo>;
   removeAccount(id: string): Promise<{ ok: true }>;
+  readWith(id: string, text: string, model?: string): Promise<{ answer: string }>;
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
   resolveFolder(cwd: string): string;
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
@@ -56,6 +57,8 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
   const schema = RpcMethods[method];
   if (!schema) throw new Error(`unknown method ${method}`);
   const p = schema.parse(raw) as Record<string, unknown> & { sessionId: string; accountId: string };
+  // A reader's session holds other people's words and is nobody's to read or type into: it can only be ended.
+  if (method.startsWith('session.') && method !== 'session.spawn' && method !== 'session.kill' && p.sessionId && d.session(p.sessionId).sealed) throw new Error('that session is Fleet\'s own reader: it cannot be opened');
   switch (method) {
     case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
@@ -64,7 +67,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text));
     case 'session.interrupt': d.session(p.sessionId).write(KEYS.esc); return { ok: true };
-    case 'session.answer': d.session(p.sessionId).write(String(p.choice)); return { ok: true };
+    case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };
     case 'session.resize': d.session(p.sessionId).resize(Number(p.cols), Number(p.rows)); return { ok: true };
     case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }
     case 'session.screen': return { text: await d.session(p.sessionId).screen(Boolean(p.scrollback)) };
@@ -83,6 +86,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.refresh': return d.refreshAccount(p.accountId);
     case 'account.probe': return d.probeAccount(p.accountId);
     case 'account.remove': return d.removeAccount(p.accountId);
+    case 'account.read': return d.readWith(p.accountId, String(p.text), typeof p.model === 'string' ? p.model : undefined);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
     case 'workdirs.resolve': return { cwd: d.resolveFolder(String(p.cwd)) };
     case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined, typeof p.since === 'string' ? p.since : undefined);

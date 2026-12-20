@@ -7,7 +7,7 @@ import type { Actor, SessionInfo, Suggestion } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
 function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | null = null) {

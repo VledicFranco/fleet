@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 const fileOrJson = (v) => { if (v == null) return null; const s = String(v).trim(); try { return s.startsWith('{') ? JSON.parse(s) : JSON.parse(fs.readFileSync(s, 'utf8')); } catch { return null; } };
 
-const opts = { sessionId: null, resume: null, name: null, model: null, mode: null, settings: null, mcp: null, appendSystemPrompt: null };
+const opts = { sessionId: null, resume: null, name: null, model: null, mode: null, settings: null, mcp: null, appendSystemPrompt: null, sealed: false };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   const next = () => argv[++i];
@@ -24,6 +24,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--settings') opts.settings = fileOrJson(next());
   else if (a === '--mcp-config') opts.mcp = next();
   else if (a === '--append-system-prompt') opts.appendSystemPrompt = next();
+  else if (a === '--tools') opts.sealed = next() === ''; // no tools at all: words in, words out
 }
 const sessionId = opts.resume || opts.sessionId || crypto.randomUUID();
 const cwd = process.cwd();

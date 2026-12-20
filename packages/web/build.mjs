@@ -1,16 +1,14 @@
-// Bundles the Fleet web UI into dist/ (app.js + app.css + index.html), with each view's own stylesheet appended to
-// app.css, Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/, and what makes it installable:
+// Bundles the Fleet web UI into dist/ (app.js + app.css + index.html; the stylesheets are src/styles.css and whatever a
+// plugin's page half imports), Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/, and what makes it installable:
 // the manifest, its icons and the service worker stamped with this build. Run:
 // npm --workspace @fleet/web run build
 import * as esbuild from 'esbuild';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(path.join(here, '..', '..', 'package.json'));
 const dist = path.join(here, 'dist');
 const ID_PLACEHOLDER = '@@FLEETBUILD';
 fs.rmSync(dist, { recursive: true, force: true });
@@ -34,11 +32,6 @@ const result = await esbuild.build({
 fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
 // Only the rendered PNGs ship; icon.svg and its hash are their source (icons.mjs).
 fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true, filter: (f) => fs.statSync(f).isDirectory() || f.endsWith('.png') });
-const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
-const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
-const flowCss = fs.readFileSync(require.resolve('@xyflow/react/dist/style.css'), 'utf8');
-const viewCss = ['lysica/lysica.css', 'decisions/decisions.css', 'map/map.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
-fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, flowCss, appCss, ...viewCss].join('\n'));
 const art = path.join(here, 'assets', 'lysica');
 if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
 // The page names its bundle by content (app.js?v=…): a browser never pairs a new page with the bundle of the build

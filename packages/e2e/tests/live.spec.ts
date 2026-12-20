@@ -41,11 +41,11 @@ test('live: real Claude Code TUI in the browser — trust gate, prompt via compo
   await login(page, fleet);
   await openSession(page, fleet, worker.id);
   await expectScreen(page, /Quick safety check|trust this folder/, 60_000);
-  await expect(page.getByTestId('state-badge')).toHaveText(/gate/);
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveAttribute('data-state', 'gate');
   await page.screenshot({ path: test.info().outputPath('live-01-trust.png'), animations: 'disabled' });
   // One click: Fleet presses Enter only once "Yes, I trust this folder" is the highlighted option.
   await page.getByTestId('trust-folder').click();
-  await expect(page.getByTestId('state-badge')).toHaveText(/idle/, { timeout: 60_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/, { timeout: 60_000 });
   await expectScreen(page, /Claude Code v\d/);
   await page.getByTestId('composer').fill('Reply with exactly this text and nothing else: fleet-live-ok');
   await page.getByTestId('composer-send').click();
@@ -70,7 +70,7 @@ test('live: permission dialog from real Claude Code is surfaced and approved fro
   await page.screenshot({ path: test.info().outputPath('live-03-permission.png') });
   await page.getByTestId('perm-1').click();
   await expect.poll(() => fs.existsSync(path.join(worker.cwd, 'live.txt')), { timeout: 90_000 }).toBe(true);
-  await expect(page.getByTestId('state-badge')).toHaveText(/idle/, { timeout: 90_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/, { timeout: 90_000 });
 });
 
 test('live: /usage probe reads real account usage without tokens', async () => {
@@ -87,7 +87,7 @@ test('live: a real Lysica (the supervisor) drives the worker through the fleet M
   await openSession(page, fleet, sup.id);
   await expect.poll(async () => (await fleet.session('Lysica')).state, { timeout: 60_000 }).toMatch(/gate|idle/);
   if ((await fleet.session('Lysica')).gate === 'trust') await page.getByTestId('trust-folder').click();
-  await expect(page.getByTestId('state-badge')).toHaveText(/idle/, { timeout: 60_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/, { timeout: 60_000 });
   await page.getByTestId('composer').fill('Use your fleet MCP tools: call fleet_send_prompt with session "live-worker" and text "Reply with exactly: via-supervisor", then call fleet_wait on "live-worker", then tell me its last message.');
   await page.getByTestId('composer-send').click();
   await expect.poll(async () => (await fleet.session('live-worker')).lastMessage ?? '', { timeout: 180_000 }).toContain('via-supervisor');

@@ -2,7 +2,7 @@
 // (400), a list's `?limit=`, the references an audit entry carries, arbitration of supervisor writes
 // (rules/arbitration.ts) turned into the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts,
 // RFC 002 §2).
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { promptRefusal, type AccountInfo, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
@@ -19,6 +19,12 @@ export function mustAccount(hub: Hub, id: string): AccountInfo {
   const a = hub.accounts.get(id);
   if (!a) throw new HttpError(404, 'no such account');
   return a;
+}
+
+/** Nothing is typed into a session that asks something, or that is being restarted. The node looks once more as it types. */
+export function mustTakePrompt(hub: Hub, s: SessionInfo): void {
+  const refused = hub.submitRefusal(s) ?? promptRefusal(s);
+  if (refused) throw new HttpError(409, refused);
 }
 
 export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });

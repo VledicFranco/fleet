@@ -4,7 +4,7 @@
 // with ?raw, the bare value; anyone logged in lists the browser profiles on record or used, and the owner opens or
 // closes one to agents. Every value read or written is audited by name and actor: never a value or a token in an
 // audit, an event, a log or an error.
-import { VaultName, type VaultEntry } from '@fleet/protocol';
+import { isPluginSecret, VaultName, type VaultEntry } from '@fleet/protocol';
 import { VaultRefused, type OpenedKey, type Vault } from '@fleet/vault';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -50,6 +50,7 @@ export function vaultRoutes(r: Router, hub: Hub, deps: VaultDeps): void {
     const v = needVault(deps);
     const name = c.params[0];
     const { note, agents } = c.body;
+    if (isPluginSecret(name)) throw new HttpError(400, 'that name is kept for a plugin: change its connection in Plugins');
     if (note !== undefined && typeof note !== 'string') throw new HttpError(400, 'note is text');
     if (agents !== undefined && typeof agents !== 'boolean') throw new HttpError(400, 'agents is true or false');
     const replaced = v.entry(name) !== null;

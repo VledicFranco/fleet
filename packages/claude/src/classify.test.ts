@@ -1,7 +1,8 @@
 // Fixtures are verbatim screen reads from real Claude Code 2.1.341 (docs/spikes/tui-web, 2026-12-10).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
+import { answerKey, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
+import { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN } from './screens.testkit.ts';
 
 const TRUST = `────────────────────────────────────────────────────────────────────────────────
  Accessing workspace:
@@ -35,16 +36,6 @@ const IDLE = ` ▐▛███▛█   Claude Code v2.1.341
 ────────────────────────────────────────────────────────────────────────────────
   ⏵⏵ auto mode on (shift+tab to cycle)`;
 
-const PERMISSION = `⏺ Write(perm-test.txt)
-────────────────────────────────────────────────────────────────────────────────
- Create file
- perm-test.txt
- Do you want to create perm-test.txt?
- ❯ 1. Yes
-   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
-   3. No
- tab to amend · ctrl+x r to report unwanted prompt · esc to cancel`;
-
 const USAGE = `  Settings  Status   Config   Usage   Stats
   Current week (all models)
   ████████████                                       24% used
@@ -63,16 +54,147 @@ test('gates', () => {
   assert.equal(classifyScreen(IDLE).gate, null);
 });
 
-test('idle prompt and busy', () => {
+test('the prompt box, and busy', () => {
   const c = classifyScreen(IDLE);
-  assert.equal(c.idlePrompt, true);
-  assert.equal(c.busy, false);
-  assert.equal(classifyScreen(TRUST).idlePrompt, false);
+  assert.deepEqual([c.box, c.menu, c.busy], [true, false, false]);
+  assert.equal(classifyScreen(TRUST).box, false);
   assert.equal(classifyScreen('✻ Crunching… (esc to interrupt)').busy, true);
 });
 
 test('permission dialog', () => {
   assert.deepEqual(classifyScreen(PERMISSION).permission, { tool: 'Write', summary: 'Do you want to create perm-test.txt?' });
+  for (const s of [PLAN, PLAN_45]) assert.deepEqual(classifyScreen(s).permission, { tool: 'ExitPlanMode', summary: 'Would you like to proceed?' });
+  for (const s of [FETCH, FETCH_45]) assert.deepEqual(classifyScreen(s).permission, { tool: 'WebFetch', summary: 'Do you want to allow Claude to fetch this content?' });
+  for (const s of [QUESTION, QUESTION_45]) assert.equal(classifyScreen(s).permission, null, 'a choice between ways is no yes or no');
+});
+
+test('a menu is open, and no prompt box is drawn, whatever it asks, however wide it is and whichever option is marked', () => {
+  for (const [name, s] of Object.entries(MENUS)) {
+    for (const n of [1, 2, 3]) {
+      const c = classifyScreen(s.replace('❯ 1.', '  1.').replace(`  ${n}. `, `❯ ${n}. `));
+      assert.deepEqual([c.menu, c.box, c.gate], [true, false, null], `${name}, ${n} marked`);
+      assert.deepEqual(c.permission, classifyScreen(s).permission, `${name}, ${n} marked`);
+    }
+  }
+  assert.equal(classifyScreen(QUESTION.replace('❯ 1.', '  1.').replace('  4.', '❯ 4.')).menu, true, 'the one under the rule');
+  const bare = classifyScreen(QUESTION.slice(QUESTION.indexOf('❯')).replace('❯', `${'─'.repeat(80)}\n❯`));
+  assert.deepEqual([bare.menu, bare.box], [true, false], 'between two rules, as a prompt box is');
+  // A box that a later Claude Code draws otherwise is not recognised; a prompt that was a list is still no menu then.
+  const list = classifyScreen('❯ 1. fix the build\n  2. ship it\n⏺ Both are done.\n✻ Baked for 3s\n\n> ');
+  assert.deepEqual([list.menu, list.box], [false, false]);
+});
+
+test('what a dialog asks is the paragraph above its options, never a sentence of the conversation or of the command that reads like it', () => {
+  const rm = ` Bash command\n\n   echo "Do you want to run it?" && rm -rf build\n   Clean up\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`;
+  // Only a title right under the dialog's upper rule says that it is a command's: without one nothing does.
+  for (const [above, tool] of [['', 'tool'], [`${'─'.repeat(80)}\n`, 'Bash']]) {
+    assert.deepEqual(classifyScreen(`⏺ The report is written. Do you want to create the summary too?\n\n${above}${rm}`).permission, { tool, summary: 'Do you want to proceed?' });
+  }
+  assert.equal(classifyScreen('⏺ Do you want to create the summary too?\n\n Choose one\n\n ❯ 1. Yes\n   2. No').permission, null);
+});
+
+/** The screen between turns, with `said` as Claude's last answer and `typed` in the prompt box. */
+const between = (said: string, typed = '') => {
+  const rule = '─'.repeat(80), two = (s: string) => s.split('\n').join('\n  ');
+  return `❯ go on\n⏺ ${two(said)}\n✻ Baked for 3s · done 1:41 PM\n${rule}\n❯ ${two(typed)}\n${rule}\n  ? for shortcuts`;
+};
+
+test('a gate or a dialog that somebody quotes is none: not in an answer, not in the prompt box, however long what is typed there is', () => {
+  for (const words of ['The plan is ready. Let\'s get started.', 'Let\'s get started. Build the login page.', 'Quick safety check before I run it', 'It asks: Yes, I trust this folder', 'Select login method: the first', TRUST, LOGIN, ONBOARD, USAGE, ...Object.values(MENUS)]) {
+    for (const s of [between(words), between('Done.', words), between('Done.', `${words}\n\nand five\nmore\nlines\nafter\nthat`)]) {
+      const c = classifyScreen(s);
+      assert.deepEqual([c.gate, c.permission, c.menu, c.usagePanel, c.box], [null, null, false, false, true], s);
+    }
+  }
+});
+
+test('a real dialog under a conversation that quotes a gate, a dialog or a whole screen is still the one that is read', () => {
+  for (const quoted of [TRUST, ONBOARD, between('Done.'), between(TRUST)]) {
+    const c = classifyScreen(`⏺ ${quoted}\n\n${PERMISSION}`);
+    assert.deepEqual([c.gate, c.permission?.summary, c.box], [null, 'Do you want to create perm-test.txt?', false], quoted);
+    for (const [name, s] of Object.entries(MENUS)) {
+      const m = classifyScreen(`⏺ ${quoted}\n\n${s}`);
+      assert.deepEqual([m.menu, m.box, m.permission], [true, false, classifyScreen(s).permission], `${name} under ${quoted}`);
+    }
+  }
+  // /login, in a session under way: its screen stands where the prompt box was.
+  assert.equal(classifyScreen(`❯ /login\n${LOGIN}`).gate, 'login');
+});
+
+test('a prompt box is drawn also with the session\'s name in its upper rule, and where what is typed is taller than the screen', () => {
+  const rule = '─'.repeat(45), foot = `${rule}\n  ⏵⏵ auto mode on (shift+tab to cycle)`, draft = Array(9).fill('  and then do this part of it too').join('\n');
+  for (const name of ['fix-login', 'fleet-mission-control-review-node', 'x'.repeat(40)]) {
+    assert.equal(classifyScreen(`⏺ Done.\n${'─'.repeat(41 - name.length)} ${name} ──\n❯ go on\n${foot}`).box, true, name);
+  }
+  for (const top of ['❯ please do this\n', '', '\n']) assert.equal(classifyScreen(`${top}${draft}\n${foot}`).box, true, JSON.stringify(top));
+  // No box: a dialog whose options are below the screen's end, or whose mark is above its top.
+  for (const s of [`${draft}\n${rule}\n Bash command\n\n   npm test`, `     Kept by us\n  2. A link by mail\n  3. Type something else\n${rule}\n  4. Chat about this`, `\n\n${foot}`, `⏺ Done.\n${draft}\n${foot}`]) assert.equal(classifyScreen(s).box, false, s);
+});
+
+test('a prompt box that the conversation quotes is none above a dialog or a picker, numbered or not', () => {
+  const rule = '─'.repeat(80), set = (s: string) => s.replace(/^(?=.)/gm, '  ');
+  for (const quoted of [between('Done.'), set(between('Done.')), `${rule}\n❯ \n${rule}`]) {
+    for (const open of [`${rule}\n Allow x to act?\n\n ❯ Yes\n   No`, `${rule}\n Resume session\n\n ❯ Yesterday's work\n   The day before`, ' Resume session\n\n ❯ Yesterday\'s work', `${rule}\n One moment`]) {
+      const c = classifyScreen(`⏺ It looks like this:\n\n${quoted}\n\n${open}`);
+      assert.deepEqual([c.box, c.menu], [false, false], `${open} under ${quoted}`);
+    }
+  }
+});
+
+test('it works only where its spinner or the line under the box says so, never because the conversation has the words', () => {
+  const rule = '─'.repeat(45), box = `${rule}\n❯ \n${rule}\n`, foot = '  ? for shortcuts';
+  for (const [above, below, busy] of [
+    ['✻ Crunching… (3s · esc to interrupt)\n\n', foot, true], ['✻ Crunching… (3s · ↑ 2k tokens · esc to\n  interrupt)\n  ⎿  Tip: use /memory\n\n', foot, true], ['✻ Crunching… (esc to interrupt)\n❯ and then this\n', foot, true],
+    ['✻ Crunching…\n', '  ⏵⏵ auto mode on · esc to interrupt', true],
+    ['❯ say esc to interrupt\n⏺ Echo: say esc to interrupt\n', foot, false], ['⏺ The spinner:\n\n  ✻ Crunching… (esc to interrupt)\n', foot, false],
+    ['✻ Crunching… (esc to interrupt)\n⏺ That is what it says.\n', foot, false], ['✻ Baked for 3s\n❯ say esc to interrupt\n', foot, false], ['✻ Baked for 3s\n\n  esc to interrupt\n', foot, false],
+  ] as const) assert.equal(classifyScreen(above + box + below).busy, busy, above + below);
+  assert.equal(classifyScreen(`✻ Baked for 3s\n${rule}\n❯ what does esc to interrupt do?\n${rule}\n${foot}`).busy, false, 'typed');
+});
+
+test('a menu is read with its options and with what tells its question from another one', () => {
+  const c = classifyScreen(`⏺ Write(notes.md)\n${PERMISSION}`);
+  assert.deepEqual(c.options.map((o) => o.slice(0, 5)), ['Yes', 'Yes, ', 'No']);
+  assert.deepEqual(classifyScreen(PLAN_45).options, ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, keep planning']);
+  assert.deepEqual(classifyScreen(QUESTION).options, ['A password Kept by us', 'A link by mail', 'Type something else', 'Chat about this']);
+  assert.deepEqual([classifyScreen(PLAN).dialog.own, classifyScreen(FETCH).dialog.own.slice(0, 2)], [['', "Here is Claude's plan:"], ['', 'https://example.com/prices']], 'what is framed is somebody\'s');
+  for (const [wide, narrow] of [[PLAN, PLAN_45], [FETCH, FETCH_45], [QUESTION, QUESTION_45]]) assert.equal(classifyScreen(wide).dialog.text, classifyScreen(narrow).dialog.text);
+  assert.deepEqual(classifyScreen(PERMISSION.split('\n').slice(4).join('\n')).dialog, { text: '', end: 'Doyouwanttocreateperm-test.txt?', asks: 'Doyouwanttocreateperm-test.txt?', tool: 'Write', own: [], said: [], file: 'perm-test.txt' }, 'its top is off the screen: only what it asks is its own');
+  assert.equal(classifyScreen(PERMISSION.replace('create perm-test.txt?', 'make this edit to perm-\n test.txt?')).dialog.file, 'perm- test.txt');
+  assert.deepEqual([classifyScreen(IDLE).options, classifyScreen(IDLE).dialog], [[], { text: '', end: '', asks: '', tool: null, own: [], said: [], file: '' }]);
+  // Whose it is says its question, else its title, so that one of the two can be reworded.
+  const reworded = (s: string) => classifyScreen(s.replace(/ (?:Do|Would) you [^?]*\?/g, ' Is that fine?'));
+  assert.deepEqual([PERMISSION, PLAN, FETCH, RUN('ls')].map((s) => [reworded(s).dialog.tool, reworded(s).permission]), [['Write', null], ['ExitPlanMode', null], ['WebFetch', null], ['Bash', null]]);
+  assert.deepEqual(classifyScreen(RUN('ls').replace('Bash command', 'Use it')).dialog.tool, null);
+});
+
+test('an answer is the key of the option that says it, not of its place: a yes to this alone, a yes to more, a no', () => {
+  const keys = (...options: string[]) => [1, 2, 3, 4].map((choice) => answerKey(choice, options));
+  assert.deepEqual(keys('Yes', 'Yes, and don\'t ask again for: npm test', 'No'), ['1', '2', '3', null]);
+  assert.deepEqual(keys('Yes', 'Yes, and don’t ask again for example.com', 'No, and tell Claude what to do differently (esc)').slice(0, 3), ['1', '2', '3']);
+  assert.deepEqual(keys(...classifyScreen(PERMISSION).options).slice(0, 3), ['1', '2', '3']);
+  assert.deepEqual(keys(...classifyScreen(PLAN_45).options).slice(0, 3), ['2', '1', '3']);
+  assert.deepEqual(keys('Yes, clear context (41% used) and auto-accept edits', 'Yes, auto-accept edits', 'Yes, manually approve edits', 'No, keep planning').slice(0, 3), ['3', '2', '4']);
+  assert.deepEqual(keys('Yes, allow all edits during this session', 'No').slice(0, 3), [null, '1', '2']);
+  assert.deepEqual(keys('Yes, enter plan mode', 'No, start now').slice(0, 3), ['1', null, '2']);
+  assert.deepEqual(keys(...classifyScreen(QUESTION).options).slice(0, 3), [null, null, '\x1b']);
+  assert.deepEqual(keys().slice(0, 3), [null, null, '\x1b']);
+  // A narrow screen breaks an option anywhere. What follows the last one is no part of it.
+  const menu = (...lines: string[]) => classifyScreen([`${'─'.repeat(30)}\n Do you want to create a.md?`, ...lines, ' esc to cancel · allow all edits'].join('\n')).options;
+  const narrow = menu(' ❯ 1. Yes', '   2. Yes, and switch to', '      accept edits (auto-', '      approve file edits)', '   3. No');
+  assert.deepEqual([narrow, keys(...narrow).slice(0, 3)], [['Yes', 'Yes, and switch to accept edits (auto- approve file edits)', 'No'], ['1', '2', '3']]);
+  assert.deepEqual(keys(...menu(' ❯ 1. Yes, and use auto', '      mode', '   2. Yes, manually', '      approve edits', '   3. No, keep', '      planning')).slice(0, 3), ['2', '1', '3']);
+  assert.deepEqual(menu(' ❯ 1. Yes', '   2. No', '', '      Tip: allow it once'), ['Yes', 'No']);
+});
+
+test('a gate is found on a phone too, where its lines wrap and only its top or its end fits', () => {
+  const top = TRUST.split('\n').slice(0, 6).join('\n'), bottom = TRUST.split('\n').slice(-5).join('\n');
+  for (const s of [top, bottom, ' Do you trust the files in this folder?\n\n ❯ 1. Yes, proceed\n   2. No, exit']) assert.equal(classifyScreen(s).gate, 'trust', s);
+  assert.equal(classifyScreen(' Let\'s get started.\n\n Choose the text style that looks best\n with your terminal').gate, 'onboarding');
+});
+
+test('the words of a gate without its screen are none either, before there is a prompt box', () => {
+  for (const s of ['Let\'s get started.', 'Quick safety check', '❯ Yes, I trust this folder']) assert.equal(classifyScreen(s).gate, null, s);
 });
 
 test('usage panel parse; "out of usage credits" is not a limit', () => {
@@ -83,7 +205,11 @@ test('usage panel parse; "out of usage credits" is not a limit', () => {
 });
 
 test('limit notice', () => {
+  for (const said of ['You\'ve hit your weekly limit · resets Dec 16 at 10pm', 'You\'ve hit your Opus 5.5 weekly limit', 'Opus weekly limit reached ∙ resets Oct 10 at 2pm', 'Claude usage limit reached.']) {
+    assert.equal(classifyScreen(`❯ hi\n  ⎿ \u00a0${said}`).limit, said, 'with the no-break space Claude Code draws');
+  }
   assert.equal(classifyScreen(`❯ hi\n  ⎿ You've hit your weekly limit · resets Dec 16 at 10pm`).limit, "You've hit your weekly limit · resets Dec 16 at 10pm");
+  for (const quoted of ['● Ana wrote: weekly limit reached, the bank waits', '❯ usage limit reached?', '  3: "You\'ve hit your daily limit"', '  they say there, in short, is\n  weekly limit reached, so it waits']) assert.equal(classifyScreen(quoted).limit, null, quoted);
 });
 
 test('args/env/settings', () => {
@@ -93,7 +219,7 @@ test('args/env/settings', () => {
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
   const s = buildSessionSettings({ hookUrl: 'http://127.0.0.1:1/hook/a', statuslineUrl: 'http://127.0.0.1:1/statusline/a', secret: 'z', nodeBin: '/usr/bin/node' }) as { hooks: Record<string, Array<{ hooks: Array<{ type: string }> }>> };
-  assert.equal(s.hooks.Stop[0].hooks[0].type, 'http');
+  for (const ev of ['Stop', 'PostToolUse', 'PostToolUseFailure']) assert.equal(s.hooks[ev][0].hooks[0].type, 'http', ev);
   assert.equal(s.hooks.SessionStart[0].hooks[0].type, 'command');
 });
 
@@ -109,3 +235,4 @@ test('usage from statusline + merge', () => {
   assert.equal(m.sessionPct, 3);
   assert.equal(m.weekPct, 15);
 });
+

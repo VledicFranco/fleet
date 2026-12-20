@@ -1,59 +1,131 @@
-// The decision cards at the head of the fleet page: everything that waits for the owner, answered in one tap where
-// it stands (UX.md rule 2). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
-import { useState } from 'react';
-import { errorText, post, ui } from '../data/index.ts';
-import { Icon, navigate, type IconName } from '../kit/index.ts';
-import type { Answer, Decision } from './decide.ts';
+// The tray of what needs the owner (UX.md rule 2): it stays over the canvas wherever that is panned, and steps aside
+// while any panel is open (the status line keeps the count in view). Each thing is one card, answered in one tap where it
+// stands. On a phone it is a sheet above the dock that shows the first one and opens to all of them. A card the owner may be
+// about to answer keeps its place: what is new waits behind it, and what was answered stays a moment, taking no tap. One
+// that moved all the same takes none either, until it stood still (kit, AnswerButton). The cards are built by decide.ts;
+// this file draws them and sends the answer to the hub.
+import { useEffect, useRef, useState } from 'react';
+import { answer, errorText, post, ui, type Press } from '../data/index.ts';
+import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import type { Answer, Decision, Option } from './decide.ts';
 
-const ICON: Record<Decision['kind'], IconName> = { permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', suggestion: 'bot', task: 'check' };
+const ICON: Record<Decision['kind'], string> = { permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', account: 'user', suggestion: 'bot', task: 'check', connection: 'plug', plugin: 'bell' };
+
+/** What the plugins' own answers do: the plugins' view runs them, and this one knows only that it can ask. */
+export interface PluginActs {
+  press(p: Press, label: string, confirm?: string): Promise<void>;
+  mend(connection: string, fix: Fix): Promise<void>;
+  openLink(href: string): void;
+}
 
 /** The hub call behind each answer. Owner-only routes: the hub decides by the cookie, never by this page. */
-async function send(d: Decision, answer: Exclude<Answer, 'open'>): Promise<void> {
+async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> {
   const session = `/api/sessions/${encodeURIComponent(d.sessionId ?? '')}`;
-  switch (answer) {
-    case 'approve': await post(`${session}/answer`, { choice: 1 }); return;
-    case 'deny': await post(`${session}/answer`, { choice: 3 }); return;
+  switch (o.answer) {
+    case 'approve': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 1); return;
+    case 'deny': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 3); return;
     case 'trust': await post(`${session}/trust`); return;
     case 'handoff': await post(`${session}/handoff`, {}); ui.toast('ok', 'Switching account…'); return;
     case 'confirm': await post(`/api/tasks/${d.taskId}/confirm`, { ok: true }); return;
     case 'reject': await post(`/api/tasks/${d.taskId}/confirm`, { ok: false }); return;
+    case 'login': navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(d.accountId ?? '')}/login`)).id)); return;
+    case 'press': if (o.press) await plugins.press(o.press, o.label, o.confirm); return;
+    case 'mend': if (d.connectionId && o.fix) await plugins.mend(d.connectionId, o.fix); return;
+    case 'link': if (o.href) plugins.openLink(o.href); return;
+    case 'go': if (o.to) navigate(o.to); return;
   }
 }
 
-export function Decisions({ items }: { items: Decision[] }) {
-  if (!items.length) return null;
+/** What ends the card: its buttons stay off until it goes, or for SETTLE_MS when it does not. */
+const ENDS: ReadonlySet<Answer> = new Set<Answer>(['approve', 'deny', 'trust', 'handoff', 'confirm', 'reject']);
+/** How long after the pointer, the finger or the keyboard left the tray its cards still keep their places. */
+const NEAR_MS = 4000;
+
+/** Whether the owner is at the tray. */
+function useNear() {
+  const [near, setNear] = useState(false);
+  const left = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(left.current), []);
+  const now = (v: boolean) => { clearTimeout(left.current); setNear(v); };
+  return { near, come: () => now(true), gone: () => now(false), leave: () => { clearTimeout(left.current); left.current = setTimeout(() => setNear(false), NEAR_MS); } };
+}
+
+/** Nothing is sent while the hub is out of reach; a page elsewhere, or a panel, still opens. */
+const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
+
+/** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
+export function Decisions({ items, count, lost, sheet, open, onOpen, plugins }: {
+  items: Decision[]; count: number; lost: boolean;
+  /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
+  sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
+}) {
+  // A card answered with the keyboard takes the focus with it as it goes: it goes on at the head of the tray.
+  const head = useRef<HTMLButtonElement>(null), byKey = useRef(false);
+  const { near, come, leave, gone } = useNear();
+  // What the sheet shows is being read. Beside the canvas the order is the fixed one until the owner comes to it.
+  const rows = useSteady(items, (d) => d.key, sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0);
+  const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
+  const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
+  useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);
+  // Gone from under the pointer or the focus, the tray is told of neither leaving.
+  const there = rows.length > 0;
+  useEffect(() => { if (!there) { byKey.current = false; gone(); } }, [there]);
+  if (!there) return null;
   return (
-    <section className="decisions" data-testid="needs-you" aria-label="Needs you">
-      <h2><Icon name="alert" /> Needs you <span className="count">{items.length}</span></h2>
-      <div className="decision-list">
-        {items.map((d, i) => <DecisionCard key={d.key} d={d} index={i} />)}
-      </div>
+    <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
+      onPointerEnter={come} onPointerDown={come} onPointerLeave={leave}
+      onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); come(); }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
+      <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
+        <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
+        <span className="grow" />{(!sheet || items.length > 1) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
+      </button>
+      {shown.length > 0 && <div className="tray-list">{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
     </section>
   );
 }
 
-function DecisionCard({ d, index }: { d: Decision; index: number }) {
+const when = (d: Decision): string => (d.kind === 'plugin' ? spanText(d.at, d.until) : '');
+
+function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs }) {
   const [busy, setBusy] = useState(false);
-  const open = () => { if (d.sessionId) navigate(`/session/${encodeURIComponent(d.sessionId)}`); };
-  const choose = async (answer: Answer) => {
-    if (answer === 'open') { open(); return; }
+  /** The answer that was sent, marked until the card goes. */
+  const [said, setSaid] = useState<Answer | null>(null);
+  const choose = async (o: Option) => {
+    if (gone || busy) return;
+    const ends = ENDS.has(o.answer);
     setBusy(true);
-    try { await send(d, answer); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
+    try {
+      await send(d, o, plugins);
+      if (ends) { setSaid(o.answer); await new Promise((r) => setTimeout(r, SETTLE_MS)); }
+    } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); setSaid(null); }
   };
+  const time = when(d);
+  /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
+  const asks = `${d.key}\n${d.who}\n${d.what}`;
+  // Opening is the whole card's when it has answers of its own; alone it is a button.
+  const answers = d.options.length > 1 ? d.options.filter((o) => o.answer !== 'go') : d.options;
+  const go = d.options.length > 1 ? d.options.find((o) => o.answer === 'go') : undefined;
   return (
-    <article className={`card decision decision-${d.kind}`} style={{ ['--i' as string]: index }} data-testid={d.testId} data-kind={d.kind}>
-      <span className="decision-icon"><Icon name={ICON[d.kind]} size={18} /></span>
+    // With more than one thing to answer, the words are what an answer allows: shown whole.
+    <article className={`decision decision-${d.kind}${d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind}>
+      <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body">
-        <p className="decision-what"><b>{d.who}</b> <span title={d.what}>{d.what}</span></p>
+        <p className="decision-what"><b>{d.who}</b> {(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}{d.what}</span>}</p>
+        {d.gist && <p className="decision-gist"><Icon name="sparkles" size={12} /><span className="sr">Written by a model: </span>{d.gist}</p>}
         {d.effect && <p className="muted small">{d.effect}</p>}
+        {d.from && <span className="pi-from">{d.from}</span>}
       </div>
-      <div className="decision-options">
-        {d.options.map((o) => (
-          <button key={o.answer} className={`btn btn-small${o.primary ? ' btn-primary' : ''}`} disabled={busy} onClick={() => void choose(o.answer)} data-testid={o.testId}>
-            {o.label}
-          </button>
-        ))}
-      </div>
+      {go && <AnswerButton answers={asks} className="icon-btn decision-go" disabled={gone} onClick={() => void choose(go)} aria-label={`${go.label}: ${d.who}`} title={go.label} data-testid={go.testId}><Icon name="forward" size={16} /></AnswerButton>}
+      {answers.length > 0 && (
+        <div className="decision-options">
+          {answers.map((o, i) => (
+            <AnswerButton key={`${o.answer}:${o.testId}:${i}`} answers={asks} className={`btn btn-small${o.primary ? ' btn-primary' : ''}`} disabled={busy || gone || (lost && NEEDS_HUB(o.answer))} onClick={() => void choose(o)} data-testid={o.testId}>
+              {said === o.answer ? <Icon name="check" size={13} /> : o.icon && <Glyph icon={o.icon} size={13} />}{o.label}{o.href && <Host href={o.href} />}
+            </AnswerButton>
+          ))}
+        </div>
+      )}
     </article>
   );
 }

@@ -1,7 +1,7 @@
 // The node's accounts, each a CLAUDE_CONFIG_DIR the owner logged in with Claude Code's own /login (P-2): create or
 // adopt, refresh the login state from `claude auth status` (P-3), log in through a web terminal session, probe usage
 // with /usage, follow depletion and recovery, remove. The status rules are in ../accounts; this is where they meet
-// sessions and the hub.
+// sessions and the hub. A reader (reader.ts) is a hidden session too, as the probe is.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AccountInfo, NodeToHub, SessionInfo, SpawnParams, Usage } from '@fleet/protocol';
@@ -10,6 +10,7 @@ import { afterLimit, afterUsage, prepareAccountDir, resetPassed, statusAfterAuth
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
 import { readUsagePanel } from './probe.ts';
+import { dropTranscript, readerAnswer } from './reader.ts';
 
 export interface AccountHost {
   nodeId(): string;
@@ -17,7 +18,7 @@ export interface AccountHost {
   readonly claudeBin: string;
   readonly template: string | null | undefined;
   /** Starts a Fleet-owned session (login, probe) in a scratch dir Fleet made. */
-  spawn(p: SpawnParams & { cwdTrusted: string }): Promise<SessionInfo>;
+  spawn(p: SpawnParams & { cwdTrusted: string; sealed?: boolean }): Promise<SessionInfo>;
   session(id: string): ManagedSession;
   sessions(): ManagedSession[];
   forget(id: string): void;
@@ -30,9 +31,10 @@ export interface AccountHost {
 export class AccountBook {
   private readonly accounts = new Map<string, AccountInfo>();
   private readonly probing = new Map<string, Promise<AccountInfo>>();
+  private readonly reading = new Set<string>();
   private readonly finishing = new Set<string>();
 
-  constructor(private readonly host: AccountHost) {}
+  constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform) {}
 
   load(list: AccountInfo[]): void { for (const a of list) this.accounts.set(a.id, { ...a, nodeId: this.host.nodeId() }); }
   list(): AccountInfo[] { return [...this.accounts.values()]; }
@@ -104,23 +106,34 @@ export class AccountBook {
   probe(id: string): Promise<AccountInfo> {
     const inflight = this.probing.get(id);
     if (inflight) return inflight;
-    if (this.host.shuttingDown()) return Promise.reject(new Error('node is shutting down'));
-    const run = (async () => {
-      const a = this.must(id);
-      if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);
-      const dir = path.join(this.host.dataDir, 'scratch', id, 'probe');
-      fs.mkdirSync(dir, { recursive: true });
-      const info = await this.host.spawn({ accountId: id, cwd: dir, cwdTrusted: fs.realpathSync(dir), role: 'probe', name: `probe-${a.name}` });
-      const s = this.host.session(info.id);
-      try {
-        return this.applyUsage(id, usageFromProbe(await readUsagePanel(s)));
-      } finally {
-        await s.stop();
-      }
-    })();
+    const run = this.hidden(id, 'probe', {}, async (s) => this.applyUsage(id, usageFromProbe(await readUsagePanel(s))));
     this.probing.set(id, run);
     run.finally(() => this.probing.delete(id)).catch(() => undefined);
     return run;
+  }
+
+  /** One answer from a hidden session that can do nothing else (reader.ts), on this account's usage. One at a time. */
+  async read(id: string, text: string, model?: string): Promise<{ answer: string }> {
+    // On Windows a stop does not end `claude` yet (node-pty refuses signals there; pull request #248 fixes it), so each reading would
+    // leave one running with other people's words on its screen. Refused before anything starts: the hub asks the next computer.
+    if (this.platform === 'win32') throw new Error('this computer runs Windows, where Fleet cannot end a reader yet: another computer has to read it');
+    if (this.reading.has(id)) throw new Error(`account ${this.must(id).name} is already reading something`);
+    this.reading.add(id);
+    try {
+      return { answer: await this.hidden(id, 'reader', { model, sealed: true }, (s) => readerAnswer(s, text), (s) => dropTranscript(s, this.must(id).configDir)) };
+    } finally { this.reading.delete(id); }
+  }
+
+  /** Runs `use` on a session nobody sees, in an empty folder of its own, and ends it whatever happens. */
+  private async hidden<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
+    if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    const a = this.must(id);
+    if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);
+    const dir = path.join(this.host.dataDir, 'scratch', id, what);
+    fs.mkdirSync(dir, { recursive: true });
+    const info = await this.host.spawn({ accountId: id, cwd: dir, cwdTrusted: fs.realpathSync(dir), role: 'probe', name: `${what}-${a.name}`, ...o });
+    const s = this.host.session(info.id);
+    try { return await use(s); } finally { await s.stop(); after?.(s); }
   }
 
   applyUsage(id: string, u: Usage): AccountInfo {

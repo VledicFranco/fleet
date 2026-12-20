@@ -1,7 +1,7 @@
 // Lysica's conversation, from her session's events: what the owner said (UserPromptSubmit), what she did (PreToolUse:
 // orders to workers, studio work) and what she answered (Stop). Fleet never parses transcripts; the hooks already say
-// all of it. Also the text helpers the thread and her voice need: safe markdown blocks, speech text, speech chunks.
-// Pure.
+// all of it. Also the text helpers the thread, the dock and her voice need: safe markdown blocks, a reply as plain lines,
+// what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
 
@@ -41,6 +41,14 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
+  fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
+  fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
+  fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
+  fleet_tasks: ['Checked the tasks', 'fleet'], fleet_task: ['Checked a task', 'read'],
+  fleet_task_start: ['Started a task', 'spawn'], fleet_task_cancel: ['Stopped tracking a task', 'stop'],
+  memory_search: ['Searched the memory', 'search'], memory_facts: ['Read what is remembered', 'read'],
+  memory_remember: ['Remembered something', 'order'], memory_forget: ['Forgot something', 'order'],
+  board_pin: ['Pinned a card', 'order'], board_unpin: ['Took a card down', 'order'],
   gemini_design_image: ['Painted a picture', 'paint'],
   gemini_edit_image: ['Retouched a picture', 'paint'],
   gemini_look: ['Looked closely', 'look'],
@@ -95,9 +103,10 @@ export type Block =
 export const safeImage = (src: string): boolean => /^\/api\/lysica\/media\/[a-f0-9]{16}$/.test(src) || /^\/lysica\/[\w/.-]+\.(webp|png|jpg)$/.test(src) && !src.includes('..');
 export const STICKER_LINE = /^\[sticker:\s*([a-z0-9-]+)\]$/i;
 
+/** A mark stands around words: the _ in my_config_file.ts or in an address, and the * in 2*3*4 or *.ts, are none. */
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|((?<![\p{L}\p{N}*/])\*[^*\s](?:[^*]*[^*\s])?\*(?![\p{L}\p{N}*/])|(?<![\p{L}\p{N}_/])_[^_\s](?:[^_]*[^_\s])?_(?![\p{L}\p{N}_/]))|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gu;
   let at = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > at) out.push({ t: 'text', v: text.slice(at, m.index) });
@@ -135,6 +144,22 @@ export function blocks(text: string): Block[] {
   });
   return out;
 }
+
+/** A reply as plain lines, for the dock: her words without the marks the thread draws, a sticker by its name (`nameOf`). */
+export function plainText(text: string, nameOf: (sticker: string) => string): string {
+  const words = (line: string) => inline(line.replace(/^\s*(?:#{1,6}|>)\s+/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '🖼')
+    .replace(/\[sticker:\s*([a-z0-9-]+)\]/gi, (_, id: string) => `🖼 ${nameOf(id.toLowerCase())}`)).map((p) => p.v).join('');
+  return text.replace(/\r/g, '').split(/```[\w-]*\n?([\s\S]*?)```/g).map((part, i) => (i % 2 ? part : part.split('\n').map(words).join('\n')))
+    .join('').replace(/[ \t]+/g, ' ').replace(/\n\s*\n/g, '\n').trim();
+}
+
+// ---------------------------------------------------------------- what goes to her
+/**
+ * What the owner said goes with what stood in the box as they stopped speaking (a picture they attached, say). When they
+ * wrote on since (`now`), they are not done with it: all of it stays, and what they said goes alone.
+ */
+export const withSaid = (before: string, now: string, said: string): { words: string; stays: string } =>
+  (now === before ? { words: `${before.trim()} ${said}`.trim(), stays: '' } : { words: said, stays: now });
 
 // ---------------------------------------------------------------- her voice
 /** What she says aloud for a reply: words only (no markdown, code, pictures or URLs). */

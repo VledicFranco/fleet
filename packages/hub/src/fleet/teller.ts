@@ -10,6 +10,8 @@ const RETRY_MS = 60_000;
 
 export class NewsTeller {
   private notBefore = 0;
+  /** What the last try failed with, said once and not at every minute. */
+  private error: string | null = null;
 
   constructor(private readonly hub: Hub) {}
 
@@ -33,8 +35,9 @@ export class NewsTeller {
       const typed = hub.rpc(s.nodeId, 'session.submit', { sessionId: id, text });
       hub.telling.set(id, typed.catch(() => undefined));
       const r = await typed.finally(() => hub.telling.delete(id));
-      hub.audit('system', 'prompt', refs(s), { text: text.slice(0, 2000), reason: 'release news', accepted: r.accepted });
-      if (!r.accepted) this.failed(s, 'typed, but she did not take it', false);
+      hub.audit('system', 'prompt', refs(s), { text: text.slice(0, 2000), reason: 'release news', ...r });
+      this.error = null;
+      if (!r.accepted && !r.queued) this.failed(s, 'typed, but she did not take it', false);
     } catch (e) {
       // Never typed: told later. Otherwise it may stand in her conversation already, and telling her twice is worse than
       // not at all: fleet_status keeps what the live release changed.
@@ -46,6 +49,8 @@ export class NewsTeller {
 
   private failed(s: SessionInfo, error: string, again: boolean): void {
     this.notBefore = Date.now() + RETRY_MS;
+    if (again && error === this.error) return;
+    this.error = error;
     this.hub.event({ kind: 'lysica.news.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error, again } });
   }
 }
