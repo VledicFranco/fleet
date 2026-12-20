@@ -19,8 +19,14 @@ const ACTS_ONLY = new Set([
   'fleet_probe_usage', 'fleet_kill', 'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
 ]);
-/** Claude Code's own tools that read nothing from outside. */
-const BUILTIN_ACTS_ONLY = new Set(['TodoWrite']);
+/**
+ * Claude Code's own tools that read nothing from outside (https://code.claude.com/docs/en/tools-reference, read 2026-12-20).
+ * ToolSearch comes before her first use of any Fleet tool: by default Claude Code holds an MCP tool's definition back until it
+ * is looked up (https://code.claude.com/docs/en/mcp). What it returns are the definitions of servers already connected, which
+ * without it (WaitForMcpServers then does the waiting) are in her context from the start, with no call to count. The other
+ * three write her own checklist. TaskGet and TaskList are not here: they give back its words, which her agents write too.
+ */
+const BUILTIN_ACTS_ONLY = new Set(['ToolSearch', 'WaitForMcpServers', 'TaskCreate', 'TaskUpdate', 'TodoWrite']);
 const MCP_FLEET_TOOL = 'mcp__fleet__';
 
 /** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them. */

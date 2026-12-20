@@ -238,6 +238,20 @@ test('permission dialog: approve creates the file', async () => {
   } finally { await s.kill(); }
 });
 
+test('«use ToolSearch» calls that tool as Claude Code does: its two hooks within the turn', async () => {
+  const configDir = tmp('fc-use-');
+  const cwd = tmp('fc-usecwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('use'))] });
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    await s.type('use ToolSearch');
+    await s.type('\r');
+    assert.equal((await waitHook('use', 'Stop'))[0].body.last_assistant_message, 'Used ToolSearch');
+    assert.deepEqual(hooksFor('use').filter((h) => h.body.tool_name).map((h) => [h.body.hook_event_name, h.body.tool_name]), [['PreToolUse', 'ToolSearch'], ['PostToolUse', 'ToolSearch']]);
+  } finally { await s.kill(); }
+});
+
 test('limit reached: limit text + StopFailure, no Stop', async () => {
   const configDir = tmp('fc-limit-');
   const cwd = tmp('fc-limitcwd-');

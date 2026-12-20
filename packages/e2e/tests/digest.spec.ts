@@ -64,6 +64,7 @@ test('A-17 AC-1: a resume with her context whole tells her nothing twice; one af
 });
 
 test('A-17 AC-1, AC-2: after a /clear she knows what waits, the open work and what the owner last said, within its size; a worker is told nothing', async () => {
+  expect(await says(lysica, 'use ToolSearch'), 'as Claude Code must before her first Fleet tool').toBe('Used ToolSearch');
   await says(lysica, 'Book the window seats, please');
   expect((await fleet.api('POST', `/api/sessions/${worker.id}/prompt`, { text: 'Run the tests again' }, 'supervisor')).status).toBe(202);
   const cwd = path.join(fleet.root('alpha'), 'proj');

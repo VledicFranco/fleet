@@ -25,7 +25,7 @@ and the files of its config folder.
 
 ## Domain
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
-permission dialog for "create file …", answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
+permission dialog for "create file …", calls a tool for "use <tool>" (its hooks alone), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
 notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies).
 
 ## Inside

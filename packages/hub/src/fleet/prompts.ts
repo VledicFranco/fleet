@@ -23,13 +23,19 @@ export const readSent = (v: unknown): Sent[] => {
 
 /** A node passes on a prompt's first 2000 characters (node/src/session/signals.ts). */
 const PROMPT_CAP = 2000;
-/** What the marks Claude Code puts around a paste take of them, at most. */
-const MARKS = 100;
+/** What Claude Code may add of its own to what was sent, its marks aside, at most: the new lines around them. */
+const ADDED = 100;
 /** One she did not take for this long is not coming any more; of one session the latest so many are kept. */
 const KEEP_MS = 24 * 3600_000;
 const MOST = 20;
 /** The same for a typed one: idle, she takes it at once; at work, when her turn ends. */
 const TYPED_MS = { idle: 60_000, busy: 3600_000 };
+/**
+ * One long word and nothing else: a login code, a key, an address. Her terminal may ask for a code while she counts as idle
+ * or at work (her turn was interrupted; a command's own screen), so a typed one is not kept (P-3), wherever it was asked for.
+ * It costs little: such a message is nobody's, and what she then opens at that address counts as outside text anyway.
+ */
+const ONE_LONG_WORD = /^[!-~]{24,}$/;
 /** How often those past their time are deleted. */
 const SWEEP_MS = 60_000;
 /** Whose words several prompts that went in as one are: the least trusted sender's. */
@@ -48,6 +54,16 @@ function uncut(prompt: string): string {
   const tail = prompt.slice(prompt.lastIndexOf('<'));
   const whole = tail + (tail.startsWith('</') ? '</pasted_content id="0000">' : '<pasted_content id="0000">').slice(tail.length);
   return whole.replace(MARK, '') ? prompt : prompt.slice(0, -tail.length);
+}
+/**
+ * Whether what was sent goes on as far as a cut prompt does: after a word of the owner's and a page of spaces, nobody knows
+ * what follows. A tab counts as four spaces, should Claude Code write it so.
+ */
+function reaches(prompt: string, sent: readonly Sent[]): boolean {
+  const words = sent.map((s) => s.text).join('\n').replace(/\t/g, '    ');
+  const known = uncut(prompt).replace(MARK, '');
+  const least = known.length - ADDED;
+  return words.length >= least && plain(known).length >= plain(words.slice(0, least)).length;
 }
 
 export class SentPrompts {
@@ -87,7 +103,7 @@ export class SentPrompts {
     if (!enter) return;
     const at = Date.now();
     const text = box.text().slice(0, PROMPT_CAP);
-    if (plain(text)) this.inMemory(s.id, [...(this.typedIn.get(s.id) ?? []), { at, by: 'human', text, until: at + TYPED_MS[s.state] }]);
+    if (plain(text) && !ONE_LONG_WORD.test(plain(text))) this.inMemory(s.id, [...(this.typedIn.get(s.id) ?? []), { at, by: 'human', text, until: at + TYPED_MS[s.state] }]);
     this.emptied(s.id);
   }
 
@@ -132,26 +148,21 @@ export class SentPrompts {
   private taken(id: string, prompt: string): Actor | null {
     return this.guarded(() => {
       const left = this.waiting(id).sort((a, b) => b.text.length - a.text.length);
-      const by = new Set<Actor>();
-      if (prompt.length >= PROMPT_CAP) {
-        // Only its beginning is known. It must be the beginning of one that was sent, and all of it that fits: after a
-        // word of the owner's and a page of spaces, nobody knows what follows.
-        const known = plain(uncut(prompt));
-        const i = left.findIndex((s) => plain(s.text).startsWith(known) && known.length >= plain(s.text.slice(0, PROMPT_CAP - MARKS)).length);
-        if (i < 0) return null;
-        by.add(left.splice(i, 1)[0].by);
-      } else {
-        // Prompts that waited for her turn to end may go in as one.
-        for (let rest = plain(prompt); rest;) {
-          const i = left.findIndex((s) => `${rest} `.startsWith(`${plain(s.text)} `));
-          if (i < 0) return null;
-          const [s] = left.splice(i, 1);
-          by.add(s.by);
-          rest = rest.slice(plain(s.text).length).trim();
-        }
+      const took: Sent[] = [];
+      const cut = prompt.length >= PROMPT_CAP; // only its beginning is known
+      // Prompts that waited for her turn to end may go in as one. Of a cut one, the last is known by how it begins: if
+      // several begin so, it is the least trusted sender's.
+      for (let rest = plain(cut ? uncut(prompt) : prompt); rest;) {
+        const begun = cut ? LEAST.flatMap((by) => left.filter((s) => s.by === by && plain(s.text).startsWith(rest))) : [];
+        const s = begun[0] ?? left.find((s) => `${rest} `.startsWith(`${plain(s.text)} `));
+        if (!s) return null;
+        left.splice(left.indexOf(s), 1);
+        took.push(s);
+        rest = rest.slice(plain(s.text).length).trim();
       }
-      if (by.size) this.keep(id, left);
-      return LEAST.find((a) => by.has(a)) ?? null;
+      if (cut && !reaches(prompt, took)) return null;
+      if (took.length) this.keep(id, left);
+      return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
     }) ?? null;
   }
 

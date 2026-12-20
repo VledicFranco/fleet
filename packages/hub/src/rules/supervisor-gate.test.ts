@@ -11,11 +11,16 @@ const start = (source: string) => ev('hook.SessionStart', { source });
 
 test('toolIntegrity: fleet tools that act steer nothing; kept facts count through the hub memory.read event; the rest, other servers and the unknown are untrusted', () => {
   assert.equal(toolIntegrity('mcp__fleet__fleet_send_prompt'), 'principal');
-  assert.equal(toolIntegrity('TodoWrite'), 'principal');
   assert.equal(toolIntegrity('mcp__fleet__memory_facts'), 'principal', 'counted by the hub when it served them');
   for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
     assert.equal(toolIntegrity(t), 'untrusted', t);
   }
+});
+
+test('A-17 AC-1: Claude Code\'s own tools that only load her tools or keep her checklist steer nothing; those that give words back count as read', () => {
+  // Every Fleet tool is behind ToolSearch by default: counted, all she writes would be held back.
+  for (const t of ['ToolSearch', 'WaitForMcpServers', 'TaskCreate', 'TaskUpdate', 'TodoWrite']) assert.equal(toolIntegrity(t), 'principal', t);
+  for (const t of ['TaskGet', 'TaskList', 'Agent', 'Skill', 'Read', 'ReadMcpResourceTool', 'mcp__x__ToolSearch']) assert.equal(toolIntegrity(t), 'untrusted', t);
 });
 
 test('words kept with a record: the owner\'s are the owner\'s; hers are as trusted as when she wrote them; nobody vouches for an older hub\'s (A-17)', () => {

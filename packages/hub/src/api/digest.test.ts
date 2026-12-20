@@ -146,8 +146,11 @@ test('A-17 AC-2: what is typed in her terminal is nowhere in the hub\'s files, a
     const onFile = () => fs.readdirSync(w.dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'latin1')).join('\n');
     f.hook('SessionStart', { source: 'startup' });
     await f.types('TYPEDwhileIDLE', '\r');
-    await f.her('limited');
-    await f.types('/login', '\r', '\r', '\u001b[200~SECRETloginCODE123#state456\u001b[201~', '\r');
+    // Interrupted, she still counts as at work, and a login screen does not change that.
+    for (const state of ['limited', 'busy', 'idle'] as const) {
+      await f.her(state);
+      await f.types('\u001b', '/login', '\r', '\r', '\u001b[200~SECRETloginCODE123#state456\u001b[201~', '\r');
+    }
     assert.equal((await f.call('owner', '/sessions/l1/prompt', { text: 'SENTbyTHEroute' })).status, 200);
     const found = onFile();
     assert.deepEqual(['SENTbyTHEroute', 'TYPEDwhileIDLE', 'SECRETloginCODE'].filter((x) => found.includes(x)), ['SENTbyTHEroute']);
@@ -192,6 +195,27 @@ test('A-17 AC-3: a tool that fails hands her its output too: what she writes aft
     const text = (await f.start('clear')) ?? '';
     assert.match(text, /workstream 1: words held back/);
     assert.doesNotMatch(text, /steered/);
+  } finally { await w.done(); }
+});
+
+test('A-17 AC-1: she looks her tools up before she can use one (ToolSearch), and what she then writes comes back in words after a /clear', async () => {
+  const w = await world(undefined, null, undefined, {}, { digest: true, tasks: true });
+  try {
+    const f = await fleet(w);
+    f.hook('SessionStart', { source: 'startup' });
+    await f.says('Plan two weeks away');
+    f.hook('PreToolUse', { tool: 'ToolSearch', input: '' });
+    f.hook('PostToolUse', { tool: 'ToolSearch' });
+    f.hook('PreToolUse', { tool: 'mcp__fleet__fleet_workstream_open', input: '' });
+    await f.heard('hook.PreToolUse', 2);
+    for (const [p, body] of [
+      ['/workstreams', { objective: 'early objective', done: 'it ends' }], ['/workstreams/1', { next: 'early step' }], ['/workstreams/1/entries', { kind: 'decision', text: 'early decision' }],
+      ['/tasks', { objective: 'early task', output: 'x', nodeId: 'n1', cwd: '/steered', done: { kind: 'owner' } }],
+    ] as const) assert.equal((await f.call('lysica', p, body)).status, 200, p);
+    assert.equal((await f.call('lysica', '/sessions/s-n1/prompt', { text: 'early prompt' })).status, 202);
+    const text = (await f.start('clear')) ?? '';
+    for (const word of ['objective', 'step', 'decision', 'task', 'prompt']) assert.match(text, new RegExp(`«early ${word}»`));
+    assert.doesNotMatch(text, /: words held back/);
   } finally { await w.done(); }
 });
 

@@ -68,6 +68,12 @@ async function doCreate(file) {
   return `Created ${file}`;
 }
 
+/** A tool called by name, for what its hooks tell: Claude Code runs them for its own tools too, ToolSearch before any MCP tool. */
+async function doUse(tool) {
+  for (const hook of ['PreToolUse', 'PostToolUse']) await fireHook(hook, { tool_name: tool, tool_input: {} });
+  return `Used ${tool}`;
+}
+
 async function runTurn(text) {
   const u = readUsage();
   if (u.weekPct >= 100 || u.sessionPct >= 100) {
@@ -90,12 +96,14 @@ async function runTurn(text) {
   appendTranscript('user', text);
   const create = /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
+  const tool = /^use (\w+)$/.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
   let answer;
   if (r === 'interrupted') answer = '[interrupted]';
   else if (create) answer = await doCreate(create[1]);
+  else if (tool) answer = await doUse(tool[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
   else answer = `Echo: ${text}`;
