@@ -57,10 +57,13 @@ export class ReleaseNews {
     this.add({ kind: 'live', release, previous, changes: tidy });
   }
 
-  /** `release` was taken back and `to` runs: live again, it is news again. What it changed is kept for then. */
-  back(release: string | null, to: string | null, reason: string): void {
+  /**
+   * `release` was taken back and `to` runs: live again, it is news again. What it changed is kept for then. `atStart`:
+   * fleet-keeper could not start it as it started itself, which it tries every time: that is told once.
+   */
+  back(release: string | null, to: string | null, reason: string, atStart = false): void {
     const { live, gone } = this.state.get('live') ?? {};
-    if (gone && live?.release === to && gone.release === release) return; // fleet-keeper started on `to` once more
+    if (atStart && gone && live?.release === to && gone.release === release) return;
     const changes = (r: string | null): ReleaseChanges | null => [live, gone].find((x) => x?.release === r)?.changes ?? null;
     this.state.set('live', { live: { release: to, changes: changes(to) }, gone: { release, changes: changes(release) } });
     this.add({ kind: 'back', release, to, reason });

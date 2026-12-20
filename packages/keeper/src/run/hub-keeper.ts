@@ -59,7 +59,7 @@ export class HubKeeper {
         this.activate(hub);
         if (release !== st.current) {
           this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
-          wentBack(hub, st.current, 'fleet-keeper could not start it this time, and tries it again when it next starts itself');
+          wentBack(hub, st.current, 'fleet-keeper could not start it this time, and tries it again when it next starts itself', true);
         }
         return;
       } catch (e) {
@@ -298,9 +298,9 @@ export class HubKeeper {
   }
 }
 
-/** Tells the hub running in its place that `release`, already committed, was given up: to it, a rollback like a canary's. */
-function wentBack(hub: Child, release: string | null, reason: string): void {
-  hub.send({ t: 'release.event', kind: 'rolled-back', data: { release, reason, to: hub.release } });
+/** Tells the hub running in its place that `release`, already committed, was given up: to it, a rollback like a canary's. `atStart`: it may say so at each of its starts. */
+function wentBack(hub: Child, release: string | null, reason: string, atStart = false): void {
+  hub.send({ t: 'release.event', kind: 'rolled-back', data: { release, reason, to: hub.release, atStart } });
 }
 
 /** A hub that serves: without a credential the API answers 401, and `/` is the web page. */

@@ -208,13 +208,13 @@ test('the first release a hub knows of is no news, and a release given up again 
   assert.deepEqual(news.untold(), []);
   news.live(B, A, { subjects: ['One'], total: 1, dropped: 0 });
   news.take();
-  news.back(B, A, 'could not start it');
+  news.back(B, A, 'could not start it', true);
   assert.equal(news.take().length, 1);
-  news.back(B, A, 'could not start it');
+  news.back(B, A, 'could not start it', true);
   assert.deepEqual(news.untold(), [], 'told already: the next start says nothing new');
-  news.live(B, A, undefined);
-  news.back(B, A, 'kept dying');
-  assert.equal(news.untold().length, 2, 'released again and taken back again is');
+  news.back(B, A, 'its canary failed');
+  news.back(B, A, 'its canary failed again');
+  assert.equal(news.untold().length, 2, 'a release the owner tried again is');
   news.runs(null);
   assert.equal(news.untold().length, 2, 'a source checkout is no release to tell of');
 });

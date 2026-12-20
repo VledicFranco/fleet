@@ -386,7 +386,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
-  the owner's there may have begun one, until a prompt goes in after an Enter or Claude Code starts anew, 24 h at most;
+  the owner's there may have begun one, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
   the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`) is

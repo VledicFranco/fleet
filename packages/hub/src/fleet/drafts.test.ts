@@ -22,7 +22,7 @@ const left = (...keys: string[]) => { const t = drafts(); t.type(...keys); t.hoo
 
 test('a key begins a message, and one that goes in after Enter ends it; what the terminal says by itself is no key', () => {
   const t = drafts();
-  t.type('\u001b[I', '\u001b[O', '\u001b[?1;2c', '\u001b[24;80R', '\u001b[?997;1n', '\u001b[<64;10;5M', '\u001b]11;rgb:0000/0000/0000\u001b\\');
+  t.type('\u001b[I', '\u001b[O', '\u001b[?1;2c', '\u001b[24;80R', '\u001b[?997;1n', '\u001b[<64;10;5M', '\u001b[?2026;2$y', '\u001b[>0;276;0c', '\u001b]11;rgb:0000/0000/0000\u001b\\');
   assert.equal(t.has(), false);
   t.type('check the tests');
   assert.equal(t.has(), true);
@@ -42,11 +42,38 @@ test('Enter that picks an old message to write again leaves it in the box', () =
   }
 });
 
+test('a prompt the hub typed took whatever stood in the box with it, unless a key came meanwhile', () => {
+  const t = drafts();
+  t.type('\u001b'); // the page's key bar: interrupt her
+  t.d.sending('her')();
+  assert.equal(t.has(), false);
+  t.type('half');
+  const wentIn = t.d.sending('her');
+  t.type(' a message');
+  wentIn();
+  assert.equal(t.has(), true);
+});
+
+test('idle, she takes a message at once: a background agent\'s report a while after Enter is not it', (c) => {
+  c.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const t = drafts();
+  t.type('\u001b', '\u001b', '\r', '\r');
+  c.mock.timers.tick(60_000);
+  t.hook('UserPromptSubmit');
+  assert.equal(t.has(), true, 'the old message is back in the box');
+  const busy = drafts('busy');
+  busy.type('next', '\r');
+  c.mock.timers.tick(60_000);
+  busy.hook('UserPromptSubmit');
+  assert.equal(busy.has(), false, 'at work, it was queued');
+});
+
 test('an Enter that makes a new line, or stands inside a paste, sends nothing', () => {
   assert.equal(left('one\u001b\r'), true, 'Alt and Enter');
   assert.equal(left('one\\\r'), true, 'a backslash and Enter');
   assert.equal(left('one\\', '\r'), true, 'also when they come apart');
   assert.equal(left('one\\\r', '\r'), false);
+  assert.equal(left('one', '\u001b', '\r'), false, 'Escape, then Enter, is no Alt and Enter');
   assert.equal(left('\u001b[200~a long log\r', 'its second half\r\u001b[201~'), true, 'a paste the page sent in two');
 });
 
@@ -83,6 +110,11 @@ test('the answer to a question is no message; what is written while the tool it 
   words.hook('PermissionRequest');
   words.type('no, first');
   assert.equal(words.has(), true);
+  const before = drafts('awaiting-permission');
+  before.type('1');
+  assert.equal(before.has(), false, 'asked before this hub took over');
+  before.type('x');
+  assert.equal(before.has(), true);
   const gate = drafts('gate');
   gate.type('1', '\r');
   assert.equal(gate.has(), false);
@@ -97,7 +129,7 @@ test('a key the computer never got sent nothing; a hub standing by leaves the fi
   t.at.standby = true;
   t.type('\r');
   t.hook('SessionStart', { source: 'resume' });
-  assert.deepEqual([...t.kept.values()].map((d) => d.entered), [false]);
+  assert.deepEqual([...t.kept.values()].map((d) => d.sends), [0]);
   t.at.standby = false;
   t.bus.emit('session.removed', 'her');
   assert.equal(t.kept.size, 0);
@@ -107,7 +139,7 @@ test('a key the computer never got sent nothing; a hub standing by leaves the fi
 
 test('keys misread do not silence her for ever, and a file that cannot be written loses no key', () => {
   const t = drafts();
-  t.kept.set('her', { at: Date.now() - 25 * 3600_000, entered: false });
+  t.kept.set('her', { at: Date.now() - 25 * 3600_000, sends: 0 });
   assert.equal(t.has(), false);
   t.type('a');
   assert.equal(t.has(), true, 'and the next key counts again');

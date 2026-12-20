@@ -83,6 +83,15 @@ test('a new charter comes first: she is restarted with it, and then told', async
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.revive', 'session.submit']);
 });
 
+test('while her note is being typed, the hub says so: a prompt of the owner\'s waits for it', async () => {
+  const t = live();
+  const during: boolean[] = [];
+  const rpc = t.hub.rpc;
+  t.hub.rpc = (...a: Parameters<typeof rpc>) => { const r = rpc(...a); queueMicrotask(() => during.push(t.hub.telling.has('her'))); return r; };
+  await t.keeper.settle();
+  assert.deepEqual([during, t.told().length, t.hub.telling.size], [[true], 1, 0]);
+});
+
 test('a note that was never typed is kept for later; one that may have been is not told twice', async () => {
   const unsent = live({ failSubmit: new HttpError(503, 'node offline', true) });
   await unsent.keeper.settle();
