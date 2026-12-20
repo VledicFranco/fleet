@@ -65,3 +65,13 @@ test('a branch is named after a task by its ID as a word of its own, any of the 
   assert.deepEqual(on('V-6, V-7, O-9: live', 'v7-live', 'o9', 'v8'), ['v7-live', 'o9']);
   assert.deepEqual(on('no ID here', 'h9'), []);
 });
+
+test('a retry ending («-r2», «-r4-r2», «-r4-1») names a new attempt at the same work, never task R-2', () => {
+  const on = (title, ...branches) => begunOn({ title }, branches);
+  assert.deepEqual(on('R-2: a home', 'a17-memory-r2', 'a17-r4-r2', 'a17-r2-r1', 'r2', 'r2-home', 'x/R-2', 'r-2-r1', 'cards-r2-home'), ['r2', 'r2-home', 'x/R-2', 'r-2-r1', 'cards-r2-home']);
+  assert.deepEqual(on('R-4: x', 'box-r4-1', 'box-r4-2', 'box-r1-r4-1', 'r4-x'), ['r4-x']);
+  assert.deepEqual(on('H-9: cards', 'h9-cards-r2', 'h9-r4-r1', 'h9-r4-1', 'cards-r9'), ['h9-cards-r2', 'h9-r4-r1', 'h9-r4-1']);
+  // The cost, written down: an R task under R-10 whose ID ends the name is read as a retry; R-10 and up never are.
+  assert.deepEqual(on('R-2: a home', 'landing-r2'), []);
+  assert.deepEqual(on('R-12: x', 'landing-r12', 'worktree-r12', 'landing-r12-r1', 'landing-r12-r1-2'), ['landing-r12', 'worktree-r12', 'landing-r12-r1', 'landing-r12-r1-2']);
+});
