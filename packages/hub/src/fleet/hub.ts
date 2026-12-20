@@ -169,10 +169,11 @@ export class Hub {
 
   private broadcast(m: HubToBrowser): void { this.relay.broadcast(m); }
 
-  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
-    const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
+  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent { return this.announce(this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() })); }
+  /** An event in the database is told to the open pages and to memory (hub/src/memory/feed.ts). */
+  announce(ev: FleetEvent): FleetEvent {
     this.broadcast({ t: 'event', event: ev });
-    this.bus.emit('event', ev); // memory listens (hub/src/memory/feed.ts)
+    this.bus.emit('event', ev);
     return ev;
   }
 

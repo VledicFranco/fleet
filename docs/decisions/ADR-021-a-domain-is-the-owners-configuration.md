@@ -42,6 +42,9 @@
 4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a folder that its computer, asked when it
    is connected, does not have or resolves to another path, one written as no computer Fleet knows writes paths (`/c/code`
    when all run Windows; nobody is asked), and a session on record in another domain than the file gives its folder now.
+   A computer is asked about one folder at a time, those on a server last, and about no other until it answers: a server that
+   is off takes it 20 s or more. Past 5 s the warning is the folder it is still looking for. Without a computer's name, a folder
+   is on none only when every one asked said so.
    All of them, as of now, are in `GET /api/domains`; the log of a hub that starts to serve has the computers and accounts
    it has never seen (no computer is connected yet to be asked).
    Tools and channels have no registry yet: their names are kept and not checked.
@@ -60,6 +63,8 @@
 10. Links are not followed in the file: it holds the real path, and a link gets the warning of point 4 with the path to write.
     So does a Windows short name (`BAKERY~1`): the computer gives every folder in the one spelling the disk has
     (`fs.realpathSync.native`; the plain one leaves short names). A folder on a server is `\\server\share`, never `//server/share`.
+    One on a mapped drive keeps its drive (`Z:\work`), though the native call gives the server's path: `cmd.exe` cannot run
+    there, and `npm run` in such a session would run in `C:\Windows` and report success.
 
 **A session**
 
@@ -76,8 +81,8 @@
     under another name.
     The record goes when the session is removed. A hub on standby records nothing.
 15. **Only the owner undoes a record,** one a mistake in the file made: `DELETE /api/sessions/:id/domain` (owner only, audited
-    `domain {from, to}`) drops it, and the file decides as for a new session. It names no domain: which one a session has
-    always comes from the file and its folder, or A-15 would hold a session to folders its own is not among.
+    `domain {from, to}`, the two written together or not at all) drops it, and the file decides as for a new session. It names no
+    domain: which one a session has always comes from the file and its folder, or A-15 would hold a session to folders its own is not among.
 
 **What is shown**
 
@@ -127,8 +132,9 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
 - **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too, and the page is being rewritten
   on another branch. That branch takes, with a test: the domain's name on each session once there are domains, a sentence
   for `session.domain` and `audit.domain` (shown by their raw names until then), and the warnings with the way back of point 15.
-- On Windows a folder on a mapped drive is the server's (`Z:\work` is `\\server\share\work`): the file writes it so, and a new
-  session there starts in that path, which `cmd.exe` does not take as a current folder.
+- On Windows a folder on a mapped drive has two names, `Z:\work` and `\\server\share\work`, and nothing joins them: the file
+  writes the one `FLEET_ROOTS` has, since a session runs only inside those. A session in the second one, on a computer whose
+  roots have it, starts where `cmd.exe` cannot run, as before this ADR.
 - A mistake in the file keeps the hub down at its next start, which may be hours after the edit. AC-1 asks for that; nothing
   checks a file before then.
 - The keeper is not released with the hub: until it is updated too, a refused file still sends the hub back to an older
@@ -138,7 +144,8 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
   `FLEET_NODE_NAME` on a computer the file names.
 
 **Wrong if:** a session's domain differs from what the file said when its computer first reported it in a listed folder, or
-when the owner last took its record back; one folder has two spellings in what a computer reports;
+when the owner last took its record back; one folder has two spellings in what a computer reports (a mapped drive and its
+server's path aside); a folder on a server that is off holds up anything else on its computer;
 whether a file is refused depends on which computers are connected; a file with a mistake ends, with a keeper of this
 release, in an older hub running; or A-15, H-16, E-5 or A-18 has to change, not add to, `Domain`, `DomainsFile` or
 `SessionInfo.domain`.

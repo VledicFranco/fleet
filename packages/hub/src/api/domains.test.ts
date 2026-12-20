@@ -175,6 +175,35 @@ test('a mistake in the file is taken back: the hub names the sessions it left wh
   } finally { await last.done(); }
 });
 
+test('a way back that cannot be written, or whose audit cannot, changes nothing', async () => {
+  const w = await start(file('/srv/shop', '/w'));
+  await w.node('idle', { accounts });
+  await reported(w);
+  await w.done(true);
+  const r = await start(file('/w', '/srv'), w.dir);
+  try {
+    await r.node('idle', { accounts });
+    await reported(r);
+    const stored = (r.hub.domains as unknown as { stored: { set(id: string, v: unknown): void } }).stored;
+    const { set } = stored;
+    const addEvent = r.db.addEvent.bind(r.db);
+    const broken: Array<[string, () => void]> = [
+      ['its record', () => { stored.set = () => { throw new Error('database is locked'); }; }],
+      ['its audit', () => { r.db.addEvent = (e) => { if (e.kind === 'audit.domain') throw new Error('disk full'); return addEvent(e); }; }],
+    ];
+    for (const [what, breaks] of broken) {
+      breaks();
+      assert.equal((await asOwner(r, 'DELETE', '/api/sessions/s-n1/domain')).status, 500, what);
+      assert.deepEqual([domainOf(r), records(r), joined(r)], ['home', [['s-n1', 'home']], [['s-n1', 'home', 'system']]], `${what}: as it was`);
+      stored.set = set;
+      r.db.addEvent = addEvent;
+    }
+    assert.equal(((await asOwner(r, 'DELETE', '/api/sessions/s-n1/domain')).body as SessionInfo).domain, 'bakery', 'asked again, it goes');
+    assert.deepEqual(records(r), [['s-n1', 'bakery']]);
+    assert.equal(r.db.recentEvents(500).filter((e) => e.kind === 'audit.domain').length, 1);
+  } finally { await r.done(); }
+});
+
 test('a session in no domain joins one when the file first lists its folder, and stays once its computer has reported it there', async () => {
   const w = await start(file('/srv', '/home/me'));
   await w.node('idle', { accounts });
@@ -291,7 +320,7 @@ test('a hub that starts to serve logs the computers and accounts its file names 
   } finally { await w.done(); }
 });
 
-test('a folder is warned of when its computer refuses it, not when the computer is slow, gone or too old to be asked', async () => {
+test('a folder is warned of when its computer refuses it, or does not say in time, not when the computer is gone or too old to be asked', async () => {
   const domains = { file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/w', node: 'n1' }] }] }) };
   const refusing = async (said: string) => {
     const w = await start(domains);
@@ -313,15 +342,18 @@ test('a folder is warned of when its computer refuses it, not when the computer 
     const r = new Router();
     domainRoutes(r, w.hub, NO_VAULT, 50);
     const ask = async () => (await r.match('GET', '/api/domains')!.route.h({} as Ctx) as DomainsReport).warnings;
-    assert.deepEqual(await ask(), [], 'it took too long');
-    assert.equal(n.held.length, 1, 'and had been asked');
+    const slow = ['n1 did not say in time what the folder /w is (if it is on a server, is that on?), and was asked about no other after it'];
+    assert.deepEqual([await ask(), await ask()], [slow, slow], 'it took too long');
+    assert.equal(n.held.length, 1, 'asked once: while it still looks, nobody asks it again');
+    n.send({ t: 'rpc.result', id: n.held[0].id, ok: false, error: 'cwd does not exist: /w' });
+    await until('it to be asked again', () => { void ask(); return n.held.length === 2; });
     const gone = warned(w);
-    await until('the second question', () => n.held.length === 2);
+    await until('the question of the hub itself', () => n.held.length === 3);
     n.close();
     assert.deepEqual(await gone, [], 'its link closed');
     await until('the computer to be away', () => !w.hub.linkedNodes().includes('n1'));
     assert.deepEqual(await warned(w), [], 'and away, it is not asked');
-    assert.equal(n.held.length, 2);
+    assert.equal(n.held.length, 3);
   } finally { await w.done(); }
 });
 

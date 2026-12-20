@@ -7,7 +7,7 @@
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import { createHash } from 'node:crypto';
 import type { SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, type Superseded, addToList, handoffRefusal, isLysica, keepBackoffMs, letIn, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from './hub.ts';
 import { NewsTeller } from './teller.ts';
@@ -433,7 +433,7 @@ export class LysicaKeeper {
   }
 
   private allowTrust(s: SessionInfo): void {
-    if (readList(this.hub.db.setting(LYSICA_TRUSTED)).has(campKey(s.nodeId, s.cwd))) this.mayTrust.add(s.id);
+    if (letIn(readList(this.hub.db.setting(LYSICA_TRUSTED)), s, this.hub.nodes.get(s.nodeId)?.os)) this.mayTrust.add(s.id);
   }
 
   /**

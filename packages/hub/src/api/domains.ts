@@ -3,24 +3,26 @@
 // the supervisor may not know of, the second moves a conversation from one of the owner's lives to another. No route writes
 // the file, nor names a session's domain. Each session's domain and the domains' names are in GET /api/fleet.
 import type { DomainsReport } from '@fleet/protocol';
-import { folderWarnings, nameWarnings, type AskFolder } from '../domains/index.ts';
+import { folderWarnings, nameWarnings, oneFolderAtATime } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { mustSession, refs } from './common.ts';
+import { mustSession } from './common.ts';
 import type { Router } from './router.ts';
 import type { VaultDeps } from './vault.ts';
 
-/** How long a computer may take to say what a folder is; past it, nothing is said of that folder there. */
+/** How long the owner waits for a computer to say what a folder is; past it, the report says which one it is still looking for. */
 const ASK_MS = 5000;
+/** How long the hub waits for that answer, asking the computer nothing more: longer than Windows looks for a server that is off. */
+const LOOK_MS = 60_000;
 
 export function domainRoutes(r: Router, hub: Hub, { vault }: VaultDeps, askMs = ASK_MS): void {
-  const ask: AskFolder = async (nodeId, cwd) => {
-    try { return await hub.rpc(nodeId, 'workdirs.resolve', { cwd }, askMs); } catch (e) {
-      // 400: the computer answered no, but for one that predates the call. Anything else: it went away or took too long. Both
+  const ask = oneFolderAtATime(async (nodeId, cwd) => {
+    try { return await hub.rpc(nodeId, 'workdirs.resolve', { cwd }, LOOK_MS); } catch (e) {
+      // 400: the computer answered no, but for one that predates the call. Anything else: it went away or never answered. Both
       // of these said nothing of the folder.
       return e instanceof HttpError && e.status === 400 && !e.message.startsWith('unknown method ') ? { refused: e.message } : null;
     }
-  };
+  }, askMs);
   r.route('GET', '/api/domains', async (): Promise<DomainsReport> => {
     const { file, domains } = hub.domains.config;
     const secrets = vault ? new Set(vault.list().map((s) => s.name)) : undefined;
@@ -32,9 +34,7 @@ export function domainRoutes(r: Router, hub: Hub, { vault }: VaultDeps, askMs = 
     const s = mustSession(hub, c.params[0]);
     if (s.role !== 'worker') throw new HttpError(409, 'only a worker has a domain');
     if (hub.handingOver) throw new HttpError(503, 'a new release of the hub is taking over; ask again in a moment');
-    const from = s.domain;
-    hub.domains.fromFile(s);
-    hub.audit(c.actor, 'domain', refs(s), { from, to: s.domain });
+    hub.domains.fromFile(s, c.actor);
     return s;
   }, true);
 }

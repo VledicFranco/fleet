@@ -4,7 +4,7 @@
 // restart keep the conversation, so they keep its domain. Only the owner undoes a record, one a mistake in the file made
 // (`fromFile`). One in DEFAULT_DOMAIN is not recorded: it joins when the file first lists its folder. A hub on standby works
 // domains out and writes nothing; it reads the records again when it serves.
-import { DEFAULT_DOMAIN, type DomainBrief, type NewFleetEvent, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { DEFAULT_DOMAIN, type Actor, type DomainBrief, type FleetEvent, type NewFleetEvent, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import type { Db, FeatureState } from '../store/index.ts';
 import type { DomainsConfig } from './file.ts';
 import { domainOf } from './match.ts';
@@ -18,6 +18,8 @@ export interface DomainsFleet {
   /** On standby: the database is another hub's to write. */
   readonly handingOver: boolean;
   event(e: Omit<NewFleetEvent, 'at'>): unknown;
+  /** Tells everyone who listens of an event already in the database. */
+  announce(e: FleetEvent): unknown;
   /** The open pages hear of a session that changed here, not on its computer. */
   showSession(s: SessionInfo): void;
 }
@@ -29,11 +31,14 @@ function readKept(v: unknown): Kept {
   return { domain: k.domain, nodeId: k.nodeId, at: k.at };
 }
 
+const about = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });
+const joined = (s: SessionInfo, k: Kept): Omit<NewFleetEvent, 'at'> => ({ ...about(s), kind: 'session.domain', actor: 'system', data: { domain: k.domain } });
+
 export class SessionDomains {
   private readonly stored: FeatureState<Kept>;
   private kept = new Map<string, Kept>();
 
-  constructor(readonly config: DomainsConfig = { file: null, domains: [] }, db: Db, private readonly fleet: DomainsFleet) {
+  constructor(readonly config: DomainsConfig = { file: null, domains: [] }, private readonly db: Db, private readonly fleet: DomainsFleet) {
     this.stored = db.state('domains.sessions', readKept);
   }
 
@@ -59,26 +64,41 @@ export class SessionDomains {
   }
 
   /**
-   * Records the domain a marked session is in, the first time it is in one of the file. Not while its computer is away: it
-   * may come back under another name, and the file may be put right before it does.
+   * What goes on record of a session in `domain`; null: nothing. Not while its computer is away: it may come back under
+   * another name, and the file may be put right before it does.
    */
+  private record(s: SessionInfo, domain: string | undefined): Kept | null {
+    if (!domain || domain === DEFAULT_DOMAIN || !this.fleet.nodes.get(s.nodeId)?.online) return null;
+    return { domain, nodeId: s.nodeId, at: new Date().toISOString() };
+  }
+
+  /** Records the domain a marked session is in, the first time it is in one of the file. */
   keep(s: SessionInfo): void {
-    if (!s.domain || s.domain === DEFAULT_DOMAIN || this.kept.has(s.id) || this.fleet.handingOver || !this.fleet.nodes.get(s.nodeId)?.online) return;
-    const k = { domain: s.domain, nodeId: s.nodeId, at: new Date().toISOString() };
+    if (this.kept.has(s.id) || this.fleet.handingOver) return;
+    const k = this.record(s, s.domain);
+    if (!k) return;
     this.stored.set(s.id, k);
     this.kept.set(s.id, k);
-    this.fleet.event({ kind: 'session.domain', sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId, actor: 'system', data: { domain: s.domain } });
+    this.fleet.event(joined(s, k));
   }
 
   /**
-   * The owner's way back from a mistake in the file: what is recorded of the session goes, and the file decides again, as if
-   * it were new. Its conversation goes on, with all it has read.
+   * The owner's way back from a mistake in the file: the file decides again, as if the session were new, over what is
+   * recorded of it. Its conversation goes on, with all it has read. The record and its audit are written together or not at
+   * all, and nothing changes here nor is told before they are.
    */
-  fromFile(s: SessionInfo): void {
-    this.forget(s.id);
-    this.mark(s);
-    this.keep(s);
+  fromFile(s: SessionInfo, actor: Actor): void {
+    const domain = this.byFile(s);
+    const k = this.record(s, domain);
+    const said = this.db.atomic(() => {
+      if (k) this.stored.set(s.id, k); else this.stored.delete(s.id);
+      const audit = { ...about(s), kind: 'audit.domain', actor, data: { from: s.domain, to: domain } };
+      return [...(k ? [joined(s, k)] : []), audit].map((e) => this.db.addEvent({ ...e, at: new Date().toISOString() }));
+    });
+    if (k) this.kept.set(s.id, k); else this.kept.delete(s.id);
+    s.domain = domain;
     this.fleet.showSession(s);
+    for (const e of said) this.fleet.announce(e);
   }
 
   /** In sentences, the sessions whose recorded domain is not the one the file gives their folder now. */

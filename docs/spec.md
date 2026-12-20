@@ -116,7 +116,7 @@ GET    /api/fleet                       -> FleetState {nodes, accounts, sessions
 GET    /api/domains                     (human only) -> DomainsReport {file: path|null, domains: Domain[], warnings: string[]}  (what the hub took from
                                             the domains file, and what is not right about it now; see «Domains»)
 DELETE /api/sessions/:id/domain         (human only) -> SessionInfo  (takes back the domain recorded for a worker: the file decides again; 409 not
-                                            a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`; see «Domains»)
+                                            a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`, both or neither written; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
@@ -283,11 +283,12 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **What:** a domain is one of the owner's lives (a job, a side business, the home). The owner describes them in one JSON
   file, `FLEET_DOMAINS`; [`packages/hub/domains.example.json`](../packages/hub/domains.example.json) is one with made-up domains. Nothing in
   Fleet writes it and no request changes it. The hub reads it once, when it starts: a change takes effect at the next start.
+  Putting it in place: [in the cluster](standards/kubernetes.md), [with Docker Compose](../deploy/docker/README.md).
 - **The file:** `{"domains": [{id, name, folders?, accounts?, secrets?, tools?, channels?}]}`. `id`: lowercase letters,
   digits and `-`, starting with a letter, at most 32 long, never `default`; everything refers to a domain by it, so it
   stays when the `name` changes, and is never given to another life. `folders`: `{path, node?}`, a full path without `~`,
-  `..` or `*` (on Windows `C:\code`, `C:/code` or `\\server\share`; a path that starts with `//` is refused), on the
-  computer named `node` (its `FLEET_NODE_NAME`) or, without it, on every computer that has the path.
+  `..` or `*` (on Windows `C:\code`, `C:/code` or `\\server\share`; a path that starts with `//` is refused; a folder on a
+  mapped drive by its drive, `Z:\work`, when `FLEET_ROOTS` has it so), on the computer named `node` (its `FLEET_NODE_NAME`) or, without it, on every computer that has the path.
   `accounts`: names of Claude accounts. `secrets`: names of vault secrets. `tools` and `channels`: names, kept and not
   checked yet. A list left out is empty: what a domain does not list it does not have. Only a folder belongs to one domain.
 - **Refused:** text that is not JSON (no comments, no trailing commas, UTF-8, a `\` inside quotes written `\\`), a key
@@ -298,7 +299,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a folder that a
   connected computer runs no session in, or that has another path there (a link, or a Windows short name such as
   `BAKERY~1`: the file names the real one); a folder written as no computer of Fleet writes one, connected or not
-  (`/c/code` when all run Windows); and each session whose recorded domain is not the one the file gives its folder now.
+  (`/c/code` when all run Windows); a folder a computer is still looking for after 5 s, such as one on a server that is off
+  (it is asked about one at a time, those on a server last, and about no other until it answers); and each session whose
+  recorded domain is not the one the file gives its folder now.
   `GET /api/domains` has them all as of now; the log has the computers and accounts when the hub starts to serve.
 - **A session's domain** (`SessionInfo.domain`, an id): the hub's word, written over whatever a computer reports; no
   request can name one. It is the domain with the deepest folder around the session's, links followed, letter case ignored
@@ -493,7 +496,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
-  roots, symlinks resolved, on Windows also short names; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
+  roots, symlinks resolved, on Windows also short names, and a mapped drive kept as it is; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer

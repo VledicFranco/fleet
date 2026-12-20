@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const now = () => new Date().toISOString();
@@ -45,10 +46,23 @@ export class Waiters {
 }
 
 /**
- * The one spelling of a path that exists: links followed and, on Windows, as the disk has it. The plain `fs.realpathSync`
- * leaves a short name there as it is (`BAKERY~1`), and so gives one folder two spellings.
+ * The one spelling of a path that exists: links followed and, on Windows, as the disk has it. That is the system's word
+ * (`native`); Node's own walk along the path leaves a short name as it is (`BAKERY~1`), and so gives one folder two
+ * spellings. But of a folder on a mapped drive (`Z:\work`) the system says the server's path, and cmd.exe cannot run in one
+ * of those: it runs in C:\Windows instead and reports success. Such a folder keeps its drive, as Node walks it.
  */
-export const realPath = (p: string): string => fs.realpathSync.native(p);
+export function realPath(p: string, native: (p: string) => string = fs.realpathSync.native, walk: (p: string) => string = fs.realpathSync): string {
+  let said: string | null = null;
+  try { said = native(p); } catch { /* nothing there, or a drive that cannot say: the walk tells which */ }
+  return usable(p, said) ?? walk(p);
+}
+
+/** `realPath` without holding the thread up: the system may look for a folder on a server that is off for 20 s. */
+export async function realPathAsync(p: string, native: (p: string) => Promise<string> = fs.promises.realpath, walk: (p: string) => Promise<string> = promisify(fs.realpath)): Promise<string> {
+  return usable(p, await native(p).catch(() => null)) ?? walk(p);
+}
+
+const usable = (p: string, said: string | null) => (said?.startsWith('\\\\') && !p.startsWith('\\\\') ? null : said);
 
 export function isWithin(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);

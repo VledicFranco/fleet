@@ -113,6 +113,7 @@ restarted this way stops its sessions first and resumes them when it starts agai
 
 Your domains ([`docs/spec.md`](../../docs/spec.md) «Domains») go in the hub's volume, and it reads them when it starts:
 `docker compose -p fleet-master cp domains.json hub:/data/hub/domains.json`, then `docker compose -p fleet-master restart hub`.
+In the cluster it is done [another way](../../docs/standards/kubernetes.md) («Your domains»).
 `FLEET_DOMAINS` in `.env` names another path, inside the container: one that is not there stops the hub's start.
 
 `docker compose … down` keeps the volumes; **`down -v` deletes them**: the vault, every account's login, the

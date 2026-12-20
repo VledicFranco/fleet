@@ -33,7 +33,8 @@ profile outlives its sessions.
 The session state machine (`session/signals.ts`: hooks and screens to states, and `restartBlocker`: whether a session
 may be stopped for an update now), an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
-everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
+everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). A folder has one spelling, the
+system's, but on a mapped drive it keeps the drive (`util.ts`, `realPath`): `cmd.exe` runs in no `\\server` path.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
@@ -53,7 +54,7 @@ a vault grant and a browser through the daemon with a stub PTY: that session's e
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
-(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling, inside the roots (`daemon/folders.test.ts`). The e2e suite runs real nodes against
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling, inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 

@@ -98,8 +98,8 @@ export interface DomainsReport {
   file: string | null;
   domains: Domain[];
   /**
-   * In sentences: what the file names and this Fleet does not have now, folders that are a link, are not there or can be on no
-   * computer of Fleet, and the sessions on record in another domain than the file gives their folder now.
+   * In sentences: what the file names and this Fleet does not have now, folders that are a link, are not there, can be on no
+   * computer of Fleet or are still being looked for, and the sessions on record in another domain than the file gives their folder now.
    */
   warnings: string[];
 }

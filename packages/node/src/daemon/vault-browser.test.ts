@@ -117,6 +117,17 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
   } finally { f.cleanup(); }
 });
 
+test('of two sessions started at once on one profile, or for the node\'s last place, one starts', async () => {
+  const f = fixture();
+  try {
+    const started = async (one: Partial<SpawnParams>) => (await Promise.allSettled([1, 2].map(() => f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', ...one })))).map((r) => r.status);
+    assert.deepEqual((await started({ browser: { profile: 'gmail' } })).sort(), ['fulfilled', 'rejected']);
+    for (let n = f.spawned.length; n < 7; n++) await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' });
+    assert.deepEqual((await started({})).sort(), ['fulfilled', 'rejected'], 'maxSessions is 8');
+    assert.equal(f.spawned.length, 8);
+  } finally { f.cleanup(); }
+});
+
 test('a profile name and its folder are one: Work and work open browser-profiles/work, as the hub keeps one record', async () => {
   assert.equal(profileDir('/d', 'Work'), path.join('/d', 'browser-profiles', 'work'));
   assert.equal(profileDir('/d', 'work'), profileDir('/d', 'WORK'));

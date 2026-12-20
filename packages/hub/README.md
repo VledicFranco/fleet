@@ -35,7 +35,7 @@ or `<data>/vault.key`; unopenable: its routes answer 503 with why), MongoDB and 
 503), the owner's domains file (`domains/`, read once at the start) and the clock. Configuration comes in as `HubConfig`, built from the environment in `main.ts` only.
 
 A feature that must remember something takes `db.state('<feature>', parse)` (`store/state.ts`, ADR-016): JSON by key, kept
-across restarts and releases. Its shape grows by optional fields only, since two releases share the file.
+across restarts and releases. Its shape grows by optional fields only, since two releases share the file. What must be written together, such as a change and its audit, goes in `db.atomic`.
 
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while
@@ -58,7 +58,7 @@ Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` �
 grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/`, `domains/` (the owner's
 domains, ADR-021: `json.ts` a JSON text with the line of everything in it, `file.ts` the file read or refused, `match.ts`
 a folder's domain, `sessions.ts` each session's, recorded once its computer reports it, `warnings.ts` what the file names that Fleet does not
-have) ← `lysica/` (her
+have, `ask.ts` a computer asked about one folder at a time) ← `lysica/` (her
 charter, finding her session, what keeps her awake, the words she is told a release in, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
 per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
@@ -91,7 +91,7 @@ stays open to agents), a browser profile refused while held, and no value or tok
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`); a folder's domain and the
-warnings (`domains/match.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
+warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
 release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean

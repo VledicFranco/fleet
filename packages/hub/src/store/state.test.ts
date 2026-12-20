@@ -29,3 +29,17 @@ test('a feature\'s state survives a reopen, apart from other features\'; a value
     assert.equal(db.state('b', num).get('k'), 9);
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('what is written together is there whole or not at all, and the next writes go on', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-atomic-'));
+  const db = new Db(dir);
+  try {
+    const a = db.state('a', num);
+    a.set('k', 1);
+    const both = (then: () => void) => db.atomic(() => { a.set('k', 2); const e = db.addEvent({ at: 't', kind: 'x', data: {} }); then(); return e.kind; });
+    assert.throws(() => both(() => { throw new Error('no'); }), /^Error: no$/);
+    assert.deepEqual([a.get('k'), db.recentEvents().length], [1, 0]);
+    assert.equal(both(() => undefined), 'x');
+    assert.deepEqual([a.get('k'), db.recentEvents().length], [2, 1]);
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

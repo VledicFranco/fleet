@@ -244,7 +244,7 @@ export class Daemon implements RpcTarget {
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
-  resolveFolder(cwd: string): string {
+  resolveFolder(cwd: string): Promise<string> {
     return resolveCwd(this.roots, cwd);
   }
 
@@ -313,6 +313,8 @@ export class Daemon implements RpcTarget {
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+    // The one wait, before every check: two starts at once must not both find the last place, or a browser profile, free.
+    const cwd = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
     if (this.shuttingDown) throw new Error('node is shutting down');
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
@@ -321,7 +323,6 @@ export class Daemon implements RpcTarget {
     }
     const holder = profileHolder(p.browser?.profile, this.liveSessions());
     if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
-    const cwd = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
     const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: acc.id, cwd, name: `${path.basename(cwd)}-${id.slice(0, 4)}`, at: now() });
     const extras = launchExtras(p, mcpCommand());

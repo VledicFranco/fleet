@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DomainsFile, type NodeInfo } from '@fleet/protocol';
+import type { AskFolder } from './ask.ts';
 import { domainOf } from './match.ts';
-import { folderWarnings, nameWarnings, type AskFolder } from './warnings.ts';
+import { folderWarnings, nameWarnings } from './warnings.ts';
 
 const { domains } = DomainsFile.parse({ domains: [
   { id: 'home', name: 'Home', folders: [{ path: '/home/me' }, { path: 'C:\\Users\\me' }], accounts: ['mine'] },
@@ -62,6 +63,17 @@ test('a folder is asked of the connected computers: a link names the folder to w
   assert.deepEqual(await folderWarnings(domains, [computer('desktop', 'linux x64', false), computer('pc', 'win32 x64', false)], ask), []);
   assert.deepEqual(asked, [], 'one that is away is not asked');
   assert.deepEqual(await folderWarnings(domains, [], ask), []);
+});
+
+test('a folder is on no computer only when each of them says so: one that did not answer may have it', async () => {
+  const { domains: shop } = DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/srv/shop' }] }] });
+  const two = ['old', 'new'].map((name) => ({ id: name, name, os: 'linux x64', online: true }) as NodeInfo);
+  const refused = { refused: 'cwd does not exist: /srv/shop' };
+  const warned = (old: Awaited<ReturnType<AskFolder>>) => folderWarnings(shop, two, async (nodeId) => (nodeId === 'old' ? old : refused));
+  assert.deepEqual(await warned(refused), ['bakery has the folder /srv/shop, and no computer connected now runs sessions there']);
+  assert.deepEqual(await warned(null), [], 'too old to be asked');
+  assert.deepEqual(await warned({ stillAt: '/srv/shop' }), ['old did not say in time what the folder /srv/shop is (if it is on a server, is that on?), and was asked about no other after it']);
+  assert.deepEqual(await warned({ cwd: '/srv/shop' }), []);
 });
 
 test('a folder written as no computer of Fleet writes one is warned of, also while they are away', async () => {

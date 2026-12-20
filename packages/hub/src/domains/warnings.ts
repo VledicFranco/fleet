@@ -4,6 +4,7 @@
 // as none of Fleet's computers writes a folder is told without asking, also while they are away.
 import { folderKey, type Domain, type DomainFolder, type NodeInfo } from '@fleet/protocol';
 import { ignoresCase } from '../rules/index.ts';
+import type { AskFolder } from './ask.ts';
 
 /** The names Fleet has; `secrets` left out: they are not checked. */
 export interface KnownNames { nodes: ReadonlySet<string>; accounts: ReadonlySet<string>; secrets?: ReadonlySet<string> }
@@ -17,12 +18,12 @@ export function nameWarnings(domains: readonly Domain[], known: KnownNames): str
   return [...new Set(all)];
 }
 
-/** The folder a computer resolves `path` to, or why it runs no session there. */
-export type AskFolder = (nodeId: string, path: string) => Promise<{ cwd: string } | { refused: string } | null>;
-
-/** `nodes`: every computer of Fleet; those online are asked, and `ask` answers null for one that did not answer. */
+/** `nodes`: every computer of Fleet; those online are asked. */
 export async function folderWarnings(domains: readonly Domain[], nodes: readonly NodeInfo[], ask: AskFolder): Promise<string[]> {
-  const all = await Promise.all(domains.flatMap((d) => d.folders.map((f) => folderWarning(d.id, f, nodes, ask))));
+  // Those on a server last: when it is off, its computer is asked about no folder after it.
+  const onServer = (f: DomainFolder) => Number(f.path.startsWith('\\\\'));
+  const folders = domains.flatMap((d) => d.folders.map((f) => ({ d, f }))).sort((a, b) => onServer(a.f) - onServer(b.f));
+  const all = await Promise.all(folders.map(({ d, f }) => folderWarning(d.id, f, nodes, ask)));
   return [...new Set(all.flat())];
 }
 
@@ -33,9 +34,14 @@ async function folderWarning(domain: string, f: DomainFolder, nodes: readonly No
   if (named.length && !there.length) return [`${domain} has the folder ${f.path}, and ${f.node ?? 'every computer of Fleet'} writes its folders like ${posix ? 'C:\\code' : '/home/me/code'}`];
   // Without a computer's name it may be on any that writes paths this way, and need not be on each.
   const answers = await Promise.all(there.filter((n) => n.online).map(async (n) => ({ n, a: await ask(n.id, f.path) })));
-  const links = answers.flatMap(({ n, a }) => (a && 'cwd' in a && folderKey(a.cwd, ignoresCase(n.os)) !== folderKey(f.path, ignoresCase(n.os))
-    ? [`${domain} has the folder ${f.path}, which on ${n.name} is ${a.cwd} (a link, or a short name): write that one, or its sessions are in another domain`] : []));
   const refused = answers.flatMap(({ a }) => (a && 'refused' in a ? [a.refused] : []));
-  if (!refused.length || answers.some(({ a }) => a && 'cwd' in a)) return links;
-  return [f.node === undefined ? `${domain} has the folder ${f.path}, and no computer connected now runs sessions there` : `${domain} has the folder ${f.path} on ${f.node}, which runs no session there: ${refused[0]}`];
+  // Only when each of them said no: one that did not say may be the one that has it.
+  if (refused.length && refused.length === answers.length) {
+    return [f.node === undefined ? `${domain} has the folder ${f.path}, and no computer connected now runs sessions there` : `${domain} has the folder ${f.path} on ${f.node}, which runs no session there: ${refused[0]}`];
+  }
+  return answers.flatMap(({ n, a }) => {
+    if (a && 'stillAt' in a) return [`${n.name} did not say in time what the folder ${a.stillAt} is (if it is on a server, is that on?), and was asked about no other after it`];
+    if (!a || !('cwd' in a) || folderKey(a.cwd, ignoresCase(n.os)) === folderKey(f.path, ignoresCase(n.os))) return [];
+    return [`${domain} has the folder ${f.path}, which on ${n.name} is ${a.cwd} (a link, or a short name): write that one, or its sessions are in another domain`];
+  });
 }
