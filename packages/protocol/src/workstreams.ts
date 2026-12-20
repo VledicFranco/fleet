@@ -30,6 +30,8 @@ export const WorkstreamEntry = z.object({
   text: z.string(),
   /** The words are a worker's, a page's or another person's: data, whoever added them, never the owner's word. */
   outside: z.literal(true).optional(),
+  /** Of the text, when it is Lysica's. */
+  integrity: WrittenWith.optional(),
   /** The task it is about. */
   task: z.number().optional(),
 });

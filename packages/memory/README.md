@@ -16,7 +16,7 @@ Three layers, kept apart:
 
 ## Interface
 `@fleet/memory` (`src/index.ts`):
-- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `ownerSaid` (the owner's latest messages to Lysica), `dropSession`, `pruneEpisodes`; `remember`
+- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `ownerSaid` (the owner's latest messages to Lysica: prompts added as `principal`, read from an index of their own), `dropSession`, `pruneEpisodes`; `remember`
   (with `replaces`), `forget`, `fact`, `facts`; `useEmbedder`, `claimPending`, `setVector`, `failVector`; `stats`.
 - `search(store, embedder | null, query, options)` → `{ mode: 'hybrid' | 'words' | 'newest', hits }`; `options.only` is one of `ONLY`
   (`facts`, `episodes`, `owner`: what the owner said to Lysica).
@@ -64,7 +64,8 @@ at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` 
 RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
 forgotten under the integrity rule and the caps, the indexer filling vectors and backing off, hybrid search finding by
 meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap). The hub's use is
-covered by its own tests.
+covered by its own tests. A prompt that a hub from before the `by_owner` column labelled `principal` reads as `untrusted`, in an
+older file and while that hub still writes to it.
 
 ## Observability
 None of its own: it returns values or throws `MemoryRefused` with a closed reason. The indexer reports a failed batch

@@ -59,8 +59,8 @@ test('A-17 AC-2: without words to look for, a search answers the newest, and the
   const { hub } = fakeHub();
   const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 180, tickMs: 60_000 });
   const at = (minute: number) => ({ at: `2026-12-14T10:0${minute}:00.000Z` });
-  feed.take(ev('hook.UserPromptSubmit', { prompt: 'Book the window seats' }, { sessionId: 'l1', ...at(1) }));
-  feed.take(ev('hook.UserPromptSubmit', { prompt: 'continue' }, { sessionId: 'l1', ...at(2) }));
+  feed.take(ev('hook.UserPromptSubmit', { prompt: 'Book the window seats', sentBy: 'human' }, { sessionId: 'l1', ...at(1) }));
+  feed.take(ev('hook.UserPromptSubmit', { prompt: 'continue', sentBy: 'system' }, { sessionId: 'l1', ...at(2) }));
   feed.take(ev('hook.Stop', { lastMessage: 'the worker says hello' }, at(3)));
   const search = async (query: string) => (await apiRouter(hub, undefined, { feed }).match('GET', '/api/memory/search')!.route.h(ctx('supervisor', { query }))) as { mode: string; hits: Array<{ text: string }> };
   assert.deepEqual((await search('')).hits.map((h) => h.text), ['the worker says hello', 'continue', 'Book the window seats']);

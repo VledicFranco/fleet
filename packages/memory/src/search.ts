@@ -6,7 +6,7 @@
 import type { MemoryStore } from './store.ts';
 import { cosine, fromBlob, rrf, top } from './rank.ts';
 import { fold, ftsQuery, words, wordsHeld } from './text.ts';
-import { OWNER_SAID, type Embedder, type Hit, type Integrity, type SearchResult } from './types.ts';
+import { OWNER_SAID, trustOfRow, type Embedder, type Hit, type Integrity, type SearchResult } from './types.ts';
 
 export const ONLY = ['facts', 'episodes', 'owner'] as const;
 export type Only = (typeof ONLY)[number];
@@ -107,7 +107,7 @@ function hitOf(c: Candidate, score: number, by: Hit['by'], ws: readonly string[]
       text: String(r.text), integrity: r.integrity as Integrity, sessionId: null, score, by };
   }
   return { source: 'episode', id: Number(r.id), at: String(r.at), kind: String(r.kind), title: String(r.title), context: String(r.context),
-    text: snippet(String(r.text), ws), integrity: r.integrity as Integrity, sessionId: (r.session_id as string) ?? null, score, by };
+    text: snippet(String(r.text), ws), integrity: trustOfRow(r), sessionId: (r.session_id as string) ?? null, score, by };
 }
 
 /**

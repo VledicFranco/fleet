@@ -149,7 +149,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const refused = hub.submitRefusal(s);
     if (refused) throw new HttpError(409, refused);
     if (c.actor === 'human') hub.markHuman(s.id);
-    const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text });
+    const r = await hub.prompts.submit(s, text, c.actor);
     hub.audit(c.actor, 'prompt', refs(s), { text: text.slice(0, 2000), accepted: r.accepted });
     return r;
   });

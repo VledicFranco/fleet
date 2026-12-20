@@ -1,15 +1,16 @@
 // The supervisor's provenance gate (RFC 002 §2), pure: how far a supervisor's conversation can be trusted, read off its
 // own hook events, and what the harness kernel's rule (@fleet/harness `decideEffect`) says about a write made from it.
 // A conversation starts trusted (`principal`) when Claude Code starts it fresh (`SessionStart` from `startup` or
-// `clear`); every tool result it read since lowers it, for good, to the integrity of what that tool returns, because
-// Claude Code keeps what it read in context across prompts, resumes and compactions: a worker's screen or reply, a web
-// page, a search hit is `untrusted` (a repository can put words in a worker's mouth), kept facts are as trusted as the
-// least trusted fact the hub served (its `memory.read` event, recorded when served, so forgetting the fact later changes
-// nothing), and a fleet tool that only acts returns ids and states, nothing that steers. A write from an
+// `clear`, unless a resume came after it); every tool result it read since lowers it, for good, to the integrity of what
+// that tool returns, because Claude Code keeps what it read in context across prompts, resumes and compactions: a worker's
+// screen or reply, a web page, a search hit is `untrusted` (a repository can put words in a worker's mouth), kept facts are
+// as trusted as the least trusted fact the hub served (its `memory.read` event, recorded when served, so forgetting the
+// fact later changes nothing), and a fleet tool that only acts returns ids and states, nothing that steers. So does every
+// prompt nobody sent through Fleet: a background agent's report, another session's message. A write from an
 // `untrusted` conversation is held for the owner, CreditComex's measured rule (ADR-206 there). Unknown tools, other MCP
 // servers' tools and a conversation whose start is out of sight count as untrusted: the gate fails closed.
 import { decideEffect, meet, type EffectRules, type EffectVerdict, type Integrity } from '@fleet/harness';
-import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
+import type { FleetEvent } from '@fleet/protocol';
 
 /** Fleet's tools whose results carry nothing that could steer the next call (they act, or answer with ids and states). */
 const ACTS_ONLY = new Set([
@@ -37,23 +38,33 @@ export function toolIntegrity(tool: string): Integrity {
   return 'untrusted';
 }
 
-/** Where Claude Code starts a conversation with an empty context. A resume or a compaction keeps what was read. */
-const FRESH = new Set(['startup', 'clear']);
+/**
+ * Whose words a prompt to Lysica is, by who sent it through Fleet (its event's `sentBy`, the hub's word: fleet/prompts.ts):
+ * the owner's are `principal`; the hub's `continue` after a rotation and her own are `model`. Nobody's are `untrusted`: a
+ * background agent's report, another session's message, a scheduled task, Fleet's own note on a release (it quotes commit
+ * subjects and what a failed build printed), and any prompt an older hub recorded.
+ */
+export const promptIntegrity = (sentBy: unknown): Integrity => (sentBy === 'human' ? 'principal' : sentBy === 'system' || sentBy === 'supervisor' ? 'model' : 'untrusted');
 
 /**
- * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool result
- * and every `memory.read` since Claude Code last started it fresh; Fleet's own note on a release counts as
- * `untrusted`, as `fleet_status` does, which shows the same: it quotes commit subjects and what a failed build printed. Prompts (the owner's, Lysica's, the hub's `continue`) do not reset it; nothing but a
- * fresh start does. With no fresh start in sight, `untrusted`.
+ * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool result,
+ * every prompt and every `memory.read` since Claude Code last started it fresh, with an empty context. A `startup` is
+ * that always; a `clear` only until her process starts again: a restart resumes the conversation from before the /clear
+ * (the node pins one conversation to a session), with all it had read, so the walk goes on past it. No prompt resets
+ * anything. With no fresh start in sight, `untrusted`.
  */
 export function conversationTaint(events: readonly FleetEvent[]): Integrity {
   let taint: Integrity = 'principal';
+  let resumed = false;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     const d = (e.data ?? {}) as Record<string, unknown>;
-    if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
+    if (e.kind === 'hook.SessionStart') {
+      if (d.source === 'startup' || (d.source === 'clear' && !resumed)) return taint;
+      if (d.source !== 'clear' && d.source !== 'compact') resumed = true;
+    }
     if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
-    if (e.kind === 'hook.UserPromptSubmit' && String(d.prompt ?? '').startsWith(NOTE_FROM_FLEET)) taint = meet(taint, 'untrusted');
+    if (e.kind === 'hook.UserPromptSubmit') taint = meet(taint, promptIntegrity(d.sentBy));
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';

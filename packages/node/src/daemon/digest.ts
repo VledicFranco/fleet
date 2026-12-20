@@ -26,7 +26,11 @@ export class DigestDesk {
   /** A hub's message: its welcome says whether it answers (an older one does not say), its answer settles a question. */
   heard(m: HubToNode): void {
     if (m.t === 'welcome') this.answers = m.digest === true;
-    else if (m.t === 'digest') this.waiting.get(m.id)?.(m.text);
+    else if (m.t === 'digest') {
+      const give = this.waiting.get(m.id);
+      if (give) give(m.text);
+      else if (m.text !== null) console.error(`[fleet-node] the hub's digest came too late (waited ${this.waitMs} ms): Lysica started without it`);
+    }
   }
 
   /** The link is gone: nothing asked on it is answered. */

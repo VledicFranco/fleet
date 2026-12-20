@@ -30,10 +30,10 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/workstreams/:id', (c) => write(c, 'update', () => store().update(id(c), c.body, c.actor, supervisorsWords(hub, c)),
     (w) => ({ workstream: w.id, parent: w.parent ?? null, changed: ['next', 'waits', 'parent'].filter((k) => c.body[k] !== undefined) })));
 
-  r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor) }),
+  r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor, supervisorsWords(hub, c)) }),
     ({ entry }) => ({ workstream: id(c), kind: entry.kind, outside: entry.outside ?? false, task: entry.task ?? null })));
 
-  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body, c.actor), (w) => ({ workstream: w.id })));
+  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body, c.actor, supervisorsWords(hub, c)), (w) => ({ workstream: w.id })));
 
   // Both may: a close of hers can be undone, and the owner asks for it by talking to her.
   r.route('POST', '/api/workstreams/:id/reopen', (c) => write(c, 'reopen', () => store().reopen(id(c), c.actor), (w) => ({ workstream: w.id })));

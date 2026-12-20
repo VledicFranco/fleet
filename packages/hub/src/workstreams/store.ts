@@ -46,7 +46,14 @@ export class Workstreams {
     return { entries: all.slice(-Math.min(limit, MAX.timeline.max)), total: all.length };
   }
 
-  /** `integrity`, here and in `update`: how far Lysica could be trusted when she wrote it, kept with her words (A-17). */
+  /** Every decision on the open ones' timelines, newest first; never one whose words are somebody else's (`outside`). */
+  decisions(): Array<{ workstream: number; entry: WorkstreamEntry }> {
+    return [...this.all().values()].filter((w) => !w.closed)
+      .flatMap((w) => [...this.entries(w.id).all().values()].filter((e) => e.kind === 'decision' && !e.outside).map((entry) => ({ workstream: w.id, entry })))
+      .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
+  }
+
+  /** `integrity`, here and in every write below: how far Lysica could be trusted when she wrote it, kept with her words (A-17). */
   open(input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const all = this.all();
@@ -67,14 +74,14 @@ export class Workstreams {
     return w;
   }
 
-  add(id: number, input: Input, actor: Actor): WorkstreamEntry {
+  add(id: number, input: Input, actor: Actor, integrity?: WrittenWith): WorkstreamEntry {
     const w = this.mustOpen(id);
     const kind = kindOf(input.kind);
     // Only a plain true or false: a mark that does not read must not pass someone else's words off as the caller's.
     if (given(input.outside) && typeof input.outside !== 'boolean') throw new HttpError(400, 'outside is true or false');
     if ((kind === 'task_started') !== given(input.task)) throw new HttpError(400, 'task_started names its task by id, and no other kind does');
     const task = given(input.task) ? this.task(idOf(input.task, 'task')) : null;
-    const e = this.entry(actor, kind, textOf(input.text, 'text', MAX.entry));
+    const e = this.entry(actor, kind, textOf(input.text, 'text', MAX.entry), integrity);
     if (input.outside) e.outside = true;
     if (!task) { this.append(w, e); return e; }
     e.task = task.id;
@@ -100,16 +107,16 @@ export class Workstreams {
       if (w.parent !== undefined) checkParent(this.all(), id, w.parent);
     }
     if (next === undefined && waits === undefined) return this.save({ ...w, updatedAt: said.at });
-    return this.append(w, this.entry(actor, 'plan', planText(w)));
+    return this.append(w, this.entry(actor, 'plan', planText(w), integrity));
   }
 
   /** Ends it with what was learned; it stays readable and takes nothing more until it is taken up again. */
-  close(id: number, input: Input, actor: Actor): Workstream {
+  close(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = this.mustOpen(id);
     checkClose(this.all(), id);
-    const e = this.entry(actor, 'closed', lessonOf(input.lesson));
-    return this.append({ ...w, next: undefined, waits: undefined, closed: { lesson: e.text, by: e.source, at: e.at } }, e);
+    const e = this.entry(actor, 'closed', lessonOf(input.lesson), integrity);
+    return this.append({ ...w, next: undefined, waits: undefined, closed: { lesson: e.text, by: e.source, at: e.at, ...(integrity ? { integrity } : {}) } }, e);
   }
 
   /** Takes a closed one up again, under the parent it had. The timeline keeps the close, its lesson and the plan it had. */
@@ -168,8 +175,8 @@ export class Workstreams {
     return `${String(this.entries(id).count() + 1).padStart(6, '0')}-${by}`;
   }
 
-  private entry(actor: Actor, kind: WorkstreamEntry['kind'], text: string): WorkstreamEntry {
-    return { at: this.iso(), kind, source: sourceOf(actor), text };
+  private entry(actor: Actor, kind: WorkstreamEntry['kind'], text: string, integrity?: WrittenWith): WorkstreamEntry {
+    return { at: this.iso(), kind, source: sourceOf(actor), text, ...(integrity ? { integrity } : {}) };
   }
 
   private save(w: Workstream): Workstream { this.records.set(String(w.id), w); return w; }

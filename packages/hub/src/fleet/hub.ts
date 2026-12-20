@@ -10,6 +10,7 @@ import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal,
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
 import { Drafts, DRAFTS, readDraft } from './drafts.ts';
+import { readSent, SENT, SentPrompts } from './prompts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
@@ -91,6 +92,8 @@ export class Hub {
   readonly news: ReleaseNews;
   /** Sessions whose input box may hold an unsent message of the owner's. */
   readonly drafts: Drafts;
+  /** Types a prompt for somebody, and knows who sent the ones Lysica takes. */
+  readonly prompts: SentPrompts;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
@@ -116,7 +119,7 @@ export class Hub {
       handoff: (id, to, actor) => this.handoff(id, to, actor),
       relaunchRefused: (s, actor) => this.relaunchRefused(s, actor),
       submitRefusal: (s) => this.submitRefusal(s),
-      rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
+      submit: (s, text) => this.prompts.submit(s, text, 'system'),
       audit: (actor, action, refs, data) => this.audit(actor, action, refs, data),
       event: (e) => this.event(e),
     });
@@ -133,7 +136,9 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
+    const at = { session: (id: string) => this.sessions.get(id), standingBy: () => this.standingBy };
+    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { ...at, type: (s, text) => this.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text }) });
+    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { ...at, box: this.prompts });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
       news: this.news,
@@ -324,7 +329,7 @@ export class Hub {
         if (m.event.kind === 'session.exited' && m.event.sessionId) {
           if (m.event.data?.requested) this.stopRequested.add(m.event.sessionId); else this.stopRequested.delete(m.event.sessionId);
         }
-        this.event({ ...m.event, nodeId });
+        this.event({ ...m.event, nodeId, data: this.prompts.signed(nodeId, m.event) });
         break;
       case 'digest.ask': this.links.send(nodeId, { t: 'digest', id: m.id, text: this.digestFor(nodeId, m) }); break;
       default: break; // hello again, or rpc.result (the links settle those)

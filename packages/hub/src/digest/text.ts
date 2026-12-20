@@ -24,7 +24,7 @@ export interface Section {
   most: number;
   /** Which tool shows the others. */
   rest: string;
-  /** Said instead of «none» when its records cannot be read. */
+  /** Said instead of «None.», when that would claim more than is known. */
   away?: string;
 }
 

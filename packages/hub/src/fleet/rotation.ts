@@ -3,7 +3,7 @@
 // for a rollback; a resume prompt is kept in the database, so the hub that replaces this one sends it; a rotation the
 // per-account session cap blocked (caps.ts, H-3) is tried once more when a place frees up. The hub (hub.ts) owns the
 // registry and the node calls; this file decides when a session is rotated and carries the rotation out.
-import type { AccountInfo, Actor, FleetEvent, NewFleetEvent, NodeInfo, RpcParams, RpcResults, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, Actor, FleetEvent, NewFleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount, type SpawnRefusal } from '../rules/index.ts';
 import type { AccountCaps } from './caps.ts';
 
@@ -28,7 +28,8 @@ export interface RotationHost {
   handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo>;
   relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null;
   submitRefusal(s: SessionInfo): string | null;
-  rpc(nodeId: string, method: 'session.submit', params: RpcParams<'session.submit'>): Promise<RpcResults['session.submit']>;
+  /** Types a prompt of the hub's own. */
+  submit(s: SessionInfo, text: string): Promise<{ accepted: boolean }>;
   audit(actor: Actor, action: string, refs: { sessionId?: string | null; nodeId?: string | null }, data?: Record<string, unknown>): void;
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent;
 }
@@ -154,7 +155,7 @@ export class Rotation {
         // A session restarting (Lysica taking her current charter) is waited for: the prompt goes once she is back.
         if (s?.state === 'idle' && h.nodes.get(s.nodeId)?.online && !h.submitRefusal(s)) {
           this.queueResume(sessionId, null);
-          const r = await h.rpc(s.nodeId, 'session.submit', { sessionId, text: p.text });
+          const r = await h.submit(s, p.text);
           h.audit('system', 'prompt', { sessionId, nodeId: s.nodeId }, { text: p.text, reason: 'auto-rotate resume', accepted: r.accepted });
           return r.accepted;
         }

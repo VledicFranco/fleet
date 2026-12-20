@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
-import { conversationTaint, gateModeOf, lowest, supervisorVerdict, toolIntegrity, trustOfWords } from './supervisor-gate.ts';
+import type { FleetEvent } from '@fleet/protocol';
+import { conversationTaint, gateModeOf, lowest, promptIntegrity, supervisorVerdict, toolIntegrity, trustOfWords } from './supervisor-gate.ts';
 
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
 const fresh = ev('hook.SessionStart', { source: 'startup' });
 const read = (tool: string) => ev('hook.PostToolUse', { tool });
+const prompt = (sentBy?: string | null) => ev('hook.UserPromptSubmit', { prompt: 'go on', ...(sentBy === undefined ? {} : { sentBy }) });
+const start = (source: string) => ev('hook.SessionStart', { source });
 
 test('toolIntegrity: fleet tools that act steer nothing; kept facts count through the hub memory.read event; the rest, other servers and the unknown are untrusted', () => {
   assert.equal(toolIntegrity('mcp__fleet__fleet_send_prompt'), 'principal');
@@ -24,6 +26,11 @@ test('words kept with a record: the owner\'s are the owner\'s; hers are as trust
   assert.equal(toolIntegrity('mcp__fleet__fleet_digest'), 'principal', 'counted by the hub when it served it');
 });
 
+test('A-17 AC-3: a task\'s state steers nothing, the words it was filed with count as read', () => {
+  for (const t of ['fleet_tasks', 'fleet_task', 'fleet_task_start', 'fleet_task_cancel']) assert.equal(toolIntegrity(`mcp__fleet__${t}`), 'principal', t);
+  assert.equal(toolIntegrity('mcp__fleet__fleet_task_brief'), 'untrusted');
+});
+
 test('workstream tools: those that write steer nothing, those that return words count as read (A-21)', () => {
   for (const t of ['open', 'add', 'next', 'close', 'reopen']) assert.equal(toolIntegrity(`mcp__fleet__fleet_workstream_${t}`), 'principal', t);
   for (const t of ['mcp__fleet__fleet_workstreams', 'mcp__fleet__fleet_workstream']) assert.equal(toolIntegrity(t), 'untrusted', t);
@@ -31,20 +38,40 @@ test('workstream tools: those that write steer nothing, those that return words 
 
 test('conversationTaint: prompts never reset it; only a fresh start does; what was read stays read', () => {
   assert.equal(conversationTaint([fresh]), 'principal');
-  assert.equal(conversationTaint([fresh, ev('hook.UserPromptSubmit'), read('mcp__fleet__fleet_kill')]), 'principal');
+  assert.equal(conversationTaint([fresh, prompt('human'), read('mcp__fleet__fleet_kill')]), 'principal');
   // The reviewer's case: a planted instruction read, then the owner's «go on» or the hub's auto-rotate «continue».
-  assert.equal(conversationTaint([fresh, ev('hook.UserPromptSubmit'), read('mcp__fleet__fleet_read_screen'), ev('hook.Stop'), ev('hook.UserPromptSubmit')]), 'untrusted');
+  assert.equal(conversationTaint([fresh, prompt('human'), read('mcp__fleet__fleet_read_screen'), ev('hook.Stop'), prompt('human')]), 'untrusted');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'resume' })]), 'untrusted', 'a resume keeps the context');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'compact' })]), 'untrusted', 'so does a compaction');
-  assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), ev('hook.UserPromptSubmit')]), 'principal', '/clear empties it');
-  const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
-  assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
+  assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), prompt('human')]), 'principal', '/clear empties it');
   const served = (floor: string) => ev('memory.read', { floor });
   assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
   assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');
   assert.equal(conversationTaint([fresh, served('nonsense')]), 'untrusted', 'an unreadable floor fails closed');
-  assert.equal(conversationTaint([ev('hook.UserPromptSubmit')]), 'untrusted', 'no start in sight');
+  assert.equal(conversationTaint([prompt('human')]), 'untrusted', 'no start in sight');
   assert.equal(conversationTaint([]), 'untrusted');
+});
+
+test('A-17 AC-3: a prompt is whoever\'s the hub says sent it; one nobody sent through Fleet counts as text from outside', () => {
+  assert.equal(promptIntegrity('human'), 'principal');
+  for (const by of ['system', 'supervisor']) assert.equal(promptIntegrity(by), 'model', by);
+  for (const by of [null, undefined, 'owner', true]) assert.equal(promptIntegrity(by), 'untrusted', String(by));
+  assert.equal(conversationTaint([fresh, prompt('human'), prompt('system')]), 'model');
+  assert.equal(conversationTaint([fresh, prompt('human'), prompt(null), prompt('human')]), 'untrusted', 'a background agent\'s report, another session\'s message, Fleet\'s own note');
+  assert.equal(conversationTaint([fresh, prompt()]), 'untrusted', 'an older hub kept no sender');
+});
+
+test('A-17 AC-3: a restart after a /clear resumes the conversation from before it, with all it had read', () => {
+  const screen = read('mcp__fleet__fleet_read_screen');
+  const kill = read('mcp__fleet__fleet_kill');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), kill]), 'principal');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('resume'), kill]), 'untrusted');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('resume'), start('compact'), kill]), 'untrusted', 'a compaction after it changes nothing');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('clear'), start('fork')]), 'untrusted');
+  assert.equal(conversationTaint([start('startup'), kill, start('clear'), start('resume'), kill]), 'principal', 'nothing was read there either');
+  assert.equal(conversationTaint([start('startup'), screen, start('startup'), start('clear'), start('resume')]), 'principal', 'a startup is empty whatever came before');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('resume'), start('clear')]), 'principal', 'and so is the conversation the next /clear leaves');
+  assert.equal(conversationTaint([start('clear'), start('resume')]), 'untrusted', 'the conversation before the /clear is out of sight');
 });
 
 test('supervisorVerdict and helpers: the harness rule performs from model or better and holds from untrusted', () => {

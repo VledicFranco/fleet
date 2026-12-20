@@ -61,7 +61,17 @@ test('a hub that is slow does not hold her up: after a moment she starts without
   const { d, asked } = desk(1);
   d.heard(welcome(true));
   assert.equal(await d.forStart('l1', start()), null);
-  d.heard({ t: 'digest', id: asked[0].id, text: 'too late' });
+  const error = console.error;
+  const said: string[] = [];
+  console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+  try {
+    d.heard({ t: 'digest', id: asked[0].id, text: null });
+    assert.deepEqual(said, [], 'it had nothing to tell her');
+    d.heard({ t: 'digest', id: asked[0].id, text: 'WHERE SHE WAS' });
+  } finally { console.error = error; }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /digest came too late .*Lysica started without it/, 'so the owner\'s log says why she asks again');
+  assert.doesNotMatch(said[0], /WHERE SHE WAS/, 'never its words');
   assert.ok(DIGEST_WAIT_MS < 3000, 'inside the relay\'s own limit, so its answer still gets through');
 });
 

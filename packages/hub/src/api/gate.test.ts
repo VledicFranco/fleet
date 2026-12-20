@@ -41,7 +41,7 @@ const ctx = (actor: Actor, path: string, params: string[], body: Record<string, 
 const shadows = (audits: ReturnType<typeof gateHub>['audits']) => audits.filter((a) => a.action === 'gate.shadow').map((a) => a.data);
 
 test('the gate audits a supervisor write made after reading untrusted text, names the action, and lets it go ahead', async () => {
-  const tainted = [ev('hook.SessionStart', { source: 'startup' }), ev('hook.PostToolUse', { tool: 'mcp__fleet__fleet_read_screen' }), ev('hook.UserPromptSubmit')];
+  const tainted = [ev('hook.SessionStart', { source: 'startup' }), ev('hook.PostToolUse', { tool: 'mcp__fleet__fleet_read_screen' }), ev('hook.UserPromptSubmit', { sentBy: 'human' })];
   const { hub, audits } = gateHub(tainted);
   const r = apiRouter(hub);
   await r.match('DELETE', '/api/sessions/w1')!.route.h(ctx('supervisor', '/api/sessions/w1', ['w1']));
@@ -56,7 +56,7 @@ test('the gate audits a supervisor write made after reading untrusted text, name
 });
 
 test('the gate stays quiet for a trusted conversation, for the owner, and when off; a failure inside it never blocks a write', async () => {
-  const clean = [ev('hook.SessionStart', { source: 'startup' }), ev('hook.UserPromptSubmit'), ev('hook.PostToolUse', { tool: 'mcp__fleet__fleet_spawn' })];
+  const clean = [ev('hook.SessionStart', { source: 'startup' }), ev('hook.UserPromptSubmit', { sentBy: 'human' }), ev('hook.PostToolUse', { tool: 'mcp__fleet__fleet_spawn' })];
   const ok = gateHub(clean);
   await apiRouter(ok.hub).match('POST', '/api/sessions/w1/interrupt')!.route.h(ctx('supervisor', '/api/sessions/w1/interrupt', ['w1']));
   assert.deepEqual(shadows(ok.audits), []);

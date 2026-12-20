@@ -89,7 +89,8 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   if (prompt) out.appendSystemPrompt = prompt;
   if (x.vault) out.env = { FLEET_VAULT_URL: vaultUrl, FLEET_VAULT_TOKEN: x.vault.token };
   // Lysica's memory is Fleet's alone (A-17): Claude Code would keep notes of its own beside it, in files no rule of
-  // Fleet's reaches (https://code.claude.com/docs/en/memory). A worker keeps them: they belong to its project.
+  // Fleet's reaches (https://code.claude.com/docs/en/memory), and load them after a /clear whatever she had read when she
+  // wrote them (ADR-022, Consequences: what becomes of the ones she has). A worker keeps them: they belong to its project.
   if (servers.fleet) out.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   return out;
 }

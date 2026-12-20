@@ -56,7 +56,7 @@ export class MemoryFeed {
     try {
       if (ev.kind === 'audit.forget' && ev.sessionId) { this.store.dropSession(ev.sessionId); return; }
       const s = ev.sessionId ? this.hub.sessions.get(ev.sessionId) : undefined;
-      const e = episodeOfEvent(ev, s, s ? this.hub.nodes.get(s.nodeId) : undefined, this.hub.cfg.rotateResumePrompt);
+      const e = episodeOfEvent(ev, s, s ? this.hub.nodes.get(s.nodeId) : undefined);
       if (e && this.store.addEpisode(e) && this.indexer) void this.indexer.tick();
     } catch (err) {
       console.error('[fleet-hub] memory could not record an event:', err instanceof Error ? err.message : err);

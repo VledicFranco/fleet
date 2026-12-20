@@ -13,7 +13,7 @@ function drafts(state: SessionInfo['state'] = 'idle') {
   const at = { standby: false, broken: false };
   const her = { id: 'her', nodeId: 'n1', state } as SessionInfo;
   const check = () => { if (at.broken) throw new Error('database is locked'); };
-  const d = new Drafts({ get: (k) => { check(); return kept.get(k) ?? null; }, set: (k, v) => { check(); kept.set(k, v); }, delete: (k) => { check(); kept.delete(k); } }, bus, { session: (id) => (id === 'her' ? her : undefined), standingBy: () => at.standby });
+  const d = new Drafts({ get: (k) => { check(); return kept.get(k) ?? null; }, set: (k, v) => { check(); kept.set(k, v); }, delete: (k) => { check(); kept.delete(k); } }, bus, { session: (id) => (id === 'her' ? her : undefined), standingBy: () => at.standby, box: { typed: () => {}, emptied: () => {} } });
   const hook = (kind: string, data = {}, nodeId = 'n1') => bus.emit('event', { kind: `hook.${kind}`, sessionId: 'her', nodeId, data });
   return { d, bus, kept, at, her, hook, type: (...keys: string[]) => { for (const k of keys) d.typed(her, k); }, has: () => d.has('her') };
 }

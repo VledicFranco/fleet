@@ -295,14 +295,15 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Provenance gate, shadow mode** (RFC 002 §2, `packages/hub/src/rules/supervisor-gate.ts`): before a supervisor write
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
-  where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
-  does not reset it; Fleet's own note on a release counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
+  where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a restart
+  goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
+  integrity of every prompt («Who sent a prompt», below) and tool result since (a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no supervisor session is on a computer that is online and has reported in, so a read is not served uncounted;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
-  two narrow gaps remain, in ADR-007 «The gate's known gaps»); fleet
+  the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
   `fleet_probe_usage` included): nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If
@@ -310,6 +311,18 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
   accepts them); a failure inside the gate is logged and
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
+- **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
+  never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
+  (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session (`prompts.sent`, for 24 h, the latest 20)
+  until the session takes a prompt of those words, and puts `sentBy` on that prompt's event, whatever the node wrote there: `human` (the
+  owner's `POST /api/sessions/:id/prompt`, or a message typed in her terminal), `supervisor` (hers, by the same route), `system`
+  (the prompt after a rotation) or `null`. To memory, the digest and the gate, `human` is `principal`, the next two `model`, and `null` is
+  `untrusted`: text from outside, Fleet's own note on a release and an accepted suggestion (her words) among it. Spaces, characters that print as
+  nothing and Claude Code's paste marks do not count; several sent prompts taken as one are the least trusted sender's, and one
+  word more than was sent makes it nobody's. Of her terminal the hub knows the words typed or pasted, deletions and the left and right
+  arrows: a message called back from the history or completed by Claude Code, or one half typed when the hub restarted, has no sender. A worker's
+  prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update her conversation counts as
+  `untrusted` until its next fresh start.
 - **The supervisor's budget (V-4)**, `packages/hub/src/rules/budget.ts` and `fleet/budget.ts`. Three limits, each off
   until its variable is set: **workers at once** (`FLEET_SUPERVISOR_MAX_WORKERS`): live worker sessions started for the
   supervisor (its spawns, the workers of tasks it filed, sessions it started again by a handoff), whatever became of the
@@ -397,21 +410,26 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `resume`, `fork`) her computer asks the hub for the *digest* and the SessionStart hook puts it in the conversation before
   her first prompt. Code: `packages/hub/src/digest/`. No other session gets one.
   - **What is in it,** in this order, each with a limit of its own: what waits for the owner (suggestions, tasks waiting for
-    their word; decision cards plug in here with H-9), what the owner last said to her, the open workstreams, the tasks running
-    or ended in the last day, the last decisions, how the owner wants things. Never her replies, a worker's words or
+    their word, and sessions the page asks their attention for: at a permission question, with its tool's name and never what it wants to run, at a
+    gate, or limited; decision cards plug in here with H-9), what the owner last said to her, the open workstreams, the tasks running
+    or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **Its size** is 8,000 characters at most (`DIGEST_MAX`; Claude Code takes 10,000 from a hook). What does not fit is
     left out from the end of a section, and each section says how many there are, how many it left out and which tool has them.
   - **Whose words:** the owner's are quoted, one line each between « », cut and with secrets redacted. Hers are quoted only
     if her conversation could be trusted (`model` or above, «Provenance gate») when she wrote them: the hub keeps that as
-    `integrity` on a suggestion, a task and a workstream's objective, next step and wait. Otherwise the digest gives the record's id and
-    state and says «words held back»; so does a record without `integrity` (an older hub wrote it).
+    `integrity` on a suggestion, a task and a workstream's objective, next step, wait and entries. Otherwise the digest gives the record's id and
+    state and says «words held back»; so does a record without `integrity` (an older hub wrote it). She reads those words with
+    `fleet_status` (a suggestion's), `fleet_workstream` (a workstream's) or `fleet_task_brief` (a task's), and each counts as reading text
+    from outside. What the owner said is what they sent («Who sent a prompt»): prompts remembered before the hub told senders apart are not among it, and when
+    there is none the digest says so instead of «None.».
   - **Not twice for nothing:** after a `resume` or a `fork`, where she still has her context, she gets one only if a record changed
     after her last reply in that conversation (Claude Code says how long ago it was), or nobody knows when that was.
   - **It never holds her up:** her computer asks only a hub that said it answers, waits 1.5 s at most and starts her without
-    it otherwise (an older hub, one on standby, a link that is down, records that cannot be read: the hub logs that). She can ask
+    it otherwise (an older hub, one on standby, a link that is down, records that cannot be read: the hub logs that; the node logs a digest that came too late). She can ask
     again with `fleet_digest` (`GET /api/lysica/digest`).
-  - Claude Code's own notes (auto memory) are off for her (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`): what she keeps, she keeps in Fleet.
+  - Claude Code's own notes (auto memory) are off for her (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`): what she keeps, she keeps in Fleet. The ones
+    she has from before stay on disk and are no longer loaded (ADR-022).
 - **Her persona is configuration (V-10):** one JSON file (`FLEET_LYSICA_PERSONA`) is its only home, written by hand or by
   `PUT /api/lysica/persona`, for example `{"name": "Nova", "identity": "A calm lighthouse keeper.", "voice": "Kore"}`.
   It may set `name` (at most 40 characters), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
@@ -473,8 +491,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 
 ## Memory (RFC 002 §3)
 - **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
-  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `untrusted` for Fleet's own note on a release, and `model` for a worker's and for one to a Lysica
-  with the drive grant, since she may have typed it, and for the prompt the hub types after a rotation, `FLEET_ROTATE_RESUME_PROMPT`) and its replies (`hook.Stop`, labelled `untrusted`), cut into
+  session took (`hook.UserPromptSubmit`; to Lysica, labelled by who sent it, «Who sent a prompt»: `principal` only for the owner's; to a worker, `model`) and its replies (`hook.Stop`, labelled `untrusted`), cut into
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
   sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
@@ -507,10 +524,10 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
   `{step, by, at, integrity?}` (≤ 300), `waits` `{kind: person|date|document, what, by, at, integrity?}` (≤ 200; a date is a day, `YYYY-MM-DD`),
   `integrity` (how far Lysica could be trusted when she wrote the objective, and the step or the wait; absent for the owner's),
-  `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at}`. Characters that print as
+  `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at, integrity?}`. Characters that print as
   nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label:** it opens
   and closes nothing until domains are built (A-14).
-- **The timeline only grows.** An entry is `{at, kind, source, text, outside?, task?}` (text ≤ 1,000), and no route changes or
+- **The timeline only grows.** An entry is `{at, kind, source, text, outside?, integrity?, task?}` (text ≤ 1,000; `integrity` on Lysica's, as above), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
   of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
   `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
@@ -578,7 +595,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
   answering with ids, states and the hub's own reasons only (`{id, check, nodeId, sessionId, status, attempts,
-  maxAttempts, deadlineAt, reason, verified, finishedAt}`), never the words a task was filed with.
+  maxAttempts, deadlineAt, reason, verified, finishedAt}`), never the words a task was filed with. Those are `fleet_task_brief`'s alone
+  (`{id, objective, output, cwd, filedBy}`), which counts as reading text from outside.
 
 ## Browser WebSocket `/ws`
 

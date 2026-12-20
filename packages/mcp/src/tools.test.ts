@@ -141,7 +141,7 @@ test('the task tools file, read and cancel through the hub, and answer with task
   const calls: Array<[string, string, unknown]> = [];
   const { tools, server } = fakeServer();
   registerTaskTools(server as never, stubClient(calls, (method, path) => ({ status: 200, data: path === '/api/tasks' && method === 'POST' ? { task: record, existing: false } : path.startsWith('/api/tasks?') || path === '/api/tasks' ? { tasks: [record] } : record })));
-  assert.deepEqual([...tools.keys()].sort(), ['fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks']);
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_task', 'fleet_task_brief', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks']);
   const start = await tools.get('fleet_task_start')!({ objective: 'Write notes', output: 'NOTES.md', node: 'alpha', cwd: '/w', done_file: 'NOTES.md', done_contains: 'v1' });
   assert.ok(!start.isError, start.content[0]?.text);
   assert.deepEqual(calls[0][2], { objective: 'Write notes', output: 'NOTES.md', nodeId: 'n1', cwd: '/w', done: { kind: 'file', path: 'NOTES.md', contains: 'v1' }, accountId: undefined, model: undefined, key: undefined, deadlineMinutes: undefined, maxAttempts: undefined });
@@ -151,6 +151,19 @@ test('the task tools file, read and cancel through the hub, and answer with task
     const out = await tools.get(name)!(args as Record<string, unknown>);
     assert.ok(!out.isError, `${name}: ${out.content[0]?.text}`);
     assert.ok(!JSON.stringify(out).includes(canary), `${name} passed on worker text`);
+  }
+});
+
+test('A-17 AC-3: a task\'s words are fleet_task_brief\'s alone: what was asked, what it must produce and where, and no other tool\'s answer has them', async () => {
+  const { registerTaskTools } = await import('./index.ts');
+  const record = { id: 3, objective: 'Compare the flights', output: 'a table of prices', cwd: '/w/trip', done: { kind: 'owner' }, status: 'suspended', createdBy: 'supervisor', lastMessage: 'PLANTED-WORKER-TEXT' };
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  registerTaskTools(server as never, stubClient(calls, (_m, path) => ({ status: 200, data: path === '/api/tasks' ? { tasks: [record] } : record })));
+  assert.deepEqual(JSON.parse((await tools.get('fleet_task_brief')!({ id: 3 })).content[0].text), { id: 3, objective: 'Compare the flights', output: 'a table of prices', cwd: '/w/trip', filedBy: 'you' });
+  assert.deepEqual(calls.map(([m, p]) => [m, p]), [['GET', '/api/tasks/3']]);
+  for (const [name, args] of [['fleet_tasks', {}], ['fleet_task', { id: 3 }], ['fleet_task_cancel', { id: 3 }]] as const) {
+    assert.doesNotMatch((await tools.get(name)!(args)).content[0].text, /flights|prices|trip/, `${name} counts as acting only`);
   }
 });
 

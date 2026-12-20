@@ -24,7 +24,11 @@
 3. **8,000 characters**, sections in the order she needs them; each says how many records there are and which tool has the rest.
 4. **Words need a witness.** The hub keeps, beside the words she writes into a suggestion, a task or a workstream, how far her
    conversation could be trusted then (`integrity`). The digest quotes the owner's words, and hers from `model` up. Of any other
-   record, one of an older hub included, it gives the id and the state, and the tool that shows the words (which counts as reading outside text).
+   record, one of an older hub included, it gives the id and the state. Its first lines name the tool that has the words: `fleet_status` for a
+   suggestion, `fleet_workstream` for a workstream, `fleet_task_brief` for a task; each counts as reading outside text.
+   **A prompt is the owner's only with evidence that they sent it:** Claude Code's hook does not say who did, and a background agent's
+   report comes the same way, so the hub matches each prompt she takes against what was sent through it, by credential
+   (`packages/hub/src/fleet/prompts.ts`). A prompt nobody sent through Fleet is outside text.
 5. **It counts as a read** (`memory.read`, the least trusted words it quotes), so the gate knows what is in her conversation.
 6. **A conversation that still has its context** (`resume`, `fork`) gets one only if a record changed after its last reply.
 7. **Claude Code's auto memory is off for her**, so nothing she keeps escapes the rules of Fleet's memory.
@@ -43,9 +47,14 @@
 - She reads workers all day, so many of her own records come back without words until she opens them. That is the price of (4).
 - With the hub away she starts as before, without a digest, and has `fleet_digest` once it is back.
 - A prompt she is sent at the very start can wait up to 1.5 s.
+- **Notes Claude Code's auto memory kept for her before this are no longer loaded** (7). They stay on disk, in her account's folder; Fleet
+  neither reads nor moves them. If the owner wants any of it kept, they ask her, before updating, to put what matters in facts (`memory_remember`).
+- What the owner said to her before this release is not under «What the owner last said»: the hub of that time labelled every prompt
+  as theirs. `memory_search` still finds it, marked `untrusted`. Her conversation, too, counts as `untrusted` until its next fresh start.
+- A message the owner calls back from the history in her terminal, or lets Claude Code complete, is nobody's: the keys do not say its words.
 - Decision cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then.
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.
 
 **Wrong if:** after a `/clear`, her first answer lacks a prompt that waits for the owner or the owner's last message
-(`packages/e2e/tests/digest.spec.ts`), or a sentence she wrote after reading a worker comes back quoted in a digest
-(`packages/hub/src/api/digest.test.ts`).
+(`packages/e2e/tests/digest.spec.ts`), or a sentence she wrote after reading a worker comes back quoted in a digest, or one
+the owner never sent stands there as theirs (`packages/hub/src/api/digest.test.ts`).
