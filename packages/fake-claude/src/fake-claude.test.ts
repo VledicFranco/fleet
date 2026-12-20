@@ -351,8 +351,8 @@ test('an empty prompt box shows a hint, dim with its first letter inverse under 
     await s.waitFor(/❯ check that it works/);
     assert.match(boxLine().cells, /^❯\| \|ci\|hd\|ed\|cd\|kd\| d/);
     await s.type('!');
-    await s.waitFor(/^!$/m);
-    assert.doesNotMatch(s.screen().split('\n').filter((l) => /^[❯!] /.test(l)).join('\n'), /❯/, 'no mark in the box');
+    await s.waitFor(/^!\s*$/m);
+    assert.deepEqual(boxLine(), { cells: `!|${' |'.repeat(22)} `, col: 2 }, 'the box holds «!» where the mark was, and nothing else');
   } finally { await s.kill(); }
 });
 
