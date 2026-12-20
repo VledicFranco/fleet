@@ -1,7 +1,7 @@
 // What Fleet tells Lysica of its releases: the words, their fixed size, and that nothing in a subject can end its line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTE_FROM_FLEET, RELEASE_SUBJECTS } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, NOTE_OPENING, RELEASE_SUBJECTS } from '@fleet/protocol';
 import { lysicaCharter } from './persona.ts';
 import { releaseNews, tidyChanges } from './news.ts';
 
@@ -14,7 +14,8 @@ test('a release that went live: its version, the one before, each subject on a l
   assert.match(t, /not the owner/);
   assert.match(t, /Release bbbbbbbbbbbb of Fleet is live; before it ran aaaaaaaaaaaa\. What changed, newest first:\n- Cards answer in one tap\n- A session shows its memory\n/);
   assert.doesNotMatch(t, /more|leaves out/);
-  assert.ok(lysicaCharter().includes(`begins with ${NOTE_FROM_FLEET.trim()} is Fleet itself`), 'the charter names the same beginning');
+  assert.ok(lysicaCharter().includes(`begins with ${NOTE_FROM_FLEET.trim()}, or holds "${NOTE_OPENING}" behind`), 'the charter names the same beginning, and the opening a note keeps behind typed keys');
+  assert.ok(t.startsWith(NOTE_OPENING), 'every note opens with NOTE_OPENING');
 });
 
 test('O-10 AC-5: a long list is cut to a fixed size and says how many more there are, whatever a keeper sent', () => {

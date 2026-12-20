@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, plainText, safeImage, sameMessage, speechChunks, speechText, threadFrom, withSaid } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
@@ -10,6 +11,11 @@ import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
 
 const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
+
+test('a note the owner\'s keys got in front of is still a note; the owner\'s own words that name [Fleet] stay theirs', () => {
+  const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: `x${NOTE_OPENING}, not the owner: news.` }), ev(2, 'hook.UserPromptSubmit', { prompt: 'what is [Fleet] ?' }), ev(3, 'hook.UserPromptSubmit', { prompt: 'see [Fleet] This is not' })]);
+  assert.deepEqual(t.map((i) => [i.kind, 'text' in i ? i.text : '']), [['note', 'This is Fleet itself, not the owner: news.'], ['you', 'what is [Fleet] ?'], ['you', 'see [Fleet] This is not']]);
+});
 
 test('what Fleet itself told her is a note, never the owner\'s bubble, and the answer is still hers', () => {
   const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: '[Fleet] This is Fleet itself.\nA release is live.' }), ev(2, 'hook.Stop', { lastMessage: 'New: tabs.' }), ev(3, 'hook.UserPromptSubmit', { prompt: 'what is [Fleet] ?' })]);

@@ -595,7 +595,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
+  Changes) or why it was taken back. Her page shows it as a note: a prompt that begins with `[Fleet] `, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it as it went in (`fleetNoteAt`, @fleet/protocol); her charter says the same. The owner's own words that only name `[Fleet]` stay theirs on the page, though the hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is

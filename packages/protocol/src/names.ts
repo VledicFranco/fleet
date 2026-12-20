@@ -6,6 +6,14 @@
  * what it means, and her page shows such a prompt as a note, never as the owner's words.
  */
 export const NOTE_FROM_FLEET = '[Fleet] ';
+/** How every note of Fleet's opens, mark included: found behind keys the owner typed in front of a note as it went in. */
+export const NOTE_OPENING = `${NOTE_FROM_FLEET}This is Fleet itself`;
+/**
+ * Where Fleet's own words start in a prompt, for showing it as a note, or -1 when it is not one. A note begins with the
+ * mark, or holds its opening behind keys typed in front of it as it went in; the owner's own words that merely name
+ * [Fleet] stay theirs. Trust is stricter: a prompt holding the mark anywhere is untrusted (hub rules/supervisor-gate.ts).
+ */
+export const fleetNoteAt = (prompt: string): number => (prompt.startsWith(NOTE_FROM_FLEET) ? 0 : prompt.indexOf(NOTE_OPENING));
 
 /**
  * A letter, then letters, digits, `_`, `.` or `-`; at most 64 characters. A profile name becomes a folder on the node,

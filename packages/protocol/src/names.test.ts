@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { profileKey, VAULT_NAME } from './names.ts';
+import { profileKey, VAULT_NAME, NOTE_OPENING, fleetNoteAt } from './names.ts';
 import { SessionInfo, SpawnParams, VaultEntry } from './index.ts';
 
 test('a vault or profile name: a letter first, then letters, digits, _ . -, at most 64', () => {
@@ -34,4 +34,12 @@ test('a profile key: case folded and a trailing dot dropped, so a name and its f
   assert.equal(profileKey('Gmail.Work.'), 'gmail.work');
   assert.equal(profileKey('WhatsApp-Main'), 'whatsapp-main');
   for (const n of ['Work', 'GMAIL.x', 'a_B-c']) assert.ok(VAULT_NAME.test(profileKey(n)), 'a valid name keys to a valid name');
+});
+
+test('a note starts with the mark, or holds its opening behind keys typed in front of it; words that name [Fleet] are not one', () => {
+  assert.equal(fleetNoteAt('[Fleet] anything'), 0);
+  assert.equal(fleetNoteAt(`ab${NOTE_OPENING}, not the owner`), 2);
+  assert.equal(fleetNoteAt('what is [Fleet] ?'), -1);
+  assert.equal(fleetNoteAt('see [Fleet] This is not'), -1);
+  assert.equal(fleetNoteAt(''), -1);
 });
