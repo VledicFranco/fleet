@@ -39,7 +39,7 @@ export type NodeToHub = z.infer<typeof NodeToHub>;
  * How long the hub waits for a spawn that makes a git worktree (N-7): a large repository's checkout takes a while. Longer
  * than all the node's git calls together, so a node that gives up says why before the hub stops listening.
  */
-export const WORKTREE_SPAWN_MS = 180_000;
+export const WORKTREE_SPAWN_MS = 240_000;
 
 export const SpawnParams = z.object({
   accountId: z.string(),

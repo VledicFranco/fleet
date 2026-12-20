@@ -147,10 +147,10 @@ test('a branch already there is refused and left as it is; a `fleet` branch that
   assert.deepEqual(branches(repo), ['fleet', 'main']);
 }));
 
-/** Makes every checkout of `repo` run a filter that marks its start, then each 100 ms that it still runs. */
-function slowCheckout(repo: string, beat: string): void {
+/** Makes every checkout of `repo` run a filter: `body`, or one that marks its start, then each 100 ms that it still runs. */
+function slowCheckout(repo: string, beat: string, body?: string): void {
   const script = path.join(path.dirname(beat), 'slow.mjs');
-  fs.writeFileSync(script, `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 20_000);\n`);
+  fs.writeFileSync(script, body ? `import fs from 'node:fs';\n${body}` : `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 20_000);\n`);
   fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
   git(repo, 'add', '.gitattributes');
   git(repo, 'commit', '-qm', 'filter');
@@ -166,6 +166,24 @@ async function gone(repo: string, beat: string): Promise<void> {
   assert.deepEqual(branches(repo), ['main']);
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length, 1);
 }
+
+test('a checkout that ends well but leaves a helper holding its output: the worktree is made, without waiting for it', () => inRoot(async ({ root, repo, add }) => {
+  const beat = path.join(root, 'beat');
+  const pid = path.join(root, 'pid');
+  slowCheckout(repo, beat, `import { spawn } from 'node:child_process';
+const h = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: ${JSON.stringify(os.tmpdir())}, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
+h.unref();
+fs.writeFileSync(${JSON.stringify(pid)}, String(h.pid));
+process.stdin.pipe(process.stdout);
+`);
+  const t0 = Date.now();
+  try {
+    const w = await add();
+    assert.ok(Date.now() - t0 < 20_000);
+    assert.equal(fs.readFileSync(path.join(w.info.path, 'a.txt'), 'utf8').trim(), 'one');
+    assert.equal(process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), true, 'the helper lives on, so the wait was for git alone');
+  } finally { if (fs.existsSync(pid)) process.kill(Number(fs.readFileSync(pid, 'utf8'))); }
+}));
 
 test('a checkout past its time: git and its filter are ended, and the half-made worktree goes with its branch', () => inRoot(async ({ root, repo }) => {
   const beat = path.join(root, 'beat');

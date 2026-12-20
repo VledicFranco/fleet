@@ -3,7 +3,7 @@
 // is handed out once and forgotten once placed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { WORKTREE_SPAWN_MS, type AccountInfo, type SessionInfo } from '@fleet/protocol';
 import { AccountCaps, MAYBE_STARTED_MS } from './caps.ts';
 
 const s = (id: string, accountId: string, over: Partial<SessionInfo> = {}) => ({ id, nodeId: 'n1', accountId, role: 'supervisor', state: 'exited', autoRotate: true, ...over }) as SessionInfo;
@@ -45,7 +45,7 @@ test('a worktree spawn the node did not answer holds its place while git may sti
   sessions.set('late', s('late', 'a2', { role: 'worker', state: 'idle', spawnId: 'sp-1' }));
   assert.deepEqual([...caps.full()], ['a2'], 'the session itself counts now, not the start too');
   sessions.clear();
-  t.mock.timers.tick(70_000);
+  t.mock.timers.tick(WORKTREE_SPAWN_MS - 110_000);
   assert.deepEqual([...caps.full()], [], 'past the time a worktree may take, the place is free');
   const plain = caps.hold('session.spawn', { accountId: 'a1', role: 'worker' })!;
   caps.failed(plain, false, () => undefined);

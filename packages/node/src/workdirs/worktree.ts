@@ -15,6 +15,8 @@ import { git, GitError } from './git.ts';
 const PLACE = ['.claude', 'worktrees'];
 /** A checkout of a large repository takes a while; the hub waits longer than all of it together (WORKTREE_SPAWN_MS). */
 const CHECKOUT_MS = 90_000;
+/** Deleting what a checkout wrote takes a good part of its time. */
+const REMOVE_MS = 60_000;
 
 export interface MadeWorktree {
   /** Where the session runs: the same subfolder of the repository as the one asked for. */
@@ -83,7 +85,7 @@ export async function addWorktree(o: { roots: string[]; cwd: string; name?: stri
   const undo = async (why: unknown, half = false): Promise<Error> => {
     // Without --force git refuses when anything in it changed. A half-made one (`half`) is all missing files to git, and
     // still locked by the `add` that made it (the second --force). The branch goes only if it still is where it started.
-    await git(main, ['worktree', 'remove', ...(half ? ['--force', '--force'] : []), '--', dir]).catch(() => undefined);
+    await git(main, ['worktree', 'remove', ...(half ? ['--force', '--force'] : []), '--', dir], { timeout: REMOVE_MS }).catch(() => undefined);
     if (fs.existsSync(dir)) return new Error(`${text(why)} (its worktree stays in ${dir}, branch ${branch})`);
     await git(main, ['update-ref', '-d', `refs/heads/${branch}`, base]).catch(() => undefined);
     return why instanceof Error ? why : new Error(String(why));

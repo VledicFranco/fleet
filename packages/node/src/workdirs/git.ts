@@ -1,13 +1,16 @@
 // Runs git for a session's worktree (worktree.ts): without a shell, on a fixed argument list, with an environment that
 // names no other repository and holds no secret, and for a limited time. Git starts processes of its own (a checkout, a
 // filter such as Git LFS), so past its limit, or when the node stops, all of them are ended, by the pid this file
-// started, and the caller hears only once they are gone: what it does next never races a git still writing.
+// started, and the caller hears only once they are gone: what it does next never races a git still writing. A git that
+// ended by itself is believed, even when a helper it left in the background (a credential cache) lives on.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 
 export const QUICK_MS = 15_000;
 /** How long ending git may take before the caller is told it may still run. */
 const END_MS = 5000;
+/** How long a git that ended may still have output on its way, before a helper it left holding its output is ignored. */
+const DRAIN_MS = 1500;
 
 export class GitError extends Error {
   /** Git was told to end and has not, so it may still write. */
@@ -23,9 +26,11 @@ export function gitEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0' };
 }
 
+const over = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
+
 /** Ends this child and everything it started. The child is ours and not reaped yet, so its pid is still its own. */
 function endTree(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  if (child.pid === undefined || over(child)) return;
   if (process.platform === 'win32') {
     const taskkill = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
     execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => undefined);
@@ -34,14 +39,15 @@ function endTree(child: ChildProcess): void {
 
 /**
  * Runs git in `dir`. The folder goes in `-C`, not as the process's own: Windows would look for git.exe there first. No
- * hook script of the repository runs (a `post-checkout` could do anything, in the node's name).
+ * hook script of the repository runs (a `post-checkout` could do anything, in the node's name), and no file watcher
+ * (`core.fsmonitor`) is left running.
  */
 export function git(dir: string, args: string[], o: { timeout?: number; signal?: AbortSignal } = {}): Promise<string> {
   const timeout = o.timeout ?? QUICK_MS;
   return new Promise((resolve, reject) => {
     if (o.signal?.aborted) { reject(new GitError('node is shutting down')); return; }
     // A process group of its own where there are groups, so endTree reaches what git started.
-    const child = spawn('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', ...args], {
+    const child = spawn('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], {
       env: gitEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
     });
     let stdout = '';
@@ -49,7 +55,7 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
     let ended: string | null = null;
     let stuck: NodeJS.Timeout | undefined;
     const end = (why: string) => {
-      if (ended) return;
+      if (ended || over(child)) return;
       ended = why;
       stuck = setTimeout(() => settle(() => reject(Object.assign(new GitError(why), { running: true }))), END_MS);
       endTree(child);
@@ -66,12 +72,18 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
     child.stdout.setEncoding('utf8').on('data', (d: string) => { stdout += d; });
     child.stderr.setEncoding('utf8').on('data', (d: string) => { stderr = (stderr + d).slice(-65_536); });
     child.on('error', (e: NodeJS.ErrnoException) => settle(() => reject(new GitError(e.code === 'ENOENT' ? 'git is not installed on this computer' : `git did not start: ${e.message}`))));
-    // `close`, not `exit`: it waits for everything that holds git's output, the processes git started included.
-    child.on('close', (code) => settle(() => {
+    const finish = (code: number | null) => settle(() => {
       if (ended) { reject(new GitError(ended)); return; }
       if (code === 0) { resolve(stdout); return; }
       const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
       reject(new GitError(lines.find((l) => l.startsWith('fatal:')) ?? lines.at(-1) ?? `git ended with code ${code}`));
-    }));
+    });
+    // `close` waits for everything that holds git's output, the processes git started included: for one that was ended,
+    // the sign that all are gone.
+    child.on('close', finish);
+    child.on('exit', (code) => {
+      clearTimeout(limit);
+      if (!ended) stuck = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(code); }, DRAIN_MS);
+    });
   });
 }

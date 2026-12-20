@@ -293,6 +293,8 @@ test('a start its node says it is still making a worktree for keeps its place th
   const { sessions, budget, done, advance } = setup({ workers: 1 });
   try {
     const lost = budget.start('supervisor', 'spawn')!;
+    budget.inventory('n1', [lost.spawnId]);
+    assert.equal(budget.usage().workers.used, 1, 'the hub still waits for the answer: one place, not two');
     lost.unsure('n1');
     budget.inventory('n1', [lost.spawnId, 'someone-elses']);
     assert.throws(() => budget.start('supervisor', 'spawn'), is429(/worker/));
