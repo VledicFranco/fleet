@@ -4,7 +4,7 @@ import { classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { hookOutcome } from './signals.ts';
-import { bash, BOX, dialog, PAY, PLANNED, plans, RM, runs, search, searches, tall, uses } from './typed.testkit.ts';
+import { bash, BOX, CONNECTS, dialog, PAY, PLANNED, plans, RM, runs, search, searches, tall, uses } from './typed.testkit.ts';
 
 const UNKNOWN = '> a box Fleet does not know', WORKS = `✻ Crunching… (3s · esc to interrupt)\n${BOX}`;
 const T = Date.parse('2026-12-20T10:00:00.000Z');
@@ -151,6 +151,50 @@ test('one that was answered is over once another question\'s words stand there, 
   a.hook(500, 'PermissionRequest', RM);
   a.see(600, tall(runs('rm -rf build'), 8));
   assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 600)], ['rm -rf build', null]);
+});
+
+test('a dialog that speaks against the one that was answered ends it at once: what the sandbox asks for an allowed command can be answered', () => {
+  const a = asked(), its = bash('curl example.com');
+  a.hook(0, 'PermissionRequest', its);
+  a.see(100, runs('curl example.com'));
+  a.q.answer(true, T + 200);
+  a.see(300, CONNECTS);
+  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 300)], ['Do you want to allow this connection?', null]);
+});
+
+test('one whose key was lost is sure again once all its words stand there, and stays so in a lower terminal', () => {
+  const a = asked(), explained = runs('rm -rf build').replace(' Do you want', ' It clears the folder\r\n\r\n Do you want');
+  a.hook(0, 'PermissionRequest', RM);
+  a.see(100, runs('rm -rf build'));
+  a.q.answer(true, T + 200);
+  a.see(300, explained);
+  assert.notEqual(a.q.refusesAnswer(a.q.card!, T + 300), null);
+  a.see(6000, explained);
+  assert.equal(a.q.refusesAnswer(a.q.card!, T + 6000), null);
+  a.q.resized(T + 7000);
+  a.see(7100, tall(explained, 8));
+  assert.equal(a.q.refusesAnswer(a.q.card!, T + 7100), null);
+});
+
+test('while the one that was answered may still stand there the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
+  for (const yes of [true, false]) {
+    const a = asked();
+    a.hook(0, 'PermissionRequest', bash('npm run e2e'));
+    a.hook(50, 'PermissionRequest', bash('npm test'));
+    a.see(100, runs('npm run e2e'));
+    a.q.answer(yes, T + 200);
+    for (const ms of [300, 6000, 600_000]) {
+      a.see(ms, tall(runs('npm test'), 8));
+      assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${ms}`);
+    }
+    // Answered in the terminal, and the next dialog is one that no hook has told of yet.
+    a.see(600_100, BOX);
+    a.see(600_900, BOX);
+    a.see(601_000, tall(runs('rm -rf build'), 8));
+    if (a.q.card) assert.notEqual(a.q.refusesAnswer(a.q.card, T + 601_000), null, a.says()!);
+    a.see(601_200, runs('npm test'));
+    assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 601_200)], ['npm test', null]);
+  }
 });
 
 test('an Esc typed into a screen that is not read answers the only question there is; where its dialog is drawn after that, it still asks all it did', () => {
