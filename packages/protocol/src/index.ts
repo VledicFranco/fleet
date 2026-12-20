@@ -8,3 +8,4 @@ export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './media.ts';
+export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
