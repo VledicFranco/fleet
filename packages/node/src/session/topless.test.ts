@@ -56,13 +56,14 @@ test('a dialog that is drawn shorter, taller or with an explanation is not the o
 
 test('after a yes the next dialog of the same tool is not taken for the one that was answered, though only its end is on the screen and both end alike: it is asked once that call has ended', async (t) => {
   const pays = (to: string) => uses(`bank - Pay (MCP)(to: "${to}")\nPays from the account that the house has`), bob = { ...PAY, tool_input: { to: 'Bob' } };
-  for (const late of [false, true]) {
+  for (const [late, sized] of [[false, false], [false, true], [true, false]] as const) {
     const w = typed(t);
     w.hook('PermissionRequest', PAY);
     w.draw(pays('Ana'));
     await menu(w);
     if (!late) w.hook('PermissionRequest', bob);
     await answer(w, 1);
+    if (sized) w.s.resize(100, 8);
     w.draw(tall(pays('Bob'), 8));
     await until(() => w.s.lastClass?.menu === true && w.s.lastClass.dialog.text === '');
     // Nothing on it says that it is not the first one, whose key was lost.

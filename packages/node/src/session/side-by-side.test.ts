@@ -153,11 +153,17 @@ test('a call that was given no words is answered too, and a long command before 
     await answer(w, 1);
     assert.deepEqual(w.written, ['1']);
   }
-  const both = `git add -A\ngit commit -m "$(cat <<'EOF'\nFix it\nEOF\n)"\ngit push --force`, w = typed(t);
-  for (const c of ['git add -A', both]) w.hook('PermissionRequest', bash(c));
-  w.draw(runs('git add -A\ngit commit -m "Fix it"\n… +1 line'));
-  await asks(w, both);
-  assert.equal(card(w)[1], both);
+  // The short one's description is not what follows it there: that is the long one's next line. Without descriptions nothing tells the two apart.
+  const both = `git add -A\ngit commit -m "$(cat <<'EOF'\nFix it\nEOF\n)"\ngit push --force`;
+  for (const described of [true, false]) {
+    const w = typed(t), about = (c: string) => (described ? { ...bash(c), tool_input: { command: c, description: c === both ? 'Runs it' : 'Stages it' } } : bash(c));
+    for (const c of ['git add -A', both]) w.hook('PermissionRequest', about(c));
+    w.draw(runs('git add -A\ngit commit -m "Fix it"\n… +1 line'));
+    await menu(w);
+    await sleep(200);
+    if (described) { assert.equal(card(w)[1], both); await answer(w, 1); assert.deepEqual(w.written, ['1']); }
+    else { await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
+  }
 });
 
 test('a short command takes no yes to a payment whose hook is late, though its letters stand in what the payment says', async (t) => {
@@ -302,7 +308,7 @@ test('a queued prompt that is taken beside an open question takes nothing from i
 });
 
 test('a dialog that is drawn long after its hook, or after a prompt, still asks all that its hook said', async (t) => {
-  for (const [ask, screen, said] of [[bash('rm -rf build && git push --force'), runs('rm -rf build && git push --force'), 'rm -rf build && git push --force'], [PAY, uses('bank - Pay (MCP)(to: "Ana")'), paid], [PLANNED, plans('Fill the table'), planned]] as const) {
+  for (const [ask, screen, said] of [[bash('rm -rf build && git push --force'), runs('rm -rf build && git push --force'), 'rm -rf build && git push --force'], [PAY, uses('bank - Pay (MCP)(to: "Ana")'), paid], [PLANNED, plans('1. Fill the table'), planned]] as const) {
     const w = typed(t);
     w.draw(BOX);
     longAgo(() => w.hook('PermissionRequest', ask));

@@ -162,6 +162,36 @@ test('a dialog that speaks against the one that was answered ends it at once: wh
   assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 300)], ['Do you want to allow this connection?', null]);
 });
 
+test('one whose key was lost, its dialog cut and drawn lower for a while, is asked again, and first, once the very dialog it was answered on is back', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `echo line ${i}`).join('\n'), drawn = runs(`${long.split('\n').slice(0, 3).join('\n')}\n… +27 lines`);
+  // Back before its answer is old, or after; alone, or beside one that waits.
+  for (const [back, more] of [[600, false], [5500, false], [600, true], [5500, true]] as const) {
+    const a = asked();
+    a.hook(0, 'PermissionRequest', bash(long));
+    if (more) a.hook(10, 'PermissionRequest', bash('npm test'));
+    a.see(100, drawn);
+    a.q.answer(true, T + 200);
+    a.q.resized(T + 300);
+    a.see(400, tall(drawn, 8));
+    a.see(back - 200, tall(drawn, 8));
+    a.q.resized(T + back - 100);
+    a.see(back, drawn);
+    for (const ms of [back + 5300, back + 60_000]) { a.see(ms, drawn); assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms)], [long, null], `${back} ${more} ${ms}`); }
+  }
+});
+
+test('the only question, not all of it drawn, is the same one with Claude Code\'s explanation opened or closed, under any title', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `echo line ${i}`).join('\n');
+  for (const [call, drawn] of [[bash(long), runs(`${long.split('\n').slice(0, 3).join('\n')}\n… +27 lines`)], [{ tool_name: 'mcp__crm__wait', tool_input: { text: 'Please wait' } }, uses('crm - Hold on (MCP)(text: "Please wait")\nWaits')]] as const) {
+    const a = asked(), explained = drawn.replace(' Do you want', ' It waits a while\r\n\r\n Do you want');
+    a.hook(0, 'PermissionRequest', call);
+    a.see(100, explained);
+    a.see(200, drawn);
+    a.see(60_000, drawn);
+    assert.equal(a.q.refusesAnswer(a.q.card!, T + 60_000), null, call.tool_name);
+  }
+});
+
 test('one whose key was lost is sure again once all its words stand there, and stays so in a lower terminal', () => {
   const a = asked(), explained = runs('rm -rf build').replace(' Do you want', ' It clears the folder\r\n\r\n Do you want');
   a.hook(0, 'PermissionRequest', RM);
@@ -176,13 +206,26 @@ test('one whose key was lost is sure again once all its words stand there, and s
   assert.equal(a.q.refusesAnswer(a.q.card!, T + 7100), null);
 });
 
-test('while the one that was answered may still stand there the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
+test('after a yes a look of nothing but the question, though the terminal kept its size, can be the first one with its explanation opened: the one that waits is answered once that call ends', () => {
+  const a = asked();
+  a.hook(0, 'PermissionRequest', bash('npm run e2e'));
+  a.hook(50, 'PermissionRequest', bash('npm test'));
+  a.see(100, runs('npm run e2e'));
+  a.q.answer(true, T + 200);
+  for (const ms of [300, 6000]) { a.see(ms, tall(runs('npm test'), 8)); assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${ms}`); }
+  a.hook(7000, 'PostToolUse', bash('npm run e2e'));
+  a.see(7100, tall(runs('npm test'), 8));
+  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 7100)], ['npm test', null]);
+});
+
+test('while the one that was answered may still stand there, drawn anew in another size, the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
   for (const yes of [true, false]) {
     const a = asked();
     a.hook(0, 'PermissionRequest', bash('npm run e2e'));
     a.hook(50, 'PermissionRequest', bash('npm test'));
     a.see(100, runs('npm run e2e'));
     a.q.answer(yes, T + 200);
+    a.q.resized(T + 250);
     for (const ms of [300, 6000, 600_000]) {
       a.see(ms, tall(runs('npm test'), 8));
       assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${ms}`);

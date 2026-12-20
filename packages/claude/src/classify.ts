@@ -197,7 +197,8 @@ const forNoCall = ({ text, asks }: Dialog): boolean => text.startsWith('Networkr
 export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number | null {
   const { tool, own, said, file, end, asks } = c.dialog, words = close(call.summary);
   // (A sign under it that it is cut says that there is more to it.)
-  const stand = (s: string) => { let read = ''; return s !== '' && own.some((l, i) => ((read += close(l)) === s || read === `$${s}`) && !own[i + 1]?.startsWith('…')); };
+  const ends = (s: string) => { let read = ''; return s === '' ? -1 : own.findIndex((l, i) => ((read += close(l)) === s || read === `$${s}`) && !own[i + 1]?.startsWith('…')); };
+  const stand = (s: string) => ends(s) >= 0;
   if (forNoCall(c.dialog)) return null;
   if (!tool && !said.length) return 0;
   if (!tool && !OWN_DIALOG.test(call.tool)) return byWords(said, call);
@@ -214,9 +215,12 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
     return end ? ALL + end.length : 1;
   }
   const whole = written(call.summary).find(stand);
-  // Its own description under it tells it from a longer one, whose next line can say the same.
-  const about = call.args?.find(([key]) => key === 'description')?.[1] ?? '';
-  if (whole) return (plain(about) && plain(own.join('')).replace(/^\$/, '').startsWith(plain(whole) + plain(about)) ? WRITTEN : 0) + ALL + whole.length; // of another tool too, where that one runs a command
+  if (whole) {
+    // Right under it stands its description, where it was given one, or as much of its start as is not cut: anything else there is a longer command's.
+    const about = plain(call.args?.find(([key]) => key === 'description')?.[1] ?? '').slice(0, START), next = plain(own.slice(ends(whole) + 1).join(''));
+    if (about && next && !next.startsWith(about)) return null;
+    return ALL + whole.length; // of another tool too, where that one runs a command
+  }
   if (tool !== call.tool) return null;
   if (tool === 'ExitPlanMode') { const plan = planIn(end.slice(0, end.length - asks.length), call.args); return plan ? ALL + plan.length : 1; }
   if (!(SHELL.test(tool) ? own.some((l) => l) : tool === 'WebFetch' && own.some((l) => l.includes('://')))) return 1;
@@ -286,28 +290,33 @@ export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: Ask
 const plain = (s: string): string => close(s).replace(/["'\\]/g, '');
 /**
  * How well a call of an MCP server's tool is the one that is written out there, `server - title (MCP)(key: "value", other: 7)`: with just the names and
- * values this one was given, in their order, each whole or as far as «…» cuts it. Null: none is written out, or another one. The title need not be the
- * tool's name; where it is, that goes before another tool that was given the same.
+ * values this one was given, in their order, each whole or as far as «…» cuts it, the value or the rest of the line. Undefined: no call of its server is
+ * written out. Null: another one is. 0: a call given nothing under a title that is not its name.
  */
-function writtenOut(said: string[], tool: string, args: NonNullable<AskedCall['args']>): number | null {
+function writtenOut(said: string[], tool: string, args: NonNullable<AskedCall['args']>): number | null | undefined {
   const drawn = plain(said.join('')), start = drawn.indexOf('(MCP)('), title = said.join(' ').split(/\(\s*M\s*C\s*P\s*\)\s*\(/)[0], [server, name] = parts(tool);
-  if (start < 0 || !server || (!names([title], server) && /[a-z0-9]/i.test(server))) return null;
+  if (start < 0 || !server || (!names([title], server) && /[a-z0-9]/i.test(server))) return undefined;
   let at = start + '(MCP)('.length, cut = false;
   for (const [i, [key, value]] of args.entries()) {
-    const before = `${i ? ',' : ''}${plain(key)}:`, given = plain(value);
-    if (!drawn.startsWith(before, at)) return null;
-    at += before.length;
+    const want = `${i ? ',' : ''}${plain(key)}:${plain(value)}`;
     let n = 0;
-    while (n < given.length && drawn[at + n] === given[n]) n++;
+    while (n < want.length && drawn[at + n] === want[n]) n++;
     at += n;
-    if (drawn[at] === '…') at++;
-    else if (n < given.length && drawn[at - 1] !== '…') return null;
-    cut ||= drawn[at - 1] === '…';
+    // Claude Code's sign that it cut there; a value can end in one of its own. After a cut the rest of the line can be gone, the names after it too.
+    const sign = drawn[at] === '…' ? (at++, true) : n > 0 && n < want.length && drawn[at - 1] === '…';
+    if (n < want.length && !sign) return null;
+    if (sign) { cut = true; if (drawn[at] === ')') break; }
   }
   if (drawn[at] !== ')') return null;
-  const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean), named = words.some((_, i) => i > 0 && words.slice(i).join('').toLowerCase() === letters(name));
-  if (!named) return args.length ? WRITTEN : null; // another tool of that server can have been given the same, or nothing too
+  // Under a title that is not its name all of it is never there: another tool of the server can have been given the same, or nothing too.
+  if (!titled(title, server, name)) return args.length ? WRITTEN : 0;
   return WRITTEN + (cut ? 1 : ALL);
+}
+/** Whether the title is the tool's name, after its server's or with it: never only its end («Remove customer» is not `customer`). */
+function titled(title: string, server: string, name: string): boolean {
+  const words = title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), from = (k: number) => words.slice(k).join(''), s = letters(server), n = letters(name);
+  for (let k = 0; k < words.length; k++) for (let i = k + 1; i <= words.length; i++) if (words.slice(k, i).join('') === s && (from(i) === n || from(k) === n)) return true;
+  return false;
 }
 
 /**
@@ -317,7 +326,7 @@ function writtenOut(said: string[], tool: string, args: NonNullable<AskedCall['a
  */
 function byWords(said: string[], { tool, summary, values = [], args }: AskedCall): number | null {
   const out = args && writtenOut(said, tool, args);
-  if (out) return out;
+  if (out !== undefined) return out;
   const all = close(said.join('')), has = finder(said), size = (v: string) => letters(v).length;
   const stands = (v: string) => has(bare(v)) || has(bare(JSON.stringify(v)));
   /** Only its start is drawn, up to the sign that says so. */
