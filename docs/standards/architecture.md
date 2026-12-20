@@ -4,7 +4,7 @@ The same shape at every scale. A unit reached through one interface, with its in
 component made of components follows the same rules one level up. Decided by the owner on 2026-12-11
 (ADR-001, whose text moved here; its last version is `git show b0e037b2:docs/decisions/ADR-001-fractal-component-architecture-enforced-by-a-gate.md`), carried over from the
 methodology runtime this repository used to be (RFC 001 §7: "FCA conventions carry over"), and enforced by the gates
-`G-FCA` and `G-PACKAGE-SHAPE` (`tools/gates/`), which run on every agent stop, before every push and in local CI.
+`G-FCA`, `G-PACKAGE-SHAPE` and `G-PLUGIN` (`tools/gates/`), which run on every agent stop, before every push and in local CI.
 
 ## The components
 | Scale | Component | Its interface is | Its inside is |
@@ -16,18 +16,41 @@ methodology runtime this repository used to be (RFC 001 §7: "FCA conventions ca
 
 ## The levels (who may import whom)
 Packages import only packages on a lower level, by name, through the other's `exports`. `tools/gates/fca-map.mjs`
-holds this table for the gate; a package missing from it fails.
+holds this table for the gate; a package missing from it fails, but for a plugin, which its name places.
 
 | Level | Packages | They import |
 |---|---|---|
 | 0 | `protocol` | no other package |
-| 1 | `terminal`, `claude`, `mcp`, `web`, `fake-claude`, `gemini`, `harness`, `memory`, `embed`, `keeper`, `vault`, `datastores` | level 0 only (`terminal`, `fake-claude`, `gemini`, `harness`, `memory`, `embed` and `datastores` nothing at all; `keeper` runs the hub and the node by path, ADR-006) |
-| 2 | `node`, `hub` | levels 0 and 1; never each other: they talk only through `@fleet/protocol` messages |
-| 3 | `e2e` | anything below, and the processes through their bins |
+| 1 | `terminal`, `claude`, `mcp`, `fake-claude`, `fake-providers`, `gemini`, `harness`, `memory`, `embed`, `keeper`, `vault`, `datastores`, `plugin-kit` | level 0 only (`terminal`, `fake-claude`, `fake-providers`, `gemini`, `harness`, `memory`, `embed` and `datastores` nothing at all; `keeper` runs the hub and the node by path, ADR-006) |
+| 2 | `plugin-<id>`: every package of that name but the kit | `plugin-kit` and `protocol`; never each other |
+| 3 | `web` | `protocol`, `plugin-kit`, and the page half of a plugin that draws a card of its own |
+| 4 | `node`, `hub` | the levels below; never each other: they talk only through `@fleet/protocol` messages |
+| 5 | `e2e` | anything below, and the processes through their bins |
 
 Levels follow the imports, not the runtime: the hub serves the web UI's built files, so `web` sits below `hub`.
 Inside a package the same rule holds between its folders: they depend in one direction (each package README names its
 order under «Inside»), and no two folders or files import each other in a loop.
+
+## A plugin
+One ability of the page is one package, `packages/plugin-<id>`, written against `@fleet/plugin-kit` (ADR-017; what it does
+at run time is in `docs/spec.md` «Plugins»). It is held to everything a package is held to, and to `G-PLUGIN`
+(`tools/gates/plugin.mjs`):
+
+| Rule | What it says |
+|---|---|
+| `[shape]` | It exports `.` (the manifest, data only), `./hub` (`src/hub/index.ts`) and perhaps `./web` (`src/web/index.ts`), and nothing else |
+| `[wired]` | `packages/hub/src/plugins/registry.ts` imports its `./hub`, and `packages/web/src/plugins/registry.ts` its `./web` when it has one |
+| `[halves]` | `src/hub/` and `src/web/` never import each other, not even a type, and `.` imports neither; what both need sits in `src/` beside the manifest. Nobody imports `src/adapter/`: the hub half only names its file for `ctx.child`, with `new URL('../adapter/<file>.ts', import.meta.url)` |
+| `[isolation]` | The hub half, and what it shares, reach the world only through the context they are handed: no environment, global `fetch`, timer, console, process, socket or disk, and no work that nobody waits for (`queueMicrotask`). What cannot (a library that holds a socket) sits in `src/adapter/`, which the README names under «Ports» |
+| `[adapter]` | `src/adapter/` runs in a process of its own, which Node starts without the kit: it imports Node, its library and its own files, and of `@fleet/*` and of `src/` beside the manifest types alone (`import type`) |
+| `[page]` | What the page loads of it imports no Node built-in, and nothing but types from `@fleet/plugin-kit` (its `./web` is made for the page). It asks no network (`fetch`, `WebSocket`, …), keeps nothing in the browser (`localStorage`, `document.cookie`, …) leaves the page's address alone (`location`, `window.open`, …), and reaches nothing it did not draw: no `document.querySelector`, no listener on the whole page, no clock or console of its own |
+| `[style]` | Each selector of its stylesheet begins with a class of its own, and so does each animation's name: `.<the start of its id>-…` (`.cal-…` for `calendar`). A face cannot restyle the page, or another plugin's card |
+| `[address]` | What draws (`src/web/`, and any `.tsx`) writes no address and no markup: no `href`, `src` or `dangerouslySetInnerHTML`, and no address in a string, a picture's `url(…)` included. A stylesheet names only the plugin's own files. A face shows what it is given and asks through `act`, so every link is one the hub checked |
+| `[testing]` | `@fleet/plugin-kit/testing` is imported by tests alone, in every package |
+
+A new plugin is its package, its line in the hub's registry, its line in the page's registry when it draws its own card
+(each with the dependency in that package's `package.json`), and, when it reads a service, a stand-in for it in
+`packages/fake-providers`, which tests and test environments read instead.
 
 ## The eight parts, and what checks each
 Every component has an **interface**, a **boundary**, **ports**, a **domain**, a hidden **inside**, **verification**,
@@ -69,8 +92,12 @@ without declaring.
 Ports and domain purity are review items (Law 2): a mechanical check would be a guess. `G-FCA` reads every ordinary
 import form (static, type-only, re-export, dynamic, `require` and `createRequire` under any name, `import.meta.resolve`,
 `new URL('…', import.meta.url)`), but not contortions written to dodge it: a `createRequire(…)('x')` called inline, one
-destructured from a dynamic import, a require passed through another variable, `new (URL)(…)`. Review catches those. Folder order inside a package is
-not declared to the gate: the gate refuses loops, and the README's «Inside» names the order a reviewer holds it to.
+destructured from a dynamic import, a require passed through another variable, `new (URL)(…)`. Review catches those. `G-PLUGIN`
+reads a name of the runtime used bare, through `window` or `globalThis`, and taken out of its object, and refuses that object
+handed on whole. It does not see a name built at run time, `document` or `navigator` handed on whole, a handler put on them
+(`document.onclick = …`), a nested rule of a stylesheet, an address in a card's data, or what a library does inside (one that asks
+the network belongs in `src/adapter/`). Folder order inside a package is not declared to the gate: the gate refuses
+loops, and the README's «Inside» names the order a reviewer holds it to.
 
 **Wrong if:** an import across a package boundary, past a folder's door, upward a level or in a loop reaches `main`
 with `G-FCA` green, or a legitimate change can only be written by adding an exception.
