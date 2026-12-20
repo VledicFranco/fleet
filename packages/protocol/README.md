@@ -16,6 +16,10 @@ when the two disagree, this package wins.
     `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; the
     limits each side times the other by (`RELEASE_PREPARE_MS`, `RELEASE_ANSWER_MS`); a node's exit codes for its
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
+  - what happened outside Fleet and waits for a decision (`src/events.ts`, E-1, ADR-020): `NewOutsideEvent` as a source
+    hands it over, `OutsideEvent` as listed and `WholeOutsideEvent` with its payload, `EventTriage` and its answer
+    `TriagedEvent`, the queue (`OutsideEventList`, `EventSourceInfo`), the names (`EventSourceId`, `EventKind`,
+    `EventRef`) and `EVENT_LIMITS`. Not `FleetEvent`, the log of what Fleet did;
   - the frame codec and keys below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005).
@@ -36,11 +40,11 @@ a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION
 
 ## Inside
 Files with one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `keeper.ts` (the keeper
-channel), `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
+channel), `events.ts` (outside events and their triage), `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), picture signatures (`media.test.ts`) and a node's exit codes keeping their
+staying zod-free (`browser.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`) and a node's exit codes keeping their
 numbers (`keeper.test.ts`). Every message is exercised end to end by `packages/e2e`.
 
 ## Observability

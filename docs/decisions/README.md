@@ -23,6 +23,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
 | [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
 | [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
+| [ADR-020](ADR-020-one-door-for-what-happens-outside.md) | What happens outside Fleet comes in through one door (`EventSource`), waits in one queue and gets one of five outcomes; a signed webhook is the first source, and a signature is a credential on that route alone (amends ADR-013) | Accepted 2026-12-20, by an agent; not read by the owner yet |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |
