@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 import type { LaunchExtras } from '../session/index.ts';
 import { fleetServer, type McpCommand, type McpEntry } from './launch.ts';
 
-/** The `fleet` MCP server's command line in the code this daemon runs: this node binary, tsx, the MCP main. */
-export function mcpCommand(): McpCommand {
-  return { node: process.execPath, tsx: import.meta.resolve('tsx'), main: fileURLToPath(import.meta.resolve('@fleet/mcp/main')) };
+/** The `fleet` MCP server's command line in the code this daemon runs: this node binary, tsx, the MCP main (a file URL). */
+export function mcpCommand(mainUrl = import.meta.resolve('@fleet/mcp/main')): McpCommand {
+  return { node: process.execPath, tsx: import.meta.resolve('tsx'), main: fileURLToPath(mainUrl) };
 }
 
 /** The `fleet` server entry of an --mcp-config: this release's MCP main under tsx, talking to `hubUrl`. */
