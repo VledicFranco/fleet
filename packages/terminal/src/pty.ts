@@ -2,7 +2,7 @@
 import pty from 'node-pty';
 import { processTable, terminateTree, treeOf, type ProcInfo } from './proctree.ts';
 import { windowsCommandLine } from './winargs.ts';
-import { windowsKill } from './winkill.ts';
+import { stopTurn, windowsKill } from './winkill.ts';
 
 export interface PtyOptions {
   file: string;
@@ -70,9 +70,11 @@ function waitExit(p: PtyProcess, ms: number): Promise<PtyExit | null> {
  * after SIGHUP because it runs SessionEnd hooks (spike finding). Then everything the process started is
  * ended too: its process group and every descendant seen before the stop (MCP servers, tool shells and
  * background jobs, including ones that moved to their own process group), SIGTERM then SIGKILL.
- * On Windows the SIGHUP closes the console (winkill.ts), and a process outside it is not ended (proctree.ts).
+ * On Windows the SIGHUP closes the console, stops take turns (winkill.ts), and a process outside the console is not
+ * ended (proctree.ts).
  */
 export async function stopPty(p: PtyProcess, graceMs = 4000): Promise<PtyExit> {
+  if (process.platform === 'win32' && !p.exit) await stopTurn();
   const known = new Map<number, ProcInfo>();
   const remember = async () => { if (!p.exit) for (const x of treeOf(await processTable(), p.pid)) known.set(x.pid, x); };
   await remember();

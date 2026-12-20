@@ -132,6 +132,18 @@ test('on Windows before 24H2, a stop is a kill, and a resize queued before the f
   } finally { release.mock.restore(); process.off('uncaughtException', note); for (const s of many) s.end(); }
 });
 
+test('on Windows, sessions stopped together end one after another, each with its time to exit', closing, async () => {
+  const many = Array.from({ length: 8 }, () => start('normal'));
+  try {
+    await Promise.all(many.map((s) => s.ready));
+    const ended: number[] = [];
+    await Promise.all(many.map(async (s) => { await stopPty(s.p); ended.push(Date.now()); }));
+    assert.ok(many.every((s) => s.p.exit && !isAlive(s.p.pid)), 'all gone');
+    assert.ok(ended[7] - ended[0] > 800, `spread out, not at once: ${ended[7] - ended[0]} ms`);
+    for (const s of many) assert.deepEqual(s.notes(), ['SIGHUP', 'HOOK-DONE']);
+  } finally { for (const s of many) s.end(); }
+});
+
 test('closing a console returns at once from Windows 11 24H2 on', () => {
   assert.equal(closeReturnsAtOnce('10.0.26100'), true);
   assert.equal(closeReturnsAtOnce('10.0.22631'), false, 'Windows 11 23H2');

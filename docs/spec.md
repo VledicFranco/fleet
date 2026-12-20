@@ -678,6 +678,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   first, so a child slow to exit takes its time out of `claude`'s 4 s and can leave none for the SessionEnd hooks.
   Others in the console can live some seconds longer than the stop. Before Windows 11 24H2 closing the console would
   block the node, so there the stop ends `claude` alone, at once. What `claude` started outside its console is not ended.
+  Sessions stopped together start their stops 150 ms apart: node-pty can crash when several end at the same moment.
 - When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the

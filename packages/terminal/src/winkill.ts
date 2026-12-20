@@ -31,6 +31,22 @@ export function closeReturnsAtOnce(release = os.release()): boolean {
   return Number(release.split('.')[2]) >= 26100;
 }
 
+/** Time between two stops: 8 at once crash within some 25 rounds, at 14 ms apart too; 176 rounds at 150 ms did not. */
+const STOP_SPACING_MS = 150;
+let nextStopAt = 0;
+
+/**
+ * Waits for this stop's turn on Windows. node-pty forgets each ended process on a thread of its own, with no lock
+ * (conpty.cc, remove_pty_baton): processes ending at the same moment can crash the whole node. So sessions stopped
+ * together, as when the node shuts down, start their stops one after another; each keeps its whole grace period.
+ */
+export async function stopTurn(): Promise<void> {
+  const now = performance.now();
+  const at = Math.max(now, nextStopAt);
+  nextStopAt = at + STOP_SPACING_MS;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
+
 /**
  * The `kill` of a Windows PTY. SIGHUP (the default) closes its console, which is what a closing terminal does there:
  * the processes in the console get a close event (SIGHUP in Node) one after another, the newest first, and Windows
