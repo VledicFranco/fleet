@@ -13,6 +13,7 @@ import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
 import { BudgetStore } from './budget.ts';
 import { FeatureState } from './state.ts';
+import { OutsideStore } from './outside.ts';
 
 type Row = Record<string, unknown>;
 
@@ -23,6 +24,8 @@ export class Db {
   readonly grants: GrantStore;
   readonly profiles: ProfileStore;
   readonly budget: BudgetStore;
+  /** What happened outside Fleet (ADR-020); `events` is the log of what Fleet did. */
+  readonly outside: OutsideStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -46,6 +49,7 @@ export class Db {
     this.profiles = new ProfileStore(this.db);
     this.budget = new BudgetStore(this.db);
     FeatureState.create(this.db);
+    this.outside = new OutsideStore(this.db);
   }
 
   /** A feature's own state, kept across restarts and releases (state.ts): `parse` checks what is read. */

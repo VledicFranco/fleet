@@ -43,14 +43,16 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
-    const st = await c.fleet();
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), sessions (state, last message) and how many outside events wait for you (eventsWaiting: fleet_events).', {}, async () => {
+    // A hub from before outside events has no such route: the count is then left out, and the rest stands.
+    const [st, eventsWaiting] = await Promise.all([c.fleet(), c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, () => undefined)]);
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
       pendingSuggestions: st.suggestions.length,
+      eventsWaiting,
     };
   });
 

@@ -41,6 +41,8 @@ test('helpers: context line, digest, invisible characters', () => {
   assert.equal(digest('a', 'b'), digest('a', 'b'));
   assert.notEqual(digest('a', 'b'), digest('ab', ''));
   assert.equal(visible('a​b‮c'), 'abc');
+  const tagged = [...'go'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+  assert.equal(visible(`a\u00ad\u2066b\u2069${tagged}😀`), 'ab😀', 'soft hyphens, bidi isolates and the tag characters that spell unseen words');
 });
 
 test('rank: RRF fuses by rank, cosine, blobs round-trip, top keeps the best', () => {

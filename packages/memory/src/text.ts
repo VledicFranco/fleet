@@ -109,5 +109,8 @@ export function redact(text: string): { text: string; redacted: number } {
   return { text: out, redacted: n };
 }
 
-/** Characters that print as nothing (zero-width, bidi controls): dropped before anything is stored or matched. */
-export const visible = (s: string): string => s.replace(/[​-‏‪-‮⁠-⁤﻿]/g, '');
+/**
+ * Characters that print as nothing (soft hyphen, zero-width, bidi marks and isolates, the tag characters that can spell a
+ * hidden sentence): dropped before anything is stored or matched.
+ */
+export const visible = (s: string): string => s.replace(/[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e0fff}]/gu, '');

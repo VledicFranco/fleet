@@ -1,8 +1,8 @@
 // The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked: ADR-013), the REST API (docs/spec.md;
 // routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts, vault.ts,
-// datastores.ts, state.ts),
+// datastores.ts, state.ts, events.ts, webhooks.ts),
 // /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
-// by vault/, on the one route that takes it), and owner-only routes answer anyone else with 403.
+// by vault/, a sender's signature by webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Actor } from '@fleet/protocol';
@@ -23,6 +23,8 @@ import { sessionRoutes } from './sessions.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
 import { stateRoutes } from './state.ts';
+import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
+import { webhookRoutes } from './webhooks.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
 
 const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
@@ -34,7 +36,7 @@ const NO_MEMORY: MemoryDeps = { feed: null };
 /** The API's whole route table, every area registered on one router. */
 export function apiRouter(
   hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT,
-  datastores: DatastoresDeps = NO_DATASTORES,
+  datastores: DatastoresDeps = NO_DATASTORES, events: EventDeps = NO_EVENTS,
 ): Router {
   const router = new Router();
   fleetRoutes(router, hub);
@@ -48,6 +50,8 @@ export function apiRouter(
   vaultRoutes(router, hub, vault);
   datastoreRoutes(router, datastores);
   stateRoutes(router, hub);
+  eventRoutes(router, events.desk);
+  webhookRoutes(router, hub, events.webhooks);
   return router;
 }
 
@@ -56,9 +60,9 @@ const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.header
 
 export function createServer(
   hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null,
-  vault: VaultDeps = NO_VAULT, datastores: DatastoresDeps = NO_DATASTORES,
+  vault: VaultDeps = NO_VAULT, datastores: DatastoresDeps = NO_DATASTORES, events: EventDeps = NO_EVENTS,
 ): http.Server {
-  const router = apiRouter(hub, lysica, memory, tasks, vault, datastores);
+  const router = apiRouter(hub, lysica, memory, tasks, vault, datastores, events);
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -75,11 +79,12 @@ export function createServer(
       // caller with a credential, so nobody else can make the hub buffer 24 MiB.
       const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
-      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
+      const hit = router.match(req.method ?? '', url.pathname);
+      const signed = hit?.route.credential === 'signature'; // its route reads the exact bytes itself
+      const body = !signed && (req.method === 'POST' || req.method === 'PUT') ? await readJson(req, limit) : {};
       // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
       // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
       if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
-      const hit = router.match(req.method ?? '', url.pathname);
       let actor: Actor;
       let vaultSession: VaultSession | undefined;
       if (hit?.route.credential === 'vault-session') {
@@ -88,6 +93,8 @@ export function createServer(
         if (!t.ok) return json(t.status, { error: t.error });
         actor = 'system';
         vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names, by: t.by };
+      } else if (signed) {
+        actor = 'system'; // nobody: the route accepts the signature or answers 401, and reads no actor
       } else {
         const who = auth.actor(req);
         if (!who) return json(401, { error: 'not logged in' });

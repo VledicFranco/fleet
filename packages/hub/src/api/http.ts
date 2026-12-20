@@ -1,4 +1,4 @@
-// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB),
+// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB) or the exact bytes of one,
 // serving the built web UI's static files, and stopping the server without cutting a response being sent.
 import type http from 'node:http';
 import fs from 'node:fs';
@@ -21,6 +21,21 @@ export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<R
       if (!chunks.length) return resolve({});
       try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8')); resolve(v && typeof v === 'object' ? v : {}); } catch { reject(new HttpError(400, 'invalid JSON')); }
     });
+    req.on('error', reject);
+  });
+}
+
+/** The body's exact bytes, at most `limit` (at most MAX_BODY). One past it is read to its end and not kept, so its sender gets the 413. */
+export function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= limit) chunks.push(c); else chunks = [];
+      if (size > MAX_BODY) { reject(new HttpError(413, 'body too large')); req.destroy(); }
+    });
+    req.on('end', () => { if (size > limit) reject(new HttpError(413, 'body too large')); else resolve(Buffer.concat(chunks)); });
     req.on('error', reject);
   });
 }

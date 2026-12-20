@@ -7,6 +7,7 @@ import { registerStudioTools } from './studio.ts';
 import { registerMemoryTools } from './memory.ts';
 import { registerTaskTools } from './tasks.ts';
 import { registerVaultTools } from './vault.ts';
+import { registerEventTools } from './events.ts';
 
 const hubUrl = process.env.FLEET_HUB_URL;
 const token = process.env.FLEET_API_TOKEN;
@@ -19,6 +20,7 @@ registerStudioTools(server, client);
 registerMemoryTools(server, client);
 registerTaskTools(server, client);
 registerVaultTools(server, client);
+registerEventTools(server, client);
 // The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is
 // killed) our stdin closes, and nothing should keep this process around.
 const exit = () => process.exit(0);

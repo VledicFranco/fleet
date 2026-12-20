@@ -7,3 +7,4 @@ export { GrantStore, type VaultGrant } from './grants.ts';
 export { ProfileStore, type ProfileRow } from './profiles.ts';
 export { BUDGET_KEEP_MS, BudgetStore, type SpendKind, type WorkerRecord } from './budget.ts';
 export { FeatureState } from './state.ts';
+export { OutsideStore, type KeptEvent } from './outside.ts';

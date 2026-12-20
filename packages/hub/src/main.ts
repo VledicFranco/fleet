@@ -21,6 +21,8 @@ import { TaskRunner } from './tasks/index.ts';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
 import { Datastores } from './datastores/index.ts';
+import { EventDesk } from './events/index.ts';
+import { WebhookSource } from './webhook/index.ts';
 
 const env = process.env;
 const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
@@ -129,7 +131,10 @@ function openVault(): VaultDeps {
 // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health at
 // GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
 const datastores = new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL });
-const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault, datastores);
+// What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here.
+const webhooks = new WebhookSource(vault.vault);
+const events = new EventDesk(hub, [webhooks]);
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault, datastores, { desk: events, webhooks });
 
 /** A response still being sent when the hub stops gets this long to finish (a second signal stops it at once). */
 const DRAIN_MS = 5000;
@@ -142,6 +147,7 @@ const stop = (why: string, code: number) => {
   keeper.stop();
   memory?.stop();
   tasks.stop();
+  events.stop();
   vault.grants?.stop();
   local?.close();
   try { hub.closeAll(); } catch { /* best effort */ }
@@ -165,6 +171,7 @@ const started = (where: string) => {
   keeper.start();
   memory?.start();
   tasks.start();
+  events.start();
   vault.grants?.start();
   datastores.start();
   if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);

@@ -15,7 +15,8 @@ can never widen its own permissions (D-3). Level 1
   `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
   `fleet_task_cancel`; RFC 002 A-4). `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
-  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010);
+  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two
+  event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process. The node starts it for a supervisor session through
   `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session (stdin closes).
@@ -42,13 +43,15 @@ current tip (403). `vault_read` reads only a secret the owner left open to agent
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),
-`tools.ts` (the fleet tool table), `studio.ts` (the studio tools), `main.ts` (process wiring and exit).
+`tools.ts` (the fleet tool table), `studio.ts` (the studio tools), `events.ts` (outside events, what other people wrote fenced
+and apart), `main.ts` (process wiring and exit).
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
 probe sessions hidden, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
 browser; `studio.test.ts`: references and `saveTo` refused
-before anything leaves the machine or is painted, the real extension, never overwriting.
+before anything leaves the machine or is painted, the real extension, never overwriting; `events.test.ts`: nothing from outside
+stands out of its fence, and a decision answers with ids and states alone.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
 
