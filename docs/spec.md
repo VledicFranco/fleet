@@ -666,7 +666,7 @@ folder without its marker).
   dependencies does not run; a hook the owner defined in git's configuration does) and without `GIT_*`, `FLEET_*` or
   Claude variables. Submodules are not checked out.
 - While git works the spawn is under way: a node update waits for it. A git past its limit, or under way when the node
-  stops, is ended with every process it started, and what it had half made is then taken away (60 s at most; 20 s when the node stops, and what is left then stays).
+  stops, is ended with every process it started (not what a git that already failed left running: the error says so), and what it had half made is then taken away (60 s at most; 20 s when the node stops, and what is left then stays).
   Every such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced
   by a new release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
 - **Fleet never deletes a worktree a session ran in**, nor merges its branch: not when the session ends, is forgotten,

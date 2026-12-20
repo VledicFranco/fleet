@@ -54,8 +54,15 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
     let stderr = '';
     let ended: string | null = null;
     let stuck: NodeJS.Timeout | undefined;
+    /** What a git that failed said of it. */
+    const said = (code: number | null) => {
+      const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
+      return lines.find((l) => l.startsWith('fatal:')) ?? lines.at(-1) ?? `git ended with code ${code}`;
+    };
     const end = (why: string) => {
       if (ended) return;
+      // It failed by itself and something it left still holds its output: its own reason, not the time, is the news.
+      if (over(child)) { settle(() => reject(Object.assign(new GitError(said(child.exitCode)), { running: true }))); return; }
       ended = why;
       stuck = setTimeout(() => settle(() => reject(Object.assign(new GitError(why), { running: true }))), END_MS);
       endTree(child);
@@ -75,8 +82,7 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
     const finish = (code: number | null) => settle(() => {
       if (ended) { reject(new GitError(ended)); return; }
       if (code === 0) { resolve(stdout); return; }
-      const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-      reject(new GitError(lines.find((l) => l.startsWith('fatal:')) ?? lines.at(-1) ?? `git ended with code ${code}`));
+      reject(new GitError(said(code)));
     });
     // `close` waits for everything that holds git's output, the processes git started included: for one that was ended or
     // failed (killed from outside, its checkout may work on), the sign that all are gone.
