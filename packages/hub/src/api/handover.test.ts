@@ -318,7 +318,8 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
     const { base, cookie } = await owner(w);
     const texts = () => n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text);
     const took = () => { const { id } = n1.held.shift()!; n1.send({ t: 'rpc.result', id, ok: true, result: { accepted: true } }); };
-    const prompt = (text: string) => fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ text }) });
+    const post = (route: string, body: object) => fetch(`http://${base}/api/sessions/s-n1/${route}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify(body) });
+    const prompt = (text: string) => post('prompt', { text });
     let noted!: () => void;
     w.hub.telling.set('s-n1', new Promise<void>((r) => { noted = r; }));
     const sent = prompt('the owner\'s words');
@@ -331,7 +332,21 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
     await until('the next one, which waits for no prompt of theirs', () => texts().length === 2);
     took(); took();
     assert.deepEqual([(await sent).status, (await second).status], [200, 200]);
+    // A key of the owner's in the terminal, then a message from the page: it took whatever stood there with it.
+    assert.equal((await post('keys', { data: '\u001b' })).status, 200);
+    assert.equal(w.hub.drafts.has('s-n1'), true);
+    const third = prompt('from the page');
+    await until('the third', () => texts().length === 3);
+    took();
+    await third;
+    assert.equal(w.hub.drafts.has('s-n1'), false);
+    // An Enter its computer never got sent nothing, so a message that goes in later is not the owner's half one.
+    assert.equal((await post('keys', { data: 'half' })).status, 200);
     n1.close();
+    await until('the node to be gone', () => w.hub.nodes.get('n1')?.online === false);
+    assert.equal((await post('keys', { data: '\r' })).status, 503);
+    w.hub.bus.emit('event', { kind: 'hook.UserPromptSubmit', sessionId: 's-n1', nodeId: 'n1', data: {} });
+    assert.equal(w.hub.drafts.has('s-n1'), true);
   } finally { await w.done(); }
 });
 

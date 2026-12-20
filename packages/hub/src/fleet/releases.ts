@@ -107,7 +107,7 @@ export class ReleaseDesk {
   /** A step of a release the keeper runs (preparing, starting, switched, failed, rolled-back). */
   keeperEvent(kind: string, data: Record<string, unknown>): void {
     this.releasing = kind === 'preparing' || kind === 'starting' || kind === 'switched';
-    if (kind === 'rolled-back') this.host.news.back(text(data.release), text(data.to), text(data.reason) ?? 'its keeper did not say');
+    if (kind === 'rolled-back') this.host.news.back(text(data.release), text(data.to), text(data.reason) ?? 'its keeper did not say', data.atStart === true);
     this.host.event({ kind: `release.${kind}`, actor: 'system', data });
     this.host.changed(this.info());
   }
