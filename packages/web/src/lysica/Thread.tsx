@@ -112,7 +112,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
             </div>
           </div>
         );
-        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p></details>;
+        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p>{r.cut && <p className="muted small">… the rest is in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}</details>;
         if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
         return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
       })}

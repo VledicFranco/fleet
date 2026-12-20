@@ -43,8 +43,8 @@ export class TermRelay {
       if (m.t === 'attach') void this.attach(b, m.sessionId);
       else if (m.t === 'detach') this.detach(b, m.sessionId);
       else if (m.t === 'input' && s) {
-        this.host.typed(s, m.data);
         this.host.rpc(s.nodeId, 'session.input', { sessionId: s.id, data: m.data }).catch((e) => this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message }));
+        this.host.typed(s, m.data); // after it is on its way: what the hub keeps of it must not hold a key up
       } else if (m.t === 'resize' && s) {
         this.host.rpc(s.nodeId, 'session.resize', { sessionId: s.id, cols: Math.max(20, Math.min(500, m.cols)), rows: Math.max(5, Math.min(200, m.rows)) }).catch(() => undefined);
       }

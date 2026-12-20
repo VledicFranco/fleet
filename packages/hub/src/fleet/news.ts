@@ -6,8 +6,10 @@ import { ReleaseChanges } from '@fleet/protocol';
 import { tidyChanges, type ReleaseNote } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
 
-/** The collection's one shape: `live` is under the key 'live', `untold` under 'untold'. */
-export interface NewsState { live?: { release: string | null; changes: ReleaseChanges | null }; untold?: ReleaseNote[] }
+/** A release and what it changed. */
+interface Live { release: string | null; changes: ReleaseChanges | null }
+/** The collection's one shape: `live` (and `gone`, the release taken back for it) is under the key 'live', `untold` under 'untold'. */
+export interface NewsState { live?: Live; gone?: Live; untold?: ReleaseNote[] }
 
 const str = (v: unknown): string => { if (typeof v !== 'string') throw new Error('not a string'); return v; };
 const strOrNull = (v: unknown): string | null => (v === null ? null : str(v));
@@ -25,9 +27,11 @@ function readNote(v: unknown): ReleaseNote {
 
 /** Reads what `db.state` holds; throws on anything else, and the collection then counts as empty (ADR-016). */
 export function readNews(v: unknown): NewsState {
-  const s = v as { live?: Record<string, unknown>; untold?: unknown[] };
+  const s = v as { live?: Record<string, unknown>; gone?: Record<string, unknown>; untold?: unknown[] };
+  const live = (x: Record<string, unknown>): Live => ({ release: strOrNull(x.release), changes: changesOrNull(x.changes) });
   return {
-    ...(s.live ? { live: { release: strOrNull(s.live.release), changes: changesOrNull(s.live.changes) } } : {}),
+    ...(s.live ? { live: live(s.live) } : {}),
+    ...(s.gone ? { gone: live(s.gone) } : {}),
     ...(s.untold ? { untold: s.untold.map(readNote) } : {}),
   };
 }
@@ -53,10 +57,25 @@ export class ReleaseNews {
     this.add({ kind: 'live', release, previous, changes: tidy });
   }
 
-  /** `release` was taken back and `to` runs: live again, it is news again. */
+  /** `release` was taken back and `to` runs: live again, it is news again. What it changed is kept for then. */
   back(release: string | null, to: string | null, reason: string): void {
-    if (this.state.get('live')?.live?.release !== to) this.state.set('live', { live: { release: to, changes: null } });
+    const { live, gone } = this.state.get('live') ?? {};
+    if (live?.release !== to) this.state.set('live', { live: gone?.release === to ? gone : { release: to, changes: null }, gone: live });
+    const last = this.untold().at(-1);
+    if (last?.kind === 'back' && last.release === release && last.to === to) return; // fleet-keeper started on it once more
     this.add({ kind: 'back', release, to, reason });
+  }
+
+  /**
+   * The hub serves `release`, which is final. Not the one last known to be live: fleet-keeper started it without a
+   * canary (a release it could not start before starts now), and nobody else says so.
+   */
+  runs(release: string | null): void {
+    const { live, gone } = this.state.get('live') ?? {};
+    if (live?.release === release) return;
+    const changes = gone?.release === release ? gone.changes : null;
+    this.state.set('live', { live: { release, changes } });
+    if (live && release) this.add({ kind: 'live', release, previous: live.release, changes });
   }
 
   behind(release: string, node: string, reason: string): void { this.add({ kind: 'behind', release, node, reason }); }

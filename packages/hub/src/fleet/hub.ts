@@ -9,7 +9,7 @@ import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
-import { Drafts, DRAFTS } from './drafts.ts';
+import { Drafts, DRAFTS, readDraft } from './drafts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
@@ -73,6 +73,8 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
+  /** The last prompt being typed into each session: the next one waits for it. */
+  private readonly submits = new Map<string, Promise<void>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
@@ -127,7 +129,7 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       typed: (s, data) => { this.markHuman(s.id); this.terminalTyped.set(s.id, Date.now()); this.drafts.typed(s, data); },
     }, cfg.heartbeatMs);
-    this.drafts = new Drafts(db.state(DRAFTS, () => true as const), this.bus, () => this.standingBy);
+    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
       news: this.news,
@@ -360,6 +362,17 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
+    // A node types a prompt as a paste and, a moment later, Enter: two at once for one session would go in as one.
+    if (method !== 'session.submit') return this.call(nodeId, method, params, timeoutMs);
+    const { sessionId } = params as RpcParams<'session.submit'>;
+    const before = this.submits.get(sessionId);
+    const mine = before ? before.then(() => this.call(nodeId, method, params, timeoutMs)) : this.call(nodeId, method, params, timeoutMs);
+    const settled = mine.then(() => undefined, () => undefined).then(() => { if (this.submits.get(sessionId) === settled) this.submits.delete(sessionId); });
+    this.submits.set(sessionId, settled);
+    return mine;
+  }
+
+  private call<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
     let held: ReturnType<AccountCaps['hold']>;

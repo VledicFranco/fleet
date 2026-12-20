@@ -21,8 +21,11 @@ export class NewsTeller {
    */
   async tell(id: string): Promise<void> {
     const hub = this.hub;
+    // A hub in its canary may be gone in a moment: nothing is told of the release before it is final or taken back.
+    if (hub.handingOver || hub.releases.info().releasing) return;
+    hub.news.runs(hub.releases.info().release);
     const s = hub.sessions.get(id);
-    if (!s || s.state !== 'idle' || hub.handingOver || Date.now() < this.notBefore || !hub.news.untold().length) return;
+    if (!s || s.state !== 'idle' || Date.now() < this.notBefore || !hub.news.untold().length) return;
     if (hub.submitRefusal(s) || hub.hasPendingResume(id) || hub.drafts.has(id) || hub.releases.awaitsUpdate(s.nodeId) || hub.releases.restarting().includes(s.nodeId)) return;
     const notes = hub.news.take();
     const text = releaseNews(notes);

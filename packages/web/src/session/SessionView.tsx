@@ -89,7 +89,7 @@ export function SessionView({ id }: { id: string }) {
             <h3>Last answer</h3>
             <pre className="last-message-full" data-testid="session-last-message">{s.lastMessage ?? ''}</pre>
             {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
-            {s.lastPrompt && !s.lastPrompt.startsWith(NOTE_FROM_FLEET) && <div className="muted small last-prompt">You asked: {s.lastPrompt}</div>}
+            {s.lastPrompt && <div className="muted small last-prompt">{s.role === 'supervisor' && s.lastPrompt.startsWith(NOTE_FROM_FLEET) ? 'Fleet told her about a release' : `You asked: ${s.lastPrompt}`}</div>}
           </div>
           <div className="card">
             <h3>Timeline</h3>

@@ -26,6 +26,7 @@ process.on('disconnect', () => process.exit(0));
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
 count(b.name + '-starts');
+if (b.failStart) process.exit(4);
 const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
 setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
@@ -265,6 +266,17 @@ test('hub: a committed release hears what it changes; when it keeps dying, the o
     assert.equal(w.state.load().current, A);
     assert.equal(w.told().filter((l) => l.startsWith('A:rolled-back')).length, 1, 'told once');
     assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: when the committed release does not start, the one before runs and hears why, and the committed one stays the one to try', async () => {
+  const w = world('hub', { [A]: { nodes: [] }, [B]: { failStart: true } });
+  w.state.save({ current: B, previous: A });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('A hears B could not be started', () => w.told().some((l) => /^A:rolled-back:fleet-keeper could not start it this time/.test(l)));
+    assert.equal(w.state.load().current, B);
   } finally { await k.stop(); w.done(); }
 });
 

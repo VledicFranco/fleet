@@ -285,7 +285,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
-  does not reset it; Fleet's own note on a release counts as `model`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
+  does not reset it; Fleet's own note on a release counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
@@ -383,10 +383,11 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
 - **She hears of releases:** when a release goes live, is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
-  `[Fleet]`: Fleet's own words, not the owner's and not outside text, with the version, what it changed («Releases»,
+  `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
-  charter, nobody typing into her, no unsent message in her terminal (the owner typed there since her last prompt or
-  start: state `terminal.drafts`), no resume prompt waiting, and her computer done with its own update. Until then it is
+  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (followed from
+  the owner's keys there: text fills the box, Enter or a new start of Claude Code empties it, 24 h at most; state
+  `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`. One that was never typed (`lysica.news.failed`, `again: true`) is
   tried again after a minute; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
@@ -409,7 +410,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 
 ## Memory (RFC 002 §3)
 - **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
-  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `model` for Fleet's own note on a release and for a worker's, since Lysica may have
+  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `untrusted` for Fleet's own note on a release and `model` for a worker's, since Lysica may have
   typed it) and its replies (`hook.Stop`, labelled `untrusted`), cut into
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login

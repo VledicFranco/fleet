@@ -200,6 +200,21 @@ test('a release taken back, and a computer left behind, are news with their reas
   d.standby();
 });
 
+test('the first release a hub knows of is no news, and a release given up again at each start is told once', () => {
+  const { news } = desk();
+  const [A, B] = ['a'.repeat(40), 'b'.repeat(40)];
+  news.runs(A);
+  news.runs(A);
+  assert.deepEqual(news.untold(), []);
+  news.live(B, A, { subjects: ['One'], total: 1, dropped: 0 });
+  news.take();
+  news.back(B, A, 'could not start it');
+  news.back(B, A, 'could not start it');
+  assert.equal(news.untold().length, 1);
+  news.runs(null);
+  assert.equal(news.untold().length, 1, 'a source checkout is no release to tell of');
+});
+
 test('news that could not be told comes back before what arrived meanwhile, and only the newest are kept', () => {
   const { news } = desk();
   news.behind('a'.repeat(40), 'alpha', 'first');

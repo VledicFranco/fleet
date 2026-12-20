@@ -1,8 +1,8 @@
 // What of the fleet's events becomes memory, pure: a prompt a session took (hook.UserPromptSubmit) and a session's
 // reply (hook.Stop's last message), for worker and supervisor sessions; never a probe or login session, and never a
 // transcript (Fleet still does not parse them, ADR-005). Labels follow the provenance gate (RFC 002 §2): a prompt to
-// Lysica is `principal` (the owner, or the hub's own `continue`, typed it), but Fleet's own note on a release is `model`
-// (it quotes commit subjects, which agents write: never to be remembered as the owner's words); a prompt to a worker is
+// Lysica is `principal` (the owner, or the hub's own `continue`, typed it), but Fleet's own note on a release is
+// `untrusted` (it quotes commit subjects and what a failed build printed); a prompt to a worker is
 // `model` (Lysica may have typed it, and the hook does not say who); every reply is `untrusted` (a repository can put
 // words in a worker's mouth). Search shows each hit with its label.
 import { NOTE_FROM_FLEET, type FleetEvent, type NodeInfo, type SessionInfo } from '@fleet/protocol';
@@ -16,7 +16,7 @@ export function episodeOfEvent(ev: FleetEvent, s: SessionInfo | undefined, node:
   const d = (ev.data ?? {}) as Record<string, unknown>;
   const base = { at: ev.at, sessionId: ev.sessionId, nodeId: ev.nodeId ?? s.nodeId, title: s.name || s.id, where: [node?.name, s.cwd].filter(Boolean).join(' · ') || null };
   if (ev.kind === 'hook.UserPromptSubmit' && typeof d.prompt === 'string' && d.prompt.trim()) {
-    return { ...base, kind: 'prompt', text: d.prompt, integrity: s.role === 'supervisor' && !d.prompt.startsWith(NOTE_FROM_FLEET) ? 'principal' : 'model' };
+    return { ...base, kind: 'prompt', text: d.prompt, integrity: s.role !== 'supervisor' ? 'model' : d.prompt.startsWith(NOTE_FROM_FLEET) ? 'untrusted' : 'principal' };
   }
   if (ev.kind === 'hook.Stop' && typeof d.lastMessage === 'string' && d.lastMessage.trim()) {
     return { ...base, kind: 'reply', text: d.lastMessage, integrity: 'untrusted' };

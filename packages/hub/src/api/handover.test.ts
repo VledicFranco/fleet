@@ -282,7 +282,7 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
   } finally { await w.done(); }
 });
 
-test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or the session starts again', async () => {
+test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or Claude Code starts anew', async () => {
   const old = await world();
   const next = await world(old.dir); // started for its canary while the old one serves
   try {
@@ -297,6 +297,8 @@ test('a message the owner left half written in a terminal is known to the hub of
     await keys('tell the build ses');
     assert.equal(next.hub.drafts.has('s-n1'), true, 'the new hub, which saw no key, knows');
     await event('hook.UserPromptSubmit');
+    assert.equal(next.hub.drafts.has('s-n1'), true, 'an earlier message, queued while it worked, went in');
+    await keys('sion\r');
     assert.equal(next.hub.drafts.has('s-n1'), false, 'sent');
     await keys('again');
     await event('hook.SessionStart');
@@ -308,6 +310,29 @@ test('a message the owner left half written in a terminal is known to the hub of
     ws.close();
     n1.close();
   } finally { await old.done(true); await next.done(); }
+});
+
+test('two prompts for one session at once are typed one after the other, never into one another', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle', { hold: ['session.submit'] });
+    const texts = () => n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text);
+    const answer = (ok: boolean) => { const { id } = n1.held.shift()!; n1.send(ok ? { t: 'rpc.result', id, ok, result: { accepted: true } } : { t: 'rpc.result', id, ok, error: 'session is not running' }); };
+    const submit = (text: string) => w.hub.rpc('n1', 'session.submit', { sessionId: 's-n1', text });
+    const [first, second, third] = [submit('a note'), submit('the owner\'s words').catch((e: Error) => e.message), submit('third')];
+    await until('the first to reach the node', () => texts().length === 1);
+    await sleep(50);
+    assert.deepEqual(texts(), ['a note']);
+    answer(true);
+    assert.deepEqual(await first, { accepted: true });
+    await until('the second', () => texts().length === 2);
+    answer(false);
+    assert.match(String(await second), /not running/);
+    await until('the third, though the second failed', () => texts().length === 3);
+    answer(true);
+    await third;
+    n1.close();
+  } finally { await w.done(); }
 });
 
 test('rolled back to, a hub reads a missed rotation from the node\'s inventory: one the other hub did is not done again', async () => {

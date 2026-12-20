@@ -40,6 +40,7 @@ test('eight releases she has not heard of share the room of one list, the newest
 test('a subject stays one line: no line break, escape sequence or hidden character of it reaches her terminal', () => {
   const { subjects } = tidyChanges({ subjects: ['one\r\ntwo\u001b[201~three\u200b\u202efour', ' \u0007 '], total: 2, dropped: 0 });
   assert.deepEqual(subjects, ['one two [201~threefour']);
+  assert.deepEqual(tidyChanges({ subjects: ['@docs/vision.md says so', 'Bump @types/node, mail a@b'], total: 2, dropped: 0 }).subjects, ['\\@docs/vision.md says so', 'Bump \\@types/node, mail a@b'], 'no file is attached by a subject');
 });
 
 test('a release taken back and a computer left behind say why; what is not known is said to be', () => {

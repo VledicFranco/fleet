@@ -48,12 +48,29 @@ test('it waits for her: mid-turn, the owner typing, a resume prompt pending, her
   await waits('the owner is typing into her', () => { t.hub.humanIsActive = () => true; }, () => { t.hub.humanIsActive = () => false; });
   await waits('a rotation\'s resume prompt goes first', () => t.hub.pendingResume.add('her'), () => t.hub.pendingResume.clear());
   await waits('her computer has the release still to take', () => { t.hub.releases.awaitsUpdate = () => true; }, () => { t.hub.releases.awaitsUpdate = () => false; });
+  await waits('a release is in its canary: what is live may be gone in a moment', () => { t.hub.release.releasing = true; }, () => { t.hub.release.releasing = false; });
   await waits('her terminal holds a half-written message', () => { t.hub.drafts.has = () => true; }, () => { t.hub.drafts.has = () => false; });
   await waits('her computer is restarting', () => { t.hub.releases.restarting = () => ['n1']; }, () => { t.hub.releases.restarting = () => []; });
   const hub = t.hub as unknown as { handingOver: boolean };
   await waits('another hub has the port', () => { hub.handingOver = true; }, () => { hub.handingOver = false; });
   await t.keeper.settle();
   assert.equal(t.told().length, 1, 'nothing in the way: told');
+});
+
+test('a release that runs without a canary of its own (fleet-keeper starts it again after it could not) is told too, with what it changed', async () => {
+  const t = live();
+  await t.keeper.settle();
+  t.hub.news.back(B, A, 'could not start it this time');
+  t.hub.release.release = A;
+  await t.keeper.settle();
+  await t.keeper.settle();
+  assert.equal(t.told().length, 2);
+  t.hub.release.release = B; // the next start of fleet-keeper
+  await t.keeper.settle();
+  await t.keeper.settle();
+  assert.equal(t.told().length, 3);
+  assert.match(t.told()[2], /Release bbbbbbbbbbbb of Fleet is live; before it ran aaaaaaaaaaaa[^]*- First change/);
+  assert.deepEqual(t.hub.news.changesOf(B), CHANGES);
 });
 
 test('a new charter comes first: she is restarted with it, and then told', async () => {
