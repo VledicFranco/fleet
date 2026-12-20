@@ -39,7 +39,9 @@ the box is drawn the same words are only somebody's, in the conversation or bein
 closes, also with the session's name in its upper rule or with its top off the screen; «esc to interrupt» counts in the spinner and under the
 box alone; a question is the paragraph right above its options; an empty box holds nothing or a hint drawn dim, its first letter inverse under the
 caret, and what is typed is never dim (read in 2.1.112's code; no raw capture of a run shows these styles yet, nor how an image, a collapsed paste or
-dictation is drawn), so a caret past the box's start or any cell that is not dim reads as words, and so does a draft whose last lines look like an empty box),
+dictation is drawn), so a caret past the box's start or any cell that is not dim reads as words, and so does a draft whose last lines look like an empty box;
+dim cells count as the hint only with a caret at the box's start, the hint's inverse first letter or the cursor shown there, since what stands in a box
+has the caret behind it),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 

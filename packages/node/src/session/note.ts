@@ -29,6 +29,9 @@ export class NoteGuard {
 
   keys(): void { this.keysAt = Date.now(); }
 
+  /** A prompt of Fleet's is on its way in: from its paste until it was taken, queued or given up, an Enter held for a question included. */
+  get carries(): boolean { return this.underWay > 0; }
+
   /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is typed. */
   async carrying<T>(f: () => Promise<T>, first = false): Promise<T> {
     if (first) this.firstPrompt = true; else this.underWay++;

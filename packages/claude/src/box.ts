@@ -5,8 +5,9 @@
 // 2.1.112's code, which is not in the repository. No raw capture of a run shows these styles yet (the pictures of 2.1.341 in
 // docs/spikes show an empty box after a turn, with no hint), nor how Claude Code draws what it puts in the box itself (an image,
 // a collapsed paste, dictation): until one does, the screens here are written to that reading. So it goes by how the cells are
-// drawn, and the caret only ever speaks against «empty»: a terminal's cursor that is hidden, as a Windows console hides it, says
-// nothing of where it stands.
+// drawn, and by the caret: dim cells count as the hint only with a caret at the box's start, before them, as no content of a box
+// has it unless the owner moved it there; a terminal's cursor that is hidden, as a Windows console hides it, says nothing of
+// where it stands.
 import { column, MARK, RULE, TOP, type ScreenClass } from './classify.ts';
 
 /** One cell as drawn: its character ('' where nothing was written), and whether it is dim or inverse. */
@@ -19,6 +20,7 @@ const blank = (c: DrawnCell): boolean => c.ch.trim() === '';
 export const BOX_NOT_DRAWN = 'its prompt box is not drawn';
 export const BOX_HAS_WORDS = 'words stand in its prompt box';
 export const BOX_DRAWING = 'its screen is being drawn';
+export const BOX_UNSURE = 'something dim stands in its prompt box, and no caret shows that it is only a hint';
 /** Hints of an empty box that say a prompt would go elsewhere than into this conversation, or after something else. */
 const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/^describe a task for a new session/i, 'its agent view is open: a prompt would start a new agent'],
@@ -29,8 +31,9 @@ const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
 /**
  * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is a box of one line, the mark (`❯` and a space)
  * at its start, that holds nothing, or only dim cells, the first of which may be inverse (the caret on the hint), and at the end a `…` where
- * the hint is cut; and no caret anywhere else on that line, neither the terminal's cursor where it is shown nor an inverse cell. Anything else
- * reads as words: a wrong «empty» would send them in the owner's name, a wrong «not empty» only holds a note back until the box changes.
+ * the hint is cut, with a caret at the box's start: that inverse cell, or the terminal's cursor shown there. No caret may stand anywhere else
+ * on that line, neither the cursor nor an inverse cell. Anything else reads as words, or as unsure: a wrong «empty» would send them in the
+ * owner's name, a wrong «not empty» only holds a note back until the box changes.
  */
 export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null {
   if (s.drawing) return BOX_DRAWING;
@@ -52,6 +55,8 @@ export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null
   const caret = (x: DrawnCell & { i: number }) => x.inverse && x.i === 0 && /^[\p{L}\p{N}"'“]/u.test(x.ch) && seen[1]?.dim;
   const hint = seen.filter((x, n) => x.dim || (n === 0 && caret(x)) || (x === last && x.ch === '…' && n > 0));
   if (hint.length !== seen.length) return BOX_HAS_WORDS;
+  // Dim cells are the hint only where a caret stands before them, at the box's start: what stands in a box has the caret behind it.
+  if (seen.length && !cells[0]?.inverse && !(s.cursor.visible && s.cursor.row === at)) return BOX_UNSURE;
   const words = cells.map((x) => x.ch || ' ').join('').trim();
   return ELSEWHERE.find(([r]) => r.test(words))?.[1] ?? null;
 }

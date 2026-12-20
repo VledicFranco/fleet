@@ -858,8 +858,10 @@ folder without its marker).
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
-by its state or by any menu on its screen, read at that moment. Keys sent to the session between the paste and its Enter (`session.input`)
-are written right after that Enter, never into the prompt. If a question opens between the paste and the Enter, the Enter
+by its state or by any menu on its screen, read at that moment. Keys sent to the session (`session.input`) from the paste until the prompt
+is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait, and are written then, in their order, in a
+step after that Enter: never with the prompt, nor read with its Enter, which would make it a new line. Only while a dialog is drawn over the
+box, as the screen was last read, do they go in at once, as its answer; keys that came before it was drawn, or after it is gone, keep waiting. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
 was swallowed, is pressed only into a drawn prompt box.
@@ -870,8 +872,10 @@ its reason as the error, unless the session is idle, no other prompt of Fleet's 
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
 further than the rule that closes the box, so none of them is taken for it), that holds nothing, or only Claude Code's hint, which it draws dim (`Try "…"`, the
-suggestion after a turn; its first letter inverse where the caret stands on it; a last `…` where it is cut), with no caret elsewhere on
-that line (the terminal's cursor, where it is shown, or an inverse cell). Anything else reads as words. A hint that says a prompt would
+suggestion after a turn; its first letter inverse where the caret stands on it; a last `…` where it is cut) and only with a caret at the
+box's start, before the hint (that inverse letter, or the terminal's cursor shown there): what stands in a box has the caret behind it,
+and without one dim cells could be what Claude Code puts in the box itself. No caret may stand elsewhere on that line (the terminal's
+cursor, where it is shown, or an inverse cell). Anything else reads as words. A hint that says a prompt would
 go elsewhere refuses it too: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). A node from before it answers `unknown method` and types nothing.

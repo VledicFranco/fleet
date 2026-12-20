@@ -15,6 +15,8 @@ import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.t
 
 /** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
 const HELD_ENTER_MS = 10 * 60_000;
+/** How long a prompt's Enter is given to be taken (UserPromptSubmit) before it is pressed again or the prompt counts as queued. */
+const TAKEN_MS = 4000;
 /** How long an answer waits for a dialog whose hook came before it was drawn. */
 const DRAWN_MS = 2000;
 const NO_SUCH_YES = { 1: 'It asks to choose, and no option there is a yes to this alone: answer in its terminal', 2: 'It asks to choose, and no option there says not to ask again: answer in its terminal' };
@@ -77,8 +79,7 @@ export class ManagedSession {
   private questions = new Questions();
   private lastPreviewAt = 0;
   private promptSubmits = 0;
-  /** Prompts typed between their paste and their Enter. Keys sent meanwhile (session.input) wait in `held` for the last Enter: else they go in with it, in its sender's name. */
-  private pasting = 0;
+  /** The owner's keys (session.input) that came while a prompt of Fleet's stood unsent in the box: see `holds`. */
   private readonly held: string[] = [];
   /** Whether a note of Fleet's may go in now (note.ts). */
   private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify() });
@@ -214,7 +215,7 @@ export class ManagedSession {
     }
     this.stopping = true;
     this.replacing = !!opts.replacing;
-    this.waiters.notify(); // an Enter that is still held never comes (pressWhenFree)
+    this.waiters.notify(); // an Enter that is still held never comes (pressFor)
     this.stopPromise = stopPty(p).then(() => undefined, () => undefined);
     return this.stopPromise;
   }
@@ -249,7 +250,18 @@ export class ManagedSession {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
     this.notes.keys();
-    if (this.pasting && opts.human) this.held.push(data); else this.pty.write(data);
+    if (opts.human && this.holds()) this.held.push(data); else this.pty.write(data);
+  }
+
+  /**
+   * Whether the owner's keys wait. While a prompt of Fleet's is on its way in they would go in with it, in its sender's name, or be read with its
+   * Enter as a paste, the Enter a new line; only a dialog drawn over the box takes them, as its answer. Then they go in, in their order (`carrying`).
+   */
+  private holds(): boolean { return this.notes.carries ? this.lastClass?.menu !== true : this.held.length > 0; }
+
+  /** A prompt of Fleet's on its way in. Once none is, the keys held meanwhile go in, in a step after its end, never in the read of an Enter. */
+  private async carrying<T>(f: () => Promise<T>): Promise<T> {
+    try { return await this.notes.carrying(f); } finally { if (!this.notes.carries) setImmediate(() => this.notes.carries || this.held.splice(0).forEach((keys) => this.pty?.write(keys))); }
   }
 
   /**
@@ -283,18 +295,15 @@ export class ManagedSession {
 
   /**
    * The Enter of words that stand in `p`'s prompt while a question is open: pressed once the prompt box is back, which is looked at
-   * again just before, and into `p` alone (after a handoff another process runs here, and those words are not in its prompt).
+   * again just before, and into `p` alone (after a handoff another process runs here, and those words are not in its prompt). Then
+   * they are given the time to be taken (`settled`), like any prompt's.
    */
-  private async pressWhenFree(p: PtyProcess): Promise<void> {
-    return this.notes.carrying(() => this.pressFor(p));
-  }
-
-  private async pressFor(p: PtyProcess): Promise<void> {
+  private async pressFor(p: PtyProcess, settled: () => boolean): Promise<void> {
     let until = Date.now() + HELD_ENTER_MS;
     const gone = () => this.pty !== p || this.stopping || this.disposed;
     do {
       await this.classify();
-      if (this.enterIsSafe() && !gone()) { p.write(KEYS.enter); return; }
+      if (this.enterIsSafe() && !gone()) { p.write(KEYS.enter); await this.waiters.wait(() => settled() || gone(), TAKEN_MS); return; }
       // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.
       if (this.asking()) until = Date.now() + HELD_ENTER_MS;
     } while (!gone() && (await this.waiters.wait(() => gone() || this.enterIsSafe(), until - Date.now()) || this.asking()));
@@ -314,10 +323,10 @@ export class ManagedSession {
     if (open) throw new Error(open);
     const refused = only.emptyBox ? this.notes.refusal() : null;
     if (refused) throw new Error(refused);
-    return this.notes.carrying(() => this.typeIn(p, text));
+    return this.carrying(() => this.typeIn(p, text));
   }
 
-  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. */
+  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. The owner's keys wait meanwhile (`holds`). */
   private async typeIn(p: PtyProcess, text: string): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
@@ -327,21 +336,16 @@ export class ManagedSession {
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
-    let asked = false;
-    this.pasting++;
-    try {
-      p.write(bracketedPaste(text));
-      await sleep(250);
-      asked = Boolean(await this.asks()) && this.pty === p;
-      if (!asked) p.write(KEYS.enter);
-    } finally { if (--this.pasting === 0) for (const keys of this.held.splice(0)) this.pty?.write(keys); }
-    if (asked) {
-      // A question opened in that moment: the Enter waits until it is answered, and the keys held meanwhile may be its answer. (A box that is
-      // only not recognised holds nothing back here, or a new Claude Code could stop every prompt.)
-      void this.pressWhenFree(p);
+    p.write(bracketedPaste(text));
+    await sleep(250);
+    if (await this.asks() && this.pty === p) {
+      // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
+      // or a new Claude Code could stop every prompt.)
+      void this.carrying(() => this.pressFor(p, settled));
       return { accepted: false, queued: true };
     }
-    await this.waiters.wait(settled, 4000);
+    p.write(KEYS.enter);
+    await this.waiters.wait(settled, TAKEN_MS);
     const swallowed = () => !settled() && this.pty === p && this.info.state === 'idle';
     if (swallowed()) await this.classify();
     if (swallowed() && this.enterIsSafe()) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KEYS } from '@fleet/protocol';
+import { bracketedPaste, KEYS } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { ManagedSession } from './managed-session.ts';
@@ -64,6 +64,49 @@ test('a question that opens between the words and their Enter holds the Enter un
   w.hook('PostToolUse', ASKS);
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(w.enters(), 1);
+});
+
+test('the owner\'s keys go to a dialog drawn over words of Fleet\'s that wait for their Enter, and only while it is drawn: once it is gone they wait for those words to go in', async (t) => {
+  const w = typed(t, true);
+  w.hook('UserPromptSubmit', { prompt: 'clean up' });
+  w.draw(BOX);
+  const sent = w.s.submit('then the tests');
+  setTimeout(() => { w.hook('PermissionRequest', RM); w.draw(dialog('Do you want to proceed?')); }, 100);
+  assert.deepEqual(await sent, { accepted: false, queued: true });
+  w.s.write('1', { human: true }); // at the dialog: its answer, which no hook tells of
+  await until(() => w.s.lastClass?.box === true);
+  w.s.write('x', { human: true }); // the box is back, Fleet's words in it and their Enter not pressed yet
+  await until(() => w.written.length === 4);
+  assert.deepEqual(w.written, [bracketedPaste('then the tests'), '1', KEYS.enter, 'x']);
+});
+
+test('the owner\'s keys typed while Fleet\'s Enter may have been swallowed wait for its second Enter and for the prompt to be taken: never sent with it', async (t) => {
+  const w = typed(t);
+  w.draw(BOX);
+  const sent = w.s.submit('hello');
+  await until(() => w.enters() === 1);
+  w.s.write('x', { human: true });
+  await until(() => w.enters() === 2, 6000);
+  assert.deepEqual(w.written, [bracketedPaste('hello'), KEYS.enter, KEYS.enter]);
+  w.hook('UserPromptSubmit', { prompt: 'hello' });
+  assert.deepEqual(await sent, { accepted: true });
+  w.s.write('y', { human: true }); // before those that waited are written: behind them
+  await until(() => w.written.length === 5);
+  assert.deepEqual(w.written, [bracketedPaste('hello'), KEYS.enter, KEYS.enter, 'x', 'y']);
+});
+
+test('keys held for a prompt that counts as taken in the very step of its Enter go in a step after it, never with it', async (t) => {
+  const w = typed(t, true); // takes an Enter as it is written: UserPromptSubmit in that step
+  w.draw(BOX);
+  const pty = w.s.pty!, write = pty.write.bind(pty);
+  let withEnter: string[] = [];
+  pty.write = (d: string) => { write(d); if (d === KEYS.enter) setImmediate(() => { withEnter = [...w.written]; }); };
+  const sent = w.s.submit('hello');
+  await until(() => w.written.length === 1);
+  w.s.write('x', { human: true });
+  assert.deepEqual(await sent, { accepted: true });
+  await until(() => w.written.length === 3);
+  assert.deepEqual([withEnter, w.written], [[bracketedPaste('hello'), KEYS.enter], [bracketedPaste('hello'), KEYS.enter, 'x']]);
 });
 
 test('words that read like a setup screen, in the prompt or in the last answer, are sent like any others', async (t) => {

@@ -30,14 +30,16 @@ function ansi(line: string): { data: string; caret: { row: number; col: number }
 }
 
 /**
- * Claude Code as far as the box goes, on a PTY that is none: keys show `echoMs` after they come, as a loaded machine shows them; a paste
- * goes into the box; an Enter sends what stands there (UserPromptSubmit, then Stop) or answers the open question. Each prompt it took is
- * in `prompts`, so two that went in as one are seen.
+ * Claude Code as far as the box goes, on a PTY that is none: it reads its terminal when its loop is free, here 20 ms after the first key
+ * waits, and all that came meanwhile in one chunk, as a PTY hands it over; keys show `echoMs` after they come, as a loaded machine shows
+ * them; a paste goes into the box; an Enter read alone sends what stands there (UserPromptSubmit, then Stop) or answers the open question,
+ * and one read with other keys is a new line among them, as Claude Code takes a chunk of text for a paste (docs/spikes/tui-web: "text\r"
+ * in one chunk). Each prompt it took is in `prompts`, so two that went in as one are seen.
  */
 function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-note-'));
   const written: string[] = [], prompts: string[] = [];
-  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), turns = 0, pasted: (() => void) | null = null;
+  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), turns = 0, pasted: (() => void) | null = null, step = '';
   /** The questions open, the first one's dialog on the screen. */
   const asked: Array<{ call: object; screen: string }> = [];
   const show = (line: string) => {
@@ -48,29 +50,35 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
   const draw = () => { if (asked.length) print(`\x1b[2J\x1b[H${asked[0].screen}`); else show(fixed ?? (box ? `❯ ${box.replaceAll('\n', '\r\n  ')}^` : `❯ ^${turns ? SUGGESTION : HINT}`)); };
   const later = () => setTimeout(draw, opts.echoMs ?? 300);
   const hook = (name: string, more: object = {}) => s.handleHook({ hook_event_name: name, ...more });
+  /** One key, a paste, or a run of text read at once. */
+  const key = (d: string) => {
+    fixed = null;
+    if (asked.length) {
+      if (d !== KEYS.enter && !/^\d$/.test(d)) return;
+      const { call } = asked.shift()!;
+      draw();
+      hook('PostToolUse', call);
+      if (!asked.length) hook('Stop', { last_assistant_message: 'done' });
+      return;
+    }
+    if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); const then = pasted; pasted = null; then?.(); return; }
+    if (d === KEYS.enter) {
+      if (box.trim()) { prompts.push(box); hook('UserPromptSubmit', { prompt: box }); box = ''; turns++; setTimeout(() => hook('Stop', { last_assistant_message: 'done' }), 50); }
+      later();
+      return;
+    }
+    if (d.startsWith('\x1b')) { later(); return; } // an Esc, an arrow: nothing written
+    box += d.replaceAll('\r', '\n');
+    later();
+  };
+  const read = (chunk: string) => { for (const [d] of chunk.matchAll(/\x1b\[200~[^]*?\x1b\[201~|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b|[^\x1b]+/g)) key(d); };
   const spawner = () => ({
     pid: 2 ** 30, exit: null, resize: () => {}, kill: () => {}, onExit: () => () => {},
     onData: (f: typeof print) => { print = f; },
     write: (d: string) => {
       written.push(d);
-      fixed = null;
-      if (asked.length) {
-        if (d !== KEYS.enter && !/^\d$/.test(d)) return;
-        const { call } = asked.shift()!;
-        draw();
-        hook('PostToolUse', call);
-        if (!asked.length) hook('Stop', { last_assistant_message: 'done' });
-        return;
-      }
-      if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); const then = pasted; pasted = null; then?.(); return; }
-      if (d === KEYS.enter) {
-        if (box.trim()) { prompts.push(box); hook('UserPromptSubmit', { prompt: box }); box = ''; turns++; setTimeout(() => hook('Stop', { last_assistant_message: 'done' }), 50); }
-        later();
-        return;
-      }
-      if (d === KEYS.esc || d.startsWith('\x1b')) { later(); return; } // an Esc, an arrow: nothing written
-      box += d;
-      later();
+      if (!step) setTimeout(() => { const chunk = step; step = ''; read(chunk); }, 20);
+      step += d;
     },
   });
   const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: spawner as never }, info(dir));
@@ -128,6 +136,7 @@ const HELD: Array<[string, string, RegExp, Parameters<typeof claude>[1]?]> = [
   ['spaces alone, the caret behind them', '❯    ^', /words stand/],
   ['dictation not done: dim words, the caret behind them', '❯ ‹hello there›^', /words stand/],
   ['dictation not done, the cursor hidden: the caret drawn behind the dim words', '❯ ‹hello there›« »', /words stand/, { cursor: 'hidden' }],
+  ['something dim and no caret at all, the cursor hidden: what Claude Code puts in the box itself may be drawn so', '❯ ‹run the tests›', /^Error: something dim stands in its prompt box, and no caret shows that it is only a hint$/, { cursor: 'hidden' }],
   ['a draft whose last line is a mark of its own', '❯ hello\r\n  ❯^', /words stand/],
   ['the tail of a screen pasted as a draft: a rule and a mark, set in', `❯ what does this mean?\r\n  ${'─'.repeat(20)}\r\n  ❯ ^`, /words stand/],
   ['the same, the cursor hidden', `❯ what does this mean?\r\n  ${'─'.repeat(20)}\r\n  ❯ `, /words stand/, { cursor: 'hidden' }],
@@ -218,13 +227,28 @@ test('a note while another prompt is being typed is refused; two notes at once g
   assert.deepEqual(c.prompts, ['the owner\'s words', NOTE]);
 });
 
-test('keys of the owner\'s that come between a note\'s paste and its Enter go in after the Enter: never inside the note, read as Fleet\'s', async (t) => {
+test('keys of the owner\'s that come between a note\'s paste and its Enter go in once the note was taken, never in the read of its Enter: never inside the note, read as Fleet\'s', async (t) => {
   const c = claude(t);
   await c.idle();
   c.whenPasted(() => c.s.write('rm the old branch', { human: true }));
   assert.deepEqual(await c.note(), { accepted: true });
+  await until(() => c.written.length === 3);
   assert.deepEqual(c.prompts, [NOTE]);
   assert.deepEqual(c.written, [bracketedPaste(NOTE), KEYS.enter, 'rm the old branch'], 'theirs stand in the box, unsent');
+});
+
+test('a key of the owner\'s typed as a question opens under a note never answers it: it waits for the note, and a key typed at the drawn dialog answers it', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  // The question's hook and dialog come right behind the paste, the owner's key just before them: meant for the box, it would choose «2» there.
+  c.whenPasted(() => { c.s.write('2', { human: true }); c.asks(RM); });
+  assert.deepEqual(await c.note(), { accepted: false, queued: true });
+  await until(() => c.s.lastClass?.menu === true);
+  assert.deepEqual(c.written, [bracketedPaste(NOTE)], 'nothing answered the dialog');
+  c.s.write('1', { human: true });
+  await until(() => c.written.length === 4);
+  assert.deepEqual(c.written, [bracketedPaste(NOTE), '1', KEYS.enter, '2']);
+  assert.deepEqual(c.prompts, [NOTE]);
 });
 
 // ---------------------------------------------------------------- the guard's two looks, on a screen of its own
