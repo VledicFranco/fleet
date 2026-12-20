@@ -9,6 +9,7 @@ import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
+import { Drafts, DRAFTS } from './drafts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
@@ -82,6 +83,8 @@ export class Hub {
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
+  /** Sessions whose input box may hold an unsent message of the owner's. */
+  readonly drafts: Drafts;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
@@ -122,8 +125,9 @@ export class Hub {
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
+      typed: (s, data) => { this.markHuman(s.id); this.terminalTyped.set(s.id, Date.now()); this.drafts.typed(s, data); },
     }, cfg.heartbeatMs);
+    this.drafts = new Drafts(db.state(DRAFTS, () => true as const), this.bus, () => this.standingBy);
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
       news: this.news,

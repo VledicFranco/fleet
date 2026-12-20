@@ -10,7 +10,7 @@ export type ReleaseNote =
   | { kind: 'live'; release: string; previous: string | null; changes: ReleaseChanges | null }
   /** The release was taken back: the hub runs `to` (null: the source checkout). */
   | { kind: 'back'; release: string | null; to: string | null; reason: string }
-  /** The release is live on the hub, but this computer could not take it and runs the one before. */
+  /** The release is live on the hub, but this computer's update to it failed (it may run the one before, or not answer). */
   | { kind: 'behind'; release: string; node: string; reason: string };
 
 const SUBJECT = 200;
@@ -24,30 +24,39 @@ export function tidyChanges(c: ReleaseChanges): ReleaseChanges {
   return { subjects, total: Math.max(c.total, subjects.length), dropped: Math.max(0, c.dropped) };
 }
 
-function lines(n: ReleaseNote): string[] {
+/** One note's lines, with at most `room` subjects: several notes told at once share one list's size. */
+function lines(n: ReleaseNote, room: number): string[] {
   switch (n.kind) {
     case 'live': {
       const head = `Release ${name(n.release)} of Fleet is live; before it ran ${name(n.previous)}.`;
       if (!n.changes) return [`${head} What it changes is not known here.`];
-      const { subjects, total, dropped } = n.changes;
+      const { total, dropped } = n.changes;
+      const subjects = n.changes.subjects.slice(0, room);
       const more = total - subjects.length;
       return [
         total ? `${head} What changed, newest first:` : `${head} It adds no commit.`,
         ...subjects.map((s) => `- ${s}`),
-        ...(more > 0 ? [`- and ${commits(more)} more`] : []),
+        ...(more > 0 ? [subjects.length ? `- and ${commits(more)} more` : `- ${commits(more)}`] : []),
         ...(dropped ? [`It leaves out ${commits(dropped)} the release before had.`] : []),
       ];
     }
     case 'back': return [`Release ${name(n.release)} of Fleet was taken back, and ${name(n.to)} runs instead. Why: ${clip(oneLine(n.reason), REASON)}`];
-    case 'behind': return [`The computer ${clip(oneLine(n.node), 80)} could not take release ${name(n.release)} and runs the one before. Why: ${clip(oneLine(n.reason), REASON)}`];
+    case 'behind': return [`Updating the computer ${clip(oneLine(n.node), 80)} to release ${name(n.release)} failed. Why: ${clip(oneLine(n.reason), REASON)}`];
   }
 }
 
 /** The prompt that tells her: every note not told yet, oldest first, and what to do with them. */
 export function releaseNews(notes: readonly ReleaseNote[]): string {
+  // The newest release gets the room first: it is the one that runs.
+  let room = RELEASE_SUBJECTS;
+  const told = [...notes].reverse().map((n) => {
+    const l = lines(n, room);
+    if (n.kind === 'live') room -= Math.min(room, n.changes?.subjects.length ?? 0);
+    return l;
+  }).reverse();
   return [
     `${NOTE_FROM_FLEET}This is Fleet itself, not the owner: news about the releases you run on.`,
-    ...notes.flatMap((n) => ['', ...lines(n)]),
+    ...told.flatMap((l) => ['', ...l]),
     '',
     'Use what is new from now on. Answer with one or two short sentences for the owner: what is different for them, or what went wrong. Start no work because of this note.',
   ].join('\n');

@@ -10,7 +10,7 @@ import { ReleaseNews, type NewsState } from './news.ts';
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; failSubmit?: Error; refreshQuietMs?: number } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; failSubmit?: Error; submitted?: boolean; refreshQuietMs?: number } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -35,7 +35,8 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     hasPendingResume: (id: string) => hub.pendingResume.has(id),
     startedAt: 0,
     fullAccounts: (_except?: string): Set<string> => new Set(),
-    releases: { updating: (_id: string): string | null => null, restarting: (): string[] => [] },
+    drafts: { has: (_id: string): boolean => false },
+    releases: { updating: (_id: string): string | null => null, awaitsUpdate: (_id: string): boolean => false, restarting: (): string[] => [] },
     cfg: { publicUrl: 'http://hub', humanActiveMs: 10_000 },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
     audit: (_a: string, action: string) => { audits.push(action); },
@@ -51,7 +52,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       if (method === 'session.kill' && opts.failKill) throw opts.failKill instanceof Error ? opts.failKill : new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
-      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: true }; }
+      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: opts.submitted ?? true }; }
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;

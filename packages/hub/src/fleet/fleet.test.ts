@@ -81,12 +81,13 @@ function desk() {
   const listeners = new Set<(e: FleetEvent) => void>();
   const kept = new Map<string, NewsState>();
   const news = new ReleaseNews({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, structuredClone(v)); } });
+  const nodes = [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo];
   const host: ReleaseHost = {
     webBuild: () => web,
     news,
     setting: (k) => settings.get(k) ?? null,
     setSetting: (k, v) => { settings.set(k, v); },
-    nodes: () => [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo],
+    nodes: () => nodes,
     sessions: () => [],
     update: async () => ({ started: true }),
     ownerTyping: () => typing,
@@ -96,7 +97,7 @@ function desk() {
   };
   const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
   d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
-  return { d, news, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
+  return { d, news, events, node: (n: NodeInfo) => { nodes.push(n); }, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
 }
 
 test('the hub tells pages which web UI build it serves, read each time (a rebuild of the checkout\'s UI changes it)', () => {
@@ -130,6 +131,23 @@ test('while a rollout moves a node, that node is restarting into the release, no
   assert.equal(d.info().rollout?.state, 'done');
   assert.equal(d.updating('n1'), null);
   assert.ok(events.some((e) => e.kind === 'release.rollout.done'));
+});
+
+test('a computer still waiting for its turn has the release to take, as the one moving has; none once the rollout ended', async () => {
+  const { d, emit, node } = desk();
+  node({ id: 'n2', name: 'beta', online: true, keeper: true, release: 'old' } as NodeInfo);
+  d.committed('f'.repeat(40), null);
+  await sleep(10);
+  const waiting = d.info().rollout!.nodes.find((n) => n.state === 'pending')!.nodeId;
+  const moving = d.info().rollout!.nodes.find((n) => n.state === 'updating')!.nodeId;
+  assert.deepEqual([d.awaitsUpdate(waiting), d.awaitsUpdate(moving), d.awaitsUpdate('n3')], [true, true, false]);
+  assert.equal(d.updating(waiting), null, 'its link closing now would be a failure, not the update');
+  emit({ kind: 'node.update.done', nodeId: moving, actor: 'system', data: { release: 'f'.repeat(40) } });
+  await sleep(10);
+  assert.deepEqual([d.awaitsUpdate(moving), d.awaitsUpdate(waiting)], [false, true]);
+  emit({ kind: 'node.update.failed', nodeId: waiting, actor: 'system', data: { release: 'f'.repeat(40), reason: 'x' } });
+  await sleep(10);
+  assert.equal(d.awaitsUpdate(waiting), false, 'it stays on its release: nothing more to wait for');
 });
 
 test('a hub replaced mid-rollout stops it without a word, and starts it again if it gets the port back', async () => {

@@ -268,6 +268,18 @@ test('hub: a committed release hears what it changes; when it keeps dying, the o
   } finally { await k.stop(); w.done(); }
 });
 
+test('hub: a release whose changes cannot even be asked for is committed all the same, and the old hub stops', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { nodes: [] } });
+  (w.releases as unknown as { changes: () => Promise<never> }).changes = () => Promise.reject(new Error('spawn ENOMEM'));
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B hears it is committed, without changes', () => w.told().includes('B:committed:undefined'));
+    await until('A stopped', () => w.logs.some((l) => /committed .*; stopping/.test(l)));
+    assert.equal(w.state.load().current, B);
+  } finally { await k.stop(); w.done(); }
+});
+
 test('hub: a running hub that dies during the check before a switch is restarted; nothing is switched', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnHealth: true }, [B]: {} });
   const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);

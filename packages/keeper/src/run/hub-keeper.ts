@@ -59,7 +59,7 @@ export class HubKeeper {
         this.activate(hub);
         if (release !== st.current) {
           this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
-          wentBack(hub, st.current, 'fleet-keeper could not start it');
+          wentBack(hub, st.current, 'fleet-keeper could not start it this time, and tries it again when it next starts itself');
         }
         return;
       } catch (e) {
@@ -242,7 +242,9 @@ export class HubKeeper {
       this.activate(next);
       old.send({ t: 'standby' });
       tell('switched', { from: old.release });
-      const changes = this.releases.changes(old.release, release); // read during the watch, sent once it is committed
+      // Read during the watch, sent once it is committed. Whatever goes wrong with it (git that cannot even be started),
+      // the commit goes out: without it no computer is updated and the old hub never stops.
+      const changes = this.releases.changes(old.release, release).catch(() => null);
       const verdict = await this.watch(next, before.nodes ?? [], before.restarting ?? []);
       this.watching = null;
       if (!verdict.ok) {

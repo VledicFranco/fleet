@@ -381,14 +381,15 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
-- **She hears of releases:** when a release goes live, is taken back (a canary that failed, a committed release that
-  kept dying or would not start), or leaves a computer on the one before, the hub types her one prompt that begins with
+- **She hears of releases:** when a release goes live, is taken back (a canary that failed after the switch, a committed
+  release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's and not outside text, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
-  charter, nobody typing into her, no resume prompt waiting, and her computer done with its own update. Until then it is
+  charter, nobody typing into her, no unsent message in her terminal (the owner typed there since her last prompt or
+  start: state `terminal.drafts`), no resume prompt waiting, and her computer done with its own update. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`. One that was never typed (`lysica.news.failed`, `again: true`) is
-  tried again after a minute; one whose answer was lost is not repeated. `fleet_status` (`release.changes`) keeps what
+  tried again after a minute; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
   the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
@@ -573,7 +574,8 @@ folder without its marker).
   listed itself), how many it adds, and how many the one before had that it has not. Never a commit's body, a pull request
   or an issue. It sends them with `committed`; they are absent when the source checkout ran before or git cannot tell, which
   never holds a release up. The hub puts each on one line of at most 200 characters. The keeper is not released with the hub: until the
-  keeper itself is updated and restarted, Lysica hears of a release without its changes.
+  keeper itself is updated and restarted, Lysica hears of a release without its changes, and nothing of a committed
+  release that fleet-keeper gave up later.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a

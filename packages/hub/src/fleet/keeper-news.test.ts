@@ -47,7 +47,8 @@ test('it waits for her: mid-turn, the owner typing, a resume prompt pending, her
   await waits('mid-turn', () => t.hub.sessions.set('her', { ...her, state: 'busy' }), () => t.hub.sessions.set('her', her));
   await waits('the owner is typing into her', () => { t.hub.humanIsActive = () => true; }, () => { t.hub.humanIsActive = () => false; });
   await waits('a rotation\'s resume prompt goes first', () => t.hub.pendingResume.add('her'), () => t.hub.pendingResume.clear());
-  await waits('her computer is updating', () => { t.hub.releases.updating = () => B; }, () => { t.hub.releases.updating = () => null; });
+  await waits('her computer has the release still to take', () => { t.hub.releases.awaitsUpdate = () => true; }, () => { t.hub.releases.awaitsUpdate = () => false; });
+  await waits('her terminal holds a half-written message', () => { t.hub.drafts.has = () => true; }, () => { t.hub.drafts.has = () => false; });
   await waits('her computer is restarting', () => { t.hub.releases.restarting = () => ['n1']; }, () => { t.hub.releases.restarting = () => []; });
   const hub = t.hub as unknown as { handingOver: boolean };
   await waits('another hub has the port', () => { hub.handingOver = true; }, () => { hub.handingOver = false; });
@@ -75,4 +76,7 @@ test('a note that was never typed is kept for later; one that may have been is n
   const unknown = live({ failSubmit: new HttpError(504, 'node rpc session.submit timed out') });
   await unknown.keeper.settle();
   assert.deepEqual(unknown.hub.news.untold(), []);
+  const ignored = live({ submitted: false });
+  await ignored.keeper.settle();
+  assert.deepEqual([ignored.events, ignored.hub.news.untold()], [['lysica.news.failed'], []], 'typed but not taken: said, not typed again');
 });

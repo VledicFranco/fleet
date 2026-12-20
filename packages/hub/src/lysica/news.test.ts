@@ -27,6 +27,16 @@ test('a long list is cut to a fixed size and says how many more there are, whate
   assert.ok(t.length < 8000, `${t.length} characters`);
 });
 
+test('eight releases she has not heard of share the room of one list, the newest first', () => {
+  const changes = { subjects: Array.from({ length: RELEASE_SUBJECTS - 1 }, (_, i) => `${i} ${'x'.repeat(190)}`), total: 40, dropped: 0 };
+  const t = releaseNews(Array.from({ length: 8 }, (_, i) => ({ kind: 'live' as const, release: String(i).repeat(40), previous: null, changes })));
+  assert.ok(t.length < 9000, `${t.length} characters`);
+  assert.equal(t.match(/^- \d+ x/gm)?.length, RELEASE_SUBJECTS);
+  assert.ok(t.indexOf('Release 000000000000') < t.indexOf('Release 777777777777'), 'still told oldest first');
+  assert.match(t, /Release 777777777777[^]*- 0 x[^]*- and 11 commits more/);
+  assert.match(t, /Release 000000000000[^\n]*\n- 40 commits\n/);
+});
+
 test('a subject stays one line: no line break, escape sequence or hidden character of it reaches her terminal', () => {
   const { subjects } = tidyChanges({ subjects: ['one\r\ntwo\u001b[201~three\u200b\u202efour', ' \u0007 '], total: 2, dropped: 0 });
   assert.deepEqual(subjects, ['one two [201~threefour']);
@@ -39,6 +49,6 @@ test('a release taken back and a computer left behind say why; what is not known
     { kind: 'back', release: B, to: null, reason: 'the new hub exited (exit code 3)' },
   ]);
   assert.match(t, /before it ran the source checkout\. What it changes is not known here\./);
-  assert.match(t, /The computer alpha could not take release bbbbbbbbbbbb and runs the one before\. Why: it exited before it was up/);
+  assert.match(t, /Updating the computer alpha to release bbbbbbbbbbbb failed\. Why: it exited before it was up/);
   assert.match(t, /Release bbbbbbbbbbbb of Fleet was taken back, and the source checkout runs instead\. Why: the new hub exited \(exit code 3\)/);
 });

@@ -1,7 +1,7 @@
 // Canary releases (ADR-006). The hub and a node run under fleet-keeper and release commits of a throwaway copy of this
 // checkout. A good release reaches the hub and the node with no request dropped, the page still connected and no
 // session lost. A hub that will not start, a hub that dies after the switch and a node that fails its canary are each
-// rolled back. Lysica hears of each, once, with what it changed or why it was taken back. The supervisor may release
+// rolled back. Lysica hears once of each that went live or was taken back, with what it changed or why. The supervisor may release
 // only once the owner allows it, and only what is on the release branch.
 // Seen under WSL (ext4, no copy-on-write): each release copied all of node_modules (~1 GB), and the disk's flush then
 // held the running hub's SQLite writes and the node's file writes for seconds (a hub blocked 32 s on one event insert).

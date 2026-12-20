@@ -87,6 +87,12 @@ export class ReleaseDesk {
     return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && n.state === 'updating') ? r.release : null;
   }
 
+  /** The rollout has this node still to finish: moving now, or waiting for its turn (Lysica's computer goes last). */
+  awaitsUpdate(nodeId: string): boolean {
+    const r = this.rollout;
+    return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && (n.state === 'updating' || n.state === 'pending'));
+  }
+
   /** Asks the keeper for a release of `ref`; it answers once the ref is resolved, and the rest is reported as events. */
   async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
     if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');

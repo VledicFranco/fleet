@@ -152,7 +152,7 @@ export class Releases {
 
   /**
    * What `to` changes against `from`, the release it replaces, or null when that cannot be told (nothing but the checkout
-   * ran before, or git does not know one of them). Never rejects: a release is not held up by its own changelog.
+   * ran before, or git does not know one of them).
    */
   async changes(from: string | null, to: string): Promise<ReleaseChanges | null> {
     if (!from || !RELEASE_ID.test(from) || !RELEASE_ID.test(to)) return null;

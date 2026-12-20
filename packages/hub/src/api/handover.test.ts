@@ -282,6 +282,34 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
   } finally { await w.done(); }
 });
 
+test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or the session starts again', async () => {
+  const old = await world();
+  const next = await world(old.dir); // started for its canary while the old one serves
+  try {
+    const n1 = await old.node('idle');
+    const { base, cookie } = await owner(old);
+    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    await new Promise((r) => ws.once('open', r));
+    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); for (let i = 0; i < 40 && n1.calls.length === before; i++) await sleep(25); };
+    const event = async (kind: string) => { n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await sleep(50); };
+    await keys('\u001b[A\r');
+    assert.equal(old.hub.drafts.has('s-n1'), false, 'an arrow and Enter write nothing');
+    await keys('tell the build ses');
+    assert.equal(next.hub.drafts.has('s-n1'), true, 'the new hub, which saw no key, knows');
+    await event('hook.UserPromptSubmit');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'sent');
+    await keys('again');
+    await event('hook.SessionStart');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'started again: its box is empty');
+    n1.session('gate');
+    await sleep(50);
+    await keys('1');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'the answer to a question is no message');
+    ws.close();
+    n1.close();
+  } finally { await old.done(true); await next.done(); }
+});
+
 test('rolled back to, a hub reads a missed rotation from the node\'s inventory: one the other hub did is not done again', async () => {
   const w = await world();
   try {
