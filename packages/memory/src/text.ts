@@ -84,7 +84,7 @@ export function contextLine(title: string, where: string | null, at: string): st
 export const digest = (...parts: string[]): string => createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32);
 
 /**
- * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google API keys), what a
+ * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google), what a
  * webhook's sender signs with (`whsec_` and base64, ADR-020 §7), JSON Web Tokens, and «password: …»-style assignments.
  * Memory never holds one (P-3): an episode has them replaced by `[redacted]`, a fact that holds one is refused. Anyone
  * outside Fleet may have written the text (ADR-020), so none may take more than linear time. A web token's three parts
@@ -95,11 +95,11 @@ const SECRETS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\bsk-ant-[A-Za-z0-9_-]{10,}/g,
   /\bsk-[A-Za-z0-9_-]{20,}/g,
-  /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/g,
+  /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\b(xox[a-eoprs]|xapp|xwfp)-[A-Za-z0-9%+/=-]{10,}|\bhooks\.slack\.com\/(services|workflows|triggers)\/[\w/-]{20,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bya29\.[\w.-]{20,}|\b1(\/\/|\\\/\\\/|%2[Ff]%2[Ff])0[\w-]{20,}|\bGOCSPX-[\w-]{20,}|\bAIza[\w-]{30,}|\bAQ\.Ab[\w-]{30,}|(?:\/|%2[Ff])private-[0-9a-f]{20,}/g,
   /\bwhsec_[A-Za-z0-9+/_-]{20,}={0,2}/g,
   /(?<![A-Za-z0-9_-])(?=(?<keep>[A-Za-z0-9_-]*?)\b(?<head>eyJ[A-Za-z0-9_-]{8,}))\k<keep>\k<head>\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\b(password|passwd|pwd|secret|token|api[_-]?key|oauth[_-]?token)\b(\s*[:=]\s*|\s+is\s+)["']?[^\s"']{6,}/gi,

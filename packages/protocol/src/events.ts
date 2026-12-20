@@ -22,9 +22,9 @@ export const EVENT_LIMITS = {
   list: 50,
 } as const;
 
-/** The component that brings events: `webhook`, `mail`, `clock`. */
+/** The component that brings events: `webhook`, `clock`. */
 export const EventSourceName = z.string().regex(/^[a-z][a-z0-9]{0,19}$/, 'a source is named by a small letter, then small letters or digits, at most 20');
-/** Where that component's events come from: one mailbox, one workspace, one sender. */
+/** Where that component's events come from: one sender, or one account. */
 export const EventOrigin = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, 'an origin has letters, digits, _ and -, at most 40');
 /** `<source name>.<origin>`, such as `webhook.ci`. The hub joins the two, so no component speaks in another's name. */
 export const EventSourceId = z.string().regex(/^[a-z][a-z0-9]{0,19}\.[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/);
@@ -62,7 +62,7 @@ export type EventState = z.infer<typeof EventState>;
 
 /**
  * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>` or `card:7`. Never a sentence,
- * so it can be shown apart from outside text. The hub does not check yet that such a thing exists.
+ * so it can be shown apart from outside text. The hub checks that a workstream is there; the others it takes as said.
  */
 export const EventRef = z.string().regex(/^[a-z]{1,20}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'a reference is <what>:<id>, such as workstream:3 or task:12');
 

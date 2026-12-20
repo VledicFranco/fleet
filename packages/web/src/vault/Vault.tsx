@@ -4,7 +4,7 @@
 // holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
 import { useEffect, useMemo, useState } from 'react';
 import { errorText, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
-import { Icon, keySourceText, navigate, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
+import { Icon, keySourceText, navigate, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
 import { RevealDialog, SecretDialog } from './Dialogs.tsx';
 
 export function VaultView() {
@@ -38,7 +38,7 @@ export function VaultView() {
     return () => { cancelled = true; };
   }, [liveMark, vaultMark, reloads]);
 
-  const secrets = list ? [...list.secrets].sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const secrets = ownSecrets(list?.secrets ?? []), ofPlugins = (list?.secrets.length ?? 0) - secrets.length;
   const remove = (name: string) => ui.open({
     kind: 'confirm', title: `Delete ${name}?`, danger: true, confirmLabel: 'Delete it',
     body: `The value is erased from the vault. Sessions that were given ${name} can no longer read it.`,
@@ -49,10 +49,7 @@ export function VaultView() {
     <div className="vault-page">
       <section className="card vault-card" data-testid="vault">
         <div className="section-head">
-          <div>
-            <h2><Icon name="key" /> Vault</h2>
-            <p className="muted small">Passwords and API keys your sessions may use. Claude logins never go here: Fleet refuses them.</p>
-          </div>
+          <p className="muted small">Passwords and API keys your sessions may use. Claude logins never go here: Fleet refuses them.</p>
           {secrets.length > 0 && <button className="btn btn-primary" onClick={() => ui.open({ kind: 'vault-secret' })} data-testid="vault-add"><Icon name="plus" /> Add a secret</button>}
         </div>
         {list && <p className="fineprint" data-testid="vault-key" data-key={list.key}><Icon name="shield" size={13} /><span>{keySourceText(list.key)} Values never leave the hub except one at a time: to you when you reveal one, to Lysica, or to a session you gave them to.</span></p>}
@@ -84,21 +81,22 @@ export function VaultView() {
                       )}
                   </td>
                   <td className="muted small nowrap" title={new Date(s.updatedAt).toLocaleString()}>{relTime(s.updatedAt)}</td>
-                  <td className="nowrap vault-actions">
+                  <td><div className="vault-actions">
                     <button className="btn btn-small" onClick={() => ui.open({ kind: 'vault-reveal', name: s.name })} data-testid="vault-reveal"><Icon name="eye" size={13} /> Reveal</button>
                     <button className="btn btn-small" onClick={() => ui.open({ kind: 'vault-secret', name: s.name, note: s.note, agents: s.agents })} data-testid="vault-replace"><Icon name="refresh" size={13} /> Replace</button>
                     <button className="btn btn-small btn-danger" onClick={() => remove(s.name)} data-testid="vault-delete" aria-label={`Delete ${s.name}`}><Icon name="trash" size={13} /></button>
-                  </td>
+                  </div></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+        {ofPlugins > 0 && <p className="fineprint" data-testid="vault-of-plugins"><Icon name="plug" size={13} /><span>It also keeps what your plugins' accounts need ({ofPlugins}), sealed and only for them: <a href="#/plugins">change those in Plugins</a>.</span></p>}
       </section>
 
       <Profiles profiles={profiles} error={profilesError} onChanged={reload} />
 
-      {dialog?.kind === 'vault-secret' && <SecretDialog name={dialog.name} note={dialog.note} agents={dialog.agents} taken={secrets.map((s) => s.name)} onSaved={reload} />}
+      {dialog?.kind === 'vault-secret' && <SecretDialog name={dialog.name} note={dialog.note} agents={dialog.agents} taken={(list?.secrets ?? []).map((s) => s.name)} onSaved={reload} />}
       {dialog?.kind === 'vault-reveal' && <RevealDialog name={dialog.name} />}
     </div>
   );

@@ -1,8 +1,9 @@
 // What an observe-only supervisor (Lysica, ADR-008) leaves for the owner: a prompt for a worker that waits for the
 // owner to accept it (it is then typed as the owner) or dismiss it. Owner only.
+import type { RpcResults } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { mustSession, refs } from './common.ts';
+import { mustSession, mustTakePrompt, refs } from './common.ts';
 import type { Router } from './router.ts';
 
 export function suggestionRoutes(r: Router, hub: Hub): void {
@@ -15,15 +16,14 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     // as pending. If the text surely did not arrive (the node refused, or was offline before anything was sent) it goes
     // back to pending; if it may have arrived (a timeout, a link lost mid-call) it counts as accepted, so a second
     // click cannot type it twice, and the audit says the outcome is unknown.
-    const refused = hub.submitRefusal(s);
-    if (refused) throw new HttpError(409, refused);
+    mustTakePrompt(hub, s);
     const claimed = hub.db.claimSuggestion(sug.id);
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(claimed);
     // Audited at the claim, so even a hub that stops mid-delivery leaves the owner's acceptance in the trail.
     hub.audit(c.actor, 'suggestion.accept', refs(s), { suggestion: sug.id, text: sug.text.slice(0, 2000) });
     hub.markHuman(s.id);
-    let r: { accepted: boolean };
+    let r: RpcResults['session.submit'];
     try {
       r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: sug.text });
     } catch (e) {
@@ -38,8 +38,8 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     const done = hub.db.resolveSuggestion(sug.id, 'accepted');
     if (done) hub.suggestionChanged(done);
     // Typed: whether Claude took the prompt, and whether its task withdrew it meanwhile (it stays dismissed, yet was typed).
-    hub.audit('system', 'suggestion.delivered', refs(s), { suggestion: sug.id, accepted: r.accepted, withdrawn: done === null });
-    return { ok: true, accepted: r.accepted };
+    hub.audit('system', 'suggestion.delivered', refs(s), { suggestion: sug.id, ...r, withdrawn: done === null });
+    return { ok: true, ...r };
   }, true);
   r.route('POST', '/api/suggestions/:id/dismiss', async (c) => {
     const sug = hub.db.suggestion(Number(c.params[0]));

@@ -74,6 +74,12 @@ export class Db {
     return (this.db.prepare('SELECT * FROM events WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
+  /** The newest answer a session gave in words, as far back as events are kept (addEvent); null when it gave none. */
+  lastReply(sessionId: string): { id: number; at: string; text: string } | null {
+    const r = this.db.prepare("SELECT id, at, json_extract(data, '$.lastMessage') AS text FROM events WHERE session_id = ? AND kind = 'hook.Stop' AND trim(json_extract(data, '$.lastMessage'), char(9, 10, 13, 32)) <> '' ORDER BY id DESC LIMIT 1").get(sessionId) as Row | undefined;
+    return r ? { id: Number(r.id), at: String(r.at), text: String(r.text) } : null;
+  }
+
   auditEvents(limit = 200): FleetEvent[] {
     return (this.db.prepare("SELECT * FROM events WHERE kind LIKE 'audit.%' ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => this.toEvent(r));
   }

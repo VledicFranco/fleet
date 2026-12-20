@@ -1,5 +1,6 @@
 // Drawing the screens real Claude Code 2.1.341 shows (docs/spec.md «Screens fake-claude must reproduce»): onboarding,
-// login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim.
+// login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim. (The plan
+// dialog is not from a recorded screen: its words are the program's own strings.)
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 
@@ -80,13 +81,17 @@ function mainLines(W, rule) {
     ];
   } else if (S.permission) {
     const p = S.permission;
-    const opt = (i, t) => L(`${p.sel === i ? ' ❯ ' : '   '}${t}`, p.sel === i ? COLOR.blue : undefined);
-    bottom = [
-      rule(), L(' Create file', COLOR.blue), L(` ${p.file}`), L('╌'.repeat(W), COLOR.dim), L('  1 ok'), L('╌'.repeat(W), COLOR.dim),
-      L(` Do you want to create ${p.file}?`, COLOR.bold),
-      opt(0, '1. Yes'), opt(1, '2. Yes, and switch to accept edits (auto-approve file edits) for this session (shift+tab)'), opt(2, '3. No'),
-      L(), L(' esc to cancel', COLOR.gray),
-    ];
+    const framed = (text) => [rule('╌'), L(text), rule('╌')];
+    const [asked, options] = p.plan === undefined
+      ? [
+        [L(' Create file', COLOR.blue), L(` ${p.file}`), ...framed('  1 ok'), L(` Do you want to create ${p.file}?`, COLOR.bold)],
+        ['Yes', 'Yes, and switch to accept edits (auto-approve file edits) for this session (shift+tab)', 'No'],
+      ]
+      : [
+        [L(' Ready to code?', COLOR.blue), L(), L(" Here is Claude's plan:"), ...framed(` ${p.plan}`), L(), L(' Would you like to proceed?', COLOR.bold), L()],
+        ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, keep planning'],
+      ];
+    bottom = [rule(), ...asked, ...options.map((t, i) => L(`${p.sel === i ? ' ❯ ' : '   '}${i + 1}. ${t}`, p.sel === i ? COLOR.blue : undefined)), L(), L(' esc to cancel', COLOR.gray)];
   } else {
     const inputLines = S.input.split('\n');
     bottom = [];

@@ -62,4 +62,5 @@ else
 fi
 
 cd /data
-exec node /opt/fleet/packages/keeper/bin/fleet-keeper.mjs "$role"
+# A signal would open its debugger to every program of this container, and with it all it can read.
+exec node --disable-sigusr1 /opt/fleet/packages/keeper/bin/fleet-keeper.mjs "$role"

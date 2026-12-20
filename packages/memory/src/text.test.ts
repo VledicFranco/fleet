@@ -31,6 +31,9 @@ test('redact: provider tokens, keys, JWTs and password assignments go; ordinary 
   const r = redact(fake.join(' '));
   assert.equal(r.redacted, 5);
   assert.ok(!/sk-ant|ghp_|hunter22x|AKIA|AIza/.test(r.text));
+  const more = ['xox' + 'c-123456789012-abcdef', 'xox' + 'd-abcdefgh%2Bijkl%3D', 'xa' + 'pp-1-A012345678-abcdef', 'gh' + 's_12345_abcdefghijklmnopqrstu', 'ya' + '29.abcdefghijklmnopqrstuvwx', '1/' + '/0abcdefghijklmnopqrstuvwx', 'GOC' + 'SPX-abcdefghijklmnopqrstuvwx',
+    'xw' + 'fp-1234567890-abcdef', 'hooks.sl' + 'ack.com/services/T0000/B0000/abcdefghijklmn', 'ya' + '29.c.b0abcdefghijklmnopqrstuvwx', '1%2F' + '%2F0abcdefghijklmnopqrstuvwx', '/priv' + 'ate-0123456789abcdef01234567', '%2Fpriv' + 'ate-0123456789abcdef01234567'];
+  assert.equal(redact(more.join(' and ')).text, more.map(() => '[redacted]').join(' and '), 'and those of the accounts the plugins read');
   assert.equal(redact('the token bucket algorithm limits rate').redacted, 0);
   const pem = (edge: string) => `-----${edge} OPENSSH PRIVATE KEY-----`;
   assert.equal(redact(`${pem('BEGIN')}\nabc\n${pem('END')}`).text, '[redacted]');
@@ -57,7 +60,7 @@ test('redact: text made to be slow takes no longer than any other', () => {
   // The processor's time, not the clock's, so a busy computer does not fail it. A filter that begins again at each
   // «-eyJ» takes many seconds for the first; one that does not, a few milliseconds for them all.
   const begun = process.cpuUsage();
-  for (const s of ['-eyJ', '-eyJaaaaaaaa.', '-----BEGIN ', '-----BEGIN PRIVATE KEY', 'sk-', 'token ', 'token:', 'password is ', 'whsec_', 'whsec_aaaa ', ' ']) redact(s.repeat(Math.ceil(256_000 / s.length)));
+  for (const s of ['-eyJ', '-eyJaaaaaaaa.', '-----BEGIN ', '-----BEGIN PRIVATE KEY', 'sk-', 'token ', 'token:', 'password is ', 'whsec_', 'whsec_aaaa ', 'ghp_', 'xoxb-', 'hooks.slack.com/services/', 'ya29.', '1//0', '%2Fprivate-', ' ']) redact(s.repeat(Math.ceil(256_000 / s.length)));
   const { user, system } = process.cpuUsage(begun);
   assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`);
 });

@@ -12,7 +12,7 @@ import { SupervisorBudget, type Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { MediaStore } from '../lysica/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { Ctx } from './router.ts';
 
@@ -54,7 +54,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     settle: async () => ({ enabled: true, state: 'asleep' as const, reason: 'you put her to sleep', lastError: null, nextTryAt: null }),
     ...opts.keeper,
   };
-  const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper });
+  const router = apiRouter(hub, { lysica: { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper } });
   const call = async (method: string, p: string, actor: Actor, body: Record<string, unknown> = {}) => {
     const hit = router.match(method, p.split('?')[0]);
     assert.ok(hit, `${method} ${p} exists`);
@@ -101,6 +101,24 @@ test('waking Lysica asks the keeper now, returns a live Lysica without doubling 
   try {
     await assert.rejects(stuck.call('POST', '/api/lysica', 'human'), (e: unknown) => e instanceof HttpError && e.status === 409 && /no computer is online/.test(e.message));
   } finally { stuck.done(); }
+});
+
+test('her last reply is the newest she gave in words, however much the rest of the fleet did since, and only of the session she is now', async () => {
+  const t = setup({ sessions: [{ id: 'l1', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-12' } as SessionInfo] });
+  try {
+    const last = async () => ((await t.call('GET', '/api/lysica', 'human')) as { lastReply: unknown }).lastReply;
+    const stop = (sessionId: string, lastMessage?: string) => t.db.addEvent({ at: '2026-12-19T10:00:00Z', sessionId, kind: 'hook.Stop', data: { lastMessage } });
+    stop('before', 'of an earlier conversation');
+    assert.equal(await last(), null, 'she has said nothing yet');
+    stop('l1', 'the first');
+    const { id } = stop('l1', 'All three are done.');
+    for (const silent of [undefined, '', ' \n']) stop('l1', silent);
+    t.db.addEvent({ at: '2026-12-19T10:01:00Z', sessionId: 'l1', kind: 'hook.UserPromptSubmit', data: { prompt: 'and now?' } });
+    for (let i = 0; i < 600; i++) stop('worker', `worker ${i}`);
+    assert.deepEqual(await last(), { id, at: '2026-12-19T10:00:00Z', text: 'All three are done.' });
+    t.hub.sessions.clear();
+    assert.equal(await last(), null, 'nobody is she now');
+  } finally { t.done(); }
 });
 
 test('the drive switch is the owner\'s, persists and is audited', async () => {

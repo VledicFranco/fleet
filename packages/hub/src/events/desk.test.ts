@@ -2,18 +2,18 @@
 // and leaves its mark, decisions are logged without a word anyone outside wrote, and old ones go.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { Hub } from '../fleet/index.ts';
+import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
+import { Workstreams } from '../workstreams/index.ts';
 import { EventDesk, type EventDoor, type EventOriginInfo, type EventSource } from './index.ts';
 
-/** A source of the test's own: nothing in events/ knows it (AC-4). */
+/** A source of the test's own: nothing in events/ knows it (E-1 AC-4). */
 class Sensor implements EventSource {
   door: EventDoor | null = null;
   constructor(readonly name: string, public from: EventOriginInfo[]) {}
@@ -27,21 +27,21 @@ function bench(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-events-'))) {
   const log: Array<Pick<NewFleetEvent, 'kind' | 'actor' | 'data'>> = [];
   const clock = { now: Date.parse('2027-01-01T00:00:00.000Z') };
   const hub = {
-    db, handingOver: false, bus: new EventEmitter(),
+    db, handingOver: false,
     event: (e: NewFleetEvent) => { log.push({ kind: e.kind, actor: e.actor, data: e.data }); },
     audit: (actor: 'human', action: string, _refs: object, data: Record<string, unknown>) => { log.push({ kind: `audit.${action}`, actor, data }); },
   };
   const sensor = new Sensor('sensor', [{ id: 'door', domain: 'household' }, { id: 'roof' }]);
   const desk = (sources: EventSource[] = [sensor]) => new EventDesk(hub as unknown as Hub, sources, () => new Date(clock.now));
   const one = desk();
-  one.start();
-  const close = (keep = false) => { one.stop(); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  one.serve();
+  const close = (keep = false) => { one.standby(); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
   return { dir, db, hub, log, clock, sensor, desk, one, close };
 }
 const opened = (key: string, more: Partial<NewOutsideEvent> = {}): NewOutsideEvent => ({ kind: 'door.opened', key, summary: 'PLANTED the door opened', payload: { by: 'PLANTED' }, ...more });
 const status = (s: number) => (e: unknown) => e instanceof HttpError && e.status === s;
 
-test('what a component brings waits whole, under its source\'s name and domain, and the log gets its id and source alone', () => {
+test('E-1 AC-1 (kept and listed), AC-4: what a component of its own brings waits whole, under its source\'s name and domain, and the log gets its id and source alone', () => {
   const b = bench();
   try {
     assert.equal(b.sensor.door!.offer('door', opened('k1', { at: '2026-12-31T23:00:00Z' })), 'kept');
@@ -81,7 +81,7 @@ test('an event sent again, or turned away, is not cleaned: it costs the hub next
   } finally { b.close(); }
 });
 
-test('the same event twice from a source is kept once, decided or not; the same key from another source is another event', () => {
+test('E-1 AC-3: the same event twice from a source is kept once, decided or not; the same key from another source is another event', () => {
   const b = bench();
   try {
     const { door } = b.sensor;
@@ -112,10 +112,10 @@ test('a source that fails holds up no other', (t) => {
     const broken: EventSource = { name: 'broken', origins: () => { throw new Error('no'); }, start: () => { throw new Error('no'); }, stop: () => { throw new Error('no'); } };
     const next = new Sensor('next', [{ id: 'a' }, { id: 'not an origin' }]);
     const desk = b.desk([broken, next]);
-    desk.start();
+    desk.serve();
     assert.equal(next.door!.offer('a', opened('k')), 'kept');
     assert.deepEqual(desk.list().sources, [{ id: 'next.a', waiting: 1 }]);
-    desk.stop();
+    desk.standby();
     assert.equal(next.door, null);
     assert.ok(said.mock.callCount() >= 3);
   } finally { b.close(); }
@@ -149,20 +149,21 @@ test('all sources together never have more than 500 waiting, marks aside', () =>
   try {
     const many = new Sensor('many', Array.from({ length: 7 }, (_, i) => ({ id: `o${i}` })));
     const desk = b.desk([many]);
-    desk.start();
+    desk.serve();
     const got = many.from.flatMap((o) => Array.from({ length: EVENT_LIMITS.waitingPerSource }, (_, i) => many.door!.offer(o.id, opened(`k${i}`))));
     assert.equal(got.filter((x) => x === 'kept').length, EVENT_LIMITS.waiting);
     const { waiting, sources, events } = desk.list({ limit: 9999 });
     assert.deepEqual([waiting, events.length], [EVENT_LIMITS.waiting + 2, EVENT_LIMITS.list]);
     assert.deepEqual(sources.slice(5).map((s) => s.waiting), [1, 1]);
-    desk.stop();
+    desk.standby();
   } finally { b.close(); }
 });
 
-test('each of the five outcomes is recorded with who and where, and logged with nothing anyone outside wrote', () => {
+test('E-1 AC-2: each of the five outcomes is recorded with who and where, and logged with nothing anyone outside wrote', () => {
   const b = bench();
   try {
-    const cases = [['ignored'], ['noted'], ['attached', 'workstream:3'], ['started', 'task:12'], ['carded', 'card:7']] as const;
+    new Workstreams(b.db).open({ objective: 'Sell the car', done: 'it is sold' }, 'human');
+    const cases = [['ignored'], ['noted'], ['attached', 'workstream:1'], ['started', 'task:12'], ['carded', 'card:7']] as const;
     cases.forEach((_, i) => b.sensor.door!.offer('door', opened(`k${i}`)));
     b.log.length = 0;
     cases.forEach(([outcome, ref], i) => {
@@ -173,6 +174,20 @@ test('each of the five outcomes is recorded with who and where, and logged with 
     });
     assert.equal(b.one.list().waiting, 0);
     assert.throws(() => b.one.triage(99, { outcome: 'noted' }, 'human'), status(404));
+  } finally { b.close(); }
+});
+
+test('an event goes only to a workstream that is there, and one refused is as it was', () => {
+  const b = bench();
+  try {
+    b.sensor.door!.offer('door', opened('k'));
+    b.log.length = 0;
+    const attach = (ref: string) => () => b.one.triage(1, { outcome: 'attached', ref }, 'supervisor');
+    assert.throws(attach('workstream:1'), (e) => status(404)(e) && /there is no workstream 1/.test((e as Error).message));
+    assert.throws(attach('workstream:passports'), status(400));
+    assert.deepEqual([b.one.get(1).state, b.log], ['waiting', []]);
+    new Workstreams(b.db).open({ objective: 'Renew the passports', done: 'both are in the drawer' }, 'supervisor');
+    assert.equal(attach('workstream:1')().state, 'attached');
   } finally { b.close(); }
 });
 
@@ -201,7 +216,7 @@ test('a decided event goes after 90 days or once 5,000 newer ones are decided, i
     b.one.triage(3, { outcome: 'noted' }, 'supervisor');
     assert.equal(b.one.get(1).state, 'noted');
     b.clock.now += 2 * 86_400_000;
-    b.one.stop(); b.one.start(); // what its daily timer does
+    b.one.standby(); b.one.serve(); // what its daily timer does
     assert.throws(() => b.one.get(1), status(404));
     assert.deepEqual([b.one.get(2).state, b.one.get(3).state], ['waiting', 'noted']);
     assert.equal(b.sensor.door!.offer('door', opened('old')), 'kept');
@@ -230,18 +245,14 @@ test('a timer forgets what is old once a day, and not on a hub another one has r
     assert.deepEqual(kept(), []);
 
     decideOne('second');
-    b.hub.handingOver = true;
-    t.mock.timers.tick(DAY);
-    b.one.stop(); b.one.start(); // nor when it starts
+    b.one.standby();
+    t.mock.timers.tick(2 * DAY);
     assert.deepEqual(kept(), ['second'], 'the database is the other hub\'s to change');
-    b.hub.handingOver = false;
-    t.mock.timers.tick(DAY);
+    b.one.serve();
     assert.deepEqual(kept(), [], 'it goes on once the port is this hub\'s again');
-
     decideOne('third');
-    b.one.stop();
     t.mock.timers.tick(DAY);
-    assert.deepEqual(kept(), ['third'], 'a desk that stopped forgets nothing more');
+    assert.deepEqual(kept(), []);
   } finally { b.close(); }
 });
 
@@ -272,41 +283,42 @@ test('past the cap the events decided longest ago go, at the decision that passe
 test('a hub on standby keeps nothing and decides nothing; the one that replaced it has the same queue', () => {
   const b = bench();
   try {
-    b.sensor.door!.offer('door', opened('k'));
+    const door = b.sensor.door!;
+    door.offer('door', opened('k'));
+    b.one.standby();
+    b.hub.handingOver = true;
     const db = new Db(b.dir);
     const next = new Sensor('sensor', b.sensor.from);
-    const other = new EventDesk({ ...b.hub, db } as unknown as Hub, [next]);
-    other.start();
-    b.hub.handingOver = true;
-    assert.equal(b.sensor.door!.offer('door', opened('k2')), 'standby');
+    const other = new EventDesk({ ...b.hub, db, handingOver: false } as unknown as Hub, [next]);
+    other.serve();
+    assert.equal(door.offer('door', opened('k2')), 'standby', 'what a source still had in hand');
     assert.throws(() => b.one.triage(1, { outcome: 'noted' }, 'human'), status(503));
     assert.deepEqual([next.door!.offer('door', opened('k')), next.door!.offer('door', opened('k2'))], ['seen', 'kept']);
     assert.equal(other.list().waiting, 2);
-    other.stop();
+    other.standby();
     db.close();
   } finally { b.close(); }
 });
 
-test('the sources stop while another hub has the port and start again when a rollback gives it back', () => {
+test('the sources run only while this hub has the port, and the door is open whenever one of them runs', () => {
   const b = bench();
-  const hub = new Hub(b.db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: '', humanActiveMs: 200, heartbeatMs: 60_000 });
   try {
     const did: string[] = [];
-    const source: EventSource = { name: 'chat', origins: () => [{ id: 'a' }], start: (door) => { did.push(`start ${door.offer('a', opened(`k${did.length}`))}`); }, stop: () => { did.push('stop'); } };
-    const desk = new EventDesk(hub, [source]);
-    desk.start();
-    hub.activate(); // the keeper says so to a hub that just started, too
-    assert.deepEqual(did, ['start kept']);
-    hub.standby();
-    hub.standby();
-    assert.deepEqual(did, ['start kept', 'stop']);
-    hub.activate();
-    assert.deepEqual(did, ['start kept', 'stop', 'start kept'], 'the door is open again by then');
-    hub.standby();
-    desk.stop();
-    hub.activate();
-    assert.deepEqual(did, ['start kept', 'stop', 'start kept', 'stop'], 'stopped once, and not started by a hub that ends');
-  } finally { hub.closeAll(); b.close(); }
+    const offer = (door: EventDoor) => door.offer('a', opened(`k${did.length}`));
+    let held: EventDoor;
+    const source: EventSource = { name: 'chat', origins: () => [{ id: 'a' }], start: (door) => { held = door; did.push(`start ${offer(door)}`); }, stop: () => { did.push(`stop ${offer(held)}`); } };
+    const desk = b.desk([source]);
+    desk.standby();
+    assert.deepEqual(did, [], 'a hub on trial beside the one that serves');
+    desk.serve();
+    desk.serve();
+    desk.standby();
+    desk.standby();
+    assert.deepEqual(did, ['start kept', 'stop standby']);
+    desk.serve();
+    assert.deepEqual(did.slice(2), ['start kept'], 'a rollback gives the port back');
+    desk.standby();
+  } finally { b.close(); }
 });
 
 test('the queue survives a restart, and a source that is gone while its events wait is still listed, and says so', () => {

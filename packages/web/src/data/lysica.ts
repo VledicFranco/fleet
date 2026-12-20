@@ -1,7 +1,7 @@
 // The browser's port to Lysica (ADR-005, ADR-008): her status and the hub keeper's, waking her now, the owner's drive switch, talking to her (her
 // session's prompt and events routes), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and her art manifest (static files the hub serves under /lysica/). Views never fetch; they call these.
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, RpcResults, SessionInfo } from '@fleet/protocol';
 import { ApiError, get, post } from './api.ts';
 
 /** What the hub's keeper is doing about her (ADR-008): awake, waking her now, or waiting for something (reason). */
@@ -12,7 +12,10 @@ export interface LysicaStatus { name: string; session: SessionInfo | null; drive
   /** Her sessions no longer used (never revived): not her, even while one is still being stopped. */
   retired: string[];
   /** Every online computer has reported its sessions ("start her afresh" waits for it). */
-  allReported: boolean }
+  allReported: boolean;
+  /** Her newest answer in words, however long ago: a busy fleet pushes it out of the events the page holds. A hub of an older release says nothing of it. */
+  lastReply?: Reply | null }
+export interface Reply { id: number; at: string; text: string }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 
 /** Her art (built by scripts/lysica/build.py into packages/web/assets/lysica/manifest.json). */
@@ -51,9 +54,8 @@ export const lysicaApi = {
   /** The owner's off switch: she stops and stays down until woken. */
   sleep: () => post<KeeperStatus>('/api/lysica/sleep', {}),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
-  say: (sessionId: string, text: string) => post<{ accepted?: boolean }>(`/api/sessions/${enc(sessionId)}/prompt`, { text }),
+  say: (sessionId: string, text: string) => post<RpcResults['session.submit']>(`/api/sessions/${enc(sessionId)}/prompt`, { text }),
   trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),
-  answer: (sessionId: string, choice: number) => post(`/api/sessions/${enc(sessionId)}/answer`, { choice }),
   interrupt: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/interrupt`),
   events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),
   pictures: (limit = 48) => get<{ items: Picture[] }>(`/api/lysica/media?limit=${limit}`).then((r) => r.items),

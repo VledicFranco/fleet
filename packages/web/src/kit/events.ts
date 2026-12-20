@@ -17,6 +17,7 @@ const EVENT_TEXT: Record<string, string> = {
   'session.initial-prompt': 'First prompt sent',
   'session.initial-prompt.skipped': 'First prompt was not sent',
   'session.submit.retry': 'Prompt confirmed again',
+  'session.submit.undelivered': 'A prompt was typed but not sent',
   'rotation.complete': 'Switched accounts and continued',
   'rotation.failed': 'Could not switch accounts',
   'rotation.unavailable': 'No other account has headroom',
@@ -35,6 +36,14 @@ const EVENT_TEXT: Record<string, string> = {
   'task.solved': 'Task solved (checked)',
   'task.residual': 'Task ended unsolved',
   'task.canceled': 'Task canceled',
+  'audit.workstream.open': 'Opened a workstream',
+  'audit.workstream.update': 'Changed a workstream',
+  'audit.workstream.entry': 'Added to a workstream\'s timeline',
+  'audit.workstream.close': 'Closed a workstream',
+  'audit.workstream.reopen': 'Took up a workstream again',
+  // What happened outside Fleet (ADR-020): both name the event by its number, never a word of it.
+  'event.kept': 'Something from outside waits for Lysica',
+  'audit.event.triage': 'Decided about something from outside',
   'audit.forget': 'Removed a session',
   'audit.prompt': 'Sent a prompt',
   'audit.keys': 'Sent keys',
@@ -63,6 +72,8 @@ const EVENT_TEXT: Record<string, string> = {
   'lysica.waiting': 'Lysica is waiting to wake',
   'lysica.wake.failed': 'Lysica could not wake',
   'lysica.news.failed': 'Could not tell Lysica about a release',
+  'audit.lysica.persona': 'Changed who Lysica is',
+  'lysica.persona.failed': 'Could not use Lysica\'s persona file',
   'session.revived': 'Session started again',
   'audit.lysica.drive': 'Changed whether Lysica drives every worker',
   'audit.lysica.image': 'Painted a picture',
@@ -82,10 +93,22 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.vault.read': 'Read a secret for an agent',
   'audit.vault.use': 'A session read a secret',
   'audit.vault.grant': 'Gave a session secrets',
+  // Plugins (ADR-017): an audit names the plugin and its connection, never what was read.
+  'audit.plugin.connect': 'Connected an account',
+  'audit.plugin.update': 'Changed a connection',
+  'audit.plugin.remove': 'Removed a connection',
+  'audit.plugin.again': 'Asked a connection to read again',
+  'audit.plugin.login': 'Opened a provider\'s login',
+  'audit.plugin.logged-in': 'Logged in at a provider',
+  'audit.plugin.act': 'Pressed a button on a card',
+  'audit.plugin.undo': 'Took back a press on a card',
+  'audit.plugin.tool': 'Used a plugin\'s tool',
+  'audit.plugin.read': 'Had a model sum up messages',
   'hook.SessionStart': 'Claude Code is ready',
   'hook.UserPromptSubmit': 'Prompt received',
   'hook.PreToolUse': 'Tool starting',
   'hook.PostToolUse': 'Tool finished',
+  'hook.PostToolUseFailure': 'Tool failed',
   'hook.PermissionRequest': 'Claude asked for permission',
   'hook.Stop': 'Claude finished its turn',
   'hook.StopFailure': 'Turn stopped with an error',
@@ -109,6 +132,7 @@ const EVENT_TEXT: Record<string, string> = {
   'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
+  'session.submit.undelivered': 'warn',
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
@@ -128,22 +152,27 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
   if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;
   if (e.kind === 'audit.suggestion.delivered') {
-    const base = e.data.accepted === false ? 'A suggestion was typed, but Claude has not confirmed it: check the session before sending it again' : 'A suggestion reached its session';
+    const base = e.data.accepted === false && !e.data.queued ? 'A suggestion was typed, but Claude has not confirmed it: check the session before sending it again' : 'A suggestion reached its session';
     return e.data.withdrawn ? `${base}; its task had ended` : base;
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
+  if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
+  if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
-  if (e.kind === 'audit.suggestion.delivered' && (e.data.accepted === false || e.data.withdrawn)) return 'warn';
+  if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
+  if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
+  if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
   return EVENT_TONE[e.kind] ?? 'plain';
 }
 /** The one detail worth showing next to an event, if any. */
 export function eventDetail(e: FleetEvent): string {
   const d = e.data;
   const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd
-    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref;
+    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);
   return s.length > 90 ? `${s.slice(0, 87)}…` : s;

@@ -79,6 +79,37 @@ test('status says how many outside events wait, or why it cannot, and stands wit
   assert.deepEqual([broken.said.eventsWaiting, broken.said.sessions.length], ['unknown: 500: database disk image is malformed', 1]);
 });
 
+test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
+  const changes = { subjects: ['Cards answer in one tap'], total: 3, dropped: 0 };
+  for (const [known, said] of [[changes, changes], [undefined, null]]) {
+    const { tools, server } = fakeServer();
+    const client = stubClient([], () => ({ status: 200, data: {} }));
+    const st = await client.fleet();
+    client.fleet = async () => ({ ...st, hub: { release: 'b'.repeat(40), releasing: false, branch: 'main', changes: known } }) as unknown as FleetState;
+    registerFleetTools(server as never, client);
+    const { release } = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+    assert.deepEqual([release.hub, release.changes], ['b'.repeat(40), said]);
+  }
+});
+
+test('a question is told her once, whole, and answered with all that was read of it', async () => {
+  const asked = { tool: 'mcp__browser__type', summary: '{"text":"hello"}', brief: '(text)', at: 'now' };
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient(calls, () => ({ status: 200, data: { ok: true } }));
+  Object.assign((await c.fleet()).sessions[0], { state: 'awaiting-permission', pendingPermission: asked });
+  registerFleetTools(server as never, c);
+  const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+  assert.deepEqual(st.sessions[0].pendingPermission, { tool: asked.tool, summary: asked.summary, at: 'now' });
+  assert.ok(!(await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'now' })).isError);
+  // The status asked how many outside events wait (ADR-020); the answer is the one write.
+  assert.deepEqual(calls.filter(([method]) => method !== 'GET'), [['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
+  // A refusal is a result of hers as well: it repeats nothing that the worker asks.
+  const late = await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'before' });
+  assert.equal(late.isError, true);
+  assert.doesNotMatch(late.content[0].text, /hello|browser/);
+});
+
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {
   let auth = '';
   const srv = http.createServer((req, res) => { auth = req.headers.authorization ?? ''; res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'human is typing in this session' })); });

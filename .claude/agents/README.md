@@ -8,7 +8,7 @@ the main session: an agent is consulted, it does not spawn more agents.
 
 | Agent | Lane | Owns |
 |---|---|---|
-| `fca-architect` | where code goes: components, levels, doors, the eight parts (advisory) | `G-FCA`, `G-PACKAGE-SHAPE`, `G-FILE-SIZE` |
+| `fca-architect` | where code goes: components, levels, doors, plugins, the eight parts (advisory) | `G-FCA`, `G-PACKAGE-SHAPE`, `G-PLUGIN`, `G-FILE-SIZE` |
 | `reviewer` | the independent adversarial review before main (read-only, runs local checks) | the verdict `/auto-review` asks for |
 | `tui-fidelity` | real Claude Code ↔ the classifier ↔ fake-claude stay one picture (builder) | the classifier fixtures, fake-claude's screens |
 | `docs-governance` | CLAUDE.md budget, one home per rule, spec in step, ADRs (advisory) | `G-DOCS-SYNC`, `G-AGENT-TOOLING` |

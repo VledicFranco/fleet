@@ -1,4 +1,4 @@
-// A task's status and reason in the owner's words (UX rule 8; RFC 002 A-4). Pure: the dashboard's Tasks panel uses them.
+// A task's status and reason in the owner's words (UX rule 8). Pure: the canvas's cards and the list use them.
 
 const STATUS: Record<string, string> = {
   queued: 'waiting for a worker', working: 'working', verifying: 'checking', suspended: 'waits for you',

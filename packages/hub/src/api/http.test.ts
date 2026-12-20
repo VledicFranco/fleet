@@ -42,7 +42,7 @@ test('the page is never shown in a frame (no password: another port of this comp
     for (const p of ['/', '/sw.js', '/manifest.webmanifest']) {
       const r = await fetch(`${base}${p}`);
       assert.equal(r.headers.get('x-frame-options'), 'DENY', p);
-      assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'", p);
+      assert.equal(r.headers.get('content-security-policy'), "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", p);
     }
   });
 });

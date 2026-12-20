@@ -13,9 +13,10 @@ import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
 
 /** Fleet's tools whose results carry nothing that could steer the next call (they act, or answer with ids and states). */
 const ACTS_ONLY = new Set([
+  'fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen',
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff',
   'fleet_probe_usage', 'fleet_kill', 'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
-  'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
+  'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel', 'board_pin', 'board_unpin',
   'fleet_event_triage', // never `fleet_events`: what it shows was written by anyone (ADR-020)
 ]);
 /** Claude Code's own tools that read nothing from outside. */
@@ -52,7 +53,8 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     const e = events[i];
     const d = (e.data ?? {}) as Record<string, unknown>;
     if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
-    if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
+    // A tool that failed was read as well: its error can be anybody's words.
+    if (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
     if (e.kind === 'hook.UserPromptSubmit' && String(d.prompt ?? '').startsWith(NOTE_FROM_FLEET)) taint = meet(taint, 'untrusted');
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }

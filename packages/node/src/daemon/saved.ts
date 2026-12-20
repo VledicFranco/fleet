@@ -5,6 +5,12 @@ import type { SessionInfo } from '@fleet/protocol';
 import type { LaunchExtras } from '../session/index.ts';
 import type { PersistedSession } from '../store/index.ts';
 
+/**
+ * Without the question it waits with, nor the picture of its screen: what a yes would allow, and what a tool was given before and after it,
+ * can be a password typed into a page (ADR-010 §4). What resumes asks anew and draws a new screen.
+ */
+const unseen = (r: PersistedSession): PersistedSession => (r.info.pendingPermission || r.info.preview ? { ...r, info: { ...r.info, pendingPermission: null, preview: '' } } : r);
+
 /** Only these roles are resumed after a restart; probes and logins are not. */
 export const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
 
@@ -15,7 +21,7 @@ export function savedSessions(
 ): PersistedSession[] {
   return [...sessions].filter((s) => RESUMABLE_ROLES.has(s.info.role)).map((s) => {
     const h = held.get(s.id);
-    if (h && s.info.state === 'exited' && !s.killRequested && s.info.exitCode !== 0) return h;
-    return { info: s.info, extras: extras.get(s.id) };
+    if (h && s.info.state === 'exited' && !s.killRequested && s.info.exitCode !== 0) return unseen(h);
+    return unseen({ info: s.info, extras: extras.get(s.id) });
   });
 }

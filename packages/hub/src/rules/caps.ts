@@ -1,5 +1,5 @@
 // How many sessions an account may run at once (RFC §4.3 policy, H-3): the owner's per-account cap. What counts is a
-// worker or supervisor session that has not exited (login and probe sessions spend no usage), plus the starts the hub
+// worker or supervisor session that has not exited (a login and a probe spend no usage, and a reader's short hidden session, ADR-017 §10, has a limit of its own), plus the starts the hub
 // has asked for and not heard back about, so two quick spawns cannot both take the last place. Pure.
 import type { SessionInfo } from '@fleet/protocol';
 

@@ -1,57 +1,45 @@
 // The event door's inside (ADR-020): it takes what the sources bring, keeps each event once, pushes back when too many
 // wait, and records what is decided about each. The log of what Fleet did gets a line when one is kept and when one is
-// decided, with ids and states only: that log goes to every page and to the memory. A hub on standby shares the
-// database with the one that replaced it (ADR-006): its sources are stopped until a rollback, and it writes nothing.
+// decided, with ids and states only: that log goes to every page and to the memory. Everything runs between `serve` and
+// `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
+// (ADR-006), so its sources are stopped and it writes nothing.
 import crypto from 'node:crypto';
 import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
+import { idOf, Workstreams } from '../workstreams/index.ts';
 import type { EventDoor, EventOriginInfo, EventSource, Offered } from './port.ts';
 import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 
 const DAY_MS = 86_400_000;
+const WORKSTREAM = 'workstream:';
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class EventDesk {
+  /** Forgets what is old once a day; null while another hub has the port. */
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver' | 'bus'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
     for (const s of sources) if (!EventSourceName.safeParse(s.name).success) throw new Error(`an event source cannot be named ${JSON.stringify(s.name)}`);
     if (new Set(sources.map((s) => s.name)).size !== sources.length) throw new Error('two event sources have the same name');
   }
 
   // ------------------------------------------------------------------ the sources
-  /** The sources run from here to `stop`, but for the time another hub has the port. */
-  start(): void {
+  /** This hub has the port: every source starts, with its door. One that fails is logged and holds up no other. */
+  serve(): void {
     if (this.timer) return;
-    this.hub.bus.on('standby', this.stopSources);
-    this.hub.bus.on('active', this.startSources);
-    this.startSources();
     this.prune();
     this.timer = setInterval(() => this.prune(), DAY_MS).unref();
-  }
-
-  stop(): void {
-    this.hub.bus.off('standby', this.stopSources);
-    this.hub.bus.off('active', this.startSources);
-    this.stopSources();
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-  }
-
-  /** Starts every source with its door; one that fails is logged and holds up no other. */
-  private readonly startSources = (): void => {
-    if (this.running) return;
-    this.running = true;
     for (const s of this.sources) this.safely(s, 'start', () => s.start?.(this.doorOf(s)));
-  };
+  }
 
-  private readonly stopSources = (): void => {
-    if (!this.running) return;
-    this.running = false;
+  /** Another hub has the port, or this one stops: the door is closed first, so what a source still has in hand is not kept. */
+  standby(): void {
+    if (!this.timer) return;
+    clearInterval(this.timer);
+    this.timer = null;
     for (const s of [...this.sources].reverse()) this.safely(s, 'stop', () => s.stop?.());
-  };
+  }
 
   /** The name is the hub's to join, so no component speaks in another's. */
   private doorOf(s: EventSource): EventDoor {
@@ -67,7 +55,7 @@ export class EventDesk {
   }
 
   private take(s: EventSource, origin: string, offered: NewOutsideEvent): Offered {
-    if (this.hub.handingOver) return 'standby';
+    if (!this.timer) return 'standby';
     const from = this.originsOf(s).find((o) => o.id === origin);
     if (!from) throw new Error(`${JSON.stringify(origin)} is not an origin of the event source ${s.name}`);
     const source = `${s.name}.${origin}`;
@@ -126,6 +114,8 @@ export class EventDesk {
     if (this.hub.handingOver) throw new HttpError(503, 'another hub has taken over: ask again');
     const was = this.get(id);
     if (!mayDecide(actor, was)) throw new HttpError(409, 'the owner decided this event');
+    // 404 when there is no such workstream. Tasks, sessions and cards are taken as they are said (ADR-020 §4).
+    if (t.ref?.startsWith(WORKSTREAM)) new Workstreams(this.hub.db).get(idOf(t.ref.slice(WORKSTREAM.length), 'a workstream'));
     // The same decision by the same hand again (an answer that was lost) changes nothing.
     if (was.state !== t.outcome || was.decided?.by !== actor || was.decided.ref !== t.ref) {
       this.hub.db.outside.decide(id, { state: t.outcome, by: actor, at: this.now().toISOString(), ref: t.ref });
@@ -136,7 +126,6 @@ export class EventDesk {
   }
 
   private prune(): void {
-    if (this.hub.handingOver) return;
     try {
       this.hub.db.outside.prune(new Date(this.now().getTime() - EVENT_LIMITS.decidedDays * DAY_MS).toISOString(), EVENT_LIMITS.decided);
     } catch (e) { console.error(`[fleet-hub] old events could not be forgotten: ${said(e)}`); }

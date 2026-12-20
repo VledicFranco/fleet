@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionInfo, VaultEntry } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, openPanel } from '../src/ui.ts';
 
 const FIRST = 'e2e-vault-value-first';
 const SECOND = 'e2e-vault-value-second';
@@ -70,7 +70,9 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   expect(await page.content()).not.toContain(FIRST);
   const listed = await fleet.ok<{ key: string; secrets: VaultEntry[] }>('GET', '/api/vault');
   expect(listed.key).toBe('file');
-  expect(listed.secrets.map((s) => s.name)).toEqual(['GITHUB_TOKEN']);
+  // What Fleet keeps there for a plugin is the owner's to see, and one line on the page.
+  expect(listed.secrets.map((s) => s.name)).toEqual(['GITHUB_TOKEN', 'plugin-key.board']);
+  await expect(page.getByTestId('vault-row-plugin-key.board')).toHaveCount(0);
   expect(JSON.stringify(listed)).not.toContain(FIRST);
   await shot(page, 'vault-03-listed.png');
 
@@ -87,12 +89,14 @@ test('the owner adds, lists, reveals, replaces and deletes a secret on the Vault
   await expect(reveal).toHaveCount(0);
   expect(await page.content()).not.toContain(FIRST);
 
-  // Leaving the page (Back) closes its dialog, so the shortcuts work again.
+  // Back closes the dialog and leaves the page under it; once more closes the page, and the shortcuts work again.
   await row.getByTestId('vault-reveal').click();
   await expect(reveal).toBeVisible();
   await page.goBack();
-  await expect(page.getByTestId('vault')).toHaveCount(0);
   await expect(reveal).toHaveCount(0);
+  await expect(page.getByTestId('vault')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('vault')).toHaveCount(0);
   await page.keyboard.press('v');
   await expect(page.getByTestId('vault')).toBeVisible();
 
@@ -240,7 +244,7 @@ test('a session started with secrets and a browser profile shows them, gets Play
   // The Vault page lists the profile, in use by this session.
   await expect.poll(async () => (await fleet.ok<{ profiles: { nodeId: string; name: string; inUse: string | null }[] }>('GET', '/api/vault/profiles')).profiles)
     .toContainEqual({ nodeId, name: 'whatsapp', inUse: s.id, agents: false });
-  await page.getByTestId('nav-vault').click();
+  await openPanel(page, 'vault');
   const prow = page.getByTestId('vault-profile-whatsapp');
   await expect(prow).toHaveAttribute('data-in-use', s.id);
   await expect(prow.getByTestId('vault-profile-session')).toHaveText('browser-bot');
@@ -251,6 +255,7 @@ test('a session started with secrets and a browser profile shows them, gets Play
   await shot(page, 'vault-07-profiles.png');
 
   // A second live session on the same profile: Start is disabled with the reason, and the hub refuses it with 409.
+  await page.getByTestId('back-to-fleet').click();
   await page.getByTestId('new-session').click();
   await ns.getByTestId('ns-browser-profile').click();
   await ns.getByTestId('ns-browser-profile-name').fill('whatsapp');
@@ -299,7 +304,7 @@ test('the supervisor starts a session with a browser profile only once the owner
 
   // The owner opens it on the Vault page: one click.
   await login(page, fleet);
-  await page.getByTestId('nav-vault').click();
+  await openPanel(page, 'vault');
   const prow = page.getByTestId('vault-profile-whatsapp');
   await expect(prow).toHaveAttribute('data-agents', 'false');
   await prow.getByTestId('vault-profile-agents').click();

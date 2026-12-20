@@ -73,7 +73,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await mcp?.close(); await fleet?.stop(); });
 
-test('a signed webhook reaches Lysica as fenced text, is decided once and is in the audit log', async () => {
+test('E-1 AC-5: a signed webhook reaches Lysica as fenced text, is decided once and is in the audit log', async () => {
   expect((await send('msg_1')).status, 'no secret in the vault: there is no such sender').toBe(401);
   await fleet.ok('PUT', '/api/vault/webhook.ci', { value: `whsec_${key.toString('base64')}`, agents: false });
   expect(await send('msg_1', crypto.randomBytes(32)), 'another secret').toEqual({ status: 401, text: '{"error":"not accepted"}' });

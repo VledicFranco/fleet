@@ -45,6 +45,8 @@ const HAND_OVER_MS = 5000;
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
+/** What a handoff may relaunch a session with, beyond where it goes. */
+export type Relaunch = Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'>;
 
 export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
@@ -61,11 +63,11 @@ export class Hub {
    * keeper sets it for Lysica, so a rotation, the owner's handoff and the keeper's move all bring her current charter,
    * MCP server and model.
    */
-  relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
+  relaunchFor: (s: SessionInfo) => Relaunch = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
-  /** A handoff of this session succeeded with relaunchFor's values (the keeper records what Lysica now runs with). */
-  relaunched: (s: SessionInfo) => void = () => {};
+  /** A handoff of this session succeeded with `launch`, relaunchFor's answer for that very handoff (the keeper records what Lysica now runs with). */
+  relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
   /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
@@ -161,6 +163,15 @@ export class Hub {
 
   private broadcast(m: HubToBrowser): void { this.relay.broadcast(m); }
 
+  /**
+   * A feature's own line to the browsers (ADR-017), never to the supervisor: `greeting` is sent to each browser when it
+   * connects, and the returned function sends to all of them now.
+   */
+  browserChannel(greeting: () => HubToBrowser): (m: HubToBrowser) => void {
+    this.relay.greetings.push(greeting);
+    return (m) => this.broadcast(m);
+  }
+
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
     const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
     this.broadcast({ t: 'event', event: ev });
@@ -222,7 +233,6 @@ export class Hub {
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
     this.bus.emit('waits.end');
-    this.bus.emit('standby'); // the sources of outside events stop (events/desk.ts)
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -237,7 +247,6 @@ export class Hub {
     this.resumePending();
     // A link the hand-over had not closed yet (an RPC in flight on it) sends no new inventory: its sessions are current.
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
-    this.bus.emit('active'); // and start again
   }
 
   /** Sends the resume prompts of rotations a hub before this one started (rotation.ts). */
@@ -380,14 +389,13 @@ export class Hub {
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
-    return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
-      if (wentIn && (r as RpcResults['session.submit']).accepted) wentIn();
+    return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
+      wentIn?.(r as RpcResults['session.submit']);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
-      } finally { if (held) this.caps.release(held); } // never held forever by a listener that throws
-      return r;
-    }, (e: unknown) => {
+      } finally { if (held) this.caps.release(held); held = null; } // never held forever by a listener that throws
+    }).catch((e: unknown) => {
       if (held) this.caps.failed(held, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
       throw e;
     });
@@ -436,8 +444,9 @@ export class Hub {
     const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
     if (full) throw new HttpError(full.status, full.message, true);
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
-    this.relaunched(moved);
+    const launch = this.relaunchFor(s);
+    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...launch }, 60_000);
+    this.relaunched(moved, launch);
     return moved;
   }
 

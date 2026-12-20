@@ -1,0 +1,85 @@
+/* The shell (app/): the top bar over the canvas and the panels over both. A side panel is 440 px beside a canvas that
+   makes room for it (mission/Mission.tsx, SIDE_PANEL); a wide one leaves the canvas's edge as the way back; on a phone
+   each is the whole screen. The panel is a container: what is in it answers to its width, not to the window's. */
+.topbar { position: fixed; z-index: 22; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); pointer-events: none; }
+.topbar > * { pointer-events: auto; }
+.topbar .hud { height: 44px; }
+.hud-mark { width: 44px; justify-content: center; }
+.hud .icon-btn { width: 36px; height: 36px; }
+.hud .icon-btn[aria-current='page'] { color: var(--text); background: var(--glass-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.btn-new { width: 40px; height: 36px; padding: 0; margin-left: 4px; }
+.hud-notes { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.hud-note { display: inline-flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; color: var(--accent); background: rgb(24, 21, 28); border: 1px solid rgba(255, 142, 99, .4); }
+.hud-note button { border: 0; border-radius: 999px; min-height: 28px; padding: 3px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; color: #1c0e08; background: var(--accent); }
+.hud-warn { color: var(--warn); border-color: rgba(242, 184, 75, .5); }
+.hud-warn button { background: var(--warn); }
+
+.panel-shade { position: fixed; inset: 0; z-index: 24; background: rgba(4, 5, 9, .55); animation: fade .18s ease both; }
+.panel-over { position: fixed; z-index: 25; top: 68px; right: 12px; bottom: 12px; margin: 0; display: flex; flex-direction: column; border-radius: 20px; border: 1px solid var(--line-2); background: rgb(13, 15, 22); box-shadow: 0 40px 120px -30px #000; overflow: hidden; animation: panel-in .22s var(--ease) both; }
+.panel-over:focus { outline: none; }
+@keyframes panel-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+.panel-side { width: 440px; }
+.panel-wide { width: min(1240px, calc(100vw - 100px)); top: 12px; }
+.panel-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 18px; border-bottom: 1px solid var(--line); }
+.panel-bar h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--muted); background: none; -webkit-text-fill-color: currentColor; }
+.panel-notes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.panel-notes:empty { display: none; }
+.hud-note-lost { padding: 5px 12px; }
+/* The scrollbar has its place from the start: one that appears while a session loads would narrow its terminal. */
+.panel-body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; overscroll-behavior: contain; padding: 18px; container: panel / inline-size; }
+/* What a key brings into sight stops above the prompt box, which stays at the foot. */
+.panel-body:has(.composer-wrap) { scroll-padding-bottom: 100px; }
+.panel-body section { margin-bottom: 20px; }
+.panel-body > section:last-child { margin-bottom: 0; }
+.panel-body .card { animation: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+.add-row { width: 100%; margin-top: 14px; min-height: 40px; }
+
+/* The list */
+.list-view { display: flex; flex-direction: column; gap: 4px; max-width: 860px; margin: 0 auto; }
+.list-view h2 { margin-bottom: 10px; }
+.session-row { position: relative; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; transition: border-color .15s; }
+.session-row:hover { border-color: var(--line-2); }
+.session-row.wants { border-color: rgba(242, 184, 75, .6); }
+.session-row.st-exited { opacity: .7; }
+.row-open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+.row-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-acts { position: relative; z-index: 2; align-self: flex-start; }
+.list-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.list-row:hover { border-color: var(--line-2); }
+.list-row b { flex: none; max-width: 45%; }
+
+@media (max-width: 1250px) {
+  /* No room for them between the status and the pages: under the status, then. */
+  .hud-notes { top: calc(68px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left)); transform: none; flex-direction: column; align-items: flex-start; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) { .hud-notes { flex-direction: row; } }
+@media (max-width: 1000px) {
+  .panel-over { top: 0; right: 0; bottom: 0; width: 100%; max-width: 640px; border-radius: 0; border-width: 0 0 0 1px; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .panel-wide { max-width: none; }
+  .panel-bar { flex-wrap: wrap; padding: 6px 8px 6px 16px; }
+  /* What is said beside the panel's name has a line of its own under it. */
+  .panel-notes { order: 1; flex-basis: 100%; justify-content: flex-start; padding-bottom: 4px; }
+  .panel-bar .icon-btn { width: 44px; height: 44px; }
+}
+@media (max-width: 700px) {
+  /* Beside Lysica's face there is room for the mark and the button; the words are for whoever hears the page. */
+  .hud-note { padding-left: 10px; }
+  .hud-note-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .topbar { padding-right: calc(8px + env(safe-area-inset-right)); padding-left: calc(8px + env(safe-area-inset-left)); }
+  .panel-over { max-width: none; border: 0; }
+  .panel-body { padding: 14px 12px 24px; }
+  .nav-items { width: 250px; }
+  .hud .nav-items .icon-btn { display: flex; justify-content: flex-start; width: 100%; height: 46px; gap: 12px; padding: 0 12px; color: var(--text); text-decoration: none; }
+  .nav-items .nav-shortcuts { display: none; }
+  .hud .menu > summary { width: 40px; height: 36px; }
+}
+@media (pointer: coarse) {
+  /* The bar is one finger high: its buttons fill it, side by side (mission/Mission.tsx, BAR). */
+  .topbar .hud { height: 46px; padding: 0; gap: 0; }
+  .hud-mark { width: 46px; }
+  /* Drawn a little smaller than what can be pressed, so that it keeps off the bar's corners. */
+  .btn-new, .btn-new:hover:not(:disabled) { margin-left: 0; border: 4px solid transparent; background-clip: padding-box; box-shadow: none; }
+  .hud-note { padding-top: 0; padding-bottom: 0; padding-right: 0; min-height: 46px; }
+  .hud-note-lost { padding-right: 12px; }
+  .btn-small { padding: 6px 14px; }
+}

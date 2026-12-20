@@ -24,7 +24,7 @@ function parts(text: string) {
   return { ours: m[1], mark: m[2], theirs: m[3].split(/[\n\u0085\u2028\u2029]/) };
 }
 
-test('the list says ids, sources and states first, and every outside word is inside the fence, one event a line', async () => {
+test('E-1 AC-1 (marked as outside text): the list says ids, sources and states first, and every outside word is inside the fence, one event a line', async () => {
   const t = tools({ waiting: 2, sources: [{ id: 'webhook.ci', waiting: 2, later: PLANTED }], events: [event, { ...event, id: 8, later: PLANTED }], later: PLANTED });
   assert.deepEqual(t.names, ['fleet_events', 'fleet_event_triage']);
   const { ours, mark, theirs } = parts(await t.text('fleet_events'));

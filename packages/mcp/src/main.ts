@@ -6,8 +6,10 @@ import { registerFleetTools } from './tools.ts';
 import { registerStudioTools } from './studio.ts';
 import { registerMemoryTools } from './memory.ts';
 import { registerTaskTools } from './tasks.ts';
+import { registerWorkstreamTools } from './workstreams.ts';
 import { registerVaultTools } from './vault.ts';
 import { registerEventTools } from './events.ts';
+import { relayPluginTools } from './plugins.ts';
 
 const hubUrl = process.env.FLEET_HUB_URL;
 const token = process.env.FLEET_API_TOKEN;
@@ -19,12 +21,16 @@ registerFleetTools(server, client);
 registerStudioTools(server, client);
 registerMemoryTools(server, client);
 registerTaskTools(server, client);
+registerWorkstreamTools(server, client);
 registerVaultTools(server, client);
 registerEventTools(server, client);
+const plugins = relayPluginTools(server, client);
 // The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is
 // killed) our stdin closes, and nothing should keep this process around.
 const exit = () => process.exit(0);
 process.stdin.on('end', exit);
 process.stdin.on('close', exit);
 for (const sig of ['SIGHUP', 'SIGTERM', 'SIGINT'] as const) process.on(sig, exit);
+// Asked before the first list, so she starts with them; a hub that is slow to answer does not hold her start up.
+await Promise.race([plugins.refresh(), new Promise((r) => setTimeout(r, 3000))]);
 await server.connect(new StdioServerTransport());

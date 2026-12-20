@@ -1,0 +1,156 @@
+// One card of the canvas, by its kind. Each is drawn for two distances at once, and the stylesheet shows the right part
+// (mission.css, by the canvas's data-distance): from mid-way the state's shape and the name, large; from near, all of it.
+// The whole card is one button that opens it; its own buttons lie on top, and only from near, where they are large enough
+// to press. State is a shape and a colour, said in words only where the owner must act; whoever does not see it hears it
+// (ToneIcon's hidden text).
+import { memo, type ReactNode } from 'react';
+import type { SessionInfo } from '@fleet/protocol';
+import { errorText, post, ui } from '../data/index.ts';
+import { attention, baseName, cardPath, connectionPath, connectPath, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { Body, mend } from '../plugins/index.ts';
+import type { Card } from './scene.ts';
+
+/** Opens the login of an account in a session of its own. */
+export async function logInAccount(id: string): Promise<void> {
+  try { navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(id)}/login`)).id)); } catch (e) { ui.toast('err', 'That login did not start', errorText(e)); }
+}
+
+function Frame({ tone, name, says, gist, open, testId, icon, className = '', data, children }: {
+  tone: Tone; name: string; says: string;
+  /** The one line that is worth reading from mid-way. */
+  gist?: string; open: () => void; testId: string; icon?: ReactNode; className?: string; data?: Record<string, string | undefined>; children: ReactNode;
+}) {
+  return (
+    <article className={`mc mc-tone-${tone} ${className}`} data-tone={tone} data-testid={testId} {...data}>
+      <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} />
+      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{gist && <small>{gist}</small>}</span></div>
+      <div className="mc-near">{children}</div>
+    </article>
+  );
+}
+
+const Head = ({ tone, name, icon, children }: { tone: Tone; name: string; icon?: ReactNode; children?: ReactNode }) => (
+  <header className="mc-head">{icon}<b className="mc-name" title={name}>{name}</b>{children}<ToneIcon tone={tone} size={17} /></header>
+);
+
+type Of<K extends Card['kind']> = Extract<Card, { kind: K }>;
+
+function Session({ c }: { c: Of<'session'> }) {
+  const s = c.session;
+  const why = attention(s, c.suggestions, c.tone !== 'unknown');
+  const says = sessionWords(s, c.tone);
+  return (
+    <Frame tone={c.tone} name={s.name} says={says} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+      <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
+        {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title="Lysica's suggestions waiting"><Icon name="bot" size={12} />{c.suggestions}</span>}
+        <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
+      </Head>
+      <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span></p>
+      {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
+      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why?.text ?? s.lastMessage ?? ''}</p>}
+    </Frame>
+  );
+}
+
+function Task({ c }: { c: Of<'task'> }) {
+  const t = c.task;
+  return (
+    <Frame tone={c.tone} name={t.objective} says={taskStatusText(t.status)} open={() => navigate('/list')} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
+      <Head tone={c.tone} name={t.objective} icon={<Icon name="check" size={14} />} />
+      <p className="mc-meta">{taskStatusText(t.status)}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
+      <p className="mc-last">{t.reason ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
+    </Frame>
+  );
+}
+
+function Account({ c }: { c: Of<'account'> }) {
+  const a = c.account;
+  const lost = useLost() !== null;
+  const out = a.status === 'depleted';
+  const says = a.status === 'needs-login' ? 'needs a login' : out ? 'out of usage' : `${Math.round(a.usage?.weekPct ?? 0)}% of the week used`;
+  const go = () => navigate('/accounts');
+  return (
+    <Frame tone={c.tone} name={a.name} says={says} open={go} testId={`account-card-${a.name}`} icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
+      <Head tone={c.tone} name={a.name} icon={<Icon name="user" size={14} />}>
+        {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
+          : c.running > 0 && <span className="mc-flag" title="Sessions on it"><Icon name="terminal" size={12} />{c.running}</span>}
+      </Head>
+      {a.status === 'needs-login'
+        ? <div className="mc-acts"><button className="btn btn-primary btn-small" disabled={c.tone === 'unknown' || (lost && !c.login)} onClick={() => (c.login ? navigate(sessionPath(c.login)) : void logInAccount(a.id))} data-testid={`card-login-${a.name}`}><Icon name="login" size={13} /> {c.login ? 'Continue login' : 'Log in'}</button></div>
+        : <div className="meters"><Meter label="Week" pct={a.usage?.weekPct} /><Meter label="5 h" pct={a.usage?.sessionPct} /></div>}
+      {a.status !== 'needs-login' && c.computer && <span className="sr">on {c.computer}</span>}
+    </Frame>
+  );
+}
+
+function Release({ c }: { c: Of<'release'> }) {
+  const { hub, behind } = c, r = hub.rollout;
+  const done = r?.nodes.filter((n) => n.state === 'done').length ?? 0, all = r?.nodes.filter((n) => n.state !== 'skipped').length ?? 0;
+  const says = hub.releasing ? 'releasing' : r?.state === 'running' ? `updating computers ${done}/${all}` : r?.state === 'failed' ? 'a computer stayed back' : behind ? `${behind} behind` : 'up to date';
+  return (
+    <Frame tone={c.tone} name="Fleet" says={says} open={() => navigate('/computers')} testId="release-card" icon={<Icon name="fleet" size={28} />}>
+      <Head tone={c.tone} name="Fleet" icon={<Icon name="fleet" size={14} />} />
+      <p className="mc-meta"><Icon name="git" size={12} /><span className="mono">{hub.release ? hub.release.slice(0, 8) : 'from source'}</span></p>
+      <p className="mc-last">{says}</p>
+    </Frame>
+  );
+}
+
+function Plugin({ c }: { c: Of<'plugin'> }) {
+  const { plugin, card } = c;
+  const lost = useLost() !== null;
+  useTick(30_000);
+  const size = c.rows === 1 ? 's' : c.rows === 2 ? 'm' : 'l';
+  return (
+    <Frame tone={c.tone} name={card.title} says={card.headline ?? ''} gist={card.headline} open={() => navigate(cardPath(plugin.id, card.instance, card.id))} testId={`plugin-card-${plugin.id}`} icon={<Glyph icon={card.icon ?? plugin.info?.icon} size={28} />} className={`mc-plugin mc-${size}`}>
+      <Head tone={c.tone} name={card.title} icon={<Glyph icon={card.icon ?? plugin.info?.icon} size={14} />}>{card.at && <time className="mc-age" title="When it was read">{relTime(card.at)}</time>}</Head>
+      {card.headline && <p className="mc-headline">{card.headline}</p>}
+      <div className="mc-body"><Body plugin={plugin} card={{ ...card, size }} where="card" now={new Date()} lost={lost} /></div>
+    </Frame>
+  );
+}
+
+function TroubleCard({ c }: { c: Of<'trouble'> }) {
+  const { plugin, instance: i, trouble: t } = c;
+  const lost = useLost() !== null;
+  return (
+    <Frame tone={c.tone} name={i.title} says={t.says} gist={t.says} open={() => navigate(connectionPath(i.id))} testId={`trouble-card-${i.title}`} icon={<Glyph icon={plugin.info?.icon} size={28} />} className="mc-s">
+      <Head tone={c.tone} name={i.title} icon={<Glyph icon={plugin.info?.icon} size={14} />} />
+      <div className="mc-trouble">
+        <p className="mc-last">{t.says}</p>
+        {t.fix && <button className={`btn btn-small${c.tone === 'needs-you' ? ' btn-primary' : ''}`} disabled={lost && t.fix !== 'settings'} onClick={() => void mend(i.id, t.fix!)}>{t.label}</button>}
+      </div>
+    </Frame>
+  );
+}
+
+function Invite({ c }: { c: Of<'invite'> }) {
+  if (c.what === 'plugins') {
+    return (
+      <div className="mc mc-invite mc-invite-plugins" data-testid="invite-plugins">
+        <button className="mc-open" onClick={() => navigate('/plugins')} aria-label="Connect your day: choose what" />
+        <b>Connect your day</b>
+        <div className="mc-picks">{c.plugins.map((p) => <button key={p.id} className="btn" onClick={() => navigate(connectPath(p.id))} title={p.info?.summary} data-testid={`invite-${p.id}`}><Glyph icon={p.info?.icon} size={20} /><span>{p.info?.title}</span></button>)}</div>
+      </div>
+    );
+  }
+  if (c.what === 'computer') return <div className="mc mc-invite" data-testid="invite-computer"><Icon name="computer" size={22} /><b>No computer yet</b></div>;
+  const account = c.what === 'account';
+  return (
+    <button className="mc mc-invite" onClick={() => ui.open(account ? { kind: 'add-account' } : { kind: 'new-session', nodeId: c.node?.id })} disabled={!account && !c.node?.online} data-testid={account ? 'invite-account' : `invite-session-${c.node?.name}`}>
+      <Icon name="plus" size={22} /><b>{account ? 'Add a Claude account' : 'New session'}</b>
+    </button>
+  );
+}
+
+export const CardView = memo(function CardView({ card: c }: { card: Card }) {
+  switch (c.kind) {
+    case 'session': return <Session c={c} />;
+    case 'task': return <Task c={c} />;
+    case 'account': return <Account c={c} />;
+    case 'release': return <Release c={c} />;
+    case 'plugin': return <Plugin c={c} />;
+    case 'trouble': return <TroubleCard c={c} />;
+    case 'invite': return <Invite c={c} />;
+  }
+});

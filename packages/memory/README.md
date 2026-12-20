@@ -22,7 +22,7 @@ Three layers, kept apart:
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
 - Types and words: `Embedder` (the port), `Episode`, `Fact`, `Hit`, `Integrity` (`untrusted < model < principal <
   record`, the lattice of `@fleet/harness`), `EPISODE_KINDS`, `FACT_KINDS`, `MemoryRefused` with `REFUSALS`, `redact`,
-  `visible`, `words`, `fragments`, `rrf`, `cosine`, `FACT_LIMITS`, `SEARCH_DEFAULTS`.
+  `visible` (the text without the characters that print as nothing), `words`, `fragments`, `rrf`, `cosine`, `FACT_LIMITS`, `SEARCH_DEFAULTS`.
 
 ## Boundary
 Reads and writes one SQLite file the caller names (the hub: `<hub data>/memory.db`). Never reads `~/.claude`, a

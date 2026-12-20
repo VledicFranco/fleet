@@ -39,9 +39,11 @@ test.describe.configure({ mode: 'serial' });
 
 test('fleet MCP exposes the supervisor tools and a cross-node status', async () => {
   const tools = (await mcp.listTools()).tools.map((t) => t.name).sort();
-  expect(tools).toEqual(['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
+  // Every tool of Fleet's own, and the board's: a plugin's tools come with the first account of it (plugins.spec.ts).
+  expect(tools).toEqual(['board_list', 'board_pin', 'board_unpin', 'fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
     'fleet_event_triage', 'fleet_events',
+    'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstream_reopen', 'fleet_workstreams',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',
     'vault_list', 'vault_read'].sort());
@@ -149,10 +151,9 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 20_000 }).toBe('suspended');
   expect((await fleet.api('POST', `/api/tasks/${owner.id}/confirm`, { ok: true }, 'supervisor')).status).toBe(403);
   await login(page, fleet);
-  // A task that waits for the owner is a decision card at the head of the page, not a row of the Tasks panel.
+  // A task that waits for the owner is a decision in the tray over the canvas, answered where it stands.
   const row = page.getByTestId('decision-task').filter({ hasText: 'look over the notes' });
   await expect(row).toContainText('Confirm marks it solved');
-  await expect(page.getByTestId('tasks-panel')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('tasks.png') });
   await row.getByTestId('task-confirm').click();
   await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 10_000 }).toBe('solved');

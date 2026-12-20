@@ -14,6 +14,12 @@ export const NOTE_FROM_FLEET = '[Fleet] ';
  */
 export const VAULT_NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))(?!.*\.$)[A-Za-z][A-Za-z0-9_.-]{0,63}$/i;
 
+/** What Fleet keeps in the vault for a plugin (ADR-017): a connection's own secret, and the key its data is sealed with. */
+export const pluginSecretName = (connection: string, field: string): string => `plugin.${connection}.${field}`;
+export const pluginKeyName = (connection: string): string => `plugin-key.${connection}`;
+/** Those are changed in Plugins, and given to no session and not to Lysica: whoever holds one reads past what the owner allowed there. */
+export const isPluginSecret = (name: string): boolean => /^plugin(-key)?\./i.test(name);
+
 /**
  * A browser profile's key (ADR-010): the folder its name opens on the node (`<node data>/browser-profiles/<key>`) and
  * the hub's record of it. Windows and macOS file systems ignore case, and Windows drops a trailing dot, so `Gmail`,
@@ -23,3 +29,5 @@ export const VAULT_NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))(?!.*\.$)
 export function profileKey(name: string): string {
   return name.toLowerCase().replace(/\.+$/, '');
 }
+/** How long the name of a connection can be, where the owner writes it and where it is kept. */
+export const CONNECTION_TITLE_MAX = 60;

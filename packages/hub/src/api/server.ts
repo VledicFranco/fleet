@@ -1,68 +1,34 @@
-// The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked: ADR-013), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts, vault.ts,
-// datastores.ts, state.ts, events.ts, webhooks.ts),
-// /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
-// by vault/, a sender's signature by webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
+// The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked:
+// ADR-013), the REST API (docs/spec.md; every feature's routes, features.ts), /ws for browsers and /ws/node for nodes.
+// Who is calling is decided from the credential (auth/; a session's vault token by vault/, a sender's signature by
+// webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Actor } from '@fleet/protocol';
 import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { accountRoutes } from './accounts.ts';
-import { fleetRoutes } from './fleet.ts';
+import type { SessionGrants } from '../vault/index.ts';
+import type { Feature } from './feature.ts';
+import { routerOf } from './features.ts';
 import { countResponses, MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
-import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
-import { memoryRoutes } from './memory.ts';
-import { taskRoutes } from './tasks.ts';
-import type { TaskRunner } from '../tasks/index.ts';
-import type { MemoryFeed } from '../memory/index.ts';
-import { releaseRoutes } from './release.ts';
-import { Router, type Ctx, type VaultSession } from './router.ts';
-import { sessionRoutes } from './sessions.ts';
-import { suggestionRoutes } from './suggestions.ts';
-import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
-import { stateRoutes } from './state.ts';
-import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
-import { webhookRoutes } from './webhooks.ts';
-import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
+import type { Ctx, VaultSession } from './router.ts';
 
-const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
-
-/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
-export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
-const NO_MEMORY: MemoryDeps = { feed: null };
-
-/** The API's whole route table, every area registered on one router. */
-export function apiRouter(
-  hub: Hub, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT,
-  datastores: DatastoresDeps = NO_DATASTORES, events: EventDeps = NO_EVENTS,
-): Router {
-  const router = new Router();
-  fleetRoutes(router, hub);
-  sessionRoutes(router, hub, tasks, vault);
-  accountRoutes(router, hub);
-  suggestionRoutes(router, hub);
-  lysicaRoutes(router, hub, lysica);
-  memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
-  taskRoutes(router, hub, tasks);
-  releaseRoutes(router, hub);
-  vaultRoutes(router, hub, vault);
-  datastoreRoutes(router, datastores);
-  stateRoutes(router, hub);
-  eventRoutes(router, events.desk);
-  webhookRoutes(router, hub, events.webhooks);
-  return router;
+export interface ServerOptions {
+  hub: Hub;
+  auth: Auth;
+  /** The built web UI. */
+  webDir: string;
+  features: readonly Feature[];
+  /** Who checks a session's vault token; null: the vault is not open. */
+  grants?: Pick<SessionGrants, 'check'> | null;
 }
 
 /** The bearer token a request carries, or '' (a session's vault token is one). */
 const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
 
-export function createServer(
-  hub: Hub, auth: Auth, webDir: string, lysica: LysicaDeps = NO_LYSICA, memory: MemoryDeps = NO_MEMORY, tasks: TaskRunner | null = null,
-  vault: VaultDeps = NO_VAULT, datastores: DatastoresDeps = NO_DATASTORES, events: EventDeps = NO_EVENTS,
-): http.Server {
-  const router = apiRouter(hub, lysica, memory, tasks, vault, datastores, events);
+export function createServer({ hub, auth, webDir, features, grants = null }: ServerOptions): http.Server {
+  const router = routerOf(features);
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -89,7 +55,7 @@ export function createServer(
       let vaultSession: VaultSession | undefined;
       if (hit?.route.credential === 'vault-session') {
         // A session's vault token, on this route only (every other route: auth.actor knows no such token, so 401).
-        const t = vault.grants ? vault.grants.check(bearerOf(req)) : { ok: false as const, status: 503 as const, error: 'the vault is not open' };
+        const t = grants ? grants.check(bearerOf(req)) : { ok: false as const, status: 503 as const, error: 'the vault is not open' };
         if (!t.ok) return json(t.status, { error: t.error });
         actor = 'system';
         vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names, by: t.by };

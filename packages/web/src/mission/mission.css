@@ -1,0 +1,211 @@
+/* Mission control (mission/): the canvas, its zones and cards, and the owner's hold on it. React Flow's own sheet is in
+   the CSS layer `xyflow`, so these plain rules win. Box sizes are layout.ts's (CARD, FRAME, LYSICA): change both. The
+   canvas says how near the owner is in `data-distance`, and only this file reacts to it: no card is drawn again for a
+   zoom. From near, what is on it is drawn at 0.74 of its size or more, so a button of 33 px measures 24 on the screen,
+   and one of 54 measures 40. Motion: the arc of «working» turns; nothing else moves, and everything stops under
+   prefers-reduced-motion. */
+.mission, .mission-canvas { position: fixed; inset: 0; }
+.mission-canvas { touch-action: none; transition: filter .3s var(--ease); animation: fade .3s var(--ease) both; }
+.mission-canvas[data-lost='true'] { filter: grayscale(.85) brightness(.72); }
+.mission-canvas .react-flow { background: transparent; --xy-background-color: transparent; --xy-edge-stroke: rgba(255, 255, 255, .14); --xy-edge-stroke-width: 2; }
+.mission-canvas .react-flow__node { cursor: inherit; background: none; border: 0; padding: 0; border-radius: 0; box-shadow: none; color: inherit; text-align: left; font-size: inherit; }
+/* React Flow switches pointer events off on a node that cannot be dragged, selected or connected; ours hold buttons. A
+   drag on one still moves the canvas. */
+.mission-canvas .react-flow__node { pointer-events: all !important; }
+.mission-canvas .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; }
+.mission-canvas .react-flow__attribution { background: none; opacity: .3; font-size: 9px; line-height: 10px; padding: 0 4px; bottom: 0; left: 0; right: auto; }
+.mission-canvas .react-flow__attribution a { color: var(--muted); }
+/* On a tall screen a line comes in from the side, at the zone's name (Canvas.tsx, line). */
+[data-shape='tall'] .zone > :is(.react-flow__handle-left, .react-flow__handle-right) { top: 28px; }
+.mission-edge.edge-working .react-flow__edge-path { stroke: rgba(140, 150, 255, .6); }
+.mission-edge.edge-needs-you .react-flow__edge-path { stroke: var(--warn); stroke-width: 2.5; }
+.mission-edge.edge-broken .react-flow__edge-path { stroke: var(--err); stroke-width: 2.5; }
+.mission-edge.edge-unknown .react-flow__edge-path { stroke-dasharray: 5 7; }
+
+/* ---- Lysica, the middle ---- */
+.mission-lysica { width: 220px; height: 232px; display: flex; align-items: center; justify-content: center; }
+.lys-face { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 220px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.lys-face:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: 24px; }
+.lys-face-name { font-family: var(--lys-serif); font-size: 24px; line-height: 1; letter-spacing: .04em; color: var(--lys-silver); }
+.lys-face small { max-width: 216px; font-size: 13px; line-height: 1.3; color: var(--muted); text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+[data-distance='mid'] .lys-face-name { font-size: 30px; }
+[data-distance='mid'] .lys-face small { font-size: 19px; }
+[data-distance='far'] .lys-face-name { font-size: 46px; }
+[data-distance='far'] .lys-face small { display: none; }
+
+/* ---- zones ---- */
+.zone { position: relative; width: 100%; height: 100%; margin: 0; border-radius: 22px; border: 1px solid var(--line); background: rgb(12, 14, 21); }
+.zone-tone-needs-you { border-color: rgba(242, 184, 75, .5); }
+.zone-tone-broken { border-color: rgba(255, 107, 107, .5); }
+.zone-tone-working { border-color: rgba(140, 150, 255, .38); }
+.zone-tone-unknown { border-style: dashed; }
+.zone-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px 0 16px; }
+.zone-title { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.zone-title b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-title .icon { color: var(--muted); }
+.zone-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+[data-distance='mid'] .zone-title b { font-size: 25px; }
+[data-distance='mid'] .zone-title .icon { width: 26px; height: 26px; }
+[data-distance='mid'] .zone-title .count, [data-distance='mid'] .zone-head > .icon-btn, [data-distance='mid'] .zone-head .mc-word { display: none; }
+[data-distance='mid'] .zone-head .tone svg { width: 28px; height: 28px; }
+.arranging .react-flow__node-zone { cursor: grab; }
+.arranging .react-flow__node-zone.dragging { cursor: grabbing; }
+.arranging .zone { outline: 2px dashed rgba(255, 255, 255, .3); outline-offset: 6px; }
+.arranging .react-flow__node-card { pointer-events: none !important; }
+
+/* Far away a zone is one tile: what it is, whether it needs the owner, and a mark for each thing in it. */
+.zone-far { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px 8px; overflow: hidden; border: 0; border-radius: inherit; background: rgb(15, 17, 26); color: var(--text); font: inherit; cursor: pointer; }
+.zone-far:focus-visible { outline: 4px solid var(--accent); }
+.zone-far-mark { display: inline-flex; align-items: center; gap: 18px; color: var(--muted); }
+.zone-far b { flex: none; max-width: 100%; font-size: 46px; line-height: 1.1; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.zone-dots small { font-size: 30px; line-height: 1; color: var(--muted); }
+/* A low one, as of one card: its name beside its mark, or there would be no room for it. */
+.zone { container-type: size; }
+@container (max-height: 240px) {
+  .zone-far { flex-flow: row wrap; align-content: center; gap: 10px 16px; }
+  .zone-far-mark .icon { width: 56px; height: 56px; }
+  .zone-far-mark .tone svg { width: 40px; height: 40px; }
+  .zone-far b { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 130px); }
+  .zone-dots { width: 100%; }
+}
+[data-distance='far'] .zone-far { display: flex; }
+[data-distance='far'] .zone-head { visibility: hidden; }
+/* React Flow writes `visibility: visible` on each node itself. */
+[data-distance='far'] .react-flow__node-card { visibility: hidden !important; }
+
+/* ---- cards ---- */
+.mc { position: relative; width: 100%; height: 100%; border-radius: 14px; border: 1px solid var(--line); background: rgb(20, 22, 32); overflow: hidden; transition: border-color .15s, background .15s; }
+.mc:hover { border-color: var(--line-2); background: rgb(24, 27, 38); }
+.mc-tone-needs-you { border-color: rgba(242, 184, 75, .7); background: rgb(33, 29, 24); }
+.mc-tone-needs-you:hover { border-color: var(--warn); background: rgb(39, 34, 27); }
+.mc-tone-broken { border-color: rgba(255, 107, 107, .65); background: rgb(35, 23, 29); }
+.mc-tone-working { border-color: rgba(140, 150, 255, .4); }
+.mc-tone-unknown { border-style: dashed; color: var(--muted); }
+.mc-open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+.mc-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.mc-near { position: relative; display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 10px 12px; }
+.mc-near button, .mc-near a { position: relative; z-index: 2; }
+.mc-head { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 20px; }
+.mc-head > .icon { color: var(--muted); }
+.mc-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-word { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); }
+.mc-tone-needs-you .mc-word { color: var(--warn); }
+.mc-flag { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mc-tone-needs-you .mc-flag { color: var(--warn); }
+
+.mc-age { flex: none; font-size: 11px; color: var(--muted); }
+.mc-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-by { display: inline-flex; align-items: center; gap: 4px; margin-left: 7px; overflow: hidden; text-overflow: ellipsis; }
+.mc-task { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; color: #c3c9da; }
+.mc-last, .mc-headline { font-size: 12px; line-height: 1.35; color: #c3c9da; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mc-acts { margin-top: auto; display: flex; gap: 6px; }
+.mc-near .btn { min-height: 33px; }
+.mc-trouble { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mc-trouble .btn { flex: none; }
+.mc-trouble .mc-last { -webkit-line-clamp: 3; }
+.mc .meters { gap: 5px; margin-top: 2px; }
+.mc .meter-label { width: 34px; }
+.mc-body { flex: 1; min-height: 0; overflow: hidden; }
+.mc-s .mc-headline, .mc-m .mc-headline { -webkit-line-clamp: 1; flex: none; }
+.mc-l .mc-headline { display: none; }
+
+/* One row: its name, what it comes to and one thing of two lines, whole. */
+.mc-s .mc-near:has(.mc-body) { padding-block: 7px; gap: 2px; }
+
+/* From mid-way: the state's shape and the name, large enough to read. */
+.mc-mid { position: absolute; inset: 0; display: none; align-items: center; gap: 12px; padding: 0 16px; }
+.mc-mid-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc-mid b { font-size: 24px; line-height: 1.22; letter-spacing: -.015em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mc-mid small { font-size: 20px; line-height: 1.2; color: #b6bdcf; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.mc-s .mc-mid b { -webkit-line-clamp: 1; }
+.mc-s .mc-mid small { -webkit-line-clamp: 2; }
+/* What it is, with its state at the corner. */
+.mc-mid-mark { position: relative; display: inline-flex; align-items: center; flex: none; }
+.mc-mid-kind { display: inline-flex; padding: 4px 12px 8px 0; color: #a6aec1; }
+.mc-mid-kind svg { width: 38px; height: 38px; }
+.mc-mid-kind + .tone { position: absolute; right: 0; bottom: 0; padding: 3px; border-radius: 50%; background: rgb(20, 22, 32); }
+.mc-tone-needs-you .mc-mid-kind + .tone { background: rgb(33, 29, 24); }
+.mc-tone-broken .mc-mid-kind + .tone { background: rgb(35, 23, 29); }
+[data-distance='mid'] .mc-near { visibility: hidden; }
+[data-distance='mid'] .mc-mid { display: flex; }
+[data-distance='mid'] .mc-m .mc-mid { flex-direction: column; align-items: flex-start; justify-content: center; }
+.mc-m .mc-mid-text { flex: none; max-width: 100%; }
+/* A large card is a picture of its own: from mid-way it stays, its name and what it comes to large enough to read over
+   it, without its buttons, too small there to press. */
+[data-distance='mid'] .mc-l .mc-near { visibility: visible; }
+[data-distance='mid'] .mc-l .mc-name { font-size: 24px; line-height: 1.1; }
+[data-distance='mid'] .mc-l .mc-head > .icon { width: 24px; height: 24px; }
+[data-distance='mid'] .mc-l .mc-age { display: none; }
+[data-distance='mid'] .mc-l .mc-headline { display: -webkit-box; flex: none; font-size: 20px; line-height: 1.2; }
+[data-distance='mid'] .mc-near button { visibility: hidden; }
+[data-distance='mid'] .mc-l .mc-mid { display: none; }
+
+.mc-invite { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px; color: var(--muted); font: inherit; background: none; border-style: dashed; }
+button.mc-invite { cursor: pointer; }
+button.mc-invite:hover:not(:disabled) { color: var(--text); }
+button.mc-invite:disabled { opacity: .5; cursor: default; }
+button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mc-invite b { font-size: 14px; font-weight: 600; }
+[data-distance='mid'] .mc-invite b { font-size: 21px; }
+.mc-invite-plugins { gap: 14px; }
+.mc-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+/* Large enough for a mouse from mid-way too; a finger opens the card there (below). */
+.mc-picks .btn { z-index: 2; justify-content: flex-start; min-height: 60px; }
+[data-distance='mid'] .mc-picks .btn { font-size: 17px; padding: 6px 8px; }
+@media (pointer: coarse) {
+  .mc-near .btn { min-height: 54px; padding: 6px 14px; }
+  .mc-near { padding: 8px 12px; }
+  .zone-head > .icon-btn { width: 54px; height: 54px; margin-right: -10px; }
+  [data-distance='mid'] .mc-picks .btn { pointer-events: none; border-color: transparent; background: none; }
+}
+
+/* ---- over the canvas ---- */
+.hud { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 14px; border: 1px solid var(--line); background: rgba(14, 16, 24, .9); box-shadow: 0 14px 34px -18px #000; }
+.hud-status { position: fixed; z-index: 21; top: calc(12px + env(safe-area-inset-top)); left: calc(70px + env(safe-area-inset-left)); height: 44px; padding: 4px 6px; }
+.hud-count { display: inline-flex; align-items: center; gap: 6px; min-width: 40px; height: 34px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+button.hud-count { cursor: pointer; }
+button.hud-count:hover { background: var(--glass-2); }
+button.hud-count:focus-visible { outline: 2px solid var(--accent); }
+.hud-live { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.hud-live .dot { color: var(--warn); }
+.hud-live .dot-ok { color: var(--ok); }
+.hud-lost { color: var(--warn); }
+.hud-controls { position: fixed; z-index: 21; right: calc(16px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); transition: right .2s var(--ease); }
+.hud-controls .on { color: #1c0e08; background: var(--accent); }
+.cover-side .hud-controls { right: 468px; }
+/* Beside a panel the dock is in the middle of what is left, or as far to the left as the camera's buttons need. */
+.cover-side .lys-dock { --controls: 160px; --wide: min(560px, calc(100vw - 498px - var(--controls))); width: var(--wide); left: min(calc((100vw - 468px) / 2), calc(100vw - 482px - var(--controls) - var(--wide) / 2)); }
+/* The tray and the dock each have a place of their own; on a small screen they share the foot, so that a word of hers
+   moves the tray up and never lies over an answer. */
+.mission-foot { display: contents; }
+@media (max-width: 1000px) {
+  .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+  .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
+}
+.mission-setup { position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: 50%; width: min(640px, calc(100vw - 24px)); transform: translateX(-50%); }
+.mission-setup .card { margin: 0; background: rgb(24, 21, 28); }
+@media (max-width: 1000px) {
+  .mission .hud-controls { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }
+  /* The first steps have that place: above the dock, then. */
+  .mission .mission-setup ~ .hud-controls { top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+/* A phone on its side: the last line holds what needs the owner, the dock and the one button; the tray opens over it. */
+.mission[data-shape='low'] .hud-controls { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }
+.mission[data-shape='low'] :is(.hud-zoom, .hud-arrange) { display: none; }
+.mission[data-shape='low'] .lys-dock { bottom: calc(8px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 240px)); }
+.mission[data-shape='low'] .tray { top: auto; right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
+.mission[data-shape='low'] .tray.open { top: calc(64px + env(safe-area-inset-top)); bottom: calc(76px + env(safe-area-inset-bottom)); max-height: none; }
+@media (max-width: 700px) {
+  /* Fingers do the zooming; the one button left brings everything back. */
+  .hud-zoom, .hud-arrange { display: none; }
+  .mission .hud-controls { right: calc(8px + env(safe-area-inset-right)); }
+  /* Every count fits beside the mark. With the time of the last word it takes a second line rather than another's place. */
+  .hud-status { left: calc(58px + env(safe-area-inset-left)); max-width: calc(100vw - 158px); height: auto; min-height: 44px; padding-left: 0; padding-right: 0; gap: 0; flex-wrap: wrap; }
+  .hud-count { justify-content: center; gap: 4px; padding: 0 3px; }
+  .hud-live { padding: 0 6px 0 4px; }
+}
+@media (pointer: coarse) {
+  .hud-status, .hud-controls { min-height: 46px; padding: 0; gap: 0; }
+  .cover-side .lys-dock { --controls: 180px; }
+}

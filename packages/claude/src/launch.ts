@@ -54,6 +54,8 @@ export interface ClaudeArgsInput {
   mcpConfigFile?: string;
   appendSystemPrompt?: string;
   allowedTools?: string[];
+  /** Nothing but words in and words out: no tools, no MCP server (the account's own included), no slash commands, whatever else is asked for here. */
+  sealed?: boolean;
 }
 
 export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
@@ -63,6 +65,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
   a.push('--settings', i.settingsFile);
   if (i.model) a.push('--model', i.model);
   if (i.permissionMode) a.push('--permission-mode', i.permissionMode);
+  if (i.sealed) return [...a, '--tools', '', '--strict-mcp-config', '--disable-slash-commands'];
   if (i.mcpConfigFile) a.push('--mcp-config', i.mcpConfigFile);
   if (i.appendSystemPrompt) a.push('--append-system-prompt', i.appendSystemPrompt);
   if (i.allowedTools?.length) a.push('--allowedTools', ...i.allowedTools);
@@ -70,7 +73,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
 }
 
 /** Events delivered as HTTP hooks straight to the daemon. */
-export const HTTP_HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'StopFailure', 'Notification'] as const;
+export const HTTP_HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'Stop', 'StopFailure', 'Notification'] as const;
 /** Real Claude Code (2.1.341) does not call HTTP hooks for these; they go through the command relay. */
 export const COMMAND_HOOK_EVENTS = ['SessionStart', 'SessionEnd'] as const;
 
