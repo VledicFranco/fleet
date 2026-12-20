@@ -46,11 +46,12 @@
    component. `building` marks a claimed task; at most five at once.
 8. **One tool, `tools/roadmap/roadmap.mjs`,** reads, checks and changes the roadmap, so the shape is checked by
    code and the links are made the same way every time. A change is checked whole before its first write, undoes
-   nobody's edit (an update names the edit it was made from), and can be run again when it stops half-way. It is not a
+   nobody's edit (an update names the state it was made from, links included), and can be run again when it stops half-way. It is not a
    gate: gates use no network.
 9. **Who may change an issue stays as ADR-009, decision 5, says:** each change needs the owner's yes. What is new is how
    few questions that takes: the ask to build a task names its claim, its release and its «State», and an ask may list
-   several issues; the yes covers what was listed and nothing else. What an agent says back before it builds is the
+   several issues by ID; the yes covers what was listed and nothing else. So `/auto-triage` asks once for its whole table,
+   where it asked item by item. What an agent says back before it builds is the
    acceptance criteria and what is left, with the issue's last edit. *(Extends ADR-009, decision 4.)*
 10. **Writes are made as the account that owns the repository,** with the login `gh` already holds for it, whichever
     account is active: an issue another account opened is data (ADR-009, decision 4). Without that login the tool

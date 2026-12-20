@@ -47,7 +47,7 @@ touches (their «Inside» names where code goes), and `.claude/rules/` for those
 - See it run: `npm run k8s -- env up --seed` (this worktree, edits included; `docs/standards/kubernetes.md`), again after
   each edit. `npm run ci:quick` while working; the Stop hook runs the gates.
 - Docs move with it: `docs/spec.md`, the touched READMEs, and the task's issue: `Closes #<number>` in the commit
-  body when every criterion holds. Partly done: write its «State» (`apply` with `number`, `updatedAt`, `done`, `left`) and `release` it.
+  body when every criterion holds. Partly done: write its «State» (`export` it, then `apply` with `number`, `asRead`, `done`, `left`) and `release` it.
 - A blocker you discover goes in your report as the command that records it (`roadmap.mjs link <ID> --blocked-by <ID>`).
 
 ## 4. Finish

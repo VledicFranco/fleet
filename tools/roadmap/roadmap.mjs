@@ -2,7 +2,6 @@
 // The roadmap's one door for agents (docs/standards/roadmap.md, ADR-018): read it, check it and change it, so parents
 // and blockers are GitHub's own links and never prose. The rules are in model.mjs, the changes in change.mjs, GitHub in
 // github.mjs. Run it with no command for its usage.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +32,7 @@ export function parse(cmd, words) {
     const w = words[k];
     if (!w.startsWith('-')) { args.push(w); continue; }
     if (!Object.hasOwn(known, w)) throw new Error(`${cmd} has no ${w}${Object.keys(known).length ? ` (it has ${Object.keys(known).join(', ')})` : ''}`);
+    if (w in flags) throw new Error(`${w} is given twice: name every value in one, separated by commas`);
     if (!known[w]) { flags[w] = true; continue; }
     const v = words[++k];
     if (v === undefined || v.startsWith('-')) throw new Error(`${w} needs a value`);
@@ -46,11 +46,8 @@ const horizon = (i) => HORIZONS.find((h) => i.labels.includes(h)) ?? '-';
 const line = (i) => `#${i.number} ${i.title}  [${[horizon(i), ...['needs-owner', 'spike'].filter((l) => i.labels.includes(l)), ...(i.labels.includes('building') ? [`built by ${footer(i.body).builder ?? 'somebody'}`] : [])].join(', ')}]`;
 const hash = (n) => `#${n}`;
 
-function worktreeName() {
-  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error('not in a git worktree: say who is building with --as <name>');
-  return path.basename(r.stdout.trim());
-}
+/** Who claims, unless told: the worktree this tool is in, never the folder the shell happens to be in. */
+export const worktreeName = () => path.basename(path.resolve(import.meta.dirname, '../..'));
 
 /** What a read command prints, from the issues. */
 export function report(cmd, issues, args = []) {
@@ -82,8 +79,8 @@ export function report(cmd, issues, args = []) {
     const w = waves(issues);
     const after = (t) => { const b = openBlockers(t, issues); return b.length ? `  after ${b.map(hash).join(', ')}` : ''; };
     w.waves.forEach((wave, k) => out.push(`Wave ${k + 1}`, ...wave.map((t) => `    ${line(t)}${after(t)}`)));
-    if (w.outside.length) out.push('Waits for an open issue that is in no wave', ...w.outside.map((t) => `    ${line(t)}${after(t)}`));
-    if (w.cycle.length) out.push(`Held by a cycle: ${w.cycle.map((t) => hash(t.number)).join(', ')}`);
+    if (w.outside.length) out.push('In no wave: waits for an issue that will not be built, or behind a cycle', ...w.outside.map((t) => `    ${line(t)}${after(t)}`));
+    if (w.cycle.length) out.push(`Wait for each other: ${w.cycle.map((t) => hash(t.number)).join(', ')}`);
   } else if (cmd === 'show') {
     const i = find(issues, args[0]);
     out.push(line(i), `state: ${i.state} · last edited ${i.updatedAt} · opened by ${i.author}`,

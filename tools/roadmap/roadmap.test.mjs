@@ -37,10 +37,15 @@ test('a now task in shape passes; each missing part is named', () => {
   bad({ body: render(task({ check: '' })) }, /Done check/);
   bad({ body: render(task({ appetite: 'L' })) }, /appetite L/);
   bad({ body: render(task({ touches: [] })) }, /touches/);
+  for (const odd of ['hub/', 'Hub', './hub', '/hub', 'hub//cards', 'the hub']) bad({ body: render(task({ touches: [odd] })) }, /nobody could compare/);
   bad({ body: render(task({ questions: ['Which store?'] })) }, /open questions/);
   bad({ body: render(task({ moves: [] })) }, /north-star test/);
   bad({ body: `${render(task())}\nwrite to jane.doe${'@'}acme.io` }, /email address/);
   bad({ labels: ['roadmap', 'next', 'building'] }, /not `now`/);
+  bad({ labels: ['roadmap', 'now', 'building'] }, /names nobody/);
+  bad({ body: render(task({ builder: 'tree-a' })) }, /not labelled `building`/);
+  bad({ body: render(task({ left: `ask @${'somebody'}, @${'somebody/team'}` })) }, /would notify/);
+  assert.deepEqual(lintIssue(issue(2, 'H-9: x', { body: render(task({ left: '`npm test -w @fleet/hub`, a/@b and me@example.com' })) })), [], 'code and addresses notify nobody');
 });
 
 test('later and next tasks need only an outcome, a horizon and an epic; an open question may wait for the owner', () => {
@@ -108,6 +113,7 @@ test('lanes: tasks that share a component are one lane, the rest run side by sid
   const t = (n, touches) => issue(n, `H-${n}: t`, { body: render(task({ touches })) });
   const { lanes: groups } = lanes([t(1, ['hub/cards']), t(2, ['web/map']), t(3, ['hub/cards/store']), t(4, ['node']), t(5, ['web/map', 'node'])]);
   assert.deepEqual(groups.map((g) => g.map((i) => i.number)).sort(), [[1, 3], [2, 4, 5]]);
+  assert.equal(lanes([t(1, ['new:cards']), t(2, ['cards/store'])]).lanes.length, 1, 'a component stays the same one once it exists');
   assert.equal(lanes([t(1, ['hub']), t(2, []), t(3, ['web'])]).lanes.length, 1, 'a task that names no component may touch anything');
 });
 
@@ -128,6 +134,9 @@ test('blocked means the same to ready, waves and claim: own blockers, the epic\'
   assert.deepEqual(w.waves.map((x) => x.map((i) => i.number)), [[2], [3]]);
   assert.deepEqual(w.outside.map((i) => i.number), [5, 6], 'waits for #99, which no wave holds');
   assert.deepEqual(w.cycle.map((i) => i.number), [4], 'a task cannot wait for the epic it is in');
+  const x = issue(7, 'H-14: x', { blockedBy: [...open(8), ...open(99)] }), y = issue(8, 'H-15: y', { blockedBy: open(7) }), z = issue(9, 'H-16: z', { blockedBy: open(8) });
+  const tangled = waves([epic, x, y, z]);
+  assert.deepEqual([tangled.cycle, tangled.outside].map((l) => l.map((i) => i.number)), [[7, 8], [9]], 'a cycle is seen even when one of its tasks also waits for something else');
   for (const i of [underLate, afterEpic, off]) assert.match(claimFaults(i, all).join(), /is blocked by/);
   assert.deepEqual(claimFaults(a, all), []);
 });

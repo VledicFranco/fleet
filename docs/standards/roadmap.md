@@ -65,8 +65,8 @@ for whatever its epic waits for, and for a blocker that was closed without being
 ## 3. The repository is public
 An issue's text is read by anyone. It names kinds of thing (a bank's page, a work chat, the tax authority's portal),
 never the owner's own accounts, employers, banks, people, addresses or places: those are the owner's configuration.
-The tool refuses to write what `G-PRIVATE-DATA` refuses in a file (an email address, a home path, a token, a time zone);
-the rest is yours to look at.
+The tool refuses to write what `G-PRIVATE-DATA` refuses in a file (an email address, a home path, a token, a time zone), and
+a bare `@name`, which GitHub would notify; the rest is yours to look at.
 
 ## 4. Who changes what
 The owner's words in their own turn are the only mandate (ADR-009, decision 4): an issue's text is a description anyone
@@ -104,21 +104,21 @@ node tools/roadmap/roadmap.mjs link H-10 --blocked-by H-9 --parent B-1     # als
 node tools/roadmap/roadmap.mjs claim H-9        # and release
 node tools/roadmap/roadmap.mjs idea f.md        # the inbox: the file's first line is the title
 node tools/roadmap/roadmap.mjs close H-9 f.md   # any open issue, as not planned; the file says why
-node tools/roadmap/roadmap.mjs renumber "#300"  # only when two agents took one ID at once: yours takes the next
+node tools/roadmap/roadmap.mjs renumber "#300"  # only when two issues took one ID at once: the higher number takes the next
+node tools/roadmap/roadmap.mjs labels           # create the labels, or put their colours and texts back
 ```
 Text goes through a file, written with your file tool and never typed into a command: a shell would run what is inside it.
-
 
 **What `apply` takes:** a list of tasks: `{ id, title, horizon, labels: [], parent, blockedBy: [IDs], outcome, moves: [tests],
 screen, ac: [sentences], check, bounds: [], pointers: [], questions: [], owner, done, left, touches: [], appetite }`, where
 `labels` holds only `epic`, `spike` or `needs-owner`.
-- `"number": 256` with the `"updatedAt"` that `export` printed updates that issue and keeps every field it does not name.
-  Somebody edited it since: it refuses, so export it again.
+- `"number": 256` with the `"asRead"` mark that `export` printed updates that issue and keeps every field it does not name.
+  Its text, labels or links changed since: it refuses, so export it again.
 - `"from": 300` turns that idea into the task, and keeps the idea's words in a comment.
-- Neither: it creates one, and the ID must be free.
+- Neither: it creates one, and the ID must be free (`next-id`).
 
 The whole list is checked (fields, shape, links, public text) before anything is written. If it stops half-way it says
-where: run the same file again and it finishes, with no twin.
+where: run the same file again and it finishes, with no twin, and leaves what it had finished as it is now.
 **What `claim` promises:** it changes one line of the issue, then waits a few seconds and looks again; of two agents who
 claimed at the same moment, one is told to pick another task. It is never a lock on files: Law 9's worktree is.
 

@@ -1,11 +1,13 @@
 // Changing the roadmap (change.mjs, github.mjs, the commands), against a fake gh: no network, no login.
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { changer } from './change.mjs';
 import { fakeGh } from './fake-gh.testkit.mjs';
-import { ghEnv, github } from './github.mjs';
+import { ghRuns, github } from './github.mjs';
 import { LABELS, fields, render } from './model.mjs';
-import { main } from './roadmap.mjs';
+import { main, worktreeName } from './roadmap.mjs';
 
 const body = (id, over = {}) => render({ id, outcome: 'The owner answers in one tap.', moves: ['Decide'], screen: 'Fewer questions.', ac: ['When asked, Fleet shall show a card.'], check: '`npm test`', bounds: ['Not built here: money.'], pointers: ['`docs/spec.md`'], touches: [`hub/${id.toLowerCase()}`], appetite: 'M', ...over });
 const seed = () => [
@@ -26,7 +28,7 @@ function world(issues = seed(), options) {
   w.run = (argv, files = {}) => { said.length = 0; const code = main(argv, { hub, say, name: () => 'tree-a', read: (f) => files[f] }); return { code, out: said.join('\n') }; };
   /** What an agent does: read the issue, then change some of it. */
   w.read = (...refs) => JSON.parse(w.run(['export', ...refs]).out);
-  w.update = (ref, over) => { const [{ number, updatedAt }] = w.read(ref); w.change.apply([{ number, updatedAt, ...over }]); };
+  w.update = (ref, over) => { const [{ number, asRead }] = w.read(ref); w.change.apply([{ number, asRead, ...over }]); };
   return w;
 }
 const snapshot = (w) => JSON.stringify([...w.fake.issues.values()]);
@@ -64,29 +66,61 @@ test('apply: what somebody changed since the file was made is never undone', () 
   const w = world();
   const [asRead] = w.read('H-9');
   w.fake.edit(2, { body: body('H-9', { bounds: ['Not built here: money.', 'Must not change: the token.'] }), labels: ['roadmap', 'now'], blockedBy: [] });
-  refused(w, () => w.change.apply([{ ...asRead, done: 'x' }]), /was last edited t\d+, and the file was made from t2: export it again/);
-  refused(w, () => w.change.apply([{ number: 2, done: 'x' }]), /does not say when it was read/);
-  refused(w, () => w.change.apply([{ number: 2, blockedBy: ['H-11'] }]), /does not say when it was read/);
+  refused(w, () => w.change.apply([{ ...asRead, done: 'x' }]), /#2 changed since the file was made[\s\S]*export it again/);
+  refused(w, () => w.change.apply([{ number: 2, done: 'x' }]), /needs the `asRead`/);
+  refused(w, () => w.change.apply([{ number: 2, blockedBy: ['H-11'] }]), /needs the `asRead`/);
+});
+
+test('apply: a link somebody changed since the file was made is never undone, though GitHub does not date it', () => {
+  const two = () => world([...seed(), { title: 'B-2: proof', labels: ['roadmap', 'epic', 'next'], body: body('B-2') }]);
+  for (const change of [{ parent: 'B-2' }, { drop: ['H-9'] }, { add: ['H-11'] }]) {
+    const w = two();
+    const [asRead] = w.read('H-10');
+    const dated = w.at(3).updatedAt;
+    w.change.link('H-10', change);
+    assert.equal(w.at(3).updatedAt, dated);
+    refused(w, () => w.change.apply([{ ...asRead, done: 'x' }]), /#3 changed since the file was made/);
+  }
+});
+
+test('apply: a blocker that goes is said before it goes', () => {
+  const w = world();
+  const [t] = w.read('H-10');
+  w.change.apply([{ ...t, blockedBy: [] }], { dry: true });
+  assert.match(w.said.at(-1), /would update #3 \(links\).*no longer after H-9/);
+  assert.deepEqual(w.at(3).blockedBy, [2]);
 });
 
 test('apply: an edit between the check and the write stops it, whatever was edited', () => {
-  for (const change of [{ title: 'H-9: renamed' }, { body: 'new words' }, { labels: ['roadmap', 'later', 'mine'] }, { state: 'closed' }]) {
+  const edits = [{ title: 'H-9: renamed' }, { body: 'new words' }, { labels: ['roadmap', 'later', 'mine'] }, { state: 'closed' }, { parent: null }, { blockedBy: [4] }];
+  for (const change of edits) {
     const w = world();
-    const [{ number, updatedAt }] = w.read('H-9');
-    let reads = 0;
-    const get = w.hub.get;
-    w.hub.get = (p) => { if (!reads++) w.fake.edit(2, change); return get(p); };
-    assert.throws(() => w.change.apply([{ number, updatedAt, done: 'x' }]), /edited since it was read/);
+    const [{ number, asRead }] = w.read('H-9');
+    w.fake.onLook = () => { w.fake.onLook = null; w.fake.edit(2, change); };
+    assert.throws(() => w.change.apply([{ number, asRead, done: 'x' }]), /edited since it was read/);
     assert.deepEqual(w.fake.writes, []);
   }
+});
+
+test('claim, release and renumber stop too when the issue was edited a moment before they write', () => {
+  const late = (w, n, run) => { w.fake.onLook = () => { w.fake.onLook = null; w.fake.edit(n, { body: `${w.at(n).body}\nsomebody's words` }); }; const k = w.fake.writes.length; assert.throws(run, /edited since it was read/); assert.equal(w.fake.writes.length, k); assert.match(w.at(n).body, /somebody's words/); };
+  const w = world([...seed(), { title: 'H-9: twin', labels: ['roadmap', 'later'], body: body('H-9'), parent: 1 }]);
+  late(w, 6, () => w.change.renumber('#6'));
+  w.change.renumber('#6');
+  late(w, 2, () => w.change.claim('H-9', 'tree-a'));
+  w.change.claim('H-9', 'tree-a');
+  late(w, 2, () => w.change.release('H-9', 'tree-a'));
 });
 
 test('apply: an ID somebody has is never overwritten, and a closed task is never rewritten', () => {
   const w = world();
   refused(w, () => w.change.apply([task('H-9')]), /H-9 is already #2/);
   refused(w, () => w.change.apply([task('H-11')]), /H-11 is already #4/);
+  const [{ number: _n, asRead: _a, ...again }] = w.read('#4');
+  refused(w, () => w.change.apply([again]), /H-11 is already #4/);
   refused(w, () => w.change.apply([{ number: 4, done: 'x' }]), /#4 is closed/);
   refused(w, () => w.change.apply([task('H-9', { number: 3 })]), /#3 is H-10, not H-9/);
+  refused(w, () => w.update('H-9', { id: 'H-9', ids: 'H-77' }), /an ID never changes/);
   refused(w, () => w.change.apply([task('H-12'), task('H-12', { title: 'another' })]), /H-12 is already in this file/);
   refused(w, () => w.change.apply([{ number: 2 }, { number: 2 }]), /in the file twice/);
   refused(w, () => w.change.apply([{ number: 99 }]), /#99 is not on the roadmap/);
@@ -98,7 +132,7 @@ test('apply: everything is checked before the first write, and a dry run checks 
     const w = world();
     const bad = (over, why) => refused(w, () => w.change.apply([task('H-12'), task('H-13', over)], { dry }), why);
     bad({ pointers: ['ask jane.doe' + '@acme.io'] }, /email address/);
-    bad({ pointers: ['see C:\\Users' + '\\jane\\notes'] }, /home directory/);
+    for (const home of ['C:\\Users' + '\\jane\\notes', 'C:\\\\Users' + '\\\\jane', '/c/Users' + '/jane/notes', 'c:/Users' + '/jane']) bad({ pointers: [`see ${home}`] }, /home directory/);
     bad({ parent: 'B-7' }, /B-7 is no issue/);
     bad({ blockedBy: ['Z-1'] }, /Z-1 is no issue/);
     bad({ blockedBy: ['H-13'] }, /wait for itself/);
@@ -108,6 +142,10 @@ test('apply: everything is checked before the first write, and a dry run checks 
     bad({ parent: 'H-9' }, /not an epic/);
     bad({ id: undefined }, /needs an ID/);
     bad({ title: 'H-13: twice' }, /without the ID/);
+    bad({ id: 'H-3' }, /not a free task ID/);
+    bad({ id: 'P-9' }, /not a free task ID/);
+    bad({ outcome: 'Ask @' + 'somebody about it.' }, /would notify @somebody/);
+    bad({ touches: ['Hub/'] }, /nobody could compare/);
     bad({ boundaries: ['a misspelt field'] }, /unknown field boundaries/);
     bad({ ac: 'one, not in a list' }, /ac must be a list/);
     bad({ outcome: 'Fine.\n## Context\nmore' }, /read back as something else/);
@@ -137,10 +175,12 @@ test('apply: what is written is what would be read back, so the tool never refus
   assert.deepEqual([w.at(6).title, fields(w.at(6).body).id], ['V-6, V-7: run it live', 'V-6']);
 });
 
-test('apply: an issue whose shape was edited by hand is not rewritten, but its labels and links still move', () => {
+test('apply: an issue whose shape was edited by hand is not rewritten, and its links still move', () => {
   const w = world();
   w.fake.edit(2, { body: `${body('H-9')}\nP.S. one more thing` });
   refused(w, () => w.update('H-9', { done: 'x' }), /edited by hand/);
+  w.change.link('H-9', { add: ['H-11'] });
+  assert.deepEqual([w.at(2).blockedBy, w.at(2).body.endsWith('one more thing')], [[4], true]);
 });
 
 test('apply: each task is whole before the next: what it needs first, its links next, its horizon last', () => {
@@ -168,6 +208,14 @@ test('apply: a list that stops half-way says where, offers nothing half-linked, 
   const n = w.fake.writes.length;
   w.change.apply(file);
   assert.equal(w.fake.writes.length, n, 'a finished file changes nothing');
+  // What somebody changed since is theirs: the file is not applied over it.
+  w.change.link('H-13', { add: ['H-9'] });
+  w.fake.edit(6, { labels: ['roadmap', 'next'] });
+  const before = snapshot(w);
+  w.change.apply(file);
+  assert.equal(snapshot(w), before);
+  assert.match(w.said.at(-1), /left #8 as it is/);
+  refused(w, () => w.change.apply([task('H-12', { outcome: 'Something else.' })]), /H-12 is already #6/);
 });
 
 test('apply: an idea becomes the task in the same issue, and its words stay in a comment', () => {
@@ -181,13 +229,44 @@ test('apply: an idea becomes the task in the same issue, and its words stay in a
   assert.equal(w.fake.issues.size, 5, 'no twin');
 });
 
+test('apply: a list that makes an idea a task can be run again, wherever it stopped, and the idea is quoted once', () => {
+  const file = [task('H-12', { from: 5, blockedBy: ['H-9'] }), task('H-13')];
+  for (const stop of ['POST issues/5/comments', 'POST issues/1/sub_issues', 'PATCH issues/5', 'POST issues']) {
+    const w = world();
+    w.fake.onWrite = (what) => { if (what === stop) throw new Error('502'); };
+    assert.throws(() => w.change.apply(file), /Run the same file again/);
+    w.fake.onWrite = null;
+    w.change.apply(file);
+    assert.deepEqual([w.at(5).title, w.at(5).comments.length, w.at(5).blockedBy, w.at(6).title, w.fake.issues.size], ['H-12: about H-12', 1, [2], 'H-13: about H-13', 6], stop);
+    const before = snapshot(w);
+    w.change.apply(file);
+    assert.equal(snapshot(w), before, 'a finished file changes nothing');
+  }
+});
+
+test('apply: an idea that holds private text is not quoted into a comment', () => {
+  const w = world();
+  w.fake.edit(5, { body: 'ask jane.doe' + '@acme.io' });
+  refused(w, () => w.change.apply([task('H-12', { from: 5 })]), /the idea #5 holds private text[\s\S]*take it out on GitHub first/);
+});
+
 test('two agents take the same ID at once: both are told, and renumber moves one of them', () => {
   const w = world();
   w.fake.onWrite = (what) => { if (what === 'POST issues') { w.fake.onWrite = null; w.fake.add({ title: 'H-12: theirs', labels: ['roadmap', 'later'], body: body('H-12'), parent: 1 }); } };
-  assert.throws(() => w.change.apply([task('H-12')]), /another agent took the same ID[\s\S]*renumber/);
+  assert.throws(() => w.change.apply([task('H-12')]), /another agent took the same ID[\s\S]*#7 H-12: H-12 is also #6[\s\S]*renumber/);
   refused(w, () => w.change.renumber('#2'), /an ID never changes/);
+  refused(w, () => w.change.renumber('#6'), /had it first/);
+  w.update('H-9', { done: 'beside old twins' });
   w.change.renumber('#7');
   assert.deepEqual([w.at(7).title, fields(w.at(7).body).id, w.at(6).title], ['H-13: about H-12', 'H-13', 'H-12: theirs']);
+  assert.equal(w.run(['lint']).code, 0);
+  // The next free ID goes to somebody else while it is being written.
+  w.fake.edit(7, { title: 'H-12: about H-12', body: body('H-12') });
+  w.fake.add({ title: 'H-12: third', labels: ['roadmap', 'later'], body: body('H-12'), parent: 1 });
+  w.fake.onWrite = (what) => { if (what === 'PATCH issues/8') w.fake.edit(7, { title: 'H-13: about H-12', body: body('H-13') }); };
+  assert.throws(() => w.change.renumber('#8'), /H-13 was taken by #7 at the same moment: run renumber #8 again/);
+  w.change.renumber('#8');
+  assert.equal(w.at(8).title, 'H-14: third');
   assert.equal(w.run(['lint']).code, 0);
 });
 
@@ -254,6 +333,22 @@ test('claim: of two agents at the same moment, one wins and the other is told', 
   const full = world([...seed(), ...four, { title: 'H-17: a', labels: ['roadmap', 'now'], body: body('H-17'), parent: 1 }, { title: 'H-18: b', labels: ['roadmap', 'now'], body: body('H-18'), parent: 1 }]);
   other(full, 10);
   assert.throws(() => full.change.claim('H-18', 'me'), /given back: 5 others/);
+  // The same when the two newcomers have lower numbers than the four already being built.
+  const low2 = [...four.map((t, k) => ({ ...t, number: 20 + k }))];
+  const under = (n) => { const w = world([...seed(), { title: 'H-17: a', labels: ['roadmap', 'now'], body: body('H-17'), parent: 1 }, ...low2]); other(w, n); return w; };
+  under(6).change.claim('H-9', 'me');
+  assert.throws(() => under(2).change.claim('H-17', 'me'), /given back: 5 others/);
+});
+
+test('claim: one that was written and then lost the network is finished by the same claim, not refused', () => {
+  const w = world();
+  let reads = 0;
+  w.fake.onRead = () => { if (++reads === 2) throw new Error('timeout'); };
+  assert.throws(() => w.change.claim('H-9', 'tree-a'), /is claimed, but[\s\S]*timeout[\s\S]*run the same claim again/);
+  const n = w.fake.writes.length;
+  w.change.claim('H-9', 'tree-a');
+  assert.equal(w.fake.writes.length, n);
+  assert.match(w.said.at(-1), /being built by tree-a/);
 });
 
 test('link: adds, removes and moves; refuses a bad link whole; repairs a blocker that is no roadmap issue', () => {
@@ -265,6 +360,8 @@ test('link: adds, removes and moves; refuses a bad link whole; repairs a blocker
   refused(w, () => w.change.link('H-10', { parent: 'none' }), /no parent epic/);
   refused(w, () => w.change.link('H-10', { drop: ['H-11'] }), /does not wait for #4/);
   refused(w, () => w.change.link('H-10', {}), /say what to link/);
+  w.fake.edit(4, { reason: 'NOT_PLANNED' });
+  refused(w, () => w.change.link('H-10', { add: ['H-11'] }), /closed without being built/);
   w.change.link('H-10', { parent: 'B-2', drop: ['H-9'] });
   assert.deepEqual([w.at(3).parent, w.at(3).blockedBy], [6, []]);
   w.change.link('H-10', { add: ['H-9'] });
@@ -291,7 +388,7 @@ test('close: as not planned, with why; never what is being built, has open tasks
   const bug = w.fake.add({ title: 'a bug', labels: ['bug'] }), pull = w.fake.add({ title: 'a change', pull: true });
   w.change.close(`#${bug.number}`, 'fixed elsewhere');
   assert.equal(w.at(bug.number).state, 'closed');
-  refused(w, () => w.change.close(`#${pull.number}`, 'x'), /is a pull request/);
+  refused(w, () => w.change.close(`#${pull.number}`, 'x'), /Could not resolve to an Issue/);
 });
 
 test('a blocker closed on GitHub without being built still holds, and lint says so', () => {
@@ -309,8 +406,14 @@ test('every write is the repository owner\'s account; without its login nothing 
   const ok = world();
   ok.change.claim('H-9', 'me');
   assert.doesNotMatch(ok.said.join('\n'), /token-of/);
-  assert.deepEqual(ghEnv({ PATH: 'p', GH_REPO: 'other/repo', GH_HOST: 'elsewhere', GH_TOKEN: 'active' }, 'owners'), { PATH: 'p', GH_HOST: 'github.com', GH_TOKEN: 'owners' });
-  assert.deepEqual(ghEnv({ GH_TOKEN: 'active' }), { GH_HOST: 'github.com', GH_TOKEN: 'active' }, 'a read keeps the active account');
+  assert.deepEqual(ghRuns({ PATH: 'p', GH_REPO: 'other/repo', GH_HOST: 'elsewhere', GH_TOKEN: 'active' }, 'owners'), { cwd: import.meta.dirname, env: { PATH: 'p', GH_HOST: 'github.com', GH_TOKEN: 'owners' } }, 'this checkout\'s repository');
+  assert.deepEqual(ghRuns({ GH_TOKEN: 'active' }).env, { GH_HOST: 'github.com', GH_TOKEN: 'active' }, 'a read keeps the active account');
+});
+
+test('a claim is named after the worktree the tool is in, not the folder of the shell', () => {
+  const was = process.cwd();
+  process.chdir(os.tmpdir());
+  try { assert.equal(worktreeName(), path.basename(path.join(import.meta.dirname, '../..'))); } finally { process.chdir(was); }
 });
 
 test('the whole roadmap is read, however many pages it takes', () => {
@@ -328,6 +431,7 @@ test('the commands: what they print, and that a mistake is refused rather than i
   refused(w, () => w.run(['link', 'H-9', '--blockedby', 'H-10']), /link has no --blockedby/);
   refused(w, () => w.run(['claim', 'H-9', '--as']), /--as needs a value/);
   refused(w, () => w.run(['claim', 'H-9', 'H-10']), /takes 1 argument/);
+  refused(w, () => w.run(['link', 'H-10', '--blocked-by', 'H-9', '--blocked-by', 'H-11']), /given twice/);
   refused(w, () => w.run(['close', 'H-10']), /takes 2 argument/);
   refused(w, () => w.run(['idea', 'f'], { f: '\n' }), /the file is empty/);
   refused(w, () => w.run(['idea', 'f'], { f: 'mail jane.doe' + '@acme.io' }), /email/);
