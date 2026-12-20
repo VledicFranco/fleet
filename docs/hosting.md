@@ -160,7 +160,7 @@ cd <home>\Repositories\fleet
 git pull --ff-only; npm install; npm run build:web
 powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
 ```
-This is the update by hand. The dashboard's **Release** button needs `fleet-keeper` (`npm run hub:keeper`,
+This is the update by hand. The **Release** button in the Computers panel needs `fleet-keeper` (`npm run hub:keeper`,
 `docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the
 workspace packages there with absolute junctions, so a release would run the checkout's code. On Windows the button
 does not appear (the hub runs without a keeper; the keeper refuses to start there), and the scripts above run the hub

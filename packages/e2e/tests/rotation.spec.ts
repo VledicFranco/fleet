@@ -2,7 +2,7 @@
 // depletes, work moves to another with headroom — automatically or with one click.
 import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openSession, expectScreen } from '../src/ui.ts';
+import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 import type { AccountInfo } from '@fleet/protocol';
 
 let fleet: Fleet;
@@ -20,6 +20,7 @@ test('usage probe (/usage panel, no tokens) fills the meters; new sessions go to
   fleet.setFakeUsage(personal, { weekPct: 70, sessionPct: 20 });
   fleet.setFakeUsage(work, { weekPct: 15, sessionPct: 5 });
   await login(page, fleet);
+  await openPanel(page, 'accounts');
   for (const name of ['personal', 'work']) {
     await page.getByTestId(`account-menu-${name}`).click();
     await page.getByTestId(`account-probe-${name}`).click();
@@ -77,7 +78,7 @@ test('reset: a probe showing headroom brings an account back; manual hand-off fr
   await page.getByTestId('handoff-account').selectOption(personal.id);
   await page.getByTestId('handoff-submit').click();
   await expect(page.getByTestId('session-account')).toContainText('personal');
-  await expect(page.getByTestId('state-badge')).toHaveText(/idle/, { timeout: 20_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/, { timeout: 20_000 });
   await page.getByTestId('composer').fill('still the same session');
   await page.getByTestId('composer-send').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: still the same session');

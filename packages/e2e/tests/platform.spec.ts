@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import WebSocket from 'ws';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, openPanel } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha', 'beta'] }); });
@@ -14,6 +14,8 @@ test('the page opens the fleet without a password, with both nodes online, and h
   await login(page, fleet);
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   await expect(page.getByTestId('logout')).toHaveCount(0);
+  for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`map-computer-${n}`)).toBeAttached();
+  await openPanel(page, 'computers');
   for (const n of ['alpha', 'beta']) {
     const card = page.getByTestId(`node-card-${n}`);
     await expect(card).toBeVisible();
@@ -50,6 +52,7 @@ test('installable: the page links a manifest with its icons, and its service wor
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
   expect(scope).toBe(new URL('/', fleet.url).href);
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('node-card-alpha')).toBeVisible();
 
   // The installed app opening while the hub is down: the worker serves the cached shell, and the page must say the hub

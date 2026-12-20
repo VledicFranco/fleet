@@ -97,7 +97,9 @@ export async function up(given, { cwd, ttl = '8h', stores = false, seed = false,
   else install(ns, { digests, stores, expires, from: snap.top, config });
   await Promise.all(['hub', 'node'].map((d) => sendCommit(ns, d, snap.sha, snap.top)));
   inPod(ns, ['release', snap.sha]);
+  inPod(ns, ['providers', snap.sha]);
   if (seed) inPod(ns, ['seed']);
+  else if (found && !found.metadata.deletionTimestamp && !same) console.log('\nThe image or the chart changed, so its pods are new and empty: add --seed for an account, a worker and connections.');
   console.log(`\n${name}  http://127.0.0.1:${portOf(ns)}  ${snap.sha.slice(0, 12)}${snap.dirty ? ' (with uncommitted edits)' : ''}, until ${expires}  [${((Date.now() - t0) / 1000).toFixed(1)} s]`);
 }
 
