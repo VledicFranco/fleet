@@ -1,92 +1,12 @@
-// Self-test: drive fake-claude through a real PTY + headless xterm, exactly like the fleet node does.
-import { test, after } from 'node:test';
+// Self-test: drive fake-claude through a real PTY + headless xterm, exactly like the fleet node does (pty.testkit.ts).
+// What a SessionStart hook tells the conversation: context.test.ts.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { fakeClaudeBin } from './index.ts';
-
-const require = createRequire(import.meta.url);
-const pty = require('node-pty') as typeof import('node-pty');
-const { Terminal } = require('@xterm/headless') as typeof import('@xterm/headless');
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// Every temp folder is named fleet-… (what /auto-close sweeps) and removed when the file's tests end.
-const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `fleet-${p}`))); made.push(d); return d; };
-after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-
-// ---- hook receiver -----------------------------------------------------------------------
-type Hook = { url: string; auth?: string; body: any };
-const hooks: Hook[] = [];
-const server = http.createServer((req, res) => {
-  let b = '';
-  req.on('data', (c) => (b += c));
-  req.on('end', () => {
-    hooks.push({ url: req.url ?? '', auth: req.headers.authorization, body: JSON.parse(b || '{}') });
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end('{}');
-  });
-});
-await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-const port = (server.address() as any).port as number;
-after(() => server.close());
-
-const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd'];
-function settingsFor(tag: string, extra: Record<string, unknown> = {}) {
-  const s: any = { hooks: {}, ...extra };
-  for (const ev of HTTP_EVENTS) s.hooks[ev] = [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${port}/hook/${tag}`, headers: { Authorization: `Bearer ${tag}` } }] }];
-  return s;
-}
-const hooksFor = (tag: string, ev?: string) => hooks.filter((h) => h.url === `/hook/${tag}` && (!ev || h.body.hook_event_name === ev));
-
-function seed(configDir: string, cwd: string, usage?: { weekPct: number; sessionPct: number }) {
-  fs.mkdirSync(configDir, { recursive: true });
-  fs.writeFileSync(path.join(configDir, '.fake-onboarded'), 'x');
-  fs.writeFileSync(path.join(configDir, '.fake-credentials.json'), '{"fake":true}');
-  fs.writeFileSync(path.join(configDir, '.fake-trusted.json'), JSON.stringify([cwd]));
-  if (usage) fs.writeFileSync(path.join(configDir, '.fake-usage.json'), JSON.stringify(usage));
-}
-
-// ---- PTY driver ----------------------------------------------------------------------------
-/** A wait of `ms` in looks 10 ms apart, not by the clock: a busy computer holds the looks up as it holds fake-claude up. */
-const looks = (ms: number) => ms / 10;
-function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Record<string, string> }) {
-  const cols = 110, rows = 32;
-  const term = new Terminal({ cols, rows, allowProposedApi: true });
-  const p = pty.spawn(process.execPath, [fakeClaudeBin, ...(opts.args ?? [])], {
-    name: 'xterm-256color', cols, rows, cwd: opts.cwd,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: opts.configDir, FAKE_CLAUDE_DELAY_MS: '60', ...(opts.env ?? {}) } as Record<string, string>,
-  });
-  let exit: { exitCode: number } | null = null;
-  let raw = '';
-  p.onData((d) => { raw += d; term.write(d); });
-  p.onExit((e) => { exit = e; });
-  const screen = () => {
-    const b = term.buffer.active;
-    const out: string[] = [];
-    for (let i = 0; i < term.rows; i++) out.push(b.getLine(b.viewportY + i)?.translateToString(true) ?? '');
-    return out.join('\n');
-  };
-  const waitFor = async (re: RegExp, timeout = 6000) => {
-    for (let n = 0; n < looks(timeout); n++) { if (re.test(screen())) return; await sleep(10); }
-    throw new Error(`timeout waiting for ${re}\n----- screen -----\n${screen()}`);
-  };
-  const waitExit = async (timeout = 4000) => {
-    for (let n = 0; !exit && n < looks(timeout); n++) await sleep(10);
-    return exit;
-  };
-  const type = async (s: string) => { p.write(s); await sleep(80); };
-  const kill = async () => { if (!exit) { p.kill('SIGHUP'); await waitExit(); } };
-  return { p, term, screen, waitFor, waitExit, type, kill, raw: () => raw };
-}
-async function waitHook(tag: string, ev: string, n = 1, timeout = 6000) {
-  for (let i = 0; i < looks(timeout); i++) { if (hooksFor(tag, ev).length >= n) return hooksFor(tag, ev); await sleep(10); }
-  throw new Error(`timeout waiting for hook ${ev} x${n} (${tag}); got ${hooksFor(tag).map((h) => h.body.hook_event_name).join(',')}`);
-}
+import { hooksFor, seed, settingsFor, sleep, start, tmp, waitHook } from './pty.testkit.ts';
 
 // ---- tests ---------------------------------------------------------------------------------
 test('--version and auth status exit codes', () => {
@@ -342,6 +262,48 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   } finally { await s.kill(); }
 });
 
+test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an inverse blank behind what stands there, no hint; ← opens the agent view, its hint grey with its first letter under the caret, Esc returns; «!» is shell mode', async () => {
+  const configDir = tmp('fc-hint-');
+  const cwd = tmp('fc-hintcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('hint'))] });
+  /** The box's line, the one above the last rule, as drawn: each cell with i (inverse), d (dim), g (a colour of 24 bits). */
+  const boxLine = (n = 12) => {
+    const b = s.term.buffer.active, cell = b.getNullCell(), at = (y: number) => b.getLine(b.viewportY + y)!;
+    let end = s.term.rows - 1;
+    while (end > 0 && !/^─{10,}/.test(at(end).translateToString(true))) end--;
+    const line = at(end - 1);
+    return Array.from({ length: n }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isInverse() ? 'i' : ''}${c.isDim() ? 'd' : ''}${c.isFgRGB() ? 'g' : ''}`; }).join('|');
+  };
+  const cursorHidden = () => s.raw().lastIndexOf('\x1b[?25l') > s.raw().lastIndexOf('\x1b[?25h');
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ', 'nothing but the caret');
+    assert.ok(cursorHidden());
+    await s.type('hi');
+    await s.waitFor(/❯ hi/);
+    assert.equal(boxLine(6), '❯| |h|i| i| ', 'typed words are drawn as they are, the caret behind them');
+    await s.type('\r');
+    await s.waitFor(/⏺ Echo: hi/);
+    await s.waitFor(/\? for shortcuts/);
+    // After a turn the fake draws no suggestion either: an assumption, for the recorded run had no turn (its README, «Not seen»).
+    assert.equal(boxLine(4), '❯| | i| ', 'after a turn: no suggestion, as assumed');
+    await s.type('\x1b[D');
+    await s.waitFor(/describe a task for a new session/);
+    assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
+    assert.match(s.screen(), /Your session moved to the background · enter to open · esc to return/);
+    await s.type('x');
+    assert.match(s.screen(), /describe a task for a new session/, 'nothing typed there');
+    await s.type('\x1b');
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ');
+    await s.type('!');
+    await s.waitFor(/^! \s*$/m);
+    assert.equal(boxLine(4), '!| | i| ', 'the box holds «!» where the mark was, and the caret');
+    assert.ok(cursorHidden());
+  } finally { await s.kill(); }
+});
+
 test('Esc pressed as soon as the screen offers it interrupts the turn, even while a hook still runs', async () => {
   const configDir = tmp('fc-esc-');
   const cwd = tmp('fc-esccwd-');
@@ -369,87 +331,4 @@ test('non-interactive commands answer even from a working directory that no long
   const st = run('auth status');
   assert.equal(st.status, 1, st.stderr);
   assert.equal(JSON.parse(st.stdout).loggedIn, false);
-});
-
-/** A SessionStart command hook that answers with `told: <source>` as Claude Code's hooks do, once `gate` (a file) is gone. */
-function contextHook(dir: string, gate = path.join(dir, 'no-gate')): string {
-  const file = path.join(dir, 'context-hook.mjs');
-  fs.writeFileSync(file, `import fs from 'node:fs';
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-while (fs.existsSync(${JSON.stringify(gate)})) await new Promise((r) => setTimeout(r, 10));
-process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'told: ' + input.source } }));`);
-  return `'${process.execPath}' '${file}'`;
-}
-
-test('what a SessionStart hook adds is known to the conversation, is gone with a /clear or a /compact, and comes back with a resume', async () => {
-  const configDir = tmp('fc-ctx-');
-  const cwd = tmp('fc-ctxcwd-');
-  const id = 'c0ffee00-0000-4000-8000-0000000000c1';
-  seed(configDir, cwd);
-  const gate = path.join(configDir, 'gate');
-  fs.writeFileSync(gate, '');
-  const settings = settingsFor('ctx');
-  settings.hooks.SessionStart.push({ hooks: [{ type: 'command', command: contextHook(configDir, gate) }] });
-  const file = path.join(configDir, 'settings.json');
-  fs.writeFileSync(file, JSON.stringify(settings));
-  const asks = async (s: ReturnType<typeof start>, n: number) => {
-    await s.type('context');
-    await s.type('\r');
-    return (await waitHook('ctx', 'Stop', n))[n - 1].body.last_assistant_message as string;
-  };
-  const s = start({ cwd, configDir, args: ['--session-id', id, '--settings', file] });
-  try {
-    await waitHook('ctx', 'SessionStart');
-    await s.type('context');
-    await s.type('\r');
-    assert.equal(hooksFor('ctx', 'UserPromptSubmit').length, 0, 'a prompt waits for the hooks of the start');
-    fs.rmSync(gate);
-    assert.equal((await waitHook('ctx', 'Stop'))[0].body.last_assistant_message, 'told: startup');
-
-    await s.type('/clear');
-    await s.type('\r');
-    assert.equal(await asks(s, 2), 'told: clear');
-    const [first, second] = hooksFor('ctx', 'SessionStart').map((h) => h.body);
-    assert.deepEqual([first.source, second.source, first.session_id], ['startup', 'clear', id]);
-    assert.equal(hooksFor('ctx', 'SessionEnd')[0].body.reason, 'clear');
-    assert.equal(hooksFor('ctx', 'SessionEnd')[0].body.session_id, id);
-    assert.notEqual(second.session_id, id, 'a conversation of its own');
-    assert.notEqual(second.transcript_path, first.transcript_path);
-    assert.ok(fs.existsSync(first.transcript_path), 'the old one can still be resumed');
-    assert.doesNotMatch(s.screen(), /told: startup/);
-
-    await s.type('/compact');
-    await s.type('\r');
-    assert.equal(await asks(s, 3), 'told: compact');
-    assert.equal(hooksFor('ctx', 'SessionStart')[2].body.session_id, second.session_id, 'the same conversation');
-    await s.kill();
-
-    const r = start({ cwd, configDir, args: ['--resume', second.session_id, '--settings', file] });
-    try {
-      assert.equal(await asks(r, 4), 'told: compact\ntold: resume', 'the transcript keeps what it was told since the compaction');
-      const resumed = hooksFor('ctx', 'SessionStart')[3].body;
-      assert.equal(resumed.source, 'resume');
-      assert.ok(Number.isInteger(resumed.seconds_since_last_response) && resumed.seconds_since_last_response >= 0);
-    } finally { await r.kill(); }
-  } finally { await s.kill(); }
-});
-
-test('a hook\'s text of 10,000 characters arrives whole; a longer one as a file and its first 2,000; a failed hook adds nothing', async () => {
-  const configDir = tmp('fc-big-');
-  const cwd = tmp('fc-bigcwd-');
-  seed(configDir, cwd);
-  const settings = settingsFor('big');
-  const prints = (letter: string, n: number, code = 0) => ({ hooks: [{ type: 'command', command: `'${process.execPath}' -e 'process.stdout.write("${letter}".repeat(${n})); process.exitCode = ${code}'` }] });
-  settings.hooks.SessionStart.push(prints('a', 10_000), prints('b', 10_001), prints('c', 5, 1));
-  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settings)] });
-  try {
-    await s.waitFor(/\? for shortcuts/);
-    await s.type('context');
-    await s.type('\r');
-    const told = (await waitHook('big', 'Stop'))[0].body.last_assistant_message as string;
-    const count = (letter: string) => (told.match(new RegExp(`${letter}{50,}`, 'g')) ?? []).map((x) => x.length);
-    assert.deepEqual([count('a'), count('b'), told.includes('ccccc')], [[10_000], [2000], false]);
-    const saved = told.match(/saved to (\S+\.txt)/)![1];
-    assert.equal(fs.readFileSync(saved, 'utf8').length, 10_001);
-  } finally { await s.kill(); }
 });

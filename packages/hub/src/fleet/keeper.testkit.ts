@@ -16,6 +16,8 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
   const audits: string[] = [];
   const events: string[] = [];
   const handoffs: Array<[string, string, Record<string, unknown>]> = [];
+  /** Who the hub's record of senders (prompts.ts) was told sent each prompt it typed, in order. */
+  const senders: string[] = [];
   const kept = new Map<string, NewsState>();
   const node = { id: 'n1', name: 'desk', online: true, roots: ['/camp'], lastSeen: new Date().toISOString() } as NodeInfo;
   const hub = {
@@ -37,7 +39,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     fullAccounts: (_except?: string): Set<string> => new Set(),
     release: { release: 'b'.repeat(40) as string | null, releasing: false },
     telling: new Map<string, Promise<unknown>>(),
-    drafts: { has: (_id: string): boolean => false },
+    prompts: { submit: (s: SessionInfo, text: string, by: string, how = 'session.submit') => { senders.push(by); return hub.rpc(s.nodeId, how, { sessionId: s.id, text }); } },
     releases: { info: () => hub.release, updating: (_id: string): string | null => null, awaitsUpdate: (_id: string): boolean => false, restarting: (): string[] => [] },
     cfg: { publicUrl: 'http://hub', humanActiveMs: 10_000 },
     db: { setting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string) => { settings.set(k, v); } },
@@ -55,7 +57,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       if (method === 'session.kill' && opts.failKill) throw opts.failKill instanceof Error ? opts.failKill : new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
-      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: opts.submitted ?? true, queued: opts.queued }; }
+      if (method === 'session.submit' || method === 'session.note') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: opts.submitted ?? true, queued: opts.queued }; }
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;
@@ -68,7 +70,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     },
   };
   const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0, refreshQuietMs: opts.refreshQuietMs ?? 0, persona: opts.persona });
-  return { hub, keeper, calls, audits, events, settings, handoffs };
+  return { hub, keeper, calls, audits, events, settings, handoffs, senders };
 }
 
 export const exitedLysica = (accountId = 'a1'): SessionInfo => ({ id: 'old', nodeId: 'n1', accountId, role: 'supervisor', name: 'Lysica', state: 'exited', cwd: '/camp', createdAt: '2026-12-14T00:00:00Z' } as SessionInfo);

@@ -80,7 +80,7 @@ test('a release note and an edited persona at once: she becomes who she now is f
   persona = { name: 'Nova' };
   t.hub.news.live('b'.repeat(40), 'a'.repeat(40), { subjects: ['First change'], total: 1, dropped: 0 });
   for (let i = 0; i < 3; i++) await t.keeper.settle();
-  assert.deepEqual(t.calls.map((c) => [c.method, c.params.sessionId]), [['session.kill', 'old'], ['session.revive', 'old'], ['session.submit', 'old']]);
+  assert.deepEqual(t.calls.map((c) => [c.method, c.params.sessionId]), [['session.kill', 'old'], ['session.revive', 'old'], ['session.note', 'old']]);
   assert.match(charter(t.calls[1]), /You are Nova,/);
   assert.deepEqual(t.hub.news.untold(), []);
 });

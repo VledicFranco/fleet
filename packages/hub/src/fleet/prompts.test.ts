@@ -1,13 +1,13 @@
 // Who sent a prompt Lysica took (A-17): a prompt is somebody's only when its words are the ones they sent through Fleet.
 // Every case here that ends in nobody is one whose words a page, a worker or another session may have written, or whose
-// text only Claude Code knows. On a real hub, with what memory, the digest and the gate make of it: api/digest.test.ts.
+// text only Claude Code knows. On a real hub, with what memory, the digest and the gate make of it: api/prompt-senders.test.ts and api/digest.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { inspect } from 'node:util';
-import type { Actor, FleetEvent, NewFleetEvent, SessionInfo } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, type Actor, type FleetEvent, type NewFleetEvent, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { readSent, SentPrompts, type Sent } from './prompts.ts';
+import { readSent, SentPrompts, type PromptMethod, type Sent } from './prompts.ts';
 
 const IDLE = { state: 'idle' } as Partial<SessionInfo>;
 /** What a node passes on of a prompt Claude Code wrote (node/src/session/signals.ts): its first 2,000 characters, and of one of hers that long the whole of it. */
@@ -23,6 +23,8 @@ function prompts(kept = new Map<string, Sent[]>()) {
   const bus = new EventEmitter();
   const at = { broken: false, hold: false, refuse: null as Error | null };
   const typed: string[] = [];
+  /** How each prompt typed was typed: `session.submit`, or `session.note` for a note of Fleet's. */
+  const hows: PromptMethod[] = [];
   const inFlight: Array<(e: Error) => void> = [];
   const all = new Map([['her', { id: 'her', nodeId: 'n1', role: 'supervisor', ...IDLE }], ['w1', { id: 'w1', nodeId: 'n1', role: 'worker', ...IDLE }]] as Array<[string, SessionInfo]>);
   const check = () => { if (at.broken) throw new Error('database is locked'); };
@@ -36,17 +38,20 @@ function prompts(kept = new Map<string, Sent[]>()) {
   };
   const p = new SentPrompts({ update, all: () => { check(); return new Map(kept); } }, bus, {
     session: (id) => all.get(id),
-    type: async (_s, text) => {
+    type: async (_s, text, how) => {
       if (at.hold) return new Promise((_, reject) => { inFlight.push(reject); });
       if (at.refuse) throw at.refuse;
       typed.push(text);
+      hows.push(how);
       return { accepted: true };
     },
   });
   const signed = (data: Record<string, unknown>, id = 'her', nodeId = 'n1') => p.signed(nodeId, { kind: 'hook.UserPromptSubmit', sessionId: id, nodeId, data } as unknown as NewFleetEvent);
   return {
-    p, bus, at, kept, typed, signed, inFlight,
+    p, bus, at, kept, typed, hows, signed, inFlight,
     send: (text: string, by: Actor = 'human', id = 'her') => p.submit(all.get(id)!, text, by),
+    /** The hub types her a note of Fleet's own (fleet/note.ts). */
+    note: (text: string) => p.submit(all.get('her')!, text, 'system', 'session.note'),
     /** Whether these words are anywhere in the hub's memory. */
     remembers: (words: string) => inspect(p, { depth: null, maxArrayLength: null, maxStringLength: null }).includes(words),
     state: (state: SessionInfo['state']) => { all.set('her', { ...all.get('her')!, state }); },
@@ -72,6 +77,32 @@ test('A-17 AC-2: a prompt is whoever\'s sent those words, once; a background age
   assert.equal(t.took('Check the tests'), 'supervisor');
   assert.equal(t.took('continue'), 'system');
   assert.equal(t.kept.size, 0, 'nothing is kept of what she took');
+});
+
+test('A-17 AC-2 with Fleet\'s notes: a note is typed by session.note as the hub\'s own; taken alone or with a message sent meanwhile it leaves nothing waiting, never the owner\'s; keys typed into it make it nobody\'s', async () => {
+  const t = prompts();
+  const note = `${NOTE_FROM_FLEET}Release bbbbbbbbbbbb of Fleet is live.\n- First change\n- Second change`;
+  await t.note(note);
+  await t.send('Book the window seats');
+  assert.deepEqual(t.hows, ['session.note', 'session.submit']);
+  assert.equal(t.took(note), 'system');
+  assert.equal(t.took('Book the window seats'), 'human');
+  assert.equal(t.kept.size, 0);
+  // The owner's message from the page waits for the note on its way (Hub.telling); both may then go in as one, one per line.
+  await t.note(note);
+  await t.send('Book the window seats');
+  assert.equal(t.took(`${note}\nBook the window seats`), 'system', 'the least trusted of the two: never the owner\'s');
+  assert.equal(t.kept.size, 0, 'both were taken');
+  // Keys typed into her box between the note's paste and its Enter go in with it: words nobody sent.
+  await t.note(note);
+  assert.equal(t.took(`x${note}`), null);
+  assert.equal(t.took(`${note} and also`), null);
+  // A note her node refused, words standing in her box, was never typed: nothing of it waits.
+  const refused = prompts();
+  refused.at.refuse = new HttpError(409, 'words stand in its prompt box', true);
+  await assert.rejects(() => refused.note(note), /prompt box/);
+  assert.equal(refused.kept.size, 0);
+  assert.equal(refused.took(note), null);
 });
 
 test('A-17 AC-2: the words count, not how Claude Code passes them on; more words than were sent are nobody\'s', async () => {

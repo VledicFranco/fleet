@@ -390,7 +390,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `memory.forget`, a plugin's tool that writes, by its name), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a restart
   goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
-  integrity of every prompt («Who sent a prompt», below) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
+  integrity of every prompt («Who sent a prompt», below; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands,
+  counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
   has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
@@ -415,10 +416,13 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
   never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
   (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session through `POST /api/sessions/:id/prompt` (the
-  page's message box, her own page, the API) until it takes a prompt of those words, and puts `sentBy` on that prompt's event, whatever the node
-  wrote there: `human` (the owner's credential), `supervisor` (hers, by the same route), `system` (the prompt after a rotation) or `null`. To memory,
+  page's message box, her own page, the API), and what it types there itself, until it takes a prompt of those words, and puts `sentBy` on that prompt's event, whatever the node
+  wrote there: `human` (the owner's credential), `supervisor` (hers, by the same route), `system` (the prompt after a rotation, a note of Fleet's
+  by `session.note`) or `null`. To memory,
   the digest and the gate, `human` is `principal`, `system` is `model`, and the other two are `untrusted`: what she wrote herself (an accepted
-  suggestion, which is `null`, too), text from outside, Fleet's own note on a release.
+  suggestion, which is `null`, too) and text from outside. Whoever sent it, a prompt that holds `[Fleet]` anywhere is `untrusted`: Fleet's own
+  note on a release quotes commit subjects and what a failed build printed, and keys typed as it went in may stand before it or after it
+  (then its words are more than were sent, and it is `null`).
   - **What is typed in her terminal has no sender** (`session.input`, the owner's keys included): keys say neither what they leave in her box nor
     which screen they answer, and the hub keeps none of them. Her conversation then counts as `untrusted` until its next fresh start (ADR-022, Consequences).
   - **The words count, not how Claude Code passes them on:** spaces, characters that print as nothing and the lines it puts around a long paste
@@ -592,12 +596,13 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
-  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
-  the owner's there may have begun one, and a prompt the hub typed stands there while its Enter waits for a question, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
-  the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
+  charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
+  and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
+  back until they are sent or cleared, whoever typed them. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
-  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, said once while the reason is the same) is
-  tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
+  `audit.prompt` as `system`, reason `release news`, and sent as the hub's (`sentBy: system`, «Who sent a prompt»; its mark keeps it
+  `untrusted`); a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, `error` the reason, said once while it is the same: `words stand in its prompt box`, or
+  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
   the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
@@ -617,7 +622,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 
 ## Memory (RFC 002 §3)
 - **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
-  session took (`hook.UserPromptSubmit`; to Lysica, labelled by who sent it, «Who sent a prompt»: `principal` only for the owner's; to a worker, `model`) and its replies (`hook.Stop`, labelled `untrusted`), cut into
+  session took (`hook.UserPromptSubmit`; to Lysica, labelled by who sent it, «Who sent a prompt»: `principal` only for the owner's, and
+  `untrusted` for Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands, whoever sent it; to a worker, `model`,
+  since Lysica may have typed it) and its replies (`hook.Stop`, labelled `untrusted`), cut into
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
   sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
@@ -1082,7 +1089,33 @@ could end the paste early and be typed as keys; then Enter. It is refused, with 
 by its state or by any menu on its screen, read at that moment. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
-was swallowed, is pressed only into a drawn prompt box.
+was swallowed, is pressed only into a drawn prompt box. The owner's keys (`session.input`) are never held: each goes into the terminal as
+it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
+screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
+the prompt.
+
+**A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
+news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
+question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
+is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
+further than the rule that closes the box, so none of them is taken for it), that holds nothing but the caret, or only a hint Claude Code is
+known to draw (`Try "…"`, as 2.1.112's code drew it; 2.1.353 drew none in the session's own box): its first letter inverse under Claude Code's
+caret at the box's start and drawn apart from the rest, the rest all drawn alike in a style no typed word has, dim or a colour of its own
+(2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code drew its hint dim). What stands in a box has the caret behind it;
+a theme may draw typed words in a colour of its own, and the caret over them in the terminal's colour, as 2.1.353 draws it over its hint, so
+greyed cells that are no hint Fleet knows, or have no caret before them, refuse it as unsure. No caret may stand elsewhere on that line (the
+terminal's cursor, where it is shown, or an inverse cell); the terminal's cursor shown at the box's start allows nothing in the box. A caret at
+the box's start, the inverse cell or that cursor, on a sign (`/`, `@`, `[`, `-`, `#`), on a space before words, on a letter alone, or on a
+letter drawn as the rest stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
+go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
+(`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
+(`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
+its paste and its Enter (a fraction of a second; longer where its Enter waits for a question or is pressed again) go in with it, and the prompt
+then is nobody's message: it holds `[Fleet]`, at its start or behind keys typed in front of it (Home, then a letter), and a prompt that
+holds `[Fleet]` anywhere counts as Fleet's note (`untrusted`), never as the owner's words; the owner sees it in the terminal. Keys that take
+the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
+as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
@@ -1228,6 +1261,13 @@ the session's name can stand in its upper rule.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
+  - The box as 2.1.353 draws it (recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`): the terminal's cursor hidden
+    (`ESC[?25l`), the caret an inverse cell, a blank behind what stands in the box (`❯ ` and an inverse blank when it is empty: no hint before the
+    first prompt; after a turn not recorded, as the run had no account). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
+    mode draws `!` where the mark was.
+- **Agent view** (← on an empty box; Esc returns): `Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it`,
+  the sections `Needs input`, `Working` and `Completed`, and a box between two dim rules that holds the hint `describe a task for a new session`, its
+  first letter inverse under the caret, the rest grey (`38;2;168;168;168`, not dim); footer `enter to return · space to reply · ctrl+x to remove · ? for shortcuts`.
 - **Turns**
   - Busy: `✻ Thinking… (esc to interrupt)`.
   - User line: `❯ <prompt>`.

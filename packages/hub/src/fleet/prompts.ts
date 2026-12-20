@@ -1,7 +1,8 @@
 // Who sent a prompt Lysica took (A-17). Claude Code's hook gives the words and never the sender: it also fires when a
 // background agent reports back, when another session sends a message and when a scheduled task runs
 // (https://code.claude.com/docs/en/hooks, «UserPromptSubmit», read 2026-12-20), and a page can write what those say. So
-// the hub keeps each prompt it was given to type, with who asked by their credential, until her session takes a prompt of
+// the hub keeps each prompt it was given to type, with who asked by their credential (a note of Fleet's own, note.ts, is the hub's:
+// `system`; the words `[Fleet]` in it keep it untrusted, rules/supervisor-gate.ts), until her session takes a prompt of
 // those very words; any other has no sender, what was typed in her terminal included: keys say neither what they leave in
 // her box nor which screen they answer, and the hub keeps none of them (P-3). What the routes were given waits on the hub's
 // file (ADR-016), for a release may replace the hub before her turn ends, and her computer may still be linked to the hub
@@ -10,7 +11,7 @@
 // (a login screen) is kept nowhere: it may be a login code.
 import type { EventEmitter } from 'node:events';
 import { visible } from '@fleet/memory';
-import type { Actor, FleetEvent, NewFleetEvent, SessionInfo } from '@fleet/protocol';
+import type { Actor, FleetEvent, NewFleetEvent, RpcResults, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
@@ -68,13 +69,16 @@ function made(seen: string, all: readonly Sent[]): Sent[] | null {
   return took;
 }
 
+/** How a prompt is typed: `session.submit`, or `session.note`, a note of Fleet's own, which the node types only into an empty prompt box. */
+export type PromptMethod = 'session.submit' | 'session.note';
+
 /** The hub's file, which the hub it replaced, or that replaced it, changes too (ADR-006). */
 type File = Pick<FeatureState<Sent[]>, 'update' | 'all'>;
 
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
+  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod): Promise<RpcResults['session.submit']> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
     bus.on('session.removed', (id: string) => this.guarded(() => this.change(id, () => [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
@@ -83,10 +87,10 @@ export class SentPrompts {
 
   stop(): void { clearInterval(this.sweeper); }
 
-  /** Types a prompt into a session for `by`, who the credential says it is. */
-  async submit(s: SessionInfo, text: string, by: Actor): Promise<{ accepted: boolean }> {
+  /** Types a prompt into a session for `by`, who the credential says it is (the hub itself for a note: `system`, `how` `session.note`). */
+  async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit'): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, text, by); // first: she may take it before her computer has answered
-    try { return await this.h.type(s, text); } catch (e) {
+    try { return await this.h.type(s, text, how); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }

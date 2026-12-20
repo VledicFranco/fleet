@@ -1,4 +1,4 @@
-// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts, digest.test.ts): a real hub and API server
+// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts, digest.test.ts and prompt-senders.test.ts, through digest.testkit.ts): a real hub and API server
 // on a temp data dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a
 // source file that imports it.
 import fs from 'node:fs';

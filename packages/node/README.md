@@ -46,7 +46,7 @@ state or by any menu on its screen, read again at that moment; an Enter held for
 process or not at all. A question ends with the very call it was about, done or failed, or by the screen: the prompt box has been back for a moment, or
 after an answer another dialog stands there. A dialog that is not recognised is still a dialog. Another call's end, the turn's, or a queued prompt
 takes nothing from a question whose menu stands there; where no menu does, the turn's end is enough, or a few seconds after an answer that Fleet
-typed, so that a prompt box Fleet does not know holds nothing for good. An answered question is never asked again, unless its key was lost; one whose
+typed, so that a prompt box Fleet does not know holds nothing for good. A note of Fleet's (`session.note`, `session/note.ts`) goes only into the empty prompt box of an idle session where no other prompt of Fleet's is on its way: the box is read off the screen as drawn (`@fleet/claude`'s `boxRefusal`: as 2.1.353 draws it, the cursor hidden and the caret an inverse cell), after keys typed into it had 2 s to show, twice, the second time in the same step as the paste. The owner's keys (`session.input`) are never held: each goes into the terminal as it comes, where the screen stands then (a key typed at a dialog answers that dialog, never a screen drawn later). Keys typed into the box between a prompt's paste and its Enter go in with it; with a note, the prompt then holds `[Fleet]` (at its start, or behind keys typed in front of it), and a prompt that holds it anywhere counts as Fleet's (untrusted), never the owner's. An answered question is never asked again, unless its key was lost; one whose
 dialog never came is remembered for a while, so that a late dialog still asks all that its hook said, and is in no other question's way. Agents ask side
 by side: the card is the question whose own words the dialog on the screen draws, judged anew at every look, and an answer is typed only into the dialog
 of the question it was given to, as the key of the option that says it (a no where the menu has it, else Esc; a yes only where there is one). That a
@@ -60,7 +60,7 @@ drive it keeps the drive, since `cmd.exe` runs in no `\\server` path.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks), `resources/` (`watch.ts` a reading every 10 s
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
@@ -75,7 +75,7 @@ end of the keeper channel) ← `main.ts`.
 `npm --workspace @fleet/node test`: the state machine, what an event may say of a tool call, when a restart may happen and the canary's
 verdict (`session/signals.test.ts`); when a question is asked, answered and over, on a clock the test moves
 (`session/questions.test.ts`); what is typed, held or refused around one, against a stub PTY (`session/managed-session.test.ts`), and around
-several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
+several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); a note of Fleet's into an empty box alone, read through the mirror and the classifier off screens drawn as Claude Code draws them (the box's rows of a run of 2.1.353 byte for byte, and every scene of the two recorded runs replayed whole, among them), with keys that show late, and the owner's keys never held (one typed during the paste joins the note; one typed at a dialog over it answers that dialog), on a terminal read in chunks as a PTY hands them over, and the guard's two looks on a screen of their own (`session/note.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
 what state.json keeps, never a question nor a preview, and a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile

@@ -28,7 +28,9 @@
    suggestion, `fleet_workstream` for a workstream, `fleet_task_brief` for a task; each counts as reading outside text.
    **A prompt is the owner's only with evidence that they sent it:** Claude Code's hook does not say who did, and a background agent's
    report comes the same way, so the hub matches each prompt she takes against what was sent through it, by credential
-   (`packages/hub/src/fleet/prompts.ts`): only a prompt sent through the hub's `/prompt` route has a sender. A prompt nobody sent so is outside
+   (`packages/hub/src/fleet/prompts.ts`): only a prompt sent through the hub's `/prompt` route, or typed by the hub itself (the prompt after a
+   rotation, a note of Fleet's by `session.note`, both `system`), has a sender. A note of Fleet's quotes commit subjects and what a build printed:
+   a prompt that holds its mark `[Fleet]` anywhere is outside text whoever sent it. A prompt nobody sent so is outside
    text, and so is one she sent herself; so is what anybody types in her terminal: keys say neither what they leave in her box nor which screen
    they answer, and the hub keeps none of them (P-3). Nor does it keep the words of a prompt sent to a session at a gate: it may be a login code.
    Of a prompt of hers longer than the 2,000 characters her computer records, a hub that says it reads it is handed the whole, for this
@@ -84,4 +86,4 @@
 
 **Wrong if:** after a `/clear`, her first answer lacks a prompt that waits for the owner or the owner's last message
 (`packages/e2e/tests/digest.spec.ts`), or a sentence she wrote after reading a worker comes back quoted in a digest, or one
-the owner never sent stands there as theirs (`packages/hub/src/api/digest.test.ts`).
+the owner never sent stands there as theirs (`packages/hub/src/api/digest.test.ts`, `packages/hub/src/api/prompt-senders.test.ts`).

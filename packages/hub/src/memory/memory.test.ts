@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import type { Actor, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { MemoryStore, search } from '@fleet/memory';
 import type { Hub } from '../fleet/index.ts';
+import { releaseNews } from '../lysica/index.ts';
 import { MemoryFeed, episodeOfEvent } from './index.ts';
 
 const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId: 'n1', accountId: 'a1', name: 'builder', cwd: '/w/app', role: 'worker', state: 'idle', ...over }) as SessionInfo;
@@ -14,6 +15,9 @@ const ev = (kind: string, data: Record<string, unknown>, over: Partial<FleetEven
 test('episodeOfEvent: prompts and replies of workers and the supervisor; never probes, logins or other events', () => {
   assert.deepEqual(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'fix the lint' }), session(), node),
     { at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', title: 'builder', where: 'laptop · /w/app', kind: 'prompt', text: 'fix the lint', integrity: 'model' });
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'status?', sentBy: 'human' }), session({ role: 'supervisor' }), node)?.integrity, 'principal', 'a prompt the owner sent Lysica is the owner\'s');
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: releaseNews([{ kind: 'back', release: null, to: null, reason: 'x' }]) }), session({ role: 'supervisor' }), node)?.integrity, 'untrusted', 'Fleet\'s note quotes commits and build output: never the owner\'s words');
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: `x${releaseNews([{ kind: 'back', release: null, to: null, reason: 'x' }])}` }), session({ role: 'supervisor' }), node)?.integrity, 'untrusted', 'keys typed in front of the note as it went in (Home, then «x»): still Fleet\'s');
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'done: lint fixed' }), session(), node)?.integrity, 'untrusted', 'a reply is untrusted');
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'probe' }), node), null);
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'login' }), node), null);
@@ -29,6 +33,15 @@ test('A-17 AC-2: only what the owner sent Lysica is the owner\'s word: not the h
   assert.equal(said('supervisor', { grant: 'drive' }), 'untrusted', 'her own, to a session she may drive: she may have read a worker before');
   for (const nobody of [null, undefined]) assert.equal(said(nobody), 'untrusted', 'a background agent\'s report comes as a prompt too');
   assert.equal(said(null, { role: 'worker' }), 'model', 'a worker\'s prompts are not told apart');
+});
+
+test('A-17 AC-2 with Fleet\'s notes: the hub sends a note as its own (system), yet a prompt that holds [Fleet] is never above untrusted, whoever the hub says sent it', () => {
+  const note = releaseNews([{ kind: 'back', release: null, to: null, reason: 'x' }]);
+  for (const sentBy of ['system', 'human', 'supervisor', null]) {
+    for (const prompt of [note, `x${note}`, `Book the window seats\n${note}`]) {
+      assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt, sentBy }), session({ role: 'supervisor' }), node)?.integrity, 'untrusted', `${String(sentBy)}: ${prompt.slice(0, 30)}`);
+    }
+  }
 });
 
 function fakeHub() {

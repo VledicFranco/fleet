@@ -6,11 +6,12 @@
 // screen or reply, a web page, a search hit is `untrusted` (a repository can put words in a worker's mouth), kept facts are
 // as trusted as the least trusted fact the hub served (its `memory.read` event, recorded when served, so forgetting the
 // fact later changes nothing), and a fleet tool that only acts returns ids and states, nothing that steers. So does every
-// prompt nobody sent through Fleet: a background agent's report, another session's message. A write from an
+// prompt nobody sent through Fleet: a background agent's report, another session's message, and Fleet's own note on a
+// release, whoever sent it (the hub does, as `system`): it quotes commit subjects and what a failed build printed. A write from an
 // `untrusted` conversation is held for the owner, CreditComex's measured rule (ADR-206 there). Unknown tools, other MCP
 // servers' tools and a conversation whose start is out of sight count as untrusted: the gate fails closed.
 import { decideEffect, meet, type EffectRules, type EffectVerdict, type Integrity } from '@fleet/harness';
-import type { FleetEvent } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
 
 /** Fleet's tools whose results carry nothing that could steer the next call (they act, or answer with ids and states). */
 const ACTS_ONLY = new Set([
@@ -51,15 +52,21 @@ export function toolIntegrity(tool: string): Integrity {
  * Whose words a prompt to Lysica is, by who sent it through Fleet (its event's `sentBy`, the hub's word: fleet/prompts.ts):
  * the owner's are `principal`, the hub's `continue` after a rotation is `model`. Hers are `untrusted`, as a suggestion of
  * hers the owner accepted is: she may have written them after reading a worker. So are nobody's: a background agent's
- * report, another session's message, a scheduled task, Fleet's own note on a release (it quotes commit subjects and what
- * a failed build printed), and any prompt an older hub recorded.
+ * report, another session's message, a scheduled task, and any prompt an older hub recorded. Fleet's own note on a release
+ * is the hub's (`system`, fleet/note.ts), but it quotes commit subjects and what a failed build printed, as `fleet_status`
+ * does: a prompt that holds its mark `[Fleet]`, wherever it stands (keys typed as it went in may come before it), is
+ * `untrusted` whoever sent it. The words decide that, never the sender, so that no way of sending one can lift it.
  */
-export const promptIntegrity = (sentBy: unknown): Integrity => (sentBy === 'human' ? 'principal' : sentBy === 'system' ? 'model' : 'untrusted');
+export const promptIntegrity = (sentBy: unknown, prompt: unknown): Integrity =>
+  (String(prompt ?? '').includes(NOTE_FROM_FLEET) ? 'untrusted' : sentBy === 'human' ? 'principal' : sentBy === 'system' ? 'model' : 'untrusted');
 
 /**
  * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool called,
  * every prompt and every `memory.read` since Claude Code last started it fresh, with an empty context. A tool counts from
- * its call: one that fails has no PostToolUse, and Claude reads its whole output all the same. A `startup` is
+ * its call: one that fails has no PostToolUse, and Claude reads its whole output all the same. Fleet's own note on a release
+ * (a prompt that holds its mark `[Fleet]`, wherever it stands: keys typed as it went in may come before it) counts as
+ * `untrusted` whoever sent it (promptIntegrity), as `fleet_status` does, which shows the same: it quotes commit subjects and
+ * what a failed build printed. A `startup` is
  * that always; a `clear` only until her process starts again: a restart resumes the conversation from before the /clear
  * (the node pins one conversation to a session), with all it had read, so the walk goes on past it. No prompt resets
  * anything. With no fresh start in sight, `untrusted`.
@@ -76,7 +83,7 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     }
     // A tool that failed was read as well: its error can be anybody's words.
     if (e.kind === 'hook.PreToolUse' || e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
-    if (e.kind === 'hook.UserPromptSubmit') taint = meet(taint, promptIntegrity(d.sentBy));
+    if (e.kind === 'hook.UserPromptSubmit') taint = meet(taint, promptIntegrity(d.sentBy, d.prompt));
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';

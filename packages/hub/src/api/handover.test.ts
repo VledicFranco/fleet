@@ -272,35 +272,6 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
   } finally { await w.done(); }
 });
 
-test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or Claude Code starts anew', async () => {
-  const old = await world();
-  const next = await world(old.dir); // started for its canary while the old one serves
-  try {
-    const n1 = await old.node('idle');
-    const { base, cookie } = await owner(old);
-    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
-    await new Promise((r) => ws.once('open', r));
-    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); await until('the keys to reach the node', () => n1.calls.length > before); };
-    const event = async (kind: string) => { const heard = new Promise<void>((r) => old.hub.bus.on('event', (e: { kind: string }) => { if (e.kind === kind) r(); })); n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await heard; };
-    await keys('tell the build ses');
-    assert.equal(next.hub.drafts.has('s-n1'), true, 'the new hub, which saw no key, knows');
-    await event('hook.UserPromptSubmit');
-    assert.equal(next.hub.drafts.has('s-n1'), true, 'an earlier message, queued while it worked, went in');
-    await keys('sion\r');
-    await event('hook.UserPromptSubmit');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'sent');
-    await keys('again');
-    await event('hook.SessionStart');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'started again: its box is empty');
-    n1.session('gate');
-    await until('the question', () => old.hub.sessions.get('s-n1')?.state === 'gate');
-    await keys('1');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'the answer to a question is no message');
-    ws.close();
-    n1.close();
-  } finally { await old.done(true); await next.done(); }
-});
-
 test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompts of anyone else are judged and typed as before', async () => {
   const w = await world();
   try {
@@ -322,21 +293,30 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
     await until('the next one, which waits for no prompt of theirs', () => texts().length === 2);
     took(); took();
     assert.deepEqual([(await sent).status, (await second).status], [200, 200]);
-    // A key of the owner's in the terminal, then a message from the page: it took whatever stood there with it.
-    assert.equal((await post('keys', { data: '\u001b' })).status, 200);
-    assert.equal(w.hub.drafts.has('s-n1'), true);
-    const third = prompt('from the page');
-    await until('the third', () => texts().length === 3);
-    took();
-    await third;
-    assert.equal(w.hub.drafts.has('s-n1'), false);
-    // An Enter its computer never got sent nothing, so a message that goes in later is not the owner's half one.
-    assert.equal((await post('keys', { data: 'half' })).status, 200);
     n1.close();
-    await until('the node to be gone', () => w.hub.nodes.get('n1')?.online === false);
-    assert.equal((await post('keys', { data: '\r' })).status, 503);
-    w.hub.bus.emit('event', { kind: 'hook.UserPromptSubmit', sessionId: 's-n1', nodeId: 'n1', data: {} });
-    assert.equal(w.hub.drafts.has('s-n1'), true);
+  } finally { await w.done(); }
+});
+
+test('the owner\'s keys in a terminal hold back the notes of the release before, should a rollback bring its hub back: that one reads no box; focus coming and going is no key', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    const { base, cookie } = await owner(w);
+    // That hub's own reading of the file (its drafts.ts): a draft written less than a day ago holds its notes back, and one whose `sends` is
+    // 0 stays until Claude Code starts anew or a prompt it typed goes in.
+    const older = w.db.state('terminal.drafts', (v) => v as { at: number; sends: number });
+    const holds = () => { const d = older.get('s-n1'); return d !== null && Date.now() - d.at < 24 * 3600_000; };
+    const keys = (data: string) => fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ data }) });
+    assert.equal(holds(), false);
+    // What xterm sends by itself as the owner leaves the terminal and comes back (Claude Code asks for focus reports, ?1004h): no key.
+    for (const report of ['\u001b[O', '\u001b[I']) assert.equal((await keys(report)).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input'], 'they reach the terminal');
+    assert.equal(holds(), false, 'that hub\'s notes are not held back for them');
+    assert.equal((await keys('and also check the invoices')).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input', 'session.input']);
+    assert.equal(holds(), true);
+    assert.equal(older.get('s-n1')?.sends, 0, 'no prompt that goes in later is taken to have sent them');
+    n1.close();
   } finally { await w.done(); }
 });
 

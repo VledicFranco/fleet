@@ -59,6 +59,8 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'mcp__fleet__fleet_kill' })]), 'principal');
   const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
   assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
+  const joined = ev('hook.UserPromptSubmit', { prompt: `x${NOTE_FROM_FLEET}a release is live` });
+  assert.equal(conversationTaint([fresh, joined]), 'untrusted', 'keys typed in front of the note as it went in (Home, then «x»): still Fleet\'s');
   const served = (floor: string) => ev('memory.read', { floor });
   assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
   assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');
@@ -68,12 +70,22 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
 });
 
 test('A-17 AC-3: a prompt is whoever\'s the hub says sent it; one nobody sent through Fleet counts as text from outside', () => {
-  assert.equal(promptIntegrity('human'), 'principal');
-  assert.equal(promptIntegrity('system'), 'model');
-  for (const by of ['supervisor', null, undefined, 'owner', true]) assert.equal(promptIntegrity(by), 'untrusted', String(by));
+  assert.equal(promptIntegrity('human', 'go on'), 'principal');
+  assert.equal(promptIntegrity('system', 'go on'), 'model');
+  for (const by of ['supervisor', null, undefined, 'owner', true]) assert.equal(promptIntegrity(by, 'go on'), 'untrusted', String(by));
   assert.equal(conversationTaint([fresh, prompt('human'), prompt('system')]), 'model');
   assert.equal(conversationTaint([fresh, prompt('human'), prompt(null), prompt('human')]), 'untrusted', 'a background agent\'s report, another session\'s message, Fleet\'s own note');
   assert.equal(conversationTaint([fresh, prompt()]), 'untrusted', 'an older hub kept no sender');
+});
+
+test('A-17 AC-3 with Fleet\'s notes: the hub sends a note as its own (system), yet a prompt that holds [Fleet] anywhere is untrusted, whoever the hub says sent it', () => {
+  for (const by of ['system', 'human', 'supervisor', null, undefined]) {
+    for (const words of [`${NOTE_FROM_FLEET}a release is live`, `x${NOTE_FROM_FLEET}a release is live`, `go on\n${NOTE_FROM_FLEET}a release is live`]) {
+      assert.equal(promptIntegrity(by, words), 'untrusted', `${String(by)}: ${words}`);
+      assert.equal(conversationTaint([fresh, ev('hook.UserPromptSubmit', { prompt: words, ...(by === undefined ? {} : { sentBy: by }) })]), 'untrusted', `${String(by)}: ${words}`);
+    }
+  }
+  assert.equal(conversationTaint([fresh, prompt('system'), prompt('human')]), 'model', 'the hub\'s own prompt with no mark, the one after a rotation, is still model');
 });
 
 test('A-17 AC-3: a tool counts from its call: one that fails has no PostToolUse, and its output is read all the same', () => {

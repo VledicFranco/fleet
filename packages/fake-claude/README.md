@@ -26,7 +26,9 @@ and the files of its config folder.
 ## Domain
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
 permission dialog for "create file …" or the plan dialog for "plan …" (a no ends that turn with no hook), calls a tool for "use <tool>" (its hooks alone), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
-notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
+notice and `StopFailure`; the prompt box is drawn as 2.1.353 drew it (the terminal's cursor hidden, the caret an inverse blank behind what stands
+there, an empty box no hint), ← on an empty box opens the agent view, whose box holds its hint grey with its first letter inverse, and Esc returns,
+and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
 `--tools ""`, as Fleet's reader is, it creates no file and calls no tool, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 
@@ -39,7 +41,8 @@ conversation, `/clear` and `/compact`), `flows.mjs`
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
-`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`): drives it through a real PTY and a headless xterm
+`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, and `src/context.test.ts` for what a hook tells it, both on
+`src/pty.testkit.ts`): drives it through a real PTY and a headless xterm
 exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume, hooks and what they tell it. The
 whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two
 honest.
