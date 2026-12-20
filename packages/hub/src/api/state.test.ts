@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Hub } from '../fleet/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, sleep, world } from './world.testkit.ts';
 
 const ready = [{ id: 'a2', status: 'ready' }];
 
@@ -43,7 +43,7 @@ test('a session recalled as out of usage is still rotated when its computer firs
   try {
     assert.equal(r.hub.sessions.get('s-n1')?.state, 'limited');
     const n = await r.node('limited', { accounts: [...accounts, { id: 'a3', status: 'ready' }] });
-    await sleep(100);
+    await arrived(n, 'session.handoff');
     assert.equal(n.calls.filter((c) => c.method === 'session.handoff').length, 1);
   } finally { await r.done(); }
 });
