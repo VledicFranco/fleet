@@ -1,0 +1,70 @@
+// Her persona and the keeper (V-10): a renamed Lysica is the same session and the same conversation; an edit of the
+// persona file reaches her between turns, never in one, and never gets lost when it lands while she is being started.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AccountInfo, Persona } from '@fleet/protocol';
+import { findLysica } from '../lysica/index.ts';
+import { LYSICA_CURRENT } from './keeper.ts';
+import { exitedLysica, launchedNow, stub } from './keeper.testkit.ts';
+
+const charter = (c: { params: Record<string, unknown> } | undefined) => String(c?.params.appendSystemPrompt);
+
+test('a persona with another name finds her existing session: revived in her conversation, never a second one', async () => {
+  const t = stub({ persona: () => ({ name: 'Nova' }) });
+  t.hub.sessions.set('old', exitedLysica());
+  t.settings.set(LYSICA_CURRENT, JSON.stringify({ id: 'old', nodeId: 'n1' }));
+  await t.keeper.wakeNow();
+  await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => [c.method, c.params.sessionId]), [['session.revive', 'old']]);
+  assert.match(charter(t.calls[0]), /You are Nova,/);
+  assert.equal(findLysica(t.hub.sessions.values())?.id, 'old');
+  // A first start keeps the session's own name too, so any release and any later persona still finds her.
+  const fresh = stub({ persona: () => ({ name: 'Nova' }) });
+  await fresh.keeper.wakeNow();
+  assert.deepEqual([fresh.calls[0].method, fresh.calls[0].params.name], ['session.spawn', 'Lysica']);
+});
+
+test('an edited persona reaches her between turns, in the same conversation; a new voice restarts nothing', async () => {
+  let persona: Persona = {};
+  const t = stub({ persona: () => persona });
+  t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  launchedNow(t, 'old');
+  await t.keeper.settle();
+  persona = { voice: 'Kore' };
+  await t.keeper.settle();
+  assert.equal(t.calls.length, 0, 'nothing she is launched with changed');
+  persona = { name: 'Nova', style: 'Short.' };
+  t.hub.sessions.set('old', { ...t.hub.sessions.get('old')!, state: 'busy' });
+  await t.keeper.settle();
+  assert.equal(t.calls.length, 0, 'never during a turn');
+  t.hub.sessions.set('old', { ...t.hub.sessions.get('old')!, state: 'idle' });
+  await t.keeper.settle();
+  assert.match(t.hub.submitRefusal(t.hub.sessions.get('old')!) ?? '', /^Nova is restarting/);
+  await t.keeper.settle();
+  await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => [c.method, c.params.sessionId]), [['session.kill', 'old'], ['session.revive', 'old']]);
+  assert.match(charter(t.calls[1]), /You are Nova,[^]*<style>\nShort\.\n<\/style>/);
+  assert.equal(t.hub.submitRefusal(t.hub.sessions.get('old')!), null, 'she is back with it');
+});
+
+test('an edit that lands while she is being revived or moved still reaches her afterwards', async () => {
+  for (const move of [false, true]) {
+    let persona: Persona = {};
+    const t = stub({ persona: () => persona });
+    t.hub.sessions.set('old', exitedLysica());
+    const edit = () => { persona = { name: 'Nova' }; };
+    if (move) {
+      t.hub.accounts.set('a1', { ...t.hub.accounts.get('a1')!, status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' } as AccountInfo);
+      t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready' } as AccountInfo);
+      const relaunched = t.hub.relaunched;
+      t.hub.relaunched = (s) => { edit(); relaunched(s); t.hub.sessions.set('old', { ...s, accountId: 'a2', state: 'idle' }); };
+    } else {
+      const rpc = t.hub.rpc;
+      t.hub.rpc = async (n, m, p) => { const r = await rpc(n, m, p); if (m === 'session.revive') edit(); return r; };
+    }
+    await t.keeper.wakeNow();
+    assert.doesNotMatch(move ? String(t.handoffs[0][2].appendSystemPrompt) : charter(t.calls[0]), /Nova/);
+    for (let i = 0; i < 3; i++) await t.keeper.settle();
+    assert.match(charter(t.calls.findLast((c) => c.method === 'session.revive')), /You are Nova,/, move ? 'moved' : 'revived');
+  }
+});

@@ -23,6 +23,7 @@ const OWNER_ONLY = [
   'POST /api/lysica',
   'POST /api/lysica/drive',
   'POST /api/lysica/sleep',
+  'PUT /api/lysica/persona',
   'POST /api/release/supervisor',
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',

@@ -44,6 +44,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
+  - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds Lysica's persona (see «Lysica»). No file there: the built-in persona.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
@@ -160,6 +161,8 @@ GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; de
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
+GET    /api/lysica/persona              -> PersonaInfo: {persona: {name?, identity?, style?, voice?}, builtIn: {name, identity, style, voice}, problem: string|null}
+PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; 400 names what does not fit and nothing changes; 503 while a new release takes the hub over)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
@@ -381,6 +384,23 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
+- **Her persona is configuration (V-10):** one JSON file (`FLEET_LYSICA_PERSONA`) is its only home, written by hand or by
+  `PUT /api/lysica/persona`, for example `{"name": "Nova", "identity": "A calm lighthouse keeper.", "voice": "Kore"}`.
+  It may set `name` (at most 40 characters), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
+  replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
+  out is the built-in persona's, and without a file her charter is the built-in one unchanged.
+  - **Never configurable:** the layers `scope`, `tools`, `truth`, `never` and `final_check`. A persona naming one, or
+    holding any layer's tag in a text, is refused with the key; when the owner wrote a layer, the charter opens by saying
+    that the other layers outrank it. The supervisor may read the persona and never write it (403): a page she read could
+    otherwise rewrite who she is for good. Every change is audited (`lysica.persona`) with what it replaced.
+  - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
+    her session and her conversation. `GET /api/lysica` gives the persona's `name` and `voice`; the page's own
+    texts and the names of its switches still say Lysica.
+  - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
+    at the next spoken reply, without a restart.
+  - **A file that cannot be used** (broken JSON, a key refused, over 64 KiB) stops nothing: she keeps the last persona that
+    could be read, or after a hub restart the built-in one, and why is logged once and in `problem`. A key this release does
+    not know is ignored and named there (a newer release may have written it); in a `PUT` it is refused.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of

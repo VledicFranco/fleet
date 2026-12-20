@@ -1,7 +1,7 @@
 // The keeper's stand-in hub for its tests: Maps like the real one, an RPC that answers as a node would, and the
 // settings the keeper reads; plus her exited session and a helper marking a session as launched with the current charter.
 import { EventEmitter } from 'node:events';
-import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, NodeInfo, Persona, SessionInfo } from '@fleet/protocol';
 import type { Hub } from './hub.ts';
 import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
 
@@ -9,7 +9,7 @@ import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; refreshQuietMs?: number } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; refreshQuietMs?: number; persona?: () => Persona } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -59,7 +59,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       return { ok: true };
     },
   };
-  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0, refreshQuietMs: opts.refreshQuietMs ?? 0 });
+  const keeper = new LysicaKeeper(hub as unknown as Hub, { apiToken: 'tok', enabled: true, bootGraceMs: 0, refreshQuietMs: opts.refreshQuietMs ?? 0, persona: opts.persona });
   return { hub, keeper, calls, audits, events, settings, handoffs };
 }
 

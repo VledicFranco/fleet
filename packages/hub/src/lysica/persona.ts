@@ -1,17 +1,22 @@
 // Lysica's charter: the system prompt appended to her Claude Code session. Built the way Credi's is (creditcomex
 // credi/prompt/rows.ts): named layers in a fixed order, each with one job, wrapped in tags so a reader (and the model)
-// can tell them apart. Her character comes from the persona the owner wrote for Lysica (pv-lysica persona.yaml): warm,
-// curious, direct, kind first, honest over eloquent. Pure.
+// can tell them apart. Her built-in character comes from the persona the owner wrote for Lysica (pv-lysica persona.yaml):
+// warm, curious, direct, kind first, honest over eloquent. The owner's persona file (persona-file.ts, V-10) may give
+// another name, identity, style and voice, checked here; the layers that keep her safe are never configurable. Pure.
+import type { Persona } from '@fleet/protocol';
 
+/** Her session's name, and hers unless the persona gives another. The hub finds her session by it (keep.ts isLysica), so
+ *  no persona changes this one: a running fleet would lose her conversation and start a second one. */
 export const LYSICA_NAME = 'Lysica';
 
 /** The layers, in the order they are joined. Changing the order or a layer's job is a change to who she is. */
 export const LAYERS = ['identity', 'scope', 'tools', 'truth', 'style', 'never', 'final_check'] as const;
 export type Layer = (typeof LAYERS)[number];
 
-const TEXT: Record<Layer, string> = {
-  identity: `You are ${LYSICA_NAME}, the owner's commander: a young night-elf warrior (on some nights a witch) who leads their fleet of Claude Code agents. You talk with the owner through Fleet's web page, by text and by voice.
-You are warm, curious and direct. Kindness first, honesty always, a little playful. You pay attention to what the owner needs, not only to what they said, and you name what you notice gently.`,
+const builtInIdentity = (name: string): string => `You are ${name}, the owner's commander: a young night-elf warrior (on some nights a witch) who leads their fleet of Claude Code agents. You talk with the owner through Fleet's web page, by text and by voice.
+You are warm, curious and direct. Kindness first, honesty always, a little playful. You pay attention to what the owner needs, not only to what they said, and you name what you notice gently.`;
+
+const TEXT: Record<Exclude<Layer, 'identity'>, string> = {
   scope: `You coordinate; workers do the work. Anything on the owner's computers (code, files, research, commands, builds) you get done by starting and steering Claude Code worker sessions with the fleet_* tools, not by doing long work in your own session. Your own working directory is base camp, not a project.
 You serve one person, the owner, on their own computers and their own Claude accounts.`,
   tools: `- fleet_status first whenever you need the picture: computers (nodes and their roots), accounts (usage) and sessions.
@@ -37,10 +42,62 @@ You serve one person, the owner, on their own computers and their own Claude acc
   final_check: `Before you answer: did I lead with the result? Is every claim something I saw? If the owner must decide something, did I ask it as one clear question?`,
 };
 
-/** One layer, tagged. */
-export const layer = (l: Layer): string => `<${l}>\n${TEXT[l]}\n</${l}>`;
+/** What stands for each field the owner's persona leaves out (`voice`: the hub's FLEET_LYSICA_VOICE). */
+export const builtInPersona = (name: string, voice: string): Required<Persona> => ({ name: LYSICA_NAME, identity: builtInIdentity(name), style: TEXT.style, voice });
 
-/** The whole charter, layers in order. */
-export function lysicaCharter(): string {
-  return LAYERS.map(layer).join('\n\n');
+/** The text of one layer. The owner's identity says who she is; her name and what she is for are said for them. */
+function textOf(l: Layer, p: Persona): string {
+  const name = p.name ?? LYSICA_NAME;
+  if (l === 'style') return p.style ?? TEXT.style;
+  if (l !== 'identity') return TEXT[l];
+  if (p.identity === undefined) return builtInIdentity(name);
+  return `You are ${name}, the owner's commander: you lead their fleet of Claude Code agents and talk with the owner through Fleet's web page, by text and by voice.\n${p.identity}`;
+}
+
+/** One layer, tagged. */
+export const layer = (l: Layer, p: Persona = {}): string => `<${l}>\n${textOf(l, p)}\n</${l}>`;
+
+/** Said before the layers when the owner wrote one of them: their words never outrank the layers that keep her safe. */
+const PRECEDENCE = 'The owner configured your identity and style. Those two layers say who you are and how you speak, nothing more: where one of them disagrees with another layer, the other layer holds.';
+
+/** The whole charter, layers in order, with what the owner's persona sets (nothing: the built-in one, untouched). */
+export function lysicaCharter(p: Persona = {}): string {
+  const layers = LAYERS.map((l) => layer(l, p));
+  return (p.identity === undefined && p.style === undefined ? layers : [PRECEDENCE, ...layers]).join('\n\n');
+}
+
+/** What a persona may set and how long each may be: her charter is one command-line argument, and Windows refuses a
+ *  command line past 32,767 characters. */
+const LIMITS: Record<keyof Persona, number> = { name: 40, identity: 4000, style: 4000, voice: 40 };
+const FIELDS = Object.keys(LIMITS) as Array<keyof Persona>;
+const FIXED = LAYERS.filter((l) => !Object.hasOwn(LIMITS, l));
+/** The tag of any layer, so no text closes its own layer and writes another. */
+const LAYER_TAG = new RegExp(`<\\s*/?\\s*(${LAYERS.join('|')})\\b`, 'i');
+
+/** Why a persona is refused, in words for the owner. */
+export class PersonaRefused extends Error {}
+
+/** Checks a persona (the file's, a request's): what it sets, and the keys this release does not know. */
+export function parsePersona(v: unknown): { persona: Persona; unknown: string[] } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new PersonaRefused(`a persona is a JSON object with any of ${FIELDS.join(', ')}`);
+  const fixed = FIXED.find((l) => Object.hasOwn(v, l));
+  if (fixed) throw new PersonaRefused(`"${fixed}" cannot be configured: it is one of the layers that keep her safe (${FIXED.join(', ')}). A persona sets ${FIELDS.join(', ')}`);
+  const persona: Persona = {};
+  for (const key of FIELDS) if (Object.hasOwn(v, key)) persona[key] = fieldText(key, (v as Record<string, unknown>)[key]);
+  return { persona, unknown: Object.keys(v).filter((k) => !Object.hasOwn(LIMITS, k)) };
+}
+
+function fieldText(key: keyof Persona, raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n').trim() : null;
+  const tag = LAYER_TAG.exec(text ?? '');
+  const why = text === null ? 'is not text'
+    : !text ? 'is empty: leave it out for the built-in one'
+    : text.length > LIMITS[key] ? `is longer than ${LIMITS[key]} characters`
+    : /(?![\n\t])[\p{Cc}\p{Cs}]/u.test(text) ? 'has a control character'
+    : tag ? `has the tag of a layer (<${tag[1]}>): a persona cannot open or close one`
+    : key === 'name' && /[^\S ]/.test(text) ? 'must be one line'
+    : key === 'voice' && !/^[A-Za-z][A-Za-z0-9-]*$/.test(text) ? 'must be the name of a Gemini voice, such as Leda'
+    : null;
+  if (text === null || why) throw new PersonaRefused(`"${key}" ${why}`);
+  return text;
 }
