@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { attention } from './attention.ts';
+import { allowMoreText, attention, trustAsked } from './attention.ts';
 import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, sessionFolder, shortPath, worktreeProblem } from './format.ts';
 
@@ -24,6 +24,14 @@ test('attention orders what needs the owner: permission, limit, trust, setup, su
   assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0), null, 'a login session at its login screen is doing its job');
   assert.equal(attention(session({}), 2)?.kind, 'suggestion');
   assert.equal(attention(session({}), 0), null);
+});
+
+test('the owner reads what an answer covers: the whole repository of a worktree, and edits only when it is about edits', () => {
+  const worktree = { path: '/r/.claude/worktrees/x', branch: 'fleet/x', base: 'abc', repo: '/r' };
+  assert.equal(trustAsked(session({ cwd: worktree.path, worktree })), '/r');
+  assert.equal(trustAsked(session({})), '/home/me/repo');
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.equal(allowMoreText(tool), 'stop asking for edits');
+  for (const tool of ['Bash', 'PowerShell', 'WebFetch', undefined]) assert.equal(allowMoreText(tool), 'stop asking for similar ones');
 });
 
 test('events are sentences with a tone and one detail', () => {

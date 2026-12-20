@@ -58,6 +58,14 @@ test('a version is recorded only with a capture of every required screen', () =>
   }
 });
 
+test('the question about a repository is the trust gate only as a dialog, whichever option is selected', () => {
+  const trust = screen('2.1.353', 'trust');
+  assert.equal(classifyScreen(trust.replace('❯ No', '  No').replace('  Yes', '❯ Yes')).gate, 'trust');
+  const idle = screen('2.1.341', 'idle');
+  assert.deepEqual(classifyScreen(idle.replace('⏺ Yes, I can see this.', `⏺ Yes, I can see this.\n${trust}`)), { ...NEUTRAL, idlePrompt: true });
+  assert.equal(classifyScreen('⏺ It asks "Trust this repository?" and offers "Yes, I trust this repository".').gate, null);
+});
+
 test('the Chrome question is a gate only as a dialog: not when a conversation quotes it, nor half drawn', () => {
   const chrome = screen('2.1.353', 'chrome');
   const quoting = (version: string, name: string, after: string): ScreenClass => {

@@ -1,5 +1,7 @@
 // Drawing the screens real Claude Code shows (docs/spec.md «Screens fake-claude must reproduce»; all from 2.1.341 but
-// the Chrome question): onboarding, login, trust, that question, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim.
+// the Chrome question and the trust question in a git repository): onboarding, login, trust, that question, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim.
+import fs from 'node:fs';
+import path from 'node:path';
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 
@@ -46,6 +48,12 @@ function screenLines() {
     case 'login-done':
       return [L(' Login successful. Press Enter to continue…', COLOR.bold)];
     case 'trust':
+      // From 2.1.353, in a git worktree (packages/claude/fixtures/2.1.353). The real one names the repository's main checkout.
+      if (fs.existsSync(path.join(cwd, '.git'))) return [
+        rule(), L(' Trust this repository?', COLOR.yellow), L(), L(` ${cwd}`, COLOR.bold), L(),
+        L(' Files here can run code without asking. Learn more'), L(),
+        sel(S.trustSel === 0, 'No, exit'), sel(S.trustSel === 1, 'Yes, I trust this repository'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
+      ];
       return [
         rule(), L(' Accessing workspace:', COLOR.yellow), L(), L(` ${cwd}`, COLOR.bold), L(),
         L(" Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first."),

@@ -830,7 +830,7 @@ Most are from the real 2.1.341 spike (`docs/spikes/tui-web/results`). The classi
 strings, so keep them verbatim; the screens it is tested against are in `packages/claude/fixtures/<version>/`, where
 `expected.json` says what each one's evidence is. That package's README says how to add a version.
 
-- **Trust:** `Quick safety check: Is this a project you created or one you trust?`, with options `❯ No, exit` and `Yes, I trust this folder`, and footer `enter to confirm · esc to cancel`. The default selection is "No, exit"; Down then Enter trusts.
+- **Trust:** `Quick safety check: Is this a project you created or one you trust?`, with options `❯ No, exit` and `Yes, I trust this folder`, and footer `enter to confirm · esc to cancel`. The default selection is "No, exit"; Down then Enter trusts. In a git repository 2.1.353 asks `Trust this repository?` instead, names the main checkout, and offers `Yes, I trust this repository`, same keys; the answer covers the repository's worktrees.
 - **Onboarding:** `Let's get started.` and `Choose the text style that looks best with your terminal`, with the theme list; Enter continues.
 - **Login:** `Select login method:` with `❯ 1. Claude account with subscription · Individual, Team, or Enterprise`, `2. Anthropic Console account · API usage billing` and `3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI`.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.

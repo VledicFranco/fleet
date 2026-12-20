@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, useDraft, wsManager, ui } from '../data/index.ts';
-import { baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
+import { allowMoreText, baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, trustAsked, useFleet } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
 
@@ -47,7 +47,7 @@ export function SessionView({ id }: { id: string }) {
 
       {s.state === 'gate' && s.gate === 'trust' && (
         <div className="banner banner-gate" data-testid="gate-banner">
-          <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></div>
+          <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(trustAsked(s))}</code></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="row gap wrap">
             <button className="btn btn-primary" onClick={() => void run(() => post(`${base}/trust`))} data-testid="trust-folder"><Icon name="check" /> Yes, trust this folder</button>
@@ -205,7 +205,7 @@ function PermissionPanel({ s }: { s: SessionInfo }) {
       <div><Icon name="alert" /> <b>Claude wants permission</b>{s.pendingPermission ? <>: <code>{s.pendingPermission.tool}</code> {s.pendingPermission.summary}</> : null}</div>
       <div className="row gap wrap">
         <button className="btn btn-primary" onClick={() => void answer(1)} data-testid="perm-1"><Icon name="check" /> Approve</button>
-        <button className="btn" onClick={() => void answer(2)} data-testid="perm-2">Approve and stop asking for edits</button>
+        <button className="btn" onClick={() => void answer(2)} data-testid="perm-2">Approve and {allowMoreText(s.pendingPermission?.tool)}</button>
         <button className="btn btn-danger" onClick={() => void answer(3)} data-testid="perm-3">Deny</button>
       </div>
       {error && <div className="error">{error}</div>}

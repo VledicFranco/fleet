@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import type { LysicaManifest } from '../data/index.ts';
-import { clockTime } from '../kit/index.ts';
+import { allowMoreText, clockTime } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
@@ -122,7 +122,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
           <div><b>Lysica wants permission</b>{session.pendingPermission ? <> for <code>{session.pendingPermission.tool}</code> {session.pendingPermission.summary}</> : null}</div>
           <div className="row gap">
             <button className="btn btn-primary btn-small" onClick={() => onAnswer(1)} data-testid="lys-allow">Allow</button>
-            <button className="btn btn-small" onClick={() => onAnswer(2)}>Allow and stop asking for edits</button>
+            <button className="btn btn-small" onClick={() => onAnswer(2)}>Allow and {allowMoreText(session.pendingPermission?.tool)}</button>
             <button className="btn btn-danger btn-small" onClick={() => onAnswer(3)}>Deny</button>
           </div>
         </div>

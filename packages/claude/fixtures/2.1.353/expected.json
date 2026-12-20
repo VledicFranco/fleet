@@ -1,11 +1,15 @@
 {
   "source": "transcribed",
-  "from": "Typed over from a screenshot of a new session on Windows with the Claude in Chrome extension installed; not a capture of the terminal's text.",
+  "from": "Typed over from screenshots of new sessions on Windows (chrome: with the Claude in Chrome extension installed; trust: in a git worktree, 2026-12-20); not a capture of the terminal's text.",
   "screens": {
     "chrome": {
       "fragment": true,
       "note": "Incomplete: the second line was cut at the window's edge (the «…»), and the blank lines and the indentation are unknown. Fleet kept the session as starting, with nothing under «Needs you», until Enter was pressed by hand.",
       "expect": { "gate": "onboarding" }
+    },
+    "trust": {
+      "note": "The path is a placeholder: the real one was the main checkout of the repository, while the session ran in a worktree of it. A second worktree of the same repository was not asked.",
+      "expect": { "gate": "trust" }
     }
   }
 }

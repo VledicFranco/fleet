@@ -11,7 +11,7 @@ import { Waiters, now, secret, sleep } from '../util.ts';
 import { exitCodeOf, hookOutcome, screenOutcome } from './signals.ts';
 
 /** The trust dialog's cursor (❯) is on the accept option. */
-const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this folder/;
+const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this (?:folder|repository)/;
 
 export interface SessionHost {
   claudeBin: string;
@@ -290,7 +290,7 @@ export class ManagedSession {
   // ------------------------------------------------------------------ screen classification
   /**
    * The owner accepted the folder-trust question from the Fleet UI. Answered through the same verified
-   * path as handoffs: Enter is pressed only once "Yes, I trust this folder" is the highlighted option.
+   * path as handoffs: Enter is pressed only once "Yes, I trust this folder" (or "repository") is the highlighted option.
    */
   trustFolder(): void {
     if (this.info.gate !== 'trust') throw new Error('this session is not asking to trust a folder');
