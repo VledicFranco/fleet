@@ -44,22 +44,33 @@ export class ReaderDesk {
     this.spent.set('supervisor', [...day, now.toISOString()]);
   }
 
+  /** Takes the last count back: no computer began it. Read again, as another hub may have counted meanwhile (a release). */
+  private uncount(): void { this.spent.set('supervisor', (this.spent.get('supervisor') ?? []).slice(0, -1)); }
+
   private async one(request: ReadRequest, who: Reader): Promise<Reading> {
     const { text, refs } = readerPrompt(request);
     const free = this.hub.candidates().filter((c): c is { nodeId: string; accountId: string; windows?: boolean } => c.accountId !== null);
     const usable = free.filter((c) => !c.windows);
     let why = free.length && !usable.length ? 'the only computer with a free account runs Windows, where Fleet cannot summarise yet' : 'no Claude account is free to read it now';
+    let unused = false; // hers is counted, and no computer has begun it
     for (const [i, c] of usable.entries()) {
       // It spends the owner's usage: not for somebody who is gone, or will be before it can answer.
       const left = who.until - Date.now();
       if (who.signal.aborted || left < LEAST_MS) { why = 'other readings took all the time there was'; break; }
-      if (who.actor === 'supervisor' && i === 0) this.count();
-      this.hub.audit(who.actor, { plugin: who.plugin, connection: who.instance, notes: refs.size, accountId: c.accountId, nodeId: c.nodeId });
-      let answer: string;
+      if (who.actor === 'supervisor' && i === 0) { this.count(); unused = true; }
+      let answer: string | null = null;
       // A computer with a release from before readers, or one whose account ran out meanwhile: the next may do.
-      try { ({ answer } = await this.hub.ask(c.nodeId, { accountId: c.accountId, text, model: this.o.model }, Math.min(CALL_MS, left))); } catch (e) { this.o.log?.(`a reader failed: ${errorName(e)}`); why = 'the reader did not answer'; continue; }
-      return readingOf(answer, refs);
+      try { ({ answer } = await this.hub.ask(c.nodeId, { accountId: c.accountId, text, model: this.o.model }, Math.min(CALL_MS, left))); } catch (e) {
+        this.o.log?.(`a reader failed: ${errorName(e)}`);
+        // A 409: its node still runs the reader of a caller that stopped waiting, and refused this one before it began.
+        if (e instanceof HttpError && e.status === 409) { why = 'the computer that reads is still at an earlier summary. Ask again in a few minutes'; continue; }
+        why = 'the reader did not answer';
+      }
+      unused = false;
+      this.hub.audit(who.actor, { plugin: who.plugin, connection: who.instance, notes: refs.size, accountId: c.accountId, nodeId: c.nodeId });
+      if (answer !== null) return readingOf(answer, refs);
     }
+    if (unused) this.uncount();
     throw new NeedsSetup(`It could not be summarised: ${why}`);
   }
 }

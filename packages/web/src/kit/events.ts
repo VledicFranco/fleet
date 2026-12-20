@@ -41,6 +41,9 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.workstream.entry': 'Added to a workstream\'s timeline',
   'audit.workstream.close': 'Closed a workstream',
   'audit.workstream.reopen': 'Took up a workstream again',
+  // What happened outside Fleet (ADR-020): both name the event by its number, never a word of it.
+  'event.kept': 'Something from outside waits for Lysica',
+  'audit.event.triage': 'Decided about something from outside',
   'audit.forget': 'Removed a session',
   'audit.prompt': 'Sent a prompt',
   'audit.keys': 'Sent keys',

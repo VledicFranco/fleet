@@ -1,0 +1,142 @@
+// The event door's inside (ADR-020): it takes what the sources bring, keeps each event once, pushes back when too many
+// wait, and records what is decided about each. The log of what Fleet did gets a line when one is kept and when one is
+// decided, with ids and states only: that log goes to every page and to the memory. Everything runs between `serve` and
+// `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
+// (ADR-006), so its sources are stopped and it writes nothing.
+import crypto from 'node:crypto';
+import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import { Workstreams } from '../workstreams/index.ts';
+import type { EventDoor, EventOriginInfo, EventSource, Offered } from './port.ts';
+import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
+
+const DAY_MS = 86_400_000;
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export class EventDesk {
+  /** Forgets what is old once a day; null while another hub has the port. */
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
+    for (const s of sources) if (!EventSourceName.safeParse(s.name).success) throw new Error(`an event source cannot be named ${JSON.stringify(s.name)}`);
+    if (new Set(sources.map((s) => s.name)).size !== sources.length) throw new Error('two event sources have the same name');
+  }
+
+  // ------------------------------------------------------------------ the sources
+  /** This hub has the port: every source starts, with its door. One that fails is logged and holds up no other. */
+  serve(): void {
+    if (this.timer) return;
+    this.prune();
+    this.timer = setInterval(() => this.prune(), DAY_MS).unref();
+    for (const s of this.sources) this.safely(s, 'start', () => s.start?.(this.doorOf(s)));
+  }
+
+  /** Another hub has the port, or this one stops: the door is closed first, so what a source still has in hand is not kept. */
+  standby(): void {
+    if (!this.timer) return;
+    clearInterval(this.timer);
+    this.timer = null;
+    for (const s of [...this.sources].reverse()) this.safely(s, 'stop', () => s.stop?.());
+  }
+
+  /** The name is the hub's to join, so no component speaks in another's. */
+  private doorOf(s: EventSource): EventDoor {
+    return { offer: (origin, event) => this.take(s, origin, event) };
+  }
+
+  private safely<T>(s: EventSource, what: string, run: () => T): T | undefined {
+    try { return run(); } catch (e) { console.error(`[fleet-hub] the event source ${s.name} could not ${what}: ${said(e)}`); return undefined; }
+  }
+
+  private originsOf(s: EventSource): EventOriginInfo[] {
+    return (this.safely(s, 'say where its events come from', () => s.origins()) ?? []).filter((o) => EventOrigin.safeParse(o.id).success);
+  }
+
+  private take(s: EventSource, origin: string, offered: NewOutsideEvent): Offered {
+    if (!this.timer) return 'standby';
+    const from = this.originsOf(s).find((o) => o.id === origin);
+    if (!from) throw new Error(`${JSON.stringify(origin)} is not an origin of the event source ${s.name}`);
+    const source = `${s.name}.${origin}`;
+    const now = this.now().toISOString();
+    const e = NewOutsideEvent.parse(offered);
+    const store = this.hub.db.outside;
+    // Only one that is kept is cleaned: a sender tries again as often as it likes.
+    if (store.has(source, keyKept(e.key))) return 'seen';
+    if (isFull(store.waiting(), source)) {
+      this.turnedAway(source, domainKept(from.domain), now);
+      return 'full';
+    }
+    const id = store.add(keptOf(source, from.domain, e, now));
+    if (id === null) return 'seen'; // the other hub of a release kept it in between
+    this.logKept(id, source);
+    return 'kept';
+  }
+
+  /** The fact that some were turned away outlives them: one event of the hub's own for the source, counting until it is decided. */
+  private turnedAway(source: string, domain: string | undefined, now: string): void {
+    const store = this.hub.db.outside;
+    if (store.countTurnedAway(source, now)) return;
+    const id = store.add({ source, key: `${EVENT_TURNED_AWAY}:${crypto.randomUUID()}`, kind: EVENT_TURNED_AWAY, domain, at: now, receivedAt: now, summary: 'Too many events wait: what this source brought since then was turned away', payload: null, payloadBytes: 0 });
+    store.countTurnedAway(source, now);
+    if (id !== null) this.logKept(id, source);
+  }
+
+  private logKept(id: number, source: string): void {
+    this.hub.event({ kind: 'event.kept', actor: 'system', nodeId: null, sessionId: null, accountId: null, data: { event: id, source } });
+  }
+
+  // ------------------------------------------------------------------ the queue
+  list(q: { state?: EventState; source?: string; limit?: number } = {}): OutsideEventList {
+    const store = this.hub.db.outside;
+    const waiting = store.waiting();
+    const registered = this.sources.flatMap((s) => this.originsOf(s).map((o) => ({ ...o, id: `${s.name}.${o.id}` })));
+    const known = new Set(registered.map((o) => o.id));
+    // A source that is gone while its events wait is still listed, or the sum would not add up.
+    const gone = [...waiting.keys()].filter((id) => !known.has(id)).map((id) => ({ id, domain: undefined, problem: 'no longer set up: it brings nothing new' }));
+    const limit = Math.min(q.limit ?? EVENT_LIMITS.list, EVENT_LIMITS.list);
+    return {
+      waiting: [...waiting.values()].reduce((n, x) => n + x.waiting, 0),
+      sources: [...registered, ...gone].map((o) => ({ id: o.id, ...(o.domain ? { domain: o.domain } : {}), waiting: waiting.get(o.id)?.waiting ?? 0, ...(o.problem ? { problem: o.problem } : {}) })),
+      events: limit > 0 ? store.list({ state: q.state ?? 'waiting', source: q.source, limit }) : [],
+    };
+  }
+
+  get(id: number): WholeOutsideEvent {
+    const e = this.hub.db.outside.get(id);
+    if (!e) throw new HttpError(404, `there is no event ${id}`);
+    return e;
+  }
+
+  /** Records what became of an event. `actor` is the credential's; a decision can be changed, and each change is in the log. */
+  triage(id: number, t: EventTriage, actor: Actor): TriagedEvent {
+    if (this.hub.handingOver) throw new HttpError(503, 'another hub has taken over: ask again');
+    const was = this.get(id);
+    if (!mayDecide(actor, was)) throw new HttpError(409, 'the owner decided this event');
+    // The same decision by the same hand again (an answer that was lost) changes nothing, also once its workstream ended.
+    if (was.state !== t.outcome || was.decided?.by !== actor || was.decided.ref !== t.ref) {
+      this.checkRef(t);
+      this.hub.db.outside.decide(id, { state: t.outcome, by: actor, at: this.now().toISOString(), ref: t.ref });
+      this.hub.audit(actor, 'event.triage', {}, { event: id, source: was.source, outcome: t.outcome, ...(t.ref ? { ref: t.ref } : {}) });
+      this.prune();
+    }
+    return TriagedEvent.parse(this.get(id));
+  }
+
+  /** Refuses a place that cannot take the event. Tasks, sessions and board cards are taken as they are said (ADR-020 §4). */
+  private checkRef({ outcome, ref = '' }: EventTriage): void {
+    if (ref.startsWith('card:')) throw new HttpError(400, CARDED_FOR_NOW);
+    const attached = outcome === 'attached';
+    if (!attached && !ref.startsWith('workstream:')) return;
+    const id = /^workstream:([1-9]\d*)$/.exec(ref)?.[1];
+    if (!id) throw new HttpError(400, 'a workstream is written with its number, such as workstream:3');
+    const { closed } = new Workstreams(this.hub.db).get(Number(id));
+    if (attached && closed) throw new HttpError(409, `workstream ${id} is closed`);
+  }
+
+  private prune(): void {
+    try {
+      this.hub.db.outside.prune(new Date(this.now().getTime() - EVENT_LIMITS.decidedDays * DAY_MS).toISOString(), EVENT_LIMITS.decided);
+    } catch (e) { console.error(`[fleet-hub] old events could not be forgotten: ${said(e)}`); }
+  }
+}

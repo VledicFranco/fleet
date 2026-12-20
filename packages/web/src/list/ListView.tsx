@@ -8,7 +8,7 @@ import { TasksPanel } from './Tasks.tsx';
 
 const ORDER = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning: 4, idle: 5, exited: 9 } as const;
 /** Too fine-grained to read here (they stay in each session's timeline and the audit log). */
-const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe']);
+const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe', 'event.kept']);
 
 export function ListView() {
   const fleet = useFleet();

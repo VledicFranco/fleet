@@ -92,7 +92,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`: `kit/moved.test.ts`, `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, and `thread`, `dock` and `composer.test.ts` in
+(`page.testkit.ts`: `kit/moved.test.ts`, `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
 `lysica/`); the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite

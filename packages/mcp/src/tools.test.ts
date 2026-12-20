@@ -27,6 +27,9 @@ function stubClient(calls: Array<[string, string, unknown]>, reply: (method: str
   } as unknown as FleetClient;
 }
 
+/** All that fleet_status asks besides the fleet's state. */
+const STATUS_ASKS = [['GET', '/api/events?limit=0', undefined], ['GET', '/api/resources', undefined]];
+
 test('registers the fourteen supervisor tools', () => {
   const { tools, server } = fakeServer();
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
@@ -62,6 +65,23 @@ test('status hides probe sessions', async () => {
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
 });
 
+test('status says how many outside events wait, or why it cannot, and stands without the count on a hub from before them', async () => {
+  const status = async (reply: () => { status: number; data: unknown }) => {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    registerFleetTools(server as never, stubClient(calls, reply));
+    const r = await tools.get('fleet_status')!({});
+    assert.equal(r.isError, undefined);
+    return { calls, said: JSON.parse(r.content[0].text) as { eventsWaiting?: number | string; sessions: unknown[] } };
+  };
+  const now = await status(() => ({ status: 200, data: { waiting: 3, sources: [], events: [] } }));
+  assert.deepEqual([now.said.eventsWaiting, now.calls], [3, STATUS_ASKS]);
+  const before = await status(() => { throw new Error('404: not found'); });
+  assert.deepEqual(['eventsWaiting' in before.said, before.said.sessions.length], [false, 1]);
+  const broken = await status(() => { throw new Error('500: database disk image is malformed'); });
+  assert.deepEqual([broken.said.eventsWaiting, broken.said.sessions.length], ['unknown: 500: database disk image is malformed', 1]);
+});
+
 test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
   const changes = { subjects: ['Cards answer in one tap'], total: 3, dropped: 0 };
   for (const [known, said] of [[changes, changes], [undefined, null]]) {
@@ -85,7 +105,8 @@ test('a question is told her once, whole, and answered with all that was read of
   const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
   assert.deepEqual(st.sessions[0].pendingPermission, { tool: asked.tool, summary: asked.summary, at: 'now' });
   assert.ok(!(await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'now' })).isError);
-  assert.deepEqual(calls, [['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
+  // The first two are the status asking how many outside events wait (ADR-020) and what sessions take (O-12): the answer itself is one request.
+  assert.deepEqual(calls, [...STATUS_ASKS, ['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
   // A refusal is a result of hers as well: it repeats nothing that the worker asks.
   const late = await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'before' });
   assert.equal(late.isError, true);
@@ -219,4 +240,29 @@ test('fleet_spawn passes vault secrets and a browser to the hub', async () => {
   const [, p, body] = calls.find(([m, path]) => m === 'POST' && path === '/api/sessions')!;
   assert.equal(p, '/api/sessions');
   assert.deepEqual([(body as Record<string, unknown>).secrets, (body as Record<string, unknown>).browser], [['GITHUB_TOKEN'], { profile: 'whatsapp' }]);
+});
+
+test('status shows what each session and each node takes, and still answers on a hub that cannot say', async () => {
+  const reading = { nodeId: 'n1', at: '2026-01-01T00:00:00Z', tookMs: 6, node: { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, limitMb: 6000 }, sessions: [{ sessionId: 's1', memMb: 1400, cpuPct: 35, procs: 4 }] };
+  const ask = async (reply: (method: string, path: string) => { status: number; data: unknown }) => {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    registerFleetTools(server as never, stubClient(calls, reply));
+    const r = await tools.get('fleet_status')!({});
+    assert.notEqual(r.isError, true);
+    assert.deepEqual(calls, STATUS_ASKS);
+    return JSON.parse(r.content[0].text);
+  };
+  const st = await ask(() => ({ status: 200, data: { nodes: [reading] } }));
+  assert.deepEqual(st.sessions[0].takes, { memMb: 1400, cpuPct: 35 });
+  assert.deepEqual(st.nodes[0].takes, { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, sessionsLimitMb: 6000 });
+  const full = await ask(() => ({ status: 200, data: { nodes: [{ ...reading, node: { ...reading.node, limitMb: null, refuses: 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more' } }] } }));
+  assert.match(full.nodes[0].takes.refusesWorkers, /^node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB/, 'no limit to show, and why it starts nothing');
+  const old = await ask(() => { throw new Error('404: not found'); });
+  assert.deepEqual([old.sessions[0].name, old.sessions[0].takes, old.nodes[0].takes], ['builder', undefined, undefined]);
+  // Neither of the two waits for the other's answer to be good: the events are counted without the readings, and these shown without the count.
+  const only = (works: string, data: unknown) => ask((_method, path) => { if (path.startsWith(works)) return { status: 200, data }; throw new Error('500: it broke'); });
+  const counted = await only('/api/events', { waiting: 3 }), measured = await only('/api/resources', { nodes: [reading] });
+  assert.deepEqual([counted.eventsWaiting, counted.nodes[0].takes], [3, undefined]);
+  assert.deepEqual([measured.eventsWaiting, measured.nodes[0].takes.sessionsMb], ['unknown: 500: it broke', 1400]);
 });

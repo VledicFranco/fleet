@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { nodePtySpawner, stopPty, terminateKnown, processTable, descendantsOf, treeOf, isAlive, TerminalMirror, type PtyProcess } from './index.ts';
+import { nodePtySpawner, stopPty, terminateKnown, processTable, descendantsOf, treeOf, treesOf, isAlive, TerminalMirror, type PtyProcess } from './index.ts';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/tree.mjs', import.meta.url));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -75,6 +75,19 @@ test('terminateKnown only hits a remembered process if the same pid still runs t
     for (let i = 0; i < 40 && isAlive(other.pid!); i++) await sleep(25);
     assert.equal(isAlive(other.pid!), false);
   } finally { other.kill('SIGKILL'); }
+});
+
+test('treesOf gives each owner its roots, what they started and the groups these lead; a process once, to the first that reaches it', () => {
+  const p = (pid: number, ppid: number, pgid = 0) => ({ pid, ppid, pgid });
+  const t = new Map([
+    p(1, 0, 1), p(100, 1, 100), p(101, 100, 101), p(102, 101, 101), p(103, 1, 101), p(104, 103, 104), p(105, 1, 100), // 103 and 105 left their parent, not its group
+    p(200, 100, 200), p(201, 200, 200), p(300, 1, 300),
+  ].map((x) => [x.pid, x]));
+  const pids = (owners: Array<{ id: string; roots: number[] }>) => [...treesOf(t, owners)].map(([id, own]) => [id, own.map((x) => x.pid).sort((a, b) => a - b)]);
+  assert.deepEqual(pids([{ id: 'a', roots: [101] }, { id: 'b', roots: [200, 300, 999] }]), [['a', [101, 102, 103, 104]], ['b', [200, 201, 300]]]);
+  assert.deepEqual(pids([{ id: 'a', roots: [100, 101] }, { id: 'b', roots: [200] }]), [['a', [100, 101, 102, 103, 104, 105, 200, 201]], ['b', []]]);
+  const flat = new Map([p(0, 0), p(4, 0), p(50, 4), p(51, 50), p(60, 4)].map((x) => [x.pid, x])); // Windows: pid 0 is its own parent, and no groups
+  assert.deepEqual([...treesOf(flat, [{ id: 'a', roots: [50] }, { id: 'all', roots: [0] }])].map(([, own]) => own.map((x) => x.pid)), [[50, 51], [0, 4, 60]]);
 });
 
 test('treeOf lists descendants and process-group members, not the root', { skip: process.platform === 'win32' }, async () => {

@@ -1,7 +1,7 @@
 // @fleet/mcp's door: the `fleet` MCP server the supervisor's Claude Code session loads. `registerFleetTools` puts
 // the fleet_* tools on an MCP server, `registerStudioTools` Lysica's gemini_* tools, `registerMemoryTools` her
 // memory_* tools, `registerTaskTools` her fleet_task* tools (RFC 002 A-4), `registerWorkstreamTools` her
-// fleet_workstream* tools (A-21), `registerVaultTools` her vault_* tools
+// fleet_workstream* tools (A-21), `registerEventTools` her fleet_event* tools (ADR-020), `registerVaultTools` her vault_* tools
 // (ADR-010); `FleetClient` is the hub REST client they call, always as the supervisor.
 // The process itself is `@fleet/mcp/main` (src/main.ts), which the node launches through --mcp-config.
 export { FleetClient } from './client.ts';
@@ -11,3 +11,4 @@ export { registerMemoryTools } from './memory.ts';
 export { registerTaskTools } from './tasks.ts';
 export { registerWorkstreamTools } from './workstreams.ts';
 export { registerVaultTools } from './vault.ts';
+export { registerEventTools } from './events.ts';

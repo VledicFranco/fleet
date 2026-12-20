@@ -25,6 +25,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
 | [ADR-017](ADR-017-mission-control-and-plugins.md) | The main page is one infinite canvas with a fixed layer over it, and an ability plugs into it as one package behind one contract; plugins only read, and a reader with no tools writes their summaries | Accepted 2026-12-20 |
 | [ADR-018](ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md) | The roadmap is epics (outcomes) with tasks as sub-issues, one horizon each (now, next, later), order as GitHub's «blocked by» links, requirements in a fixed shape, and one tool to keep it; amends ADR-009 | Accepted 2026-12-20 |
+| [ADR-020](ADR-020-one-door-for-what-happens-outside.md) | What happens outside Fleet comes in through one door (`EventSource`), waits in one queue and gets one of five outcomes; a signed webhook is the first source, and a signature is a credential on that route alone (amends ADR-013) | Accepted 2026-12-20, by an agent; not read by the owner yet |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

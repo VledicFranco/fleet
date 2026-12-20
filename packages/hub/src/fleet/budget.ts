@@ -147,6 +147,9 @@ export class SupervisorBudget {
   /** A worker started for it, by the session's id (besides the spawn id the node keeps, which an older node drops). */
   started(s: SessionInfo): void { this.db.budget.worker(`session:${s.id}`, new Date(this.now())); this.seen(s); }
 
+  /** Its task's worker the node refused, or was never asked for: it is nobody's (a waiting task asks every few seconds). */
+  notStarted(spawnId: string): void { this.db.budget.notWorker(`spawn:${spawnId}`); }
+
   /** Its task's worker the node did not answer: held by its record until the node reports (as a spawn's is). */
   unsure(spawnId: string, nodeId: string): void { this.db.budget.unsure(`spawn:${spawnId}`, nodeId, null, new Date(this.now()), !this.links.reported(nodeId)); }
 

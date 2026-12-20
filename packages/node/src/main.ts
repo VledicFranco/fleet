@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
+import { memoryLimitOf } from './resources/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';
 
@@ -28,6 +29,7 @@ const cfg = {
   roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
   claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
   maxSessions: Number(env.FLEET_MAX_SESSIONS ?? 8),
+  memoryLimit: memoryLimitOf(env.FLEET_MAX_MEMORY_MB),
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
   browser: env.FLEET_BROWSER?.trim() || null,
@@ -36,6 +38,7 @@ const cfg = {
   keeper,
   onTrial,
 };
+if (cfg.memoryLimit.problem) console.error(`[fleet-node] ${cfg.memoryLimit.problem}`);
 if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(NODE_EXIT_REFUSED); }
 
 /** A graceful stop that takes longer than this (a stuck session) is finished with SIGKILL. */

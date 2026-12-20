@@ -31,7 +31,7 @@ export interface AccountHost {
 export class AccountBook {
   private readonly accounts = new Map<string, AccountInfo>();
   private readonly probing = new Map<string, Promise<AccountInfo>>();
-  private readonly reading = new Set<string>();
+  private reading = false;
   private readonly finishing = new Set<string>();
 
   constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform) {}
@@ -112,16 +112,19 @@ export class AccountBook {
     return run;
   }
 
-  /** One answer from a hidden session that can do nothing else (reader.ts), on this account's usage. One at a time. */
+  /**
+   * One answer from a hidden session that can do nothing else (reader.ts), on this account's usage. One at a time on this
+   * node, whatever the account: the hub may have stopped waiting for one that still runs, and the memory limit lets each in.
+   */
   async read(id: string, text: string, model?: string): Promise<{ answer: string }> {
     // On Windows a stop does not end `claude` yet (node-pty refuses signals there; pull request #248 fixes it), so each reading would
     // leave one running with other people's words on its screen. Refused before anything starts: the hub asks the next computer.
     if (this.platform === 'win32') throw new Error('this computer runs Windows, where Fleet cannot end a reader yet: another computer has to read it');
-    if (this.reading.has(id)) throw new Error(`account ${this.must(id).name} is already reading something`);
-    this.reading.add(id);
+    if (this.reading) throw new Error('a reader is already running on this computer');
+    this.reading = true;
     try {
       return { answer: await this.hidden(id, 'reader', { model, sealed: true }, (s) => readerAnswer(s, text), (s) => dropTranscript(s, this.must(id).configDir)) };
-    } finally { this.reading.delete(id); }
+    } finally { this.reading = false; }
   }
 
   /** Runs `use` on a session nobody sees, in an empty folder of its own, and ends it whatever happens. */

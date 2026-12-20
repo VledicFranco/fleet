@@ -1,7 +1,7 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
-// the session's first record, and whether an exited session may be started again.
+// the session's first record, whether the computer has room for it, and whether an exited session may be started again.
 import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
@@ -121,14 +121,24 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
   return null;
 }
 
+/**
+ * Why this computer may not start one more session with this role now, or null: its session cap, then the owner's memory
+ * limit (resources/watch.ts). A hidden session (role `probe`: a usage check, a reader) is not counted by the cap, and what
+ * it takes is by the limit. For both a session that is between its two claudes (a handoff) has its place: it comes back.
+ */
+export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ place: unknown; info: SessionInfo }>, maxSessions: number, memory: { refusal(role: SessionInfo['role']): string | null }): string | null {
+  const live = [...sessions].filter((s) => s.place && s.info.role !== 'probe').length;
+  return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
+}
+
 /** Why an exited session cannot be revived now, or null when it can. */
 export function reviveRefusal(o: {
-  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; running: number; maxSessions: number; profileHeldBy?: string | null;
+  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null;
 }): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (o.info.role !== 'worker' && o.info.role !== 'supervisor') return 'only worker/supervisor sessions can be revived';
   if (o.accountStatus === 'needs-login') return `account ${o.accountName} needs login`;
-  if (o.running >= o.maxSessions) return `node session cap reached (${o.maxSessions})`;
+  if (o.noRoom) return o.noRoom;
   if (o.profileHeldBy) return `browser profile ${o.info.browser?.profile} is in use by session ${o.profileHeldBy}`;
   return null;
 }

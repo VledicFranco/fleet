@@ -61,6 +61,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
   - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_MAX_MEMORY_MB` (default unset: no limit; a whole number of MB, 1 or more): the most memory this node's sessions may take together before it refuses new work (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed: a typo never lifts a limit.
   - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
@@ -102,6 +103,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
+- **A sender of outside events:** the signature of its own request (Standard Webhooks, ADR-020), on `POST /api/webhooks/:origin` only. It makes the caller nobody: its event is kept, nothing else (every other route: 401), and no Fleet credential takes its place there. The check on a browser's request above applies to it too, so a sender calls the hub by a `Host` it answers to, with `content-type: application/json`.
 - **Browser WebSocket** `/ws` requires the cookie and a `Host` the hub answers to, and an `Origin`, when sent (browsers always send one), matching it as above (otherwise 401).
 - **The page** (every file the hub serves) is sent with `X-Frame-Options: DENY` and `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`: never in a frame, and no script runs in it but the page's own files.
 
@@ -117,6 +119,7 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
+GET    /api/resources                   -> {nodes: NodeResources[]}  (each online node's last reading: {nodeId, at, tookMs, node, sessions}; see «What sessions take»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
@@ -230,6 +233,14 @@ PUT    /api/plugins/zone {zone}         (human only) -> {ok:true}  (the owner's 
                                             run the connections yet, or no longer: her MCP server then keeps the tools it has)
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
+GET    /api/events?state=&source=&limit=  -> OutsideEventList {waiting, sources, events}  (those that wait, oldest first, or another `state`, latest decided
+                                            first; without payloads; at most 50, and limit=0 for the count alone; 400 no such state)
+GET    /api/events/:id                  -> WholeOutsideEvent  (with its payload; 404 none)
+POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, attached, started or carded
+                                            without a ref, attached to no workstream, or a `card:`; 404 no such event or workstream; 409 Lysica
+                                            on one the owner decided, or attached to a closed workstream; 503 on standby)
+POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}  (see «Outside events»; 401 not accepted, 413 past 64 KiB, 400 not a
+                                            JSON object, 429 too many wait, with Retry-After, 503 on standby)
 ```
 
 ### Vault (ADR-010)
@@ -551,12 +562,12 @@ in `store/tasks.ts` (the hub's SQLite file).
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
   task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
-  `.`, `..` and a trailing slash), 429 more
-  than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
+  `.`, `..` and a trailing slash), 429 past 8 active on all computers together, those that wait included (the answer says how many
+  run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
-- **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
+- **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer
   was lost) is adopted instead. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a session gone
@@ -579,7 +590,19 @@ in `store/tasks.ts` (the hub's SQLite file).
   Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4).
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
+  or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
+  sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
+  its deadline. A task that reaches its deadline with no attempt made keeps what it waited for last: `deadline: it never had room (node
+  session cap reached (8))`, or for another reason `deadline: it never got a worker (no_account)`. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what. The computer is
+  not asked while its last reading says why it would refuse a worker (`refuses`; see «What sessions take») and every session in that reading
+  still runs; else a tick asks it, and once it answers that it has no room, not again for the other tasks of that tick.
+- **A spawn that fails** is charged as an attempt, and tried again while attempts remain (`spawn_failed`). Not charged: one whose computer
+  was offline or shutting down, so that nothing started; and, once per task (`startLost`), the first that got no answer: the link was
+  lost, the answer timed out, or the hub died as it asked, which the next hub sees when the lease ends. Every later one without an
+  answer is charged, whatever the computer said in between: a start that brings its computer down is not repeated until the deadline.
+  A worker that did start is adopted once the computer is back, also after the last attempt: that one is judged only when the computer
+  has reported and the lease is over, so a task never ends `spawn_failed` beside its running worker.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
@@ -650,14 +673,58 @@ in `packages/protocol/src/plugin.ts`.
   that answers 404 has none; while the hub is out of reach the tools she has stay.
 - **The reader** (`desk.ts`, `reader.ts`) writes a summary when a button or a tool asks for one: a Claude session with no tools
   (`account.read`, «Node <-> hub») on the ready account with the most headroom of a computer that is online, or of the next
-  one if that fails. One at a time, and for Lysica 60 in any 24 hours, counted as each begins (the next
-  answers 429 and says when one frees): none begins for a caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
+  one if that fails. One at a time: a computer still at an earlier one refuses, and the hub asks the next
+  computer, or says so and to ask again in a few minutes. For Lysica 60 in any 24 hours, counted as each is asked for (the next
+  answers 429 and says when one frees) and taken back when every computer asked refused as still at an earlier one: none is asked for a
+  caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
   characters each and 55,000 together with the instructions; the rest is left out. Its answer counts only in one closed
   shape: at most 40 items, each about notes it was given, with a line of at most 200 characters, and a headline of at
   most 140, every web address in them replaced by `(link)`.
 - **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent), `plugin.remove`,
   `plugin.again`, `plugin.login`, `plugin.logged-in`, `plugin.act`, `plugin.undo` (the plugin and its connection), `plugin.tool` (every call, with its `effect`) and
-  `plugin.read` (how many notes, on which account). Never a setting's value, a tool's input or answer, or a word that was read.
+  `plugin.read` (how many notes, on which account; once the computer answered or failed, and not for one that refused as still at an
+  earlier summary, which read nothing). Never a setting's value, a tool's input or answer, or a word that was read.
+
+## Outside events (E-1, ADR-020)
+What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
+what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and the desk), `packages/hub/src/webhook/` (the first
+source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
+`FleetEvent`, which is a line of the log of what Fleet did.
+- **A source** implements `EventSource` in its own folder and is one element of the list in `parts.ts`; nothing in `events/`
+  changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`). It runs only while the hub has the port:
+  not on trial, stopped when the hub ends or another one takes the port, and started again if a rollback gives the port back.
+- **Plugins bring no events** (ADR-020 §3): what one reads is on its cards, and reaches Lysica only when she calls its tool, at the
+  connection's level and marked as other people's words.
+- **Kept once** per source and key, across restarts and releases, in a table of its own in `fleet.db`. Invisible characters
+  and secret-shaped text are taken out before anything is stored; a key this would change is kept as its SHA-256, a kind as
+  `event`. The summary is one line of at most 500 characters; a payload over 64 KiB is not kept, and `payloadBytes` still says its size.
+- **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
+  event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
+- **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
+  `session:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
+  (409); the others are not checked. Until decision cards exist, a board card that asks the owner (`board_pin`, a line with
+  `needsOwner`) is written as `board:<id>`, and `card:` is kept for decision cards: the hub refuses it for now (400). A task
+  counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
+  (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
+  changed, never back to waiting, and the owner's never by Lysica; the same one sent again changes nothing. A decided event goes
+  after 90 days or once 5,000 newer ones were decided; a waiting one never.
+- **Logged** by id and source, never with a word from outside: `event.kept` (actor `system`) and `audit.event.triage` `{event,
+  source, outcome, ref?}`. Triage does not pass the provenance gate: what Lysica does about an event does, and the gate only
+  records for now (`gate.shadow`): until A-2 enforces it, nothing is held, and what stands between an event's words and her tools is
+  the fence, her charter and the limits on every call of hers.
+- **The signed webhook** is [Standard Webhooks](https://www.standardwebhooks.com): `webhook-id` (the event's key; one with a full
+  stop is refused), `webhook-timestamp` (seconds, at most 5 minutes off either way) and `webhook-signature` (`v1,<base64>`, any one
+  of several parted by spaces), HMAC-SHA256 over `id.timestamp.` and the exact body, a JSON object: `type` is the kind,
+  `timestamp` (ISO 8601) when it happened, `summary` the line. A request sent again answers `{ok:true}` and adds nothing.
+- **Adding a sender:** the vault entry `webhook.<origin>` (letters, digits, `-` and `_`, at most 40; a name with another dot is no
+  sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender. The vault opens an
+  entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.
+  Why a sender brings nothing is its `problem` in `GET /api/events`; the sender itself always hears 401 `not accepted`. The hub's
+  reads of these secrets are not audited (one per request would let anyone fill the log). The sender must be inside the VPN.
+- **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
+  marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
+  gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
+  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say. An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
 ## Browser WebSocket `/ws`
 
@@ -680,18 +747,20 @@ in `packages/protocol/src/plugin.ts`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
-6. Hook-derived and lifecycle events go up as `event`.
+6. Hook-derived and lifecycle events go up as `event`. What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
 8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 9. **The reader:** `account.read {accountId, text, model?}` → `{answer}` (`text`: 1 to 60,000 characters) is one answer to one
    text, on that account's usage (`packages/node/src/daemon/reader.ts`). The node starts a hidden session (role `probe`) in an
    empty folder of its own with `--tools "" --strict-mcp-config --disable-slash-commands`, so it can only answer. It has 45 s
-   to be ready and 150 s to answer; one at a time per account. A text that begins with `/`, `!` or `#` is refused, and each
+   to be ready and 150 s to answer. A computer runs one at a time: a second is refused with `a reader is already running on this
+   computer` (409), whatever its account, until the first one's session has ended, also when the hub no longer waits for that one. A text that begins with `/`, `!` or `#` is refused, and each
    `@` in it becomes `＠`, so it runs no command and attaches no file. Claude Code is told to keep no history of it
    (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`: no transcript, no pasted text, no prompt), and a transcript an older one wrote is
    deleted when the session ends. Once the text is given its screen decides nothing (it shows other people's words): the
    hooks say when it answered or ran out. Neither the text nor the answer is in an event, the session's record or its preview, every
-   `session.*` RPC on it is refused but `session.kill`, and `term.sub` streams nothing of it. A node from before it answers `unknown method`;
+   `session.*` RPC on it is refused but `session.kill`, and `term.sub` streams nothing of it. A full computer starts one all the same
+   («What sessions take»). A node from before it answers `unknown method`;
    one on Windows refuses it before it starts anything, since a stop does not end `claude` there yet.
 
 ## Releases (ADR-006)
@@ -898,6 +967,68 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - One handoff of a session at a time: a second one meanwhile (asked by another hub during a release, say) fails with
   409 `a handoff of this session is already under way`.
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).
+
+**What sessions take** (O-12, `packages/node/src/resources`, `packages/protocol/src/resources.ts`)
+- A session is its `claude` and everything it started: its process tree and group, and what outlived the shell that
+  started it, once a reading saw it there. Every 10 s the node asks the operating system once for all sessions (nothing
+  while none runs) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
+  one core (250 is two and a half cores; null in its first reading), with the node's own total.
+- Memory is what its processes hold for themselves, in RAM or paged out, so sessions can be added up and one the computer
+  paged out because it ran short takes no less: Linux `Pss_Anon` + `Pss_Shmem` + `SwapPss` of `smaps_rollup`, where a page that
+  several processes share (a program that forked, a browser) is split among them, or `RssAnon` + `RssShmem` + `VmSwap` of `status`,
+  which count it whole in each, for a process the node may not look into; Windows the private bytes
+  committed (Task Manager's «Commit size»: more than its «Memory», as it counts what a process asked for and has not used
+  yet). macOS has only `ps`'s resident size, which counts shared program files too and so reads higher, and leaves out what
+  macOS compressed or swapped, so on a Mac that runs short it reads lower.
+- The node's total is the computer's, or on Linux the container's or service's own where a cgroup v2 above the node has
+  a limit (`memory.max`, `cpu.max`); under cgroup v1 it is the whole computer's. Its `memMb` is RAM in use, so the sessions
+  of a computer that pages can take more than that.
+- A command that starts and ends between two readings counts on Linux only, where its parent is given its CPU time.
+- The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started), and 1 to 9 ms more, off the node's
+  own thread, for each process of a session; Windows 10 to 40 ms with
+  650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
+  short commands per reading (`ps`, `vm_stat`), not measured. Readings take a twentieth of the time at most: a slow one
+  moves the next one away, by 100 s at most. One that fails or takes over 5 s, whatever part of it stalls, is logged once and not
+  sent, and holds nothing up: its late answer is dropped, and no other is asked until the system lets go of it. A read that the Linux
+  kernel never answers also keeps the stopping node from exiting by itself: Docker, Kubernetes or the keeper end it after their grace.
+- The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
+  after 2 minutes without another.
+- Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
+  session's name is in it), or null. A limit that cannot be read is told this way, with `limitMb` null; one that cannot be measured is
+  not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`.
+- **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
+  `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
+  2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
+  a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
+  does not show it. Where the others alone are within the limit the refusal names none: `… (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
+  running, and ends by itself. Ask again in a few minutes`.
+- **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
+  resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
+  (it takes what it took, and keeps its place while it has no claude), a login, a usage check or a reader. Nothing that runs is stopped or paused. What a restart resumes comes back
+  all at once, also after the system killed the node's container for its memory: idle, without what it had started. That
+  this then fits is not measured.
+- **A reader counts and is never refused** (`account.read`, «Node <-> hub»; it is a hidden session, role `probe`). While it runs, what it takes is
+  in the sessions' total, and it holds a place like anything that just started, so a worker may have to wait for it to end. The limit does not stop
+  it: a computer runs one at a time, it is over in about 210 s at most (45 s to be ready, 150 s to answer, and some 15 s to take the text and
+  to end), it has no tool to start anything with, and somebody waits for the summary, which would fail just while the computer works hardest.
+- A start asks for no reading and waits for none: each is judged on the last regular one, about 10 s old at most where the
+  system answers quickly, up to 105 s where it is slow, and never over 2 minutes (below). So what a session took on since is not seen
+  yet; one that ended since counts no more, and one that started since holds a place. Nothing waits between a spawn's arrival and
+  its session either: a hub that loses the link as it asks finds the session when the node is back, and starts no second one.
+- **One check for both limits.** `FLEET_MAX_SESSIONS` (`node session cap reached (8)`, 409) and this one are asked together, before
+  a spawn, a revive and the handoff of a worker that is not running. The session cap counts every session that runs but usage checks and readers,
+  and holds for Lysica's spawn and revive too, not for her handoff. A session between the two claudes of a handoff counts for both.
+- **What just started holds a place.** A claude takes a few MB as it starts and hundreds later, so until a reading taken a minute after its
+  start a session counts as what the older ones take on average, 700 MB at least, or as what it takes where that is more. Several starts
+  asked for at once, by a spawn, a revive or a handoff, then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory
+  cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as
+  7000 MB for now. Ask again in a minute`. It is an estimate: the sessions can still pass the limit, the last one let in by what it grows to,
+  and any that grows more or later than that; nothing is stopped for it.
+- **A limit that cannot be measured is not lifted.** While readings fail the last one holds for 2 minutes (counted from the
+  node's start if none ever worked); after that new work is refused with 409 `node memory cap not measurable: …`, which says
+  what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
+- Every one of these refusals starts with `node memory cap`, and the hub knows them (and `node session cap reached`) by that
+  start alone: 409 whatever follows, since a session's name is free text. A task meets them by waiting (see «Tasks»).
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the

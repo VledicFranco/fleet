@@ -92,6 +92,8 @@ test("a task's own worker does not count against itself, another's does; the own
     sessions.set('other', w('other'));
     task('other', 'supervisor');
     assert.throws(() => budget.taskWorker(waiting), is429(/1 workers of its own/));
+    budget.notStarted(held);
+    assert.equal(db.budget.workers([`spawn:${held}`]).size, 0, 'the node refused it: no record stays, however often a waiting task asks');
   } finally { done(); }
 });
 

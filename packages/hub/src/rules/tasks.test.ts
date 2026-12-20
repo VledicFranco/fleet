@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { afterCheck, afterLapse, checkVerdict, describeCheck, leaseStep, retryPrompt, taskCharter, sameFolder } from './tasks.ts';
+import { afterCheck, afterLapse, checkVerdict, deadlineReason, describeCheck, leaseStep, retryPrompt, taskCharter, sameFolder } from './tasks.ts';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 14, 10, min)).toISOString();
 const now = Date.parse(at(30));
@@ -31,6 +31,14 @@ test('checks: a worker\'s claim is never the outcome; a failed check retries whi
   assert.equal(afterCheck(task(), { pass: false, reason: 'refused: outside_folder' }).to, 'residual');
   assert.equal(afterLapse(task()).to, 'retry');
   assert.deepEqual(afterLapse(task({ attempts: 2 })), { to: 'residual', reason: 'worker_exited' });
+});
+
+test('out of time: one that only ever waited keeps what it waited for; one that had a worker, or that nothing is known of, does not', () => {
+  const full = 'node session cap reached (8)';
+  assert.equal(deadlineReason({ attempts: 0, reason: full }), `deadline: it never had room (${full})`);
+  assert.equal(deadlineReason({ attempts: 0, reason: 'no_account' }), 'deadline: it never got a worker (no_account)');
+  assert.equal(deadlineReason({ attempts: 0, reason: null }), 'deadline');
+  assert.equal(deadlineReason({ attempts: 1, reason: full }), 'deadline');
 });
 
 test('the brief: the charter states the output, the check, and that «done» is checked; the retry says why', () => {

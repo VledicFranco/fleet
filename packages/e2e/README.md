@@ -24,12 +24,13 @@ WebSocket with the owner token; the plugins' providers are `@fleet/fake-provider
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
-supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, and leave no process
-behind.
+supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, let a signed webhook reach
+Lysica, also while a release changes the hub, and leave no process behind.
 
 ## Inside
-`src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, mission, plugins, ux, vault, hygiene, release, release-sessions, live), `playwright.config.ts`.
+`src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/*.test.ts` (what needs the hub
+and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, mission, plugins, ux, vault, events, hygiene, release, release-sessions, resources, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

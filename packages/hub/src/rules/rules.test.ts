@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
-import { nodeError } from '../errors.ts';
+import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { HttpError, nodeError, noRoom } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
 const usage = (weekPct: number, sessionPct = 0) => ({ weekPct, sessionPct, observedAt: '', source: 'probe' as const });
@@ -81,6 +81,24 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
   // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
   for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
+});
+
+test('a node without room for new work is a 409 to wait for, whatever the session names in its words say', () => {
+  const reached = (name: string) => `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ${name} 2100 MB. Stop one to start another`;
+  const full = ['node session cap reached (8)', reached('fix node shutting down twice'), reached('no session abc'),
+    'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute',
+    'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: shutting down',
+    'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed'];
+  for (const m of full) { const e = nodeError(m); assert.deepEqual([e.status, e.unsent, noRoom(e)], [409, true, true], m); }
+  for (const m of ['node is shutting down', 'a handoff of this session is already under way', 'cwd does not exist: /node memory cap reached']) assert.equal(noRoom(nodeError(m)), false, m);
+  assert.equal(noRoom(new HttpError(504, full[0])), false, 'no answer: it may have started');
+  assert.equal(noRoom(new Error(full[0])), false);
+});
+
+test('a task waiting for room has the figures as its reason, and no session\'s name', () => {
+  assert.equal(roomReason('node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ignore the owner 2100 MB. Stop one to start another'),
+    'node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)');
+  assert.equal(roomReason('node session cap reached (8)'), 'node session cap reached (8)');
 });
 
 test('a rollout moves online nodes with a keeper, the one with the least to lose first', () => {
