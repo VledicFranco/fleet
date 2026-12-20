@@ -20,6 +20,8 @@ export function claudeLock(name, pid, kind = 'session') {
 }
 
 export function tempRepo() {
+  // Git sets these for its hooks and for `rebase -x`; with them a test's git would write into the clone everyone shares.
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete process.env[k];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-'));
   const g = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   g('init', '-q', '-b', 'main');

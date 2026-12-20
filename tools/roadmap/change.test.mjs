@@ -57,10 +57,29 @@ test('claim: refuses what may not be built', () => {
   no('H-9', /plain name/, 'jane.doe' + '@acme.io');
 });
 
+test('work somebody began without claiming it is shown, and claimed only by one who looked', () => {
+  const w = world([...seed(), { title: 'H-12: beside', labels: ['roadmap', 'now'], body: body('H-12', { touches: ['hub/h-9/store'] }), parent: 1 }]);
+  w.branches.push('worktree-h9-cards', 'origin-h91', 'ah9', 'h99-other', 'H_10.page', 'b1-cards');
+  const { out } = w.run(['ready']);
+  assert.match(out, /0 of 5, so 5 more can be claimed\n\nPerhaps begun[^\n]*\n {4}#2 H-9[^\n]* on worktree-h9-cards\n {4}#3 H-10[^\n]* after #2 H-9 {2}on H_10\.page\n/);
+  assert.doesNotMatch(out, /(lane \d+ {2}|held {4})#2/);
+  assert.match(out, /lane 1 {2}#6 H-12.*look first at #2 H-9, perhaps begun: same component/, 'not held: a claim would take it');
+  assert.doesNotMatch(out, /on b1-cards/, 'an epic is never begun itself');
+  assert.match(w.run(['show', 'H-9']).out, /perhaps begun on: worktree-h9-cards\n/);
+  refused(w, () => w.run(['claim', 'H-9']), /may be begun already, on worktree-h9-cards: look there first/);
+  w.run(['claim', 'H-9', '--seen']);
+  assert.ok(w.at(2).labels.includes('building'));
+  assert.doesNotMatch(w.run(['show', 'H-9']).out, /perhaps begun/, 'a claimed task says who builds it, not that somebody may');
+  assert.doesNotMatch(w.run(['ready']).out, /#2 H-9[^\n]* on worktree-h9/);
+});
+
 test('claim: five at once, and no sixth', () => {
   const five = [12, 13, 14, 15, 16].map((n) => ({ title: `H-${n}: t`, labels: ['roadmap', 'now', 'building'], body: body(`H-${n}`, { builder: 'x' }), parent: 1 }));
   refused(world([...seed(), ...five]), () => { const w = world([...seed(), ...five]); w.change.claim('H-9', 'me'); }, /one too many: 5/);
-  world([...seed(), ...five.slice(1)]).change.claim('H-9', 'me');
+  assert.match(world([...seed(), ...five]).run(['ready']).out, /5 of 5, so 0 more can be claimed[\s\S]*\nFree, but the limit is reached/);
+  const w = world([...seed(), ...five.slice(1)]);
+  assert.match(w.run(['ready']).out, /so 1 more can be claimed[\s\S]*\nCan be built now/);
+  w.change.claim('H-9', 'me');
 });
 
 test('claim: of two agents at the same moment, one wins and the other is told', () => {
@@ -201,12 +220,29 @@ test('the commands: what they print, and that a mistake is refused rather than i
   w.run(['idea', 'f'], { f: 'a lamp that `blinks` $HOME\nwhy not\n' });
   assert.deepEqual([w.at(6).title, w.at(6).body, w.at(6).labels], ['a lamp that `blinks` $HOME', 'why not', ['idea']]);
   assert.match(w.run(['list']).out, /^#1 B-1: cards .*\n {4}#2 H-9.*\n {4}#3 H-10.*\nideas \(the inbox\)\n {4}#5 a thought/);
-  assert.match(w.run(['waves']).out, /Wave 1\n {4}#2 .*\nWave 2\n {4}#3 .*after #2/);
-  assert.match(w.run(['show', 'H-10']).out, /last edited t3[\s\S]*parent: #1 · waits for: #2[\s\S]*## Outcome/);
+  assert.match(w.run(['waves']).out, /Wave 1\n {4}#2 .*\nWave 2\n {4}#3 .*after #2 H-9/);
+  assert.match(w.run(['ready']).out, /lane 1 {2}#2 H-9.*1 wait for it/);
+  assert.match(w.run(['show', 'B-1']).out, /its open tasks:\n {4}#2 H-9.*\n {4}#3 H-10.*after #2 H-9\n/);
+  w.at(3).updatedAt = new Date(Date.now() - 91 * 864e5).toISOString();
+  w.at(2).updatedAt = new Date(Date.now() - 89 * 864e5).toISOString();
+  w.at(3).parent = null;
+  assert.match(w.run(['list']).out, /\(no open epic\)\n {4}#3 H-10.*untouched for 91 days\n/);
+  w.at(3).parent = 1;
+  assert.doesNotMatch(w.run(['list']).out, /#2 H-9.*untouched/);
+  assert.match(w.run(['list']).out, /#3 H-10.*untouched for 91 days\nideas/);
+  w.at(3).updatedAt = 't3';
+  const behind = world([...seed(), { title: 'B-2: later', labels: ['roadmap', 'epic', 'later'], body: body('B-2'), blockedBy: [2] }, ...['H-12', 'H-13'].map((id) => ({ title: `${id}: t`, labels: ['roadmap', 'later'], body: body(id), parent: 6 }))]);
+  assert.match(behind.run(['ready']).out, /#2 H-9.*3 wait for it/, 'H-10 itself, and two through their epic');
+  w.at(2).updatedAt = 't2';
+  w.at(3).state = 'CLOSED';
+  assert.doesNotMatch(w.run(['ready']).out, /wait for it/);
+  assert.match(w.run(['show', 'H-9']).out, /blocks: nothing\n/);
+  w.at(3).state = 'OPEN';
+  assert.match(w.run(['show', 'H-10']).out, /last edited t3[\s\S]*parent: #1 B-1 · waits for: #2 H-9[\s\S]*## Outcome/);
   assert.equal(w.run(['show', '3']).out, w.run(['show', '#3']).out, 'a number needs no #, which a shell takes for a comment');
   assert.equal(w.run(['next-id', 'H']).out, 'H-12');
   w.run(['claim', 'H-9']);
-  assert.match(w.run(['ready']).out, /Being built: 1 of 5\n.*built by tree-a/);
+  assert.match(w.run(['ready']).out, /Being built: 1 of 5, so 4 more can be claimed\n.*built by tree-a/);
   w.run(['release', 'H-9']);
   w.run(['link', 'H-10', '--unblock', 'H-9']);
   assert.deepEqual(w.at(3).blockedBy, []);

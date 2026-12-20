@@ -317,6 +317,12 @@ export function nextId(issues, letter) {
   return `${letter}-${Math.max((ID_FLOOR[letter] ?? 1) - 1, ...used) + 1}`;
 }
 
+/** The branches named after a task («h9-cards», «worktree-h-9», «h9_cards»): somebody may have begun it, claimed or not. */
+export function begunOn(i, branches) {
+  const ids = titleIds(i.title).map((id) => id.replace('-', '[-_]?'));
+  return ids.length ? branches.filter((b) => new RegExp(`(^|[^a-z0-9])(${ids.join('|')})([^a-z0-9]|$)`, 'i').test(b)) : [];
+}
+
 /** The issue that carries an ID, open or closed. */
 export function byId(issues, id) {
   return issues.find((i) => i.labels.includes('roadmap') && titleIds(i.title).includes(id)) ?? null;
