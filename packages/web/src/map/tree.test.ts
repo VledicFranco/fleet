@@ -87,10 +87,17 @@ test('map accounts: the node says both limits, the fuller first, colours by it, 
   assert.equal(accountUsage(account('a', 'n', usage(0, 0))).level, 'ok');
   assert.deepEqual(accountUsage(account('a', 'n')), { text: 'usage not checked yet', pct: null, level: 'none' });
   assert.equal(accountUsage(account('a', 'n', { status: 'needs-login', ...usage(95, 95) })).text, 'needs login');
+  const [b] = fleetTree([node('n')], [], [account('a', 'n', { status: 'needs-login' })], none, []);
+  assert.deepEqual([b.groups[0].flow, b.flow], ['waiting', 'idle'], 'only the owner can log in: its own edge says so');
   const back = account('a', 'n', { status: 'depleted', depletedUntil: new Date(Date.now() + 2 * 3600_000 + 5000).toISOString() });
   assert.deepEqual(accountUsage(back), { text: 'out, back in 2h', pct: 100, level: 'out' });
-  assert.equal(accountUsage({ ...back, ...usage(100, 30) }).text, 'week out, back in 2h', 'which limit ran out');
-  assert.equal(accountUsage({ ...back, ...usage(60, 100) }).text, '5 h out, back in 2h');
+  const out = (more: Partial<NonNullable<AccountInfo['usage']>>, until = back.depletedUntil) => accountUsage({ ...back, depletedUntil: until, usage: { ...usage(60, 30).usage, ...more } }).text;
+  assert.equal(out({ weekPct: 100, weekResetsAt: back.depletedUntil }), 'back in 2h · week', 'which limit ran out');
+  assert.equal(out({ sessionPct: 100, sessionResetsAt: back.depletedUntil }), 'back in 2h · 5 h');
+  assert.equal(out({ weekPct: 100, sessionPct: 100, weekResetsAt: back.depletedUntil }), 'back in 2h · week');
+  assert.equal(out({ weekPct: 100, weekResetsText: 'Dec 16 at 10pm (Some/Zone)' }), 'out until Dec 16 at 10pm · week', "what Claude Code said, not Fleet's guess of an hour");
+  assert.equal(out({ weekPct: 100 }), 'out, back in 2h', 'a guess names no limit');
+  assert.equal(out({ weekPct: 100, weekResetsAt: '2020-01-01T00:00:00Z' }, '2020-01-01T00:00:00Z'), 'out of usage');
   assert.equal(accountUsage({ ...back, depletedUntil: '2020-01-01T00:00:00Z' }).text, 'out of usage', 'a time that passed is not promised');
 });
 
@@ -104,7 +111,10 @@ test('map folding: quiet work folds first, working sessions next, and what waits
   assert.deepEqual(ids('work-folded')[0], ['s-c', 's-e', 'f-a-acc']);
   assert.deepEqual(ids('work-folded', new Set(['a-acc'])), [['s-a', 's-b', 's-c', 's-d', 's-e', 'f-a-acc'], ['t-3', 'f-r-n']], 'opened by the owner: all of it, and the way back');
   const fold = atDensity(tree, 'work-folded', shut)[0].groups.flatMap((g) => g.items).filter((i) => i.kind === 'fold');
-  assert.deepEqual(fold.map((f) => [f.busy, f.idle, f.tasks, f.flow]), [[1, 2, 0, 'busy'], [0, 0, 2, 'idle']], 'the counts are exact, and work under a fold still moves its edge');
+  assert.deepEqual(fold.map((f) => [f.busy, f.idle, f.tasks, f.queued, f.flow, f.place]), [[1, 2, 0, 0, 'busy', 'on acc, n'], [0, 0, 2, 2, 'idle', 'on n']], 'the counts are exact, and work under a fold still moves its edge');
+  const starting = fleetTree([node('n')], [], [], none, [task(1, 'n', 'working'), task(2, 'n', 'queued')]);
+  const [f] = atDensity(starting, 'quiet-folded', shut)[0].groups[0].items;
+  assert.deepEqual(f.kind === 'fold' && [f.tasks, f.queued], [2, 1], 'a task whose worker is starting is not called queued');
   // One quiet session is not folded: the count would take the same room and say less.
   const one = fleetTree([node('n')], sessions.slice(0, 3), [account('acc', 'n')], none, []);
   assert.deepEqual(atDensity(one, 'quiet-folded', shut)[0].groups[0].items.map((i) => i.id), ['s-a', 's-b', 's-c']);

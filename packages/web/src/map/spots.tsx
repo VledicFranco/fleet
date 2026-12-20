@@ -36,7 +36,7 @@ const ComputerView = memo(function ComputerView({ data }: Props<ComputerSpot>) {
       <Icon name="computer" size={16} />
       <span className="min0">
         <b className="ellipsis">{node.name}</b>
-        <small className="muted ellipsis">{node.online ? `${FLOW_WORDS[flow]} · ${sessions} session${sessions === 1 ? '' : 's'}` : 'offline'}</small>
+        <small className="muted ellipsis">{FLOW_WORDS[flow]}{node.online && <span className="map-count"> · {sessions} session{sessions === 1 ? '' : 's'}</span>}</small>
       </span>
       <Ends />
     </div>
@@ -119,13 +119,14 @@ const TaskView = memo(function TaskView({ data }: Props<TaskSpot>) {
 });
 
 const FoldView = memo(function FoldView({ data }: Props<FoldSpot>) {
-  const { group, open, busy, idle, tasks, flow } = data.spot;
+  const { group, open, place, busy, idle, tasks, queued, flow } = data.spot;
   const { toggle } = useContext(SpotContext);
-  const what = [busy && `${busy} working`, idle && `${idle} quiet`, tasks && `${tasks} task${tasks === 1 ? '' : 's'} waiting`].filter(Boolean).join(' · ');
+  const what = [busy && `${busy} working`, idle && `${idle} quiet`, tasks && `${tasks} task${tasks === 1 ? '' : 's'}${tasks === queued ? ' queued' : ''}`].filter(Boolean).join(' · ');
   return (
     <button className={`map-box map-row map-fold flow-${flow}`} aria-expanded={open} onClick={() => toggle(group)} data-testid="map-fold" data-flow={flow}>
       <Icon name="chevron" size={14} />
       <span className="ellipsis">{what}</span>
+      <span className="map-heard">{place}</span>
       <small className="muted">{open ? 'Hide' : 'Show'}</small>
       <Ends />
     </button>

@@ -6,10 +6,11 @@ import type { AccountInfo, NodeInfo, SessionInfo, TaskInfo } from '@fleet/protoc
 import { relTime } from '../kit/index.ts';
 import { accountFlow, computerFlow, sessionFlow, taskFlow, worst, type Flow } from './layout.ts';
 
-/** `place`: its account and computer in words. The eye reads them along the edges; a screen reader has only this. */
+/** `place`: its account and computer in words (a fold has it too). The eye reads them along the edges; a screen reader has only this. */
 export interface SessionItem { kind: 'session'; id: string; session: SessionInfo; task: TaskInfo | null; place: string; suggestions: number; flow: Flow }
 export interface TaskItem { kind: 'task'; id: string; task: TaskInfo; flow: Flow }
-export interface FoldItem { kind: 'fold'; id: string; group: string; open: boolean; busy: number; idle: number; tasks: number; flow: Flow }
+/** `queued`: how many of its tasks have had no worker yet. The others are between two, or their result is being checked. */
+export interface FoldItem { kind: 'fold'; id: string; group: string; open: boolean; place: string; busy: number; idle: number; tasks: number; queued: number; flow: Flow }
 export type Item = SessionItem | TaskItem | FoldItem;
 /** An account and what runs on it; `account` is null for what hangs straight from the computer (tasks without a worker). */
 export interface Group { id: string; account: AccountInfo | null; flow: Flow; items: Item[] }
@@ -56,36 +57,48 @@ export function fleetTree(
 }
 
 /** One group with its quiet work (and at the last density its working sessions too) counted in one node, unless the owner opened it. */
-function foldGroup(g: Group, density: Density, open: ReadonlySet<string>): Group {
+function foldGroup(node: NodeInfo, g: Group, density: Density, open: ReadonlySet<string>): Group {
   const folds = (i: Item) => i.flow === 'idle' || i.flow === 'off' || (density === 'work-folded' && i.flow === 'busy');
   const away = g.items.filter(folds);
   if (away.length < 2) return g;
   const sessions = away.filter((i) => i.kind === 'session');
   const busy = sessions.filter((i) => i.flow === 'busy').length;
   const fold: FoldItem = {
-    kind: 'fold', id: `f-${g.id}`, group: g.id, open: open.has(g.id),
-    busy, idle: sessions.length - busy, tasks: away.length - sessions.length, flow: worst(away.map((i) => i.flow)),
+    kind: 'fold', id: `f-${g.id}`, group: g.id, open: open.has(g.id), place: `on ${g.account ? `${g.account.name}, ` : ''}${node.name}`,
+    busy, idle: sessions.length - busy, tasks: away.length - sessions.length,
+    queued: away.filter((i) => i.kind === 'task' && i.task.status === 'queued').length, flow: worst(away.map((i) => i.flow)),
   };
   return { ...g, items: [...(fold.open ? g.items : g.items.filter((i) => !folds(i))), fold] };
 }
 
 export function atDensity(tree: Branch[], density: Density, open: ReadonlySet<string>): Branch[] {
   if (density === 'boxes' || density === 'rows') return tree;
-  return tree.map((b) => ({ ...b, groups: b.groups.map((g) => foldGroup(g, density, open)) }));
+  return tree.map((b) => ({ ...b, groups: b.groups.map((g) => foldGroup(b.node, g, density, open)) }));
 }
 
 /** An account's usage on its node: the words, how full the fuller of its two limits is, and how alarming that is. */
-export interface UsageWords { text: string; pct: number | null; level: 'none' | 'ok' | 'high' | 'out' }
+export interface UsageWords { text: string; pct: number | null; level: 'none' | 'ok' | 'high' | 'out' | 'login' }
+
+/**
+ * Until when an account is out, then which limit it spent: where the node is narrow, the limit is what gets cut. With both
+ * spent the week is the one that keeps it out. Fleet's own guess of an hour (a limit whose end nobody told it) names no
+ * limit, and gives way to the words Claude Code's /usage screen had for it.
+ */
+function outWords({ usage: u, depletedUntil: until }: AccountInfo): string {
+  const limit = (u?.weekPct ?? 0) >= 100 ? { name: 'week', at: u!.weekResetsAt, text: u!.weekResetsText }
+    : (u?.sessionPct ?? 0) >= 100 ? { name: '5 h', at: u!.sessionResetsAt, text: u!.sessionResetsText } : null;
+  const ahead = !!until && Date.parse(until) > Date.now();
+  if (ahead && limit?.at) return `back ${relTime(until)} · ${limit.name}`;
+  if (limit?.text) return `out until ${limit.text.replace(/\s*\(.*\)$/, '')} · ${limit.name}`;
+  return ahead ? `out, back ${relTime(until)}` : 'out of usage';
+}
 
 export function accountUsage(a: AccountInfo): UsageWords {
-  if (a.status === 'needs-login') return { text: 'needs login', pct: null, level: 'none' };
+  if (a.status === 'needs-login') return { text: 'needs login', pct: null, level: 'login' };
   if (a.status === 'unknown') return { text: 'checking its login', pct: null, level: 'none' };
   const week = a.usage?.weekPct ?? null, hours = a.usage?.sessionPct ?? null;
   if (a.status === 'depleted') {
-    const spent = (used: number | null) => used !== null && used >= 100;
-    const which = spent(week) === spent(hours) ? '' : spent(week) ? 'week ' : '5 h ';
-    const back = a.depletedUntil && Date.parse(a.depletedUntil) > Date.now() ? `, back ${relTime(a.depletedUntil)}` : ' of usage';
-    return { text: `${back.startsWith(',') ? which : ''}out${back}`, pct: 100, level: 'out' };
+    return { text: outWords(a), pct: 100, level: 'out' };
   }
   // The fuller one first: it is the one that stops the work, and the one kept when there is no room for both.
   const said = [{ name: 'week', used: week }, { name: '5 h', used: hours }].filter((l): l is { name: string; used: number } => l.used !== null)

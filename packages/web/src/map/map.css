@@ -35,7 +35,7 @@
 .map-computer.flow-off, .map-account.flow-off { opacity: .5; } .map-computer.flow-off .icon { color: var(--muted); }
 
 /* An account's colour is its usage (what its sessions do is on its edge): red all over once it is out; its bar alone turns
-   red when nearly full. Never amber: on the map amber means the owner is waited for. */
+   red when nearly full. Amber only while it needs a login: on the map amber means the owner is waited for. */
 .map-account { border-radius: 26px; padding: 0 16px 0 14px; }
 .map-account small { color: var(--muted); }
 .map-account .icon { color: var(--muted); }
@@ -44,6 +44,7 @@
 .map-usage > i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
 .usage-high .map-usage > i, .usage-out .map-usage > i { background: var(--err); }
 .map-account.usage-high small { color: var(--text); } .map-account.usage-out small { color: var(--err); }
+.map-account.usage-login { border-color: rgba(242, 184, 75, .6); } .usage-login small, .usage-login .icon { color: var(--warn); }
 .map-account.usage-out { border-color: rgba(255, 107, 107, .6); background: rgba(44, 16, 22, .94); } .usage-out .icon { color: var(--err); }
 
 /* For a screen reader: where a session runs, which the eye reads along the edges. */
@@ -57,7 +58,7 @@
 
 .map-row { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 0 5px 0 11px; border-radius: 10px; animation: none; }
 .map-row .session-title, .map-row b { font-size: 12.5px; font-weight: 600; }
-.map-row .session-title { flex: 0 1 auto; min-width: 45%; }
+.map-row .session-title { flex: 0 1 auto; min-width: 0; }
 .map-row .map-where { flex: 1 1 0; min-width: 0; }
 .map-row .map-state { flex: none; gap: 5px; }
 .map-row .badge { padding: 1px 8px; }
@@ -74,7 +75,9 @@
 .map-fold .icon { transition: transform .2s var(--ease); } .map-fold[aria-expanded='false'] .icon { transform: rotate(-90deg); }
 
 /* A phone's boxes are narrow: the pill's shape and its bar already say «account». */
-.map-small .map-account .icon { display: none; } .map-small .map-account { padding: 0 14px 0 18px; } .map-small .map-usage { left: 18px; bottom: 5px; }
+.map-small .map-account .icon { display: none; } .map-small .map-account { padding: 0 10px 0 14px; } .map-small .map-usage { left: 16px; right: 18px; bottom: 5px; }
+/* Its sessions stand right under it there, drawn or counted. */
+.map-small .map-count { display: none; }
 .map-small .map-account > span { padding-bottom: 8px; } .map-small .map-account b { line-height: 1.2; }
 .map-small .map-computer small, .map-small .map-account small { line-height: 1.25; }
 

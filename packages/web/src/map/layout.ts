@@ -15,7 +15,7 @@ export interface SessionSpot extends Box { kind: 'session'; session: SessionInfo
 /** A task no live session works on: it waits for a worker, or its worker is gone. */
 export interface TaskSpot extends Box { kind: 'task'; task: TaskInfo; flow: Flow }
 /** Work that needs nobody, counted instead of drawn when there is no room for all of it. `open`: the owner asked to see it. */
-export interface FoldSpot extends Box { kind: 'fold'; group: string; open: boolean; busy: number; idle: number; tasks: number; flow: Flow }
+export interface FoldSpot extends Box { kind: 'fold'; group: string; open: boolean; place: string; busy: number; idle: number; tasks: number; queued: number; flow: Flow }
 export type Spot = LysicaSpot | ComputerSpot | AccountSpot | SessionSpot | TaskSpot | FoldSpot;
 /** `path` is the edge's line, as an SVG path: the layout knows what it must go around. */
 export interface Link { id: string; from: string; to: string; flow: Flow; path: string }
@@ -48,8 +48,11 @@ export function computerFlow(node: NodeInfo, flows: Flow[]): Flow {
   return worst(flows);
 }
 
-/** An account's edge: what its sessions need, and red when it is out of usage even with nothing running on it. */
+/**
+ * An account's edge: what its sessions need; even with nothing running on it, red when it is out of usage and amber when
+ * it needs a login, which only the owner can do.
+ */
 export function accountFlow(node: NodeInfo, account: AccountInfo, flows: Flow[]): Flow {
   if (!node.online) return 'off';
-  return worst(account.status === 'depleted' ? [...flows, 'limited'] : flows);
+  return worst(account.status === 'depleted' ? [...flows, 'limited'] : account.status === 'needs-login' ? [...flows, 'waiting'] : flows);
 }
