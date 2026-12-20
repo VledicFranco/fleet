@@ -1,6 +1,7 @@
 // Live xterm.js view of one session. Hydrates from the hub's snapshot, then applies streamed frames
 // in seq order. The PTY size is owned by the node: the view follows session.cols/rows, and "Fit"
-// asks the hub to resize the PTY to this viewport (this viewer becomes the driver).
+// asks the hub to resize the PTY to this viewport (this viewer becomes the driver). Every key typed in it is the
+// session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again.
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -27,6 +28,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: string; cols: number; rows: number; title?: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,12 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
     term.open(host);
+    if (term.textarea) term.textarea.tabIndex = -1;
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.key !== 'F6') return true;
+      if (e.type === 'keydown') { e.preventDefault(); frameRef.current?.focus(); }
+      return false;
+    });
     if (!location.search.includes('nowebgl')) {
       try {
         const webgl = new WebglAddon();
@@ -128,12 +136,13 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
     <div className="term-pane">
       <div className="term-toolbar">
         <span className="term-lights" aria-hidden="true"><i /><i /><i /></span>
-        <span className="term-title">{title ?? 'claude'}</span>
+        <span className="term-title" title={title}>{title ?? 'claude'}</span>
         <span className="muted small">{cols}×{rows}{attached ? '' : ' · attaching…'}</span>
         <button className="btn btn-small btn-quiet" onClick={fitToView} title="Resize the session to fit this window" data-testid="fit-terminal">Fit to window</button>
       </div>
       {error && <div className="error" data-testid="terminal-error">{error}</div>}
-      <div className="term-wrap">
+      <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); termRef.current?.focus(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={() => termRef.current?.focus()} />
       </div>
     </div>

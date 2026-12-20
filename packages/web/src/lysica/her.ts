@@ -1,9 +1,10 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
-// named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (her status line, on her
-// page, her dashboard card and her launcher), which of her replies the owner has already seen (for the launcher's dot),
-// and what her drive switch really allows. She is the fleet's one supervisor and the hub keeps her awake (ADR-008). Pure.
+// named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (in her
+// panel, in the dock and under her face on the canvas), whether she can take an order now, which reply is her newest and
+// which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
+// one supervisor and the hub keeps her awake (ADR-008). Pure.
 import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
-import { save, saved, type KeeperStatus } from '../data/index.ts';
+import { save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === 'Lysica';
@@ -14,6 +15,9 @@ export function herSession(sessions: SessionInfo[], nodes: NodeInfo[], retired: 
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
+/** Whether words sent to her now reach her: not while she starts, stands at a question (they would answer it), or is out of usage. */
+export const takesOrders = (s: SessionInfo): boolean => s.state === 'idle' || s.state === 'busy';
+
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
 export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as if you had granted her drive: '
   + 'prompt, answer permissions, send keys, interrupt, kill, forget and hand off. Never on herself, a login or a usage check, '
@@ -21,6 +25,12 @@ export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as 
 
 export function seenReply(): number { return Number(saved('lysica.seen', 0)) || 0; }
 export function markSeen(id: number): void { if (id > seenReply()) save('lysica.seen', id); }
+
+/** Her newest answer: the one among the events the page holds, or the one the hub remembers of this same session, whichever came later. */
+export function newestReply(live: Reply | null, status: Pick<LysicaStatus, 'session' | 'lastReply'> | null, sid: string | null): Reply | null {
+  const told = status?.session?.id === sid ? status?.lastReply ?? null : null;
+  return told && told.id > (live?.id ?? 0) ? told : live;
+}
 
 export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
 

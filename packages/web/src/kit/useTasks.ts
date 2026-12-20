@@ -1,5 +1,5 @@
-// The active tasks (RFC 002 A-4), re-read whenever a task event reaches the live store. One reader for the fleet
-// page: its decision cards take the ones that wait for the owner, its Tasks panel the ones still running.
+// The active tasks, re-read whenever a task event reaches the live store: the canvas draws them, the tray takes the ones
+// that wait for the owner, and the list names them all.
 import { useEffect, useMemo, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { get } from '../data/index.ts';

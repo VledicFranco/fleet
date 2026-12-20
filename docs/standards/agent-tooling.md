@@ -10,8 +10,9 @@ How Claude Code (and any agent) is set up in this repository. Decided by the own
 |---|---|---|
 | `CLAUDE.md` | every turn | the north star, its one number (the owner's screen time) and its tests (the pitch itself is [`docs/vision.md`](../vision.md)), the ⛔ list and how a grant works, the scope rules P-1…P-5, the Laws in a line or two each, writing to a human, where things are, the commands. **At most 125 lines** |
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
-| `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build a roadmap task, add a component, close a session) |
+| `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build, read or change a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |
+| [`building-fast.md`](building-fast.md) | before a large goal, from the README | how to order, split, check and land work fast with no loss of quality, the evidence for it, and the dated learnings each run adds to |
 | `.claude/agents/<name>.md` | when the main session consults the agent | who the agent is and its lane; it links to the rules, never restates them |
 | a hook (§3) | on its event, run by the harness | what must happen every time and a script can check |
 
@@ -39,6 +40,11 @@ their turn (CLAUDE.md), asked for before acting. Its `deny` list refuses, withou
   agents too);
 - `pkill` and `killall`: the owner's live Fleet may run on this machine, so test processes are ended only as CLAUDE.md
   ⛔ says (`kill <pid>`, and only your own run's).
+
+What is committed is public, so `G-PRIVATE-DATA` refuses, in any file that is not binary, private keys, the tokens of
+Anthropic, GitHub, Slack, Google, AWS and npm, the secret address of a calendar or a Slack channel, a linked WhatsApp
+device's keys, email addresses, home folders and time zones that place somebody. A stand-in for one is too short to be
+real (`xoxp-stand-in`), or the test puts it together while it runs.
 
 ## 3. Hooks
 A hook here is deterministic, never prompts, never performs or gates a ⛔ act, and writes only under `tmp/.cache/`.
@@ -73,10 +79,13 @@ blocks a stop, where dash's failed `cd` exits 2, which blocks every stop.
 - **Skills** ([`.claude/skills/`](../../.claude/skills/)), each with its trigger in its description:
   `/auto-ship` (the autonomous lane, [`autonomous-lane.md`](autonomous-lane.md)), `/auto-release` (is this ready for
   main? measured, then the ask), `/auto-verify` (after a push: did it hold?), `/auto-review` (an independent
-  adversarial review by a fresh subagent), `/auto-roadmap` (take a `roadmap` issue and build it end to end),
+  adversarial review by a fresh subagent), `/auto-roadmap` (take a `roadmap` issue and build it end to end), `/auto-roadmap-view` (read the roadmap: ready,
+  waves, one task), `/auto-roadmap-add` (an idea, or a shaped task), `/auto-roadmap-edit` (change a task: requirements,
+  horizon, links, split) ([`roadmap.md`](roadmap.md)),
   `/auto-fca` (add or change a component the FCA way), `/auto-boundary` (the five questions before crossing a
   boundary), `/auto-brief` (where are we, in 15 seconds), `/auto-close` (end a session, leave nothing behind),
-  `/auto-triage` (prune the backlog).
+  `/auto-triage` (prune the roadmap and the ideas inbox). **Every skill can be invoked by an agent,** not only by a
+  typed command: none sets `disable-model-invocation`, and each description says when to use it (`G-AGENT-TOOLING`).
 - **Agents** ([`.claude/agents/`](../../.claude/agents/README.md)): `fca-architect`, `reviewer`, `tui-fidelity`,
   `docs-governance`. None can invoke another agent: orchestration stays in the main session.
 
@@ -161,4 +170,4 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
   `git worktree remove <path>` when clean. Never `--force`.
 
 **Wrong if:** `CLAUDE.md` passes 125 lines or no longer opens with the north star, a rule is stated in two homes that disagree, a hook prompts, blocks or
-performs a ⛔ act, a skill is named other than `auto-*`, or an agent's edit lands in the clone's own checkout.
+performs a ⛔ act, a skill is named other than `auto-*` or cannot be invoked by an agent, or an agent's edit lands in the clone's own checkout.

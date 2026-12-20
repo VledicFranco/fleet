@@ -160,11 +160,12 @@ function ownOkButFull(own: AccountInfo | undefined, i: KeepInput): boolean {
 
 /** Why a handoff of this session would be undone at once by the keeper, or null: Lysica asleep (she would be stopped
  *  again), or a retired session of hers (her current one is the session to move). Every handoff asks: the owner's, a
- *  rotation, the supervisor's. */
-export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: ReadonlySet<string> }): string | null {
+ *  rotation, the supervisor's. `name`: what the owner calls her. */
+export function handoffRefusal(s: SessionInfo, o: { asleep: boolean; retired: ReadonlySet<string>; name?: string }): string | null {
   if (!isLysica(s)) return null;
-  if (o.asleep) return 'Lysica is asleep: wake her first';
-  if (o.retired.has(s.id)) return 'this Lysica session is retired';
+  const name = o.name ?? LYSICA_NAME;
+  if (o.asleep) return `${name} is asleep: wake her first`;
+  if (o.retired.has(s.id)) return `this ${name} session is retired`;
   return null;
 }
 

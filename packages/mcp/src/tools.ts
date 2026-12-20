@@ -23,7 +23,8 @@ function brief(s: SessionInfo, st?: FleetState) {
   return {
     id: s.id, name: s.name, node: node?.name ?? s.nodeId, account: acc?.name ?? s.accountId, role: s.role, domain, state: s.state, gate: s.gate ?? undefined,
     grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
-    pendingPermission: s.pendingPermission ?? undefined, limitHit: s.limitHit ?? undefined,
+    // Its `brief` is for what is written down: she is told the question once, whole, as she answers it.
+    pendingPermission: s.pendingPermission ? { ...s.pendingPermission, brief: undefined } : undefined, limitHit: s.limitHit ?? undefined,
   };
 }
 
@@ -74,10 +75,10 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return handle(r.data, await c.fleet());
   });
 
-  tool('fleet_send_prompt', 'Send a prompt to a session. If the session is observe-only, it becomes a suggestion for the owner to approve.', { session: z.string(), text: z.string() }, async (a) => {
+  tool('fleet_send_prompt', 'Send a prompt to a session. If the session is observe-only, it becomes a suggestion for the owner to approve. Refused (409) while the session asks for a permission or a folder\'s trust. `queued`: it was typed while the session works, which reads it when it is done: never send it again.', { session: z.string(), text: z.string() }, async (a) => {
     const s = await c.resolveSession(a.session);
-    const r = await c.call<{ accepted?: boolean; suggestion?: { id: number } }>('POST', `/api/sessions/${s.id}/prompt`, { text: a.text });
-    return r.status === 202 ? { suggested: true, suggestionId: r.data.suggestion?.id, note: 'observe-only session: queued as a suggestion for the owner' } : { accepted: r.data.accepted };
+    const r = await c.call<{ accepted?: boolean; queued?: true; suggestion?: { id: number } }>('POST', `/api/sessions/${s.id}/prompt`, { text: a.text });
+    return r.status === 202 ? { suggested: true, suggestionId: r.data.suggestion?.id, note: 'observe-only session: queued as a suggestion for the owner' } : { accepted: r.data.accepted, ...(r.data.queued ? { queued: true, note: 'the session is working and reads it when it is done: do not send it again' } : {}) };
   });
 
   tool('fleet_wait', `Wait for a session to settle (idle / needs permission / limited / exited), or for a specific condition. At most ${WAIT_MAX_SEC} s per call (default 120): timedOut true means call again to wait longer.`, {
@@ -100,9 +101,11 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return { state: s.state, lastPrompt: s.lastPrompt ?? null, lastMessage: s.lastMessage ?? null };
   });
 
-  tool('fleet_answer_permission', 'Answer a pending permission dialog: 1 = yes, 2 = yes and accept edits, 3 = no.', { session: z.string(), choice: z.number().int().min(1).max(3) }, async (a) => {
+  tool('fleet_answer_permission', 'Answer a pending permission dialog: 1 = yes to this one call, 2 = the yes that also allows what comes after (no more questions for such a command, accepted edits, auto mode for a plan; 409 when the dialog has none), 3 = no. `at` is the pendingPermission\'s as you read it: the answer is refused (409) if the session asks something else by now, so read what it asks and decide again.', { session: z.string(), choice: z.number().int().min(1).max(3), at: z.string().optional().describe('pendingPermission.at of the question you are answering') }, async (a) => {
     const s = await c.resolveSession(a.session);
-    await c.call('POST', `/api/sessions/${s.id}/answer`, { choice: a.choice });
+    const now = s.pendingPermission;
+    if (a.at !== undefined && a.at !== now?.at) throw new Error(now ? 'It asks something else by now: read the session again, then decide' : 'It asks for nothing now');
+    await c.call('POST', `/api/sessions/${s.id}/answer`, { choice: a.choice, ...(now ? { asked: now } : {}) });
     return { ok: true };
   });
 

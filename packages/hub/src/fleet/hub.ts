@@ -17,6 +17,7 @@ import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
+import { SessionWaits } from './waits.ts';
 
 export interface HubConfig {
   publicUrl: string;
@@ -48,6 +49,8 @@ const HAND_OVER_MS = 5000;
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
+/** What a handoff may relaunch a session with, beyond where it goes. */
+export type Relaunch = Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'>;
 
 export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
@@ -64,15 +67,13 @@ export class Hub {
    * keeper sets it for Lysica, so a rotation, the owner's handoff and the keeper's move all bring her current charter,
    * MCP server and model.
    */
-  relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
+  relaunchFor: (s: SessionInfo) => Relaunch = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
-  /** A handoff of this session succeeded with relaunchFor's values (the keeper records what Lysica now runs with). */
-  relaunched: (s: SessionInfo) => void = () => {};
+  /** A handoff of this session succeeded with `launch`, relaunchFor's answer for that very handoff (the keeper records what Lysica now runs with). */
+  relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
-  /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
-  private stopping = false;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
@@ -83,6 +84,7 @@ export class Hub {
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
   private activatedAt = 0;
   readonly bus = new EventEmitter();
+  private readonly waits = new SessionWaits(this.bus, this.sessions);
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
@@ -169,6 +171,15 @@ export class Hub {
 
   private broadcast(m: HubToBrowser): void { this.relay.broadcast(m); }
 
+  /**
+   * A feature's own line to the browsers (ADR-017), never to the supervisor: `greeting` is sent to each browser when it
+   * connects, and the returned function sends to all of them now.
+   */
+  browserChannel(greeting: () => HubToBrowser): (m: HubToBrowser) => void {
+    this.relay.greetings.push(greeting);
+    return (m) => this.broadcast(m);
+  }
+
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent { return this.announce(this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() })); }
   /** An event in the database is told to the open pages and to memory (hub/src/memory/feed.ts). */
   announce(ev: FleetEvent): FleetEvent {
@@ -214,11 +225,10 @@ export class Hub {
    * (they answer timedOut, as on standby, instead of holding the stop until its grace and being cut).
    */
   closeAll(): void {
-    this.stopping = true;
     this.recall.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
-    this.bus.emit('waits.end');
+    this.waits.stop();
   }
 
   /**
@@ -231,7 +241,7 @@ export class Hub {
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
-    this.bus.emit('waits.end');
+    this.waits.end();
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -393,14 +403,13 @@ export class Hub {
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
-    return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
-      if (wentIn && (r as RpcResults['session.submit']).accepted) wentIn();
+    return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
+      wentIn?.(r as RpcResults['session.submit']);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
-      } finally { if (held) this.caps.release(held); } // never held forever by a listener that throws
-      return r;
-    }, (e: unknown) => {
+      } finally { if (held) this.caps.release(held); held = null; } // never held forever by a listener that throws
+    }).catch((e: unknown) => {
       if (held) this.caps.failed(held, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
       throw e;
     });
@@ -449,8 +458,9 @@ export class Hub {
     const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
     if (full) throw new HttpError(full.status, full.message, true);
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
-    this.relaunched(moved);
+    const launch = this.relaunchFor(s);
+    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...launch }, 60_000);
+    this.relaunched(moved, launch);
     return moved;
   }
 
@@ -463,30 +473,8 @@ export class Hub {
   /** A rotation's resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
   hasPendingResume(sessionId: string): boolean { return this.rotation.hasPendingResume(sessionId); }
 
-  /**
-   * Resolves true when pred holds; false on timeout, removal or abort (the caller went away). A standby or a stop
-   * ends the waits already open with false (the caller asks again, of the hub that has the port then). A wait asked
-   * while the hub stops gets false at once unless its condition holds; one asked on standby waits as usual (a
-   * rollback may make this hub the active one again).
-   */
+  /** Resolves true when pred holds; false on timeout, removal or abort, and when this hub stops or stands by (waits.ts). */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
-    const cur = this.sessions.get(sessionId);
-    if (!cur || signal?.aborted) return Promise.resolve(false);
-    if (pred(cur)) return Promise.resolve(true);
-    if (this.stopping) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      const key = `session:${sessionId}`;
-      const on = () => {
-        const s = this.sessions.get(sessionId);
-        if (!s) { done(false); return; }
-        if (pred(s)) done(true);
-      };
-      const abort = () => done(false);
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('waits.end', abort); signal?.removeEventListener('abort', abort); resolve(v); };
-      const t = setTimeout(() => done(false), timeoutMs);
-      this.bus.on(key, on);
-      this.bus.on('waits.end', abort);
-      signal?.addEventListener('abort', abort, { once: true });
-    });
+    return this.waits.wait(sessionId, pred, timeoutMs, signal);
   }
 }

@@ -9,7 +9,7 @@ dependencies at run time.
 ## Interface
 - The program `bin/fake-claude.mjs` (also the `fake-claude` bin): the same flags Fleet passes to `claude`
   (`--session-id`, `--resume`, `-n`, `--model`, `--permission-mode`, `--settings`, `--mcp-config`,
-  `--append-system-prompt`), and `--version` and `auth status`.
+  `--append-system-prompt`, `--tools`; one it does not know is ignored), and `--version` and `auth status`.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
   `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage.
@@ -25,8 +25,10 @@ and the files of its config folder.
 
 ## Domain
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
-permission dialog for "create file …", answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
-notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies).
+permission dialog for "create file …" or the plan dialog for "plan …" (a no ends that turn with no hook), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
+notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
+`--tools ""`, as Fleet's reader is, it creates no file, and a prompt with a fenced `json` example is answered in
+that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 
 ## Inside
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:

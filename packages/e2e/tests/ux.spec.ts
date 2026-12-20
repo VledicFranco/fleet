@@ -1,10 +1,11 @@
 // The guided parts of the UI: first-run onboarding, the New session dialog and its repo picker, adding
-// and removing accounts with buttons, and answering what a session needs in one click.
-import { test, expect } from '@playwright/test';
+// and removing accounts with buttons, answering what a session needs in one click, and the list that says it all in rows.
+// The canvas itself (camera, sizes, keys) is mission.spec.ts; the plugins on it, plugins.spec.ts.
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
-import { login, openSession, expectScreen } from '../src/ui.ts';
+import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -43,6 +44,7 @@ test('add an already logged-in account with a button, then remove it with a butt
   fs.cpSync(seed.configDir, existing, { recursive: true });
 
   await login(page, fleet);
+  await openPanel(page, 'accounts');
   await page.getByTestId('add-account').click();
   await page.getByTestId('acc-name').fill('adopted');
   await page.getByTestId('acc-advanced').click();
@@ -107,7 +109,7 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
   await expect(page.getByTestId('ns-cwd-option').first()).toContainText('recent');
 });
 
-test('"Needs you": trust a folder and approve a permission from the fleet page, without opening the session', async ({ page }) => {
+test('"Needs you": trust a folder and approve a permission over the canvas, without opening the session', async ({ page }) => {
   const cwd = path.join(fleet.root('alpha'), 'zeta-repo');
   const s = await fleet.ok<{ id: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'zeta' });
   await login(page, fleet);
@@ -134,58 +136,140 @@ test('the trust shortcut is the owner\'s only: the supervisor cannot use it', as
   expect(r.status).toBe(403);
 });
 
-test('the live map: sessions stand beside their computer, the path to one that needs you turns amber, and List shows the cards', async ({ page }) => {
+test('the canvas shows a session beside its computer; one that needs you turns it and the path to it amber', async ({ page }) => {
   await login(page, fleet);
   const map = page.getByTestId('fleet-map');
-  await expect(map.getByTestId('lys-face-status')).not.toBeEmpty();
-  await expect(map.getByTestId('map-computer-alpha')).toContainText('2 sessions');
+  const alpha = map.getByTestId('map-computer-alpha');
+  await expect(alpha).toHaveAttribute('data-tone', 'quiet');
   const zeta = map.getByTestId('session-card-zeta');
-  await expect(zeta).toHaveAttribute('data-flow', 'idle');
-  // Her face is at the centre of the map, so her card does not repeat it, and no launcher floats over the page.
-  await expect(page.getByTestId('lys-card').locator('.lys-card-face')).toHaveCount(0);
-  await expect(page.getByTestId('lys-orb')).toHaveCount(0);
+  await expect(zeta).toHaveAttribute('data-tone', 'quiet');
+  await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
 
   const s = await fleet.session('zeta');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file map.txt' });
-  await expect(zeta).toHaveAttribute('data-flow', 'waiting');
+  await expect(zeta).toHaveAttribute('data-tone', 'needs-you');
   await expect(zeta.getByTestId('state-badge')).toHaveText(/needs approval/);
-  await expect(map.getByTestId('map-computer-alpha')).toHaveAttribute('data-flow', 'waiting');
-  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(2);
-  await page.screenshot({ path: test.info().outputPath('07b-map-needs-you.png'), fullPage: true, animations: 'disabled' });
+  await expect(alpha).toHaveAttribute('data-tone', 'needs-you');
+  await expect(map.locator('.edge-needs-you')).toHaveCount(1);
+  await expect(page.getByTestId('count-needs-you')).toContainText('1');
+  // The count is a way there: one press and the card is near enough to read.
+  await page.getByTestId('count-needs-you').click();
+  await expect(map).toHaveAttribute('data-distance', 'near');
+  await expect(zeta.getByTestId('last-message')).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('07b-canvas-needs-you.png'), animations: 'disabled' });
   await page.getByTestId('need-zeta').getByTestId('quick-approve').click();
-  await expect(zeta).toHaveAttribute('data-flow', 'idle');
+  await expect(zeta).toHaveAttribute('data-tone', 'quiet');
   await expect(zeta.getByTestId('last-message')).toContainText('Created map.txt');
-  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(0);
+  await expect(map.locator('.edge-needs-you')).toHaveCount(0);
+  await expect(page.getByTestId('needs-you')).toHaveCount(0);
 
-  // List: the same sessions as cards with their terminal previews; the choice is remembered.
-  await page.getByTestId('view-list').click();
-  await expect(map).toHaveCount(0);
-  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
-  await expect(page.getByTestId('lys-card').locator('.lys-card-face')).toBeVisible();
-  await page.reload();
-  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
-  await expect(page.getByTestId('fleet-map')).toHaveCount(0);
-  // A node on the map opens its session.
-  await page.getByTestId('view-map').click();
-  await page.getByTestId('fleet-map').getByTestId('session-card-zeta').click();
+  // The card opens its session, and closing that gives the canvas back as it was left.
+  const before = await page.locator('.react-flow__viewport').getAttribute('style');
+  await zeta.getByRole('button', { name: /Open$/ }).click();
   await page.waitForURL(new RegExp(`#/session/${s.id}`));
+  await page.getByTestId('back-to-fleet').click();
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  expect(await page.locator('.react-flow__viewport').getAttribute('style')).toBe(before);
 });
 
-test('session page and dashboard render in the new design (screenshots for review)', async ({ page }) => {
+test('everything as a list: the same sessions in rows with their terminals, and what is finished folded away', async ({ page }) => {
   await login(page, fleet);
-  await expect(page.getByTestId('session-card-zeta')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('08-dashboard.png'), fullPage: true, animations: 'disabled' });
+  await openPanel(page, 'list');
+  const row = page.getByTestId('session-row-zeta');
+  await expect(row.locator('.preview')).toBeVisible();
+  await expect(row.getByTestId('state-badge')).toHaveText(/idle/);
+  await page.screenshot({ path: test.info().outputPath('08-list.png'), animations: 'disabled' });
+  await row.getByRole('button', { name: 'Open zeta' }).click();
+  await page.waitForURL(/#\/session\//);
+  // The browser's own Back walks the pages, as everywhere.
+  await page.goBack();
+  await expect(page.getByTestId('list-view')).toBeVisible();
+});
+
+test('session page on a computer and on a phone (screenshots for review)', async ({ page }) => {
   const s = await fleet.session('zeta');
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Created quick\.txt/);
-  await page.screenshot({ path: test.info().outputPath('09-session.png'), fullPage: true, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath('09-session.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
+  // The prompt stays in reach, and the rare settings are behind one line.
+  await expect(page.getByTestId('composer')).toBeInViewport();
+  await expect(page.getByTestId('grant-select')).toBeHidden();
+  await page.getByTestId('session-settings').click();
+  await expect(page.getByTestId('grant-select')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('10-session-phone.png'), animations: 'disabled' });
   await page.getByTestId('back-to-fleet').click();
-  // A phone starts on the list: cards with their terminal previews, no map to pan.
-  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
-  await expect(page.getByTestId('fleet-map')).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('11-dashboard-phone.png'), fullPage: true, animations: 'disabled' });
+  await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-shape', 'tall');
+});
+
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.className ?? '');
+
+test('the keyboard alone: a panel and a dialog take it, let nothing behind them have it, and give it back', async ({ page }) => {
+  await login(page, fleet);
+  await page.getByTestId('nav-vault').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('panel')).toBeFocused();
+  await page.getByTestId('vault-add').or(page.getByTestId('vault-add-first')).first().focus();
+  const opener = await focused(page);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('vault-name-input')).toBeFocused();
+  for (let i = 0; i < 15; i++) {
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement!.closest('.modal')), `Tab ${i + 1} went behind the dialog`).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId(opener)).toBeFocused();
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement!.closest('[data-testid="panel"]')), `Tab ${i + 1} went behind the panel`).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('nav-vault')).toBeFocused();
+  // From one panel beside the canvas to the next: it goes back to the button pressed last.
+  await page.getByTestId('nav-accounts').press('Enter');
+  await expect(page.getByTestId('panel')).toBeFocused();
+  await page.getByTestId('nav-computers').press('Enter');
+  await expect(page.getByTestId('panel')).toHaveAccessibleName('Computers');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('nav-computers')).toBeFocused();
+});
+
+test('the keyboard alone: Tab goes past the terminal, Enter goes into it and F6 comes out', async ({ page }) => {
+  const s = await fleet.session('zeta');
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  const frame = page.getByTestId('terminal-frame');
+  await frame.focus();
+  await page.keyboard.press('Tab');
+  await expect(frame).not.toBeFocused();
+  expect(await page.evaluate(() => !!document.activeElement!.closest('.xterm')), 'Tab went into the terminal').toBe(false);
+  await frame.focus();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => !!document.activeElement!.closest('.xterm'))).toBe(true);
+  await page.keyboard.type('typed by hand');
+  await expectScreen(page, /typed by hand/);
+  await page.keyboard.press('F6');
+  await expect(frame).toBeFocused();
+  await page.keyboard.type('n');
+  await expect(page.getByTestId('new-session-dialog'), 'out of the terminal a letter is a shortcut again').toBeVisible();
+});
+
+test('a page that cannot be drawn says so in its panel, and the canvas and the other pages go on', async ({ page }) => {
+  await page.route('**/api/vault', (r) => r.fulfill({ json: { key: 'file', secrets: 'not a list' } }));
+  await login(page, fleet);
+  await openPanel(page, 'vault');
+  await expect(page.getByTestId('undrawn')).toContainText('«Vault» could not be drawn');
+  await page.screenshot({ path: test.info().outputPath('13-undrawn.png'), animations: 'disabled' });
+  await page.getByTestId('back-to-fleet').click();
+  await expect(page.getByTestId('fleet-map')).toBeVisible();
+  await openPanel(page, 'computers');
+  await expect(page.getByTestId('undrawn')).toHaveCount(0);
+  await page.getByTestId('back-to-fleet').click();
+  // What broke it is over: the page is drawn again.
+  await page.unroute('**/api/vault');
+  await openPanel(page, 'vault');
+  await expect(page.getByTestId('panel')).toContainText('Vault');
+  await expect(page.getByTestId('undrawn')).toHaveCount(0);
 });
 
 test('particle background lines up with the pointer on a 2x (Retina) screen', async ({ browser }) => {

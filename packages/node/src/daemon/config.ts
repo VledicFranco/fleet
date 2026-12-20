@@ -1,0 +1,27 @@
+// How a daemon is set up: built from the environment by main.ts (docs/spec.md «Configuration»), by hand in tests.
+import type { KeeperPort } from './update.ts';
+
+export interface DaemonConfig {
+  name: string;
+  dataDir: string;
+  hubUrl: string;
+  nodeToken: string;
+  roots: string[];
+  claudeBin: string;
+  maxSessions: number;
+  accountTemplate?: string | null;
+  version: string;
+  /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
+  heartbeatMs?: number;
+  /** The release this daemon runs (ADR-006), or null for a source checkout. */
+  release?: string | null;
+  /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
+  keeper?: KeeperPort | null;
+  /**
+   * A new release in its keeper's canary: until it is committed, a resumed session that dies unasked stays saved as it
+   * was, so that the release before, started again on a rollback, resumes it.
+   */
+  onTrial?: boolean;
+  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
+  browser?: string | null;
+}

@@ -6,9 +6,14 @@ import { useState } from 'react';
 import { ApiError, get, put } from './api.ts';
 
 export const SAVED_KEYS = ['ns.node', 'ns.model', 'ns.mode', 'ns.autoRotate', 'lysica.seen'] as const;
-/** Recent folders are one key per computer, so a page open for days never overwrites another computer's. */
-export type SavedKey = (typeof SAVED_KEYS)[number] | `recentCwds.${string}`;
-const isKey = (k: unknown): k is SavedKey => typeof k === 'string' && ((SAVED_KEYS as readonly string[]).includes(k) || k.startsWith('recentCwds.'));
+/**
+ * One key for each thing in them (a computer's recent folders, a zone's place), so that a page open for days writes over
+ * nothing but what it changed.
+ */
+const FAMILIES = ['recentCwds', 'canvas.wide', 'canvas.tall'] as const;
+type Family = (typeof FAMILIES)[number];
+export type SavedKey = (typeof SAVED_KEYS)[number] | `${Family}.${string}`;
+const isKey = (k: unknown): k is SavedKey => typeof k === 'string' && ((SAVED_KEYS as readonly string[]).includes(k) || FAMILIES.some((f) => k.startsWith(`${f}.`)));
 
 /** The browser's storage, or this page's memory when there is none (private mode). */
 const memory = new Map<string, string>();
@@ -52,6 +57,14 @@ async function send(): Promise<void> {
 export function saved<T>(key: SavedKey, initial: T): T {
   const v = parse(read(key));
   return v === undefined || v === null ? initial : (v as T);
+}
+
+/** Every key of a family that has a value, by what comes after its name. */
+export function savedIn<T>(family: Family): Record<string, T> {
+  const keys = new Set(memory.keys());
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('fleet.')) keys.add(k.slice(6)); } catch { /* private mode */ }
+  const start = `${family}.`;
+  return Object.fromEntries([...keys].filter((k) => k.startsWith(start)).map((k) => [k.slice(start.length), saved<T | null>(k as SavedKey, null)] as const).filter((x): x is [string, T] => x[1] !== null));
 }
 
 export function save(key: SavedKey, value: unknown): void {

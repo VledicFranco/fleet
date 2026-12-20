@@ -1,0 +1,21 @@
+{
+  "name": "@fleet/plugin-calendar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The owner's calendars: the day over several Google accounts, clashes and free time.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts",
+    "./web": "./src/web/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/plugin-kit": "*",
+    "@fleet/protocol": "*",
+    "node-ical": "^0.27.7",
+    "react": "^18.3.1"
+  }
+}

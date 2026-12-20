@@ -1,17 +1,25 @@
 # @fleet/web
 
-The page the owner drives everything from: the fleet at a glance (decision cards for what needs them, then a live map
-of Lysica, the computers and every session), live terminals of every
-session, the dialogs to start sessions and add accounts, and Lysica's page: the commander the owner talks to by text or
-voice, with her living avatar, her studio and her stickers (ADR-005). React and xterm.js, bundled with esbuild into
-`dist/`, which the hub serves. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only
-`@fleet/protocol` (the browser bundle takes `@fleet/protocol/browser` at run time and types with `import type`).
+The page the owner drives everything from (ADR-017): a canvas over the whole screen with Lysica in its middle and, around
+her, the computers with their sessions, the cards of the owner's life, her board and the machine itself. Over it stay what
+waits for the owner, the fleet's state in counts, the line to talk to her, and the camera. All else is a panel over the
+canvas: live terminals, the list, accounts, plugins, the vault, the audit log, and the conversation with Lysica, the
+commander the owner talks to by text or voice, with her living avatar, her studio and her stickers (ADR-005). React, React
+Flow and xterm.js, bundled with esbuild into `dist/`, which the hub serves. Level 3
+([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol` (the browser bundle takes
+`@fleet/protocol/browser` at run time and types with `import type`), the types of `@fleet/plugin-kit/web`, and the `./web`
+half of each plugin that draws its own card.
 
 ## Interface
 - `@fleet/web` (`src/index.ts`, Node only): `webDistDir`, the built UI's folder, so the hub can serve it.
-- The built bundle (`npm run build:web` → `dist/index.html`, `dist/app.js`, `dist/app.css` with each view's own
-  stylesheet appended, and `dist/lysica/`: her art from `assets/lysica/`, built by `scripts/lysica/`), entered at
-  `src/main.tsx`. It talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
+- The built bundle (`npm run build:web` → `dist/index.html`, `dist/app.js`, `dist/app.css`, and `dist/lysica/`: her art from
+  `assets/lysica/`, built by `scripts/lysica/`), entered at `src/main.tsx`. `dist/app.css` is what `src/styles.css` imports,
+  in its order (the libraries' stylesheets, the page's own, each view's, then `touch.css`, which sizes everything that is
+  pressed), then those the plugins' own halves import. The bundle talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
+- Its addresses (`kit/route.ts`): `#/` is the canvas, and every panel has one of its own, so Back closes it, and closing it
+  (`closePanel`) goes back rather than on. `/oauth` is where
+  a provider sends the owner back after a login: the page takes the code out of the address before it draws anything
+  (`plugins/login.ts`).
 - The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
   `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
   `npm --workspace @fleet/web run icons`, which records the SVG's hash in `rendered-from.sha256`) and `dist/sw.js`
@@ -23,47 +31,81 @@ voice, with her living avatar, her studio and her stickers (ADR-005). React and 
 
 ## Boundary
 Runs in the browser with the owner's cookie and nothing else: no token, no node, no PTY. Everything it shows comes from
-the hub's `FleetState` and terminal frames; everything it does is a REST call the hub audits.
+the hub's `FleetState`, the plugins' cards (`PluginState`) and terminal frames; everything it does is a REST call or a
+key typed into a terminal. The hub audits the calls that change something, but for what the page only remembers there
+(`data/saved.ts`, the owner's time zone). A card's words may be anyone's: they are drawn as plain text, never as markup, and
+its links open in a tab of their own and say the host they go to (`kit/host.tsx`). A plugin's face is told when the hub is
+out of reach (`lost`), and then of its buttons only the links work. One that throws is replaced by the card's blocks, and
+a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest of the page goes on.
 
 ## Ports
-`data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state,
-terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012), `lysica.ts` (her routes, her speech as audio bytes, the art manifest) and
-`vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal; ADR-010),
-`store.ts` (UI-only state) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
+`data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state, the
+plugins' cards, terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
+has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
+speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
+card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
+ADR-010), `saved.ts` (what the page keeps on the hub for every device, the places of the zones among it; ADR-016),
+`store.ts` (UI-only state, and the one draft of each prompt box) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
 call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
-What needs the owner now (`kit/attention.ts`), events in plain words (`kit/events.ts`, releases and updates included),
-what waits for the owner as decision cards (`decisions/decide.ts`), where everything stands on the live map
-(`map/layout.ts`), what Fleet runs and the «Release» button with its rollout (`dashboard/Computers.tsx`, ADR-006), Lysica's conversation built from
-her session's hook events and her code-picked mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin
-each moving picture shows under reduced motion (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md): sessions
-are the page, forms are dialogs with working defaults, trust, approve and switch-account are one click.
+The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
+(`kit/attention.ts`: nothing, while its computer is offline), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
+in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
+(`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
+(`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
+presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
+something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
+rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events and her code-picked
+mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each moving picture shows under reduced motion
+(`lysica/still.ts`), and the design rules in [`UX.md`](UX.md).
 
 ## Inside
-Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← views (`dashboard`,
-`session`, `new-session`, `accounts`, `audit`, `lysica`, `vault`, `decisions`, `map`) ← `app` ← `main.tsx`. `decisions`
-builds the decision cards (`decide.ts`, pure) and sends their answers; `map` is the live map: `layout.ts` (where each node stands and how each
-edge reads, pure) drawn by `FleetMap.tsx` with React Flow (`@xyflow/react`); it knows nothing of Lysica: the dashboard
-puts her face at its centre. `kit` holds the shared pieces (format,
-events, attention, routing hooks, icons, widgets, particles, the vault's name and spawn rules); `session` owns the xterm.js terminal (`Terminal.tsx`). The
-dashboard composes them: the accounts panel comes through `accounts`' door, its own `Computers.tsx` holds the computers
-and the «Release» button, `SessionCard.tsx` the list view, and `Tasks.tsx` the running tasks (one whose check is the
-owner is a decision card; RFC 002 A-4).
+Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← `lysica`, `decisions`,
+`plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session` ← `session`, `list` (both ask `lysica` which session is
+hers) ← `mission` ← `app` ← `main.tsx`.
+- `kit`: the shared pieces (format, events, attention, the six states and their badge, the plugins' rules, the host of a
+  link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
+  moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
+  (`question.ts`), routing, icons, widgets (`AnswerButton`, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
+  name and spawn rules).
+- `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
+  state and whole; the stylesheet shows the one for the distance) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
+  camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
+  (`Setup.tsx`) over it.
+- `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas
+  can no longer show: a new build, Lysica's switch, the hub out of reach), `TopBar.tsx`. The canvas stays mounted under
+  every panel.
+- `plugins`: a card's inside, on the canvas or opened (`Body.tsx`: the face `registry.ts` names for its plugin, else the common
+  `Blocks.tsx`), the accounts and the form that connects one, drawn from the fields the plugin declares.
+- `decisions`: the tray. `decide.ts` (pure) builds its cards and `Decisions.tsx` sends their answers; a plugin's buttons are
+  handed to it, so it knows nothing of `plugins`.
+- `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`).
+- `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
+  session asks above it (`Asks.tsx`), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
+  running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification
-`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `accounts/accounts.test.ts`,
-`lysica/lysica.test.ts`, `kit/vault.test.ts`, `decisions/decide.test.ts`, `map/layout.test.ts`, `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie), the install surface against
+`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
+`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts`, `plugins/plugins.test.ts`: a connection's
+form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
+`data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
+whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
+(`page.testkit.ts`: `kit/moved.test.ts`, `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, and `thread`, `dock` and `composer.test.ts` in
+`lysica/`); the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
-(`packages/e2e/tests/sessions.spec.ts`, `ux.spec.ts`, `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
+(`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+`lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability
-`window.__fleetTerm` exposes the attached terminal's screen for tests; hub errors arrive as toasts and are logged to the
-console.
+`window.__fleetTerm` exposes the attached terminal's screen for tests; a call the hub refuses is a toast, and an error it
+sends over the socket or a plugin's face that failed is logged to the console.
 
 ## Documentation
 [`UX.md`](UX.md) (why the UI is shaped this way, with sources), [`docs/spec.md`](../../docs/spec.md) «Browser WebSocket»
-and «REST API». A new view: a folder with its `index.ts`, built from `data` and `kit`, reached from `app/App.tsx`'s
-routes, with an e2e test that drives it.
+and «REST API». A new panel: a folder with its `index.ts`, built from `data` and `kit`, its address in `kit/route.ts`, its place
+in `app/App.tsx` and `app/TopBar.tsx`, its stylesheet in `src/styles.css`, and an e2e test that drives it. A plugin's own
+card: one line in `plugins/registry.ts` ([`packages/plugin-kit`](../plugin-kit/README.md)).

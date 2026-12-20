@@ -1,9 +1,11 @@
 // Lysica's living face (Credi's alive rules, creditcomex ui/credi/alive.svelte.ts): the frames of her current mood
 // cross-fade in, she blinks on her own, her mouth follows her voice, and each mood has its own light (runes while she
 // thinks, rings while she listens, sparkles when she celebrates, Zs when she dozes). Movement reads the voice and
-// microphone levels in an animation frame and writes CSS variables, so React does not re-render at 60 fps.
+// microphone levels in an animation frame and writes CSS variables, so React does not re-render at 60 fps. With reduced
+// motion she is still, but for her mouth: it says that she is the one speaking.
 import { useEffect, useRef, useState } from 'react';
 import { ART_BASE, type LysicaManifest, type MoodFrames } from '../data/index.ts';
+import { useMedia } from '../kit/index.ts';
 import { pickMood, type Mood } from './mood.ts';
 import { stillOf } from './still.ts';
 import type { Recorder, Speaker } from './voice.ts';
@@ -36,7 +38,9 @@ export function Avatar({ manifest, mood, speaker, recorder, size = 340, testId }
   }, [shown, frames]);
 
   // Blinks: every few seconds, sometimes twice.
+  const calm = useMedia('(prefers-reduced-motion: reduce)');
   useEffect(() => {
+    if (calm) return;
     let t: ReturnType<typeof setTimeout>;
     const blink = (twice: boolean) => {
       root.current?.classList.add('blinking');
@@ -48,7 +52,7 @@ export function Avatar({ manifest, mood, speaker, recorder, size = 340, testId }
     const next = () => { t = setTimeout(() => { blink(Math.random() < 0.2); next(); }, 2400 + Math.random() * 3800); };
     next();
     return () => clearTimeout(t);
-  }, []);
+  }, [calm]);
 
   // Voice and microphone: the mouth opens on syllables, she bobs with her voice, the rings swell with the owner's.
   useEffect(() => {
@@ -114,7 +118,7 @@ function MoonSigil() {
   );
 }
 
-/** Her small round portrait (thread, launcher), or the sigil when there is no art. */
+/** Her small round portrait (the canvas, the dock, the conversation), or the sigil when there is no art. */
 export function Portrait({ manifest, size = 36, mood = 'idle' }: { manifest: LysicaManifest | null; size?: number; mood?: Mood }) {
   const m = manifest ? pickMood(mood, manifest.avatar.moods) : null;
   const src = manifest?.profile ? art(manifest.profile) : m && manifest ? art(manifest.avatar.moods[m].base) : null;

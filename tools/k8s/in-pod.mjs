@@ -1,11 +1,14 @@
 // Runs inside a hub pod (piped to `node -`), where the owner token already is: no token ever leaves the pod.
 //   release <ref>   asks for a release and follows it until the hub and every node run it (exit 1 when it fails)
 //   status          what the hub, the nodes and the datastores say
-//   seed            a logged-in fake account and one idle worker (test environments, fake-claude only)
+//   seed            a logged-in fake account, one idle worker and a connection of every plugin (test environments only)
+//   providers <sha> the stand-ins for what the plugins read, from that release's code (test environments only)
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
 const [cmd, arg] = process.argv.slice(2);
 const token = process.env.FLEET_OWNER_TOKEN || JSON.parse(fs.readFileSync('/data/hub/secrets.json', 'utf8')).ownerToken;
+const STAND_INS = 'http://127.0.0.1:7390/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function api(method, p, body) {
   const r = await fetch(`http://127.0.0.1:7300${p}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -71,6 +74,33 @@ async function seed() {
   if ((await session(worker.id, (x) => x.gate === 'trust' || x.state === 'idle')).gate === 'trust') await keys(worker.id, { keys: ['down', 'enter'] });
   await session(worker.id, (x) => x.state === 'idle');
   console.log(`seeded: account ${name}, worker ${worker.name} (idle)`);
+  await connect();
 }
 
-try { await { release, status, seed }[cmd](arg); } catch (e) { console.error(`${cmd}: ${e.message}`); process.exit(1); }
+/** The connections each stand-in says to begin with; a release from before plugins has none, and a second seed adds none. */
+async function connect() {
+  const { plugins } = await api('GET', '/api/plugins').catch(() => ({ plugins: [] }));
+  const { seeds = [] } = plugins.length ? await (await fetch(STAND_INS)).json() : {};
+  const wanted = seeds.filter((s) => plugins.some((p) => p.id === s.plugin && !p.instances.length));
+  for (const { plugin, title, values, code } of wanted) {
+    const { id } = await api('POST', '/api/plugins/connections', { plugin, title, values });
+    if (!code) continue;
+    const { url } = await api('POST', `/api/plugins/connections/${id}/login`, { page: 'http://127.0.0.1:7300' });
+    await api('POST', '/api/plugins/login', { state: new URL(url).searchParams.get('state'), code });
+  }
+  if (wanted.length) console.log(`seeded: ${wanted.map((s) => `${s.plugin} ${s.title}`).join(', ')}`);
+}
+
+async function providers(sha) {
+  const dir = `/data/keeper/releases/${sha}`, bin = 'packages/fake-providers/bin/fake-providers.mjs', note = '/tmp/fake-providers.pid';
+  const is = (pid) => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(bin); } catch { return false; } };
+  const before = fs.existsSync(note) ? Number(fs.readFileSync(note, 'utf8')) : 0;
+  if (is(before)) { process.kill(before); await until('the old stand-ins to end', 10, async () => !is(before)); }
+  if (!fs.existsSync(`${dir}/${bin}`)) return;
+  const child = spawn(process.execPath, [bin], { cwd: dir, detached: true, stdio: 'ignore' });
+  child.unref();
+  fs.writeFileSync(note, String(child.pid));
+  await until('the stand-ins', 20, async () => (await fetch(STAND_INS)).ok);
+}
+
+try { await { release, status, seed, providers }[cmd](arg); } catch (e) { console.error(`${cmd}: ${e.message}`); process.exit(1); }

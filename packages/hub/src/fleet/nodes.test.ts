@@ -41,6 +41,22 @@ test('a replaced node link is ignored: only the current link reports', () => {
   }
 });
 
+test('what a call answers is taken in its place among the node\'s messages, not after those that came with it', async () => {
+  const heard: string[] = [];
+  const links = new NodeLinks({ hello: () => {}, message: (_n, m) => heard.push(m.t === 'session' ? m.session.state : m.t), frame: () => {}, closed: () => {} }, 60_000, (n) => n);
+  const a = new FakeWs();
+  links.accept(a as unknown as WebSocket);
+  a.say(hello);
+  const started = links.rpc('n1', 'session.spawn', {} as never, 60_000, (s) => heard.push(s.state));
+  const { id } = a.sent.find((m) => typeof m.id === 'number')!;
+  // Both in one read of the socket: a promise is heard after the second.
+  a.say({ t: 'rpc.result', id, ok: true, result: { id: 's', state: 'spawning' } });
+  a.say({ t: 'session', session: { id: 's', nodeId: 'n1', accountId: 'a', name: 'w', cwd: '/w', role: 'worker', state: 'idle', createdAt: 't', updatedAt: 't', cols: 80, rows: 24, autoRotate: false, grant: 'observe' } });
+  assert.equal((await started).state, 'spawning');
+  assert.deepEqual(heard, ['spawning', 'idle'], 'the newest is the last');
+  a.emit('close');
+});
+
 test('a call made before a reconnect is settled by its answer on the new link, never another call\'s', async () => {
   const frames: number[] = [];
   const links = new NodeLinks({ hello: () => {}, message: () => {}, frame: () => frames.push(1), closed: () => {} }, 60_000, (n) => n);

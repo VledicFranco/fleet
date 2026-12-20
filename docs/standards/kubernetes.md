@@ -11,14 +11,14 @@ has its own kubeconfig (`~/.kube/fleet.yaml`) and names it on every call; for an
 ## The loop: try a change (seconds, no permission needed)
 ```bash
 npm run k8s -- env up --seed     # this worktree, uncommitted edits included, at http://127.0.0.1:75xx
-# edit, then the same command again (without --seed): the change is there, sessions and data kept
+# edit, then the same command again: the change is there, sessions and data kept (a new image empties it: below)
 npm run ci:quick                 # gates, types, unit and tools tests on this worktree, edits included (about a minute)
 npm run k8s -- env down          # or leave it: the cluster removes it after 8 h (--ttl 2d for longer)
 ```
 | You want | Command |
 |---|---|
 | A name of your own (default: the branch) | `env up <name>`; one that another worktree already uses is refused |
-| A logged-in fake account and an idle worker | `--seed` |
+| A logged-in fake account, an idle worker, and the connections each stand-in begins with | `--seed` |
 | MongoDB and Postgres too | `--stores` |
 | What it runs, its logs, a shell | `env status`, `env logs [--node]`, `env sh [--node]`; one command: `env sh -- <command>` |
 | Every environment and its address | `env ls` |
@@ -28,8 +28,12 @@ npm run k8s -- env down          # or leave it: the cluster removes it after 8 h
   canary**, the path production uses. A change that cannot start or loses its node fails here, and the last good one
   keeps serving.
 - **Claude is fake-claude**, from the same release: no login, no tokens. Never log a real account in there.
+- **The plugins' services are stand-ins** (`packages/fake-providers`), from the same release: `env up` starts them in the hub's
+  pod on `127.0.0.1:7390`, and `FLEET_PLUGIN_UPSTREAM` (`deploy/helm/fleet/values-env.yaml`) sends every plugin there. No real
+  calendar, chat or GitHub is read, so never enter a real key: the stand-in would get it.
 - **Measured** on the owner's computer (2026-12-18): a new environment about 25 s, an edit about 9 s. A change to the
   keeper, the protocol, a `package.json`, the lockfile or `deploy/docker` needs a new image first, which `env up` builds by itself (minutes).
+  New pods are empty ones, and it says so: add `--seed` again.
 - **After a reboot** an environment starts from its image's code, empty: run `env up` again.
 - Keep the ones you are not using down: each holds about 300 MB of memory.
 

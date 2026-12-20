@@ -1,0 +1,116 @@
+// What is on the canvas (ADR-017): the hub's state as zones of cards. A computer is a zone with its sessions and the
+// tasks that have none yet; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
+// the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
+// Pure: layout.ts places it, cards.tsx draws it.
+import type { AccountInfo, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { accountTone, cardKey, cardTone, isLoginOpen, sessionTone, silent, taskTone, worstTone, type Tone, type Trouble } from '../kit/index.ts';
+import { herSession, isLysica } from '../lysica/index.ts';
+import type { Side } from './layout.ts';
+
+export type Card = { id: string; rows: number; tone: Tone } & (
+  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null }
+  | { kind: 'task'; task: TaskInfo }
+  | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null }
+  | { kind: 'release'; hub: HubInfo; behind: number }
+  | { kind: 'plugin'; plugin: PluginState; card: PluginCard }
+  | { kind: 'trouble'; plugin: PluginState; instance: PluginInstance; trouble: Trouble }
+  | { kind: 'invite'; what: 'session' | 'account' | 'plugins' | 'computer'; node: NodeInfo | null; plugins: PluginState[] });
+
+export interface Zone {
+  id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine';
+  title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
+}
+
+export interface SceneIn {
+  nodes: NodeInfo[]; accounts: AccountInfo[]; hub: HubInfo | null; plugins: PluginState[]; tasks: TaskInfo[];
+  /** The live workers: Lysica is the middle of the canvas, not one of them. */
+  work: SessionInfo[];
+  her: SessionInfo | null;
+  /** Sessions open to log an account in. */
+  logins: SessionInfo[];
+  suggestions: ReadonlyMap<string, number>;
+  /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
+  compact?: boolean;
+}
+
+/**
+ * The sessions that run, told apart. `her`: the one Lysica is now, by her own rule (the dock and her face go by it too).
+ * `hers`: every one of hers, because an older one on another computer may ask something too, and only the tray would say so.
+ */
+export function liveOf(sessions: SessionInfo[], nodes: NodeInfo[], retired?: readonly string[]) {
+  const running = sessions.filter((s) => s.state !== 'exited');
+  return {
+    her: herSession(sessions, nodes, retired), hers: running.filter(isLysica),
+    work: running.filter((s) => (s.role === 'worker' || s.role === 'supervisor') && !isLysica(s)),
+    logins: running.filter(isLoginOpen),
+  };
+}
+
+const ROWS = { s: 1, m: 2, l: 3 } as const;
+
+export function sceneOf(o: SceneIn): Zone[] {
+  const accountName = new Map(o.accounts.map((a) => [a.id, a.name]));
+  const online = new Map(o.nodes.map((n) => [n.id, n.online]));
+  const zone = (z: Omit<Zone, 'tone'>): Zone => ({ ...z, tone: worstTone(z.cards.filter((c) => c.kind !== 'invite').map((c) => c.tone)) });
+  const invite = (what: Extract<Card, { kind: 'invite' }>['what'], node: NodeInfo | null = null, rows = 1): Card =>
+    ({ id: `invite:${what}:${node?.id ?? ''}`, kind: 'invite', what, node, rows, tone: 'quiet', plugins: what === 'plugins' ? o.plugins.filter((p) => p.info?.multiple) : [] });
+
+  const zones: Zone[] = [];
+  const pluginCards = (p: PluginState) => cardsOf(p, o.compact ?? false);
+  const board = o.plugins.filter((p) => p.info?.place === 'board');
+  if (board.some((p) => p.cards.length)) zones.push(zone({ id: 'board', side: 'north', kind: 'board', title: 'Board', node: null, cards: board.flatMap(pluginCards) }));
+
+  const byName = [...o.nodes].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  for (const node of byName) {
+    const mine = o.work.filter((s) => s.nodeId === node.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const tasks = o.tasks.filter((t) => t.nodeId === node.id);
+    const cards: Card[] = mine.map((session) => {
+      const suggestions = o.suggestions.get(session.id) ?? 0;
+      return {
+        id: `s:${session.id}`, kind: 'session', rows: 1, session, account: accountName.get(session.accountId) ?? session.accountId, suggestions,
+        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online),
+      };
+    });
+    const here = new Set(mine.map((s) => s.id));
+    for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online) });
+    if (!cards.length) cards.push(invite('session', node));
+    const z = zone({ id: `n:${node.id}`, side: 'east', kind: 'computer', title: node.name, node, cards });
+    zones.push(node.online || z.tone === 'needs-you' ? z : { ...z, tone: 'unknown' });
+  }
+  if (!o.nodes.length) zones.push(zone({ id: 'n:none', side: 'east', kind: 'computer', title: 'Computers', node: null, cards: [invite('computer')] }));
+
+  const life = o.plugins.filter((p) => p.info?.place !== 'board');
+  if (life.length) {
+    const cards = life.flatMap(pluginCards);
+    zones.push(zone({ id: 'life', side: 'west', kind: 'life', title: 'Life', node: null, cards: cards.length ? cards : [invite('plugins', null, Math.max(2, Math.ceil(life.filter((p) => p.info?.multiple).length / 2)))] }));
+  }
+
+  const machine: Card[] = [...o.accounts].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map((account) => ({
+    id: `a:${account.id}`, kind: 'account', rows: 1, account, tone: accountTone(account, online.get(account.nodeId) ?? false),
+    computer: o.nodes.length > 1 ? o.nodes.find((n) => n.id === account.nodeId)?.name ?? null : null,
+    running: [...o.work, ...(o.her ? [o.her] : [])].filter((s) => s.accountId === account.id).length,
+    login: o.logins.find((s) => s.accountId === account.id)?.id ?? null,
+  }));
+  if (!machine.length && o.nodes.length) machine.push(invite('account'));
+  if (o.hub) {
+    const r = o.hub.rollout;
+    const tone: Tone = o.hub.releasing || r?.state === 'running' ? 'working' : r?.state === 'failed' ? 'broken' : 'quiet';
+    machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, behind: o.nodes.filter((n) => n.online && o.hub?.release && n.release !== o.hub.release).length });
+  }
+  if (machine.length) zones.push(zone({ id: 'machine', side: 'south', kind: 'machine', title: 'Engine room', node: null, cards: machine }));
+  return zones;
+}
+
+function cardsOf(plugin: PluginState, compact: boolean): Card[] {
+  return [
+    ...plugin.cards.map((card): Card => ({ id: `p:${cardKey(plugin.id, card)}`, kind: 'plugin', plugin, card, rows: compact ? 1 : ROWS[card.size ?? 's'] ?? 1, tone: cardTone(plugin, card) })),
+    ...silent(plugin).map(({ instance, trouble }): Card => ({ id: `x:${instance.id}`, kind: 'trouble', plugin, instance, trouble, rows: 1, tone: trouble.tone })),
+  ];
+}
+
+/** How many things are in each state, over everything that stands for work or an account's news. What needs the owner the status line counts by the tray instead (decisions/): one card may hold several. */
+export function countTones(zones: readonly Zone[]): Record<Tone, number> {
+  const n: Record<Tone, number> = { 'needs-you': 0, broken: 0, working: 0, done: 0, quiet: 0, unknown: 0 };
+  for (const z of zones) for (const c of z.cards) if (c.kind !== 'invite') n[c.tone]++;
+  return n;
+}

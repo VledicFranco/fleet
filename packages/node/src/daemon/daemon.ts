@@ -14,6 +14,7 @@ import { hello, HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
+import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
@@ -22,32 +23,7 @@ import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
-import { Updater, type KeeperPort } from './update.ts';
-
-export interface DaemonConfig {
-  name: string;
-  dataDir: string;
-  hubUrl: string;
-  nodeToken: string;
-  roots: string[];
-  claudeBin: string;
-  maxSessions: number;
-  accountTemplate?: string | null;
-  version: string;
-  /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
-  heartbeatMs?: number;
-  /** The release this daemon runs (ADR-006), or null for a source checkout. */
-  release?: string | null;
-  /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
-  keeper?: KeeperPort | null;
-  /**
-   * A new release in its keeper's canary: until it is committed, a resumed session that dies unasked stays saved as it
-   * was, so that the release before, started again on a rollback, resumes it.
-   */
-  onTrial?: boolean;
-  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
-  browser?: string | null;
-}
+import { Updater } from './update.ts';
 
 export class Daemon implements RpcTarget {
   nodeId = '';
@@ -221,9 +197,9 @@ export class Daemon implements RpcTarget {
         (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
       this.send(answer);
     } else if (m.t === 'term.sub') {
-      const s = this.sessions.get(m.sessionId);
-      if (!s || this.termSubs.has(m.sessionId)) return;
-      this.termSubs.set(m.sessionId, s.mirror.onChunk((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data }))));
+      if (this.termSubs.has(m.sessionId)) return;
+      const off = this.sessions.get(m.sessionId)?.watch((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data })));
+      if (off) this.termSubs.set(m.sessionId, off);
     } else if (m.t === 'term.unsub') {
       this.termSubs.get(m.sessionId)?.();
       this.termSubs.delete(m.sessionId);
@@ -242,6 +218,7 @@ export class Daemon implements RpcTarget {
   refreshAccount(id: string): Promise<AccountInfo> { return this.accounts.refresh(id); }
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
+  readWith(id: string, text: string, model?: string): Promise<{ answer: string }> { return this.accounts.read(id, text, model); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
   resolveFolder(cwd: string): Promise<string> {
@@ -312,7 +289,7 @@ export class Daemon implements RpcTarget {
 
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
-  async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+  async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
     // The one wait, before every check: two starts at once must not both find the last place, or a browser profile, free.
     const cwd = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
     if (this.shuttingDown) throw new Error('node is shutting down');

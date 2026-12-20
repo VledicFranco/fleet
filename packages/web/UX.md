@@ -1,7 +1,7 @@
 # Fleet web UI: design notes
 
 Why the UI is shaped the way it is. Each rule names the problem it answers and where it came from.
-The sources are practitioner write-ups and design-system guidance, not controlled studies; treat them as
+Most sources are practitioner write-ups and design-system guidance, not controlled studies; treat them as
 informed convention.
 
 ## What was wrong (v0, 2026-12-10)
@@ -19,41 +19,194 @@ Observed in the owner's first real session:
 
 | # | Rule | Why | Source |
 |---|---|---|---|
-| 1 | **Sessions are the page.** One node or card per session: state, repo, account, last answer; on a wide screen they stand on the live map (rule 13), in the list each card adds a live terminal preview. Forms are dialogs. | With agents in parallel, a per-agent row with state and "is it waiting on you" beats a chat log or a form. | [Parallel agents need a dashboard, not chat](https://dev.to/tl77/parallel-agents-need-a-dashboard-not-chat-4ic3), [Agent of Empires](https://betterstack.com/community/guides/ai/agent-of-empires/) |
-| 2 | **"Needs you" comes first, as decision cards**, each answered in place with one tap: Approve / Deny, Trust folder, Switch account, Confirm / Reject a task. One shape for all of them (`decisions/`): who asks, what, what each answer does, the answers, the recommended one first. A button says its outcome, never "Yes". No second confirmation: these are routine, and a confirmation asked every time stops being read. | The human is the bottleneck in parallel work; a blocked agent is the most expensive state. | [AI coding agent dashboard](https://blog.marcnuri.com/ai-coding-agent-dashboard), [Claude Code agent view](https://www.mindstudio.ai/blog/claude-code-agent-view-manage-multiple-agents), [LangChain Agent Inbox](https://github.com/langchain-ai/agent-inbox), [Smashing: agentic UX patterns](https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/), [NN/g: confirmation dialogs](https://www.nngroup.com/articles/confirmation-dialog/) |
-| 3 | **An empty state is an invitation with one primary action**, and it says what is happening and what to do. First run shows "Connect your first Claude account" with one button. | An empty state should tell the user what is going on, why, and the next step, with a single call to action. Inaccurate or missing status is the harmful case. | [NN/g: empty states](https://nngroup.com/articles/empty-state-interface-design), [LogRocket: empty states](https://blog.logrocket.com/ux-design/empty-state-ux), [Smashing: empty states in onboarding](https://smashingmagazine.com/2017/02/user-onboarding-empty-states-mobile-apps) |
+| 1 | **The page is the canvas; everything else is a panel over it.** The canvas (rule 13) fills the screen and is always there. A session, Lysica, the list, the vault, the accounts and the rest are panels, each with an address of its own, so the browser's Back closes one (an open dialog first, and the panel under it the next time); what just opened takes no tap for 450 ms, so a double tap presses nothing in it; `Esc`, its × and a tap on the shade go to the canvas, and Back does not open it again. Accounts, computers, plugins and a plugin's card open **at the side** (440 px), and the canvas stays in use beside them, framed in the room they leave. A session, Lysica, the list, the vault and the audit log need the width: they open **wide**, with the canvas's edge left as the way back. A wide one lies over a shade. Up to 1000 px every panel does, at full height: a wide one as wide as the screen, a side one at most 640 px, and on a phone (up to 700 px) each is the whole screen. One panel at a time: opening another replaces it. A panel and a dialog take the keyboard as they open and give it back to what opened them; behind a dialog, or a panel that covers the canvas, nothing can be reached. Forms are dialogs, except a plugin's connection, which is a form inside its panel. | With agents in parallel, a picture of who is doing what and what waits beats a chat log or a form. A panel keeps the owner's place: what is behind it is where they left it. | [Parallel agents need a dashboard, not chat](https://dev.to/tl77/parallel-agents-need-a-dashboard-not-chat-4ic3), [n8n: settings beside the canvas](https://community.n8n.io/t/help-us-test-some-canvas-improvements/201703), [Railway: centre in the space left](https://railway.com/changelog/2026-02-20-domains), [NN/g: bottom sheets](https://www.nngroup.com/articles/bottom-sheet/) (a visible close button, Back closes it, never stacked) |
+| 2 | **Everything that waits for the owner is in one place, the tray, as decision cards**, each answered there with one tap; a setup screen and Lysica's suggestions open their session instead. The canvas can be panned away from a card; the tray stays over it, and steps aside only while a panel is open. The order is fixed (`decisions/decide.ts`): a permission, a session out of usage, a folder's trust, a setup screen, an account to log in, a task to confirm, Lysica's suggestions, a connection to reconnect, then what the plugins found; within a kind the nearest end first, then the one that has waited longest. A card that may be about to be answered never moves: the one the sheet shows, and every card while the owner is at the tray (pointer, finger or keyboard, and 4 s after), keep their places and what is new waits behind them; an answered card stays 0.9 s, dimmed and off, before the next moves up. One rule keeps a tap from answering what nobody has read, for everything that asks (`AnswerButton`, `kit/moved.ts`): a button takes no tap for 450 ms after it appeared, after its words changed, or after it moved on the page, whatever moved it (a reply of hers over the dock, or that reply closed, a banner, a card above that grew). It is a shade dimmer until then. Scrolled by the owner it did not move, and no other button waits with it, so a lively chat holds only its own card. Nothing that asks stands in a list that the page scrolls by itself: Lysica's question is under her conversation, which goes on above it; on a short screen it takes the place of the line to her, which is off while she asks, so from 360 px wide a short one shows its answers without scrolling. A line the owner is writing in stays until they leave it, so that no word of theirs is taken for one of the page's keys. A long one opens at its beginning, each time. An answer that was not taken says why in a toast, wherever it was given. It holds for the tray's cards, the question in a session's panel and in Lysica's, a folder's trust and a session out of usage there, «Let her in», Lysica's suggestions (an answered one stays 0.9 s as well), and the buttons of an opened plugin card, where a button of the whole card («All seen») answers all that the card says, its figures aside; a plugin's own face is held as a whole when anything the card says changed. One shape for all: who asks, what, what each answer does, the answers. What an answer allows, a command above all, is shown whole at every size; only the words of a plugin or a task are cut, after a few lines, and read in full opened. Only the first card's recommended answer is filled. A button says its outcome, never "Yes". No second confirmation: these are routine, and a confirmation asked every time stops being read; only a plugin's action that declares one (`confirm`, for what cannot be undone) asks again. A plugin's card with more than four items that wait shows three and one line for the rest, and all are counted. On a wide screen the tray folds to its count; up to 1000 px it is a sheet above the dock that shows the first card and opens to all. The sheet and the dock share the foot of the page, so a word of hers moves the sheet up, which holds its buttons, and never lies over an answer. One question is asked elsewhere, though counted with the rest: Lysica's own folder, in the dock (rule 10). What waits on a computer that is offline cannot be answered: it is neither in the tray nor counted until the computer is back. | The human is the bottleneck in parallel work; a blocked agent is the most expensive state. | [AI coding agent dashboard](https://blog.marcnuri.com/ai-coding-agent-dashboard), [Claude Code agent view](https://code.claude.com/docs/en/agent-view.md), [LangChain Agent Inbox](https://github.com/langchain-ai/agent-inbox), [Smashing: agentic UX patterns](https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/), [NN/g: confirmation dialogs](https://www.nngroup.com/articles/confirmation-dialog/) |
+| 3 | **An empty state is an invitation with one primary action**, and it says what is happening and what to do. The first steps stand over the empty canvas, which is framed below them: "Connect a computer" with the command to run, then "Connect your first Claude account" with its main button filled. An empty zone holds one dashed invitation where its first card will stand; the one for the owner's life has a button for each kind of account. | An empty state should tell the user what is going on, why, and the next step, with a single call to action. Inaccurate or missing status is the harmful case. | [NN/g: empty states](https://nngroup.com/articles/empty-state-interface-design), [LogRocket: empty states](https://blog.logrocket.com/ux-design/empty-state-ux), [Smashing: empty states in onboarding](https://smashingmagazine.com/2017/02/user-onboarding-empty-states-mobile-apps) |
 | 4 | **Never fail after submit for something knowable before.** Start is disabled with the reason next to it and a button that fixes it. | Follows from rule 3: the status has to be accurate at the moment of decision. | same as 3 |
 | 5 | **Every field has a working default, and remembers the last choice.** Folder = last used on that computer, else its root. Account = automatic. Name = folder name. Model, permissions and auto-rotate are remembered. Auto-rotate defaults to on, because rotation is the product (D-2). | The most likely next action is the last one. | [Superhuman: command palette](https://blog.superhuman.com/how-to-build-a-remarkable-command-palette/) (recents first) |
 | 6 | **Pick, don't type.** The folder field is a searchable list of the folders that exist on that computer: recent first, then git repos by last activity. The model is a set of buttons. Typing a path still works. | Recents on an empty query; full keyboard operation (arrows, Enter, Esc). | [VS Code UX guidelines: command palette](https://code.visualstudio.com/api/ux-guidelines/command-palette), [Mobbin: command palette](https://mobbin.com/glossary/command-palette) |
-| 7 | **Shortcuts are shown where the action is** (`N` on the New session button, `⌘↵` on Send) and listed under `?`. Single letters are off while typing or while the terminal has focus. | Showing shortcuts next to actions teaches them; do not override the user's own keys. | [Knock: keyboard shortcuts](https://knock.app/blog/how-to-design-great-keyboard-shortcuts), VS Code guidelines above |
-| 8 | **Plain words over internal names.** `busy` reads "working", `awaiting-permission` reads "needs approval", events read "Switched accounts and continued". Raw names stay in `data-*` attributes, tooltips and the audit log. | The owner should not need the protocol vocabulary to read the page. | rule 3 |
+| 7 | **Shortcuts are shown where the action is** (`⌘↵` on Start session and Send; the key of an icon in the top bar is in its tooltip) and listed under `?`. The map is below («Keyboard»). Single letters are off while typing or while the terminal has focus. | Showing shortcuts next to actions teaches them; do not override the user's own keys. | [Knock: keyboard shortcuts](https://knock.app/blog/how-to-design-great-keyboard-shortcuts), VS Code guidelines above |
+| 8 | **Plain words over internal names.** `busy` reads "working", `awaiting-permission` reads "needs approval", a `gate` says what it asks ("asks about its folder", "asks to log in"), events read "Switched accounts and continued". Raw names stay in `data-*` attributes, tooltips and the audit log. | The owner should not need the protocol vocabulary to read the page. | rule 3 |
 | 9 | **Security decisions stay explicit, but cost one click.** Trusting a folder is a button that states the folder and what trust means; it is owner-only and audited. It is never automatic for a new session. The one repeat: when the hub starts Lysica again in a base camp the owner already let her into, it answers that same question again for them (audited); any other folder waits. | Convenience must not turn a decision into a default. | RFC 001 §6, ADR-008 |
-| 10 | **Lysica is the one conversation, and it lives on its own page.** The dashboard stays home (rule 1), led by her card (rule 11); her page (`#/lysica`, `Y`) is a chat with the commander, and a moon launcher on every page that does not already show her (so not the fleet page) shows her state and an unread dot. Her actions show as a trail of plain-word chips under her reply, never as raw tool calls; her mood and stickers are picked by code from what happened, not by the model. "She drives every worker" is a switch on her page, off by default; while it is on, the top bar of every page says so, with one-click off. | The owner asked for one agent to speak with; a dashboard is for many agents at once. Keeping the chat on its own page leaves rule 1 intact for the fleet. Code-picked mood copies the owner's Credi (ADR-005). | ADR-005; judgment, not research (see below) |
-| 11 | **The commander is always there, and always says what she is doing.** Lysica is the only supervisor and the hub keeps her awake (ADR-008): no "Wake" or "Start supervisor" step. Her card heads the fleet page with explicit states in plain words (ready, thinking, commanding, needs you, waking up, can't wake yet: *why*), her last words, and one line to give her an order without leaving the page. While she is not running the page says what the keeper is doing and offers "Try now" only when it is stuck. She is not repeated among the sessions: on the map she is the centre, and her card then drops its portrait so her face shows once. Stopping her from her terminal reads "Restart" (she comes straight back); the owner's off switch is "Sleep" on her page, and then the page offers "Wake her". When she keeps failing, the page offers "Start her afresh" (with a confirm): giving up a conversation is the owner's call, never automatic. The actor the audit log called `supervisor` reads "Lysica"; the hub's own acts read "Fleet". | An always-on agent needs visible presence and explicit lifecycle states (ready, working, error) rather than a bare spinner, and a status strip that answers "what is it doing now?"; a chat that only opens after a manual start fails rule 3. | [Elastic: agent chat](https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/chat), [Stream: conversation state](https://getstream.io/chat/docs/sdk/flutter/ai-components/conversation-state/), [AgentUI best practices](https://limecloud.github.io/agentui/en/authoring/best-practices), [Hatchworks: agent UX patterns](https://hatchworks.com/blog/ai-agents/agent-ux-patterns/) |
-| 12 | **Secrets are names on the page; a value shows only on purpose, and grants are never remembered.** The vault page lists names, notes, whether agents may use each and when it changed, never a value. Reveal is a deliberate click in its own dialog (no password: ADR-013) and shows one value there, with Copy, until it closes. Adding a secret is a dialog: the name is checked before submit, the value is masked text (not a password field, which would make the browser offer to save it in its synced password manager; some phone keyboards may still learn what is typed there, so paste long secrets), "Agents may use it" starts on (the owner asked that agents can use secrets); switched off, the dialog says plainly that a session the owner gives the secret to still exposes it to whatever reads that session. Each browser profile shows whether Lysica may use it, as a one-click switch that starts off (a profile holds live logins: opening it is a rule 9 decision). In New session, secrets and the browser start empty every time instead of remembering the last choice (the exception to rule 5): giving a session a secret or a logged-in browser is a security decision (rule 9). A browser profile a live session holds disables Start with the reason (rule 4). | A value on screen leaks to anyone looking or to a screenshot; a deliberate click in its own dialog keeps a value off the screen until the owner means it (there is no password to ask again: ADR-013). A remembered grant would hand the next session a credential the owner did not choose for it. | ADR-010; rules 4, 5 and 9 |
-| 13 | **The fleet is a live map.** On a wide screen the sessions are a graph (`map/`, React Flow, the owner's choice): Lysica at the centre, the computers on either side, each session beside its computer. An edge moves while work flows along it, turns amber and still while its session waits for the owner, red when its account is out of usage; the most urgent state on a computer colours its edge to Lysica. Every state is also written on its node (colour is never the only cue). It is a picture, not an editor: nothing drags, connects or deletes; a node opens its session. Positions are computed by hand (`map/layout.ts`): a hub with spokes needs no layout library, computers stand right and left of her by name, so one never changes side because a session started; the view fits the whole graph again when a session or a computer comes or goes. A phone or a tablet (no fine pointer, or under 900 px) starts on the list, and «Map / List» remembers the owner's choice. | In ten seconds the owner should know what the fleet is doing, where, and what waits (docs/vision.md, «See»). A node-link picture reads at this size (tens of nodes) and stops reading in the hundreds; a pannable canvas in a small container traps the page's scroll. | [React Flow: layouting](https://reactflow.dev/learn/layouting/layouting), [React Flow: accessibility](https://reactflow.dev/learn/advanced-use/accessibility), [Grafana node graph](https://grafana.com/docs/grafana/latest/panels-visualizations/visualizations/node-graph/), [WCAG: use of color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html), [SAP Fiori: network graph](https://www.sap.com/design-system/fiori-design-web/v1-108/ui-elements/network-graph/usage) |
-| 14 | **Nothing is said twice, and a row shows one action.** No tile repeats a number the page already shows (the hero's four counters went: the map, the decision cards and the panels say the same). One «New session» button, in the top bar (an empty page keeps its own: it is the invitation of rule 3). Lysica's folder question is asked once, on her card. A row shows only the action its state calls for (an account that needs a login shows «Log in»); the rare ones (check usage, re-check the login, remove) sit behind one «more» menu, the destructive one last and still confirmed. | Defer what is rarely used, keep the route to it obvious, never hide what is used often. | [NN/g: progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/), [NN/g: contextual menus](https://www.nngroup.com/articles/contextual-menus-guidelines/), [NN/g: dashboards](https://www.nngroup.com/articles/dashboards-preattentive/); that a tile repeating visible state should go is our inference |
+| 10 | **Lysica is the one conversation, and it is reached without leaving the canvas.** Her face stands in the middle, with her name and her state in a few words; a click opens her panel (`#/lysica`, `Y`) with the whole conversation. The **dock**, one line at the foot of the canvas, is where the owner talks to her: type, or with a Gemini key press the microphone or hold `Space`. Her answer shows over the line as plain text, and with that key is spoken while her voice is on; she stops as soon as the owner starts to talk. One nobody has seen is a dot on her portrait, however long ago it came, until it is opened, closed or answered: by words begun after it came, once she has taken them. One that comes while the owner speaks or writes stays over the line. What was said is sent by itself and a sticker at once: what is being typed stays in the line, which is one draft in the dock and in her panel. The microphone is the same one in both; its button stays while it records, and it is shut when that button leaves the screen. The dock stays beside a side panel above 1000 px. When she cannot take an order (she is at a question, starting or out of usage), the microphone stays shut, also to `Space`, and the line says why in place of the field, with the button that helps when there is one («Let her in», «Wake her», «Try now»). In her panel her actions show as a trail of plain-word chips under her reply, never as raw tool calls; her mood and stickers are picked by code from what happened, not by the model. "She drives every worker" is a switch in her panel, off by default; while it is on, a warning at the top of the canvas says so, with one-click off. | The owner asked for one agent to speak with; a canvas is for many agents at once. A short order should not cost a change of page. Code-picked mood copies the owner's Credi (ADR-005). | ADR-005; judgment, not research (see below) |
+| 11 | **The commander is always there, and always says what she is doing.** Lysica is the only supervisor and the hub keeps her awake (ADR-008): no "Wake" or "Start supervisor" step. Her state is in plain words (ready, thinking, needs you, waking up, can't wake yet: *why*), and while she is not running the page says what the keeper is doing and offers "Try now" only when it is stuck. She is the middle of the canvas and is never one of the sessions on it or in the list. Stopping her from her terminal reads "Restart" (she comes straight back); the owner's off switch is "Sleep" in her panel, and then the page offers "Wake her". When she keeps failing, her panel offers "Start her afresh" (with a confirm): giving up a conversation is the owner's call, never automatic. The actor the audit log calls `supervisor` reads "Lysica"; the hub's own acts read "Fleet". | An always-on agent needs visible presence and explicit lifecycle states (ready, working, error) rather than a bare spinner, and one place that answers "what is it doing now?"; a chat that only opens after a manual start fails rule 3. | [Elastic: agent chat](https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/chat), [Stream: conversation state](https://getstream.io/chat/docs/sdk/flutter/ai-components/conversation-state/), [AgentUI best practices](https://limecloud.github.io/agentui/en/authoring/best-practices), [Hatchworks: agent UX patterns](https://hatchworks.com/blog/ai-agents/agent-ux-patterns/) |
+| 12 | **Secrets are names on the page; a value shows only on purpose, and grants are never remembered.** The vault lists names, notes, whether agents may use each and when it changed, never a value. Reveal is a deliberate click in its own dialog (no password: ADR-013) and shows one value there, with Copy, until it closes. Adding a secret is a dialog: the name is checked before submit, the value is masked text (not a password field, which would make the browser offer to save it in its synced password manager; some phone keyboards may still learn what is typed there, so paste long secrets), "Agents may use it" starts on (the owner asked that agents can use secrets); switched off, the dialog says plainly that a session the owner gives the secret to still exposes it to whatever reads that session. Each browser profile shows whether Lysica may use it, as a one-click switch that starts off (a profile holds live logins: opening it is a rule 9 decision). In New session, secrets and the browser start empty every time instead of remembering the last choice (the exception to rule 5): giving a session a secret or a logged-in browser is a security decision (rule 9). A browser profile a live session holds disables Start with the reason (rule 4). What a plugin's connection keeps is counted in the vault and changed only in Plugins, where a secret field says that one is set and never shows it. Who may read the words in a connection (nobody but the owner, a model that summarises them, or Lysica too) is a choice there that starts closed. | A value on screen leaks to anyone looking or to a screenshot; a deliberate click in its own dialog keeps a value off the screen until the owner means it (there is no password to ask again: ADR-013). A remembered grant would hand the next session a credential the owner did not choose for it. | ADR-010; rules 4, 5 and 9 |
+| 13 | **Everything has its place on the canvas, and keeps it.** Lysica is the middle; the owner's computers with their sessions stand to the east, their life (the plugins) to the west, her board to the north, the engine room (accounts and the Fleet release) to the south. Positions are computed by hand (`mission/layout.ts`), never by a force or an automatic layout: a card keeps its slot while it is there, so the owner learns where things are. What a card shows depends on how near the owner is, in three distances. The camera frames everything until the owner moves it; from then on it is theirs. Lines run from Lysica to each zone, coloured by the most urgent thing in it. A card opens its thing; nothing connects or deletes by hand, and only whole zones move, in a mode of their own. The details are below («The canvas»). The list (`#/list`, `E`) holds the sessions, the tasks and the plugins' cards as rows, with the finished sessions and the last events, for whoever prefers to read or hear them. | In ten seconds the owner should know what the fleet is doing, where, and what waits (docs/vision.md, «See»). A place that never changes is found without reading. A picture of zones reads at this size (tens of cards) and stops reading in the hundreds. | [Home Assistant: cards that keep their place](https://www.home-assistant.io/blog/2024/03/04/dashboard-chapter-1/), [React Flow: contextual zoom](https://reactflow.dev/examples/interaction/contextual-zoom), [Kiali: detail by zoom](https://raw.githubusercontent.com/kiali/kiali/master/frontend/src/pages/Graph/Graph.tsx), [React Flow: layouting](https://reactflow.dev/learn/layouting/layouting), [Grafana node graph](https://grafana.com/docs/grafana/latest/panels-visualizations/visualizations/node-graph/), [WCAG: dragging movements](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html); the alternatives weighed are in [ADR-017](../../docs/decisions/ADR-017-mission-control-and-plugins.md) |
+| 14 | **Nothing is said twice, and a card shows one action.** No tile repeats a number the page already shows: the status line counts what needs the owner, is broken, works or is not known, each count is a button that goes to the next of them, and what is quiet or done is not counted. One number does stand twice: what needs the owner, there and at the head of the tray. One «New session» button in the top bar, and a plus on each computer that starts one there. A card or a row shows only the action its state calls for (an account that needs a login shows «Log in»); the rare ones (check usage, re-check the login, remove) sit behind one «more» menu in the panel, the destructive one last and still confirmed. Fleet's own panels are icons in the top bar, with their names in the tooltip, and on a phone one menu with the names written out. | Defer what is rarely used, keep the route to it obvious, never hide what is used often. | [NN/g: progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/), [NN/g: contextual menus](https://www.nngroup.com/articles/contextual-menus-guidelines/), [NN/g: dashboards](https://www.nngroup.com/articles/dashboards-preattentive/); that a tile repeating visible state should go is our inference |
+| 15 | **Six states, each a shape and a colour, and filled means act.** Everything on the canvas, a session, an account, a computer, a plugin's card, is in one of six states (`kit/tone.tsx`; the table is below). The two that ask for the owner's eyes are filled; the four that do not are outlines. A group shows its most urgent member's. On the canvas a session's state is written out only where the owner must act, and a computer says when it is offline; a task, the release and a connection in trouble say in a few words how they stand. In a panel a state is always the same badge, its shape with its word, whatever it is a state of. Everywhere else the state's word is there for whoever hears the page. Names are always written: a shape replaces a status, never a name. | Two filled shapes among outlines are found without reading; a word on every card would be read every time. Colour is never the only cue: the shapes differ in greyscale. | [Carbon: status indicators](https://carbondesignsystem.com/patterns/status-indicator-pattern/) (no more than five or six; a group shows the most urgent), [Healey: perception in visualization](https://www.csc2.ncsu.edu/faculty/healey/PP/), [WCAG: use of color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html), [NN/g: icon usability](https://www.nngroup.com/articles/icon-usability/) |
+
+## The canvas
+
+Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.css` draws to them.
+
+- **Who stands where.** A computer is a zone, by name; in it its sessions, oldest first, and the tasks no live session
+  works on. «Life» holds the plugins' cards and the connections that have a trouble and no card. «Board» is there only
+  while Lysica has put something on it. The «Engine room» holds the Claude accounts, by name, and the Fleet release.
+- **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
+  largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
+  hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)
+  or presses «Show everything».
+- **Growth.** East and west fill six rows and then grow away from Lysica; north and south fill two, or as many as their
+  tallest card. A card is one, two or three rows high (`s`, `m`, `l`).
+- **A window taller than wide** (a phone, a tablet upright) has the same zones under her in two columns: her board and
+  «Life» left, the computers right, the engine room below both. Her lines run down between the columns and turn off to
+  each zone's name.
+- **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
+  the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas.
+  In both of these shapes every card is one row; the rest is read opened.
+- **Three distances.** A distance is left a little later than it is entered, so a slow pinch never flickers.
+
+| Distance | Zoom | What shows |
+|---|---|---|
+| Far | below 0.4 | each zone as one tile: its icon, its name, a large mark when something in it needs the owner or is broken, the state of up to twelve cards, and how many more there are. A tap goes nearer. |
+| Mid | between | each card's state and name, and a few words for a plugin's card or a connection in trouble. A three-row card shows whole, but for its buttons. |
+| Near | above 0.8 | everything. A card's buttons are there only here, where each is at least 24 px high for a mouse and 40 for a finger; the card itself opens from any distance but far. |
+
+- **The camera** frames everything when the page opens, in the room the fixed controls, the tray and a side panel leave.
+  Framing never goes below the zoom at which names can be read (0.46): what does not fit is one drag away. It follows
+  what comes and goes until the owner drags, zooms, taps a far tile, goes to a card or walks to one with the keyboard.
+  «Show everything» (`0`) frames it all and follows again. A panel that covers the canvas closes onto the view it opened
+  over, and while it is open the camera's keys do nothing.
+- **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until
+  everything is in view as tiles with a little around it, and no farther. The counts of the status line, the buttons and
+  `Tab` reach everything without a drag.
+- **Arranging.** «Move the zones about» lets the owner drag a zone, or move it with the arrow keys. Places are kept on
+  the hub, apart for a wide and a tall window, and «Put everything back» forgets them. The others make room for a zone
+  that was placed; two the owner placed may overlap. A phone has no such button.
+
+## The six states
+
+| State | Shape | Means |
+|---|---|---|
+| needs you | filled amber diamond, `!` | a permission, a folder's trust, a setup screen, a suggestion or a task waits; a session is out of usage; an account or a connection has to log in; a connection lacks a setting |
+| broken | filled red octagon, × | a connection cannot be read; a release stopped on a computer |
+| working | violet ring with a turning arc | a session starts or works; a task runs; a release rolls out; a connection reads for the first time |
+| done | green ring, check | finished: a session that ended, a task that is done, a plugin's card that says so |
+| quiet | small grey ring | nothing to do: an idle session, a task that waits for a worker, a healthy account, one out of usage (it comes back by itself), a connection that reads, a computer that is online |
+| not known | dashed grey ring, slash | what it shows may not be true: its computer is offline, its connection has not answered lately, its login is not checked yet |
+
+A plugin's card says its own state. While its connection has a trouble the card shows the trouble's, unless it needs the
+owner. In a group the order is: needs you, broken, working, done, not known, quiet; the zone of a computer that is offline
+is not known, whatever is in it. A state the page does not know, from a newer hub, is drawn as not known.
+
+## Keyboard
+
+| Key | Does |
+|---|---|
+| `N` | New session; `⌘K` or `Ctrl K` also while typing |
+| `/` | the line to Lysica |
+| `Space`, held | talk to Lysica, where her line or her panel takes an order and Fleet has a Gemini key |
+| `.` | the next thing that needs you |
+| `0`, `+`, `−` | show everything, nearer, farther |
+| `F`, `Esc` | back to the canvas; `Esc` also closes a dialog, and in the line to Lysica stops her turn |
+| `Y` `E` `P` `C` `M` `V` `L` | Lysica, everything as a list, Plugins, Claude accounts, Computers, Vault, Audit log |
+| `A` | add a Claude account |
+| `⌘↵` or `Ctrl ↵` | send a prompt, start a session |
+| `Enter`, then `F6` | go into a session's terminal, where every other key is the session's, and leave it. `Tab` goes past it. |
+| `?` | this list, on the page |
+
+Single letters are off as rule 7 says, and while a dialog is open. `Tab` reaches the zones and cards that show, and the
+camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in `app/Panel.tsx`, `Space` in
+`lysica/Composer.tsx`.
+
+## Words other people or a model wrote
+
+- A title, a message or a name from outside is plain text: never markup, and nothing in it becomes a link or a button. A
+  calendar invitation's title has steered an assistant ([the study](https://arxiv.org/html/2508.12175v1)).
+- A link of a plugin's card is the plugin's, over https, to a host its manifest allows (a calendar's may go anywhere,
+  because video calls do, and so may one Lysica pins). The hub checks it, and it opens in a tab of its own.
+- **A link whose address somebody else can choose says in sight what host it goes to**, for a phone has no tooltip: in the
+  tray, in an opened card, and in Lysica's replies, where it is left out only when the link's own words are that address
+  (`kit/host.tsx`). A long host is cut at the left: its end says whose it is.
+- What a model wrote about someone's words carries a violet mark and «Written by a model», in sight over a text and said
+  to whoever hears the page beside an item. It stands apart from the words themselves
+  ([Apple paused its news summaries after false alerts](https://techcrunch.com/2025/01/16/apple-pauses-ai-notification-summaries-for-news-after-generating-false-alerts)).
+- Lysica's own replies keep their bold, lists, code and links in her panel, never HTML, with pictures only from her studio
+  and her art. The dock shows them as plain lines: only the marks go, and a sticker is its name.
+- A plugin's card is drawn from its blocks, or by the plugin's own face. A face that throws is replaced by the card's
+  blocks, until the card is read again; the rest of the page never notices
+  ([Backstage: a boundary around each extension](https://backstage.io/docs/frontend-system/architecture/extensions)).
+  In the same way a page or the canvas that cannot be drawn says so in its own place, with «Try again», and the others go on.
+
+## While the hub is out of reach
+
+Old state never passes for live. A connection silent for 15 s is checked, and has 5 s to answer. After 1.5 s without the
+hub the canvas goes grey, the status line shows the time of the last word from it in place of the green dot, and the dock
+says «Out of reach». A panel that covers the canvas says it in its own bar, with the time, beside the other notes it
+shows there for the canvas. Nothing turns or pulses: what is shown is old. What needs the hub is disabled in the tray, on
+the canvas's cards and in an opened one, and a plugin's own face is told so (`lost`): of its buttons only the links work.
+Links and panels still open everywhere. A code that links a device is covered. The page reconnects by itself. A page opened while
+the hub is away says «Can't reach the hub» and tries again every 3 s.
+
+## Sizes
+
+- **On a touch screen everything the owner presses offers 44 by 44 px, and with a mouse 24 by 24**, the least WCAG asks for
+  ([target size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). One sheet says it for the whole
+  page: `touch.css`, imported last of the page's own. Two things are not in it: the canvas, where everything is as large
+  as the owner zooms («Near», above), and the buttons a plugin's own face draws, which its own sheet sizes. What is drawn
+  may be smaller; the area around it takes the press, and never a neighbour's. `mission.spec.ts` measures every button,
+  link and field over the canvas, in the panels, in a session and in the New session form, on three phones, two tablets
+  and a desktop.
+- **On a touch screen the letters in a field are 16 px**, in every field, because Safari zooms into one with smaller
+  letters and stays there.
+
+## Contrast and cut text
+
+- Text has 4.5:1 against what it lies on, placeholders too, and the edge of a field 3:1
+  ([WCAG: contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html),
+  [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)). What is disabled is
+  exempt, and a plugin's own face answers for itself. The colours are the variables at the top of `app.css`.
+- What has the focus shows a ring, and scrolls clear of what stays in place over it.
+- **What a yes allows is never cut**: an approval shows the whole command, its lines as they are, what cannot be seen in it
+  made visible, and its answers come after it. One of over 4,000 characters says how many are missing.
+- On a card a list shows whole items only, and «and N more» for the rest.
+- A name somebody made up wraps in a panel. On a card, where it has no room, it is cut with «…» and read whole in its
+  tooltip and opened.
+- A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar. One that says what
+  went wrong stays 12 s, the others 5. On a phone it covers «Show everything» for that long.
 
 ## Motion and effects
 
-- UI transitions run 150–300 ms; nothing that reports feedback takes longer than about half a second.
-  Not every state change animates. ([Primer: motion](https://primer.style/accessibility/design-guidance/motion-and-animation),
+- **On the canvas one thing moves by itself: the arc of «working».** It is small and turns in place. Lines between zones
+  are still: travelling motion is the most distracting kind
+  ([Bartram et al. 2003](https://www.interruptions.net/literature/Bartram-IJHCS03.pdf)), and work asks nothing of the
+  owner. What needs them is told by shape, colour and the tray, never by movement. Over the canvas, the mark in the top
+  bar turns slowly, the dock shows a spinner until Lysica answers, and its microphone a ring while it listens.
+- **No blur on the canvas's cards.** They are solid. With 400 cards a `backdrop-filter` on each took the median frame from
+  17 ms to 21 ms (our own measurement, in a headless browser); React Flow warns about shadows, gradients and animations
+  too ([performance](https://reactflow.dev/learn/advanced-use/performance)).
+- UI transitions run 150–300 ms, and the camera about as long; nothing that reports feedback takes longer than about half
+  a second. Not every state change animates.
+  ([Primer: motion](https://primer.style/accessibility/design-guidance/motion-and-animation),
   [web.dev: animation and motion](https://web.dev/learn/accessibility/motion))
-- Motion carries meaning: a rotating border means "Claude is working", an edge of the map whose dashes move means work
-  is flowing along it, an amber glow means "needs you",
-  sparks mark a completed action (session started, account ready, accounts switched).
-- Ambient effects (aurora, particle field) are slow, sit behind everything and dim on the session page so
-  the terminal stays the subject. Looping animation never moves the box of a clickable element.
-- `prefers-reduced-motion: reduce` turns all of it off: the particle field draws one still frame, bursts
-  are skipped, CSS animations and transitions are cut to nothing. The loop also stops while the tab is
-  hidden. ([Smashing: accessible UI animations](https://smashingmagazine.com/2023/11/creating-accessible-ui-animations))
-- Lysica's page follows the same rules: her avatar breathes, blinks and moves its mouth with her voice level; runes
-  orbit while she works, the halo turns teal while she listens. Under reduced motion she is a still portrait.
+- Sparks mark a completed action (session started, account ready, accounts switched, secret saved, Lysica woken or done).
+- Ambient effects (aurora, particle field) are slow, faint and behind everything. Looping animation never moves the box of
+  a clickable element.
+- `prefers-reduced-motion: reduce` stops it, with the exception in the next point: the arc stands still, the camera
+  jumps, the particle field draws one still frame, sparks are skipped, CSS animations and transitions are cut to nothing.
+  The particle loop also stops while the tab is hidden.
+  ([Smashing: accessible UI animations](https://smashingmagazine.com/2023/11/creating-accessible-ui-animations))
+- In Lysica's panel her avatar breathes, blinks and moves its mouth with her voice level; runes orbit while she works, the
+  halo turns teal while she listens. Under reduced motion she does not breathe, nothing around her moves, and her moving
+  pictures show their still twins. She does not blink or sway either, and the runes stand apart in places of their own;
+  only her mouth follows her voice, because that says who is speaking. Her conversation jumps to its end and does not
+  glide.
 - The particle field is one canvas and one `requestAnimationFrame` loop, at most 110 dots, device pixel
   ratio capped at 2. This budget is our own choice; the search found no authoritative guidance on it.
 
 ## Not covered by the research
 
-No source addressed a "needs attention" queue as a named pattern, form defaults specifically, canvas
-performance budgets, or how a commander agent's chat should sit next to a fleet dashboard (rule 10). Rules 2 and 5 extend the nearest evidence; they are judgment calls and should be
-revisited against real use.
+- No study was found that shows a canvas beating a list for watching over agents; the products that do it lead with lists
+  grouped by state ([Claude Code](https://code.claude.com/docs/en/agent-view.md),
+  [Linear](https://linear.app/developers/agent-interaction.md),
+  [GitHub](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/manage-and-track-agents)).
+  The canvas is a choice, not a finding; the tray and the list are there in case it is wrong.
+- Bartram's study measured noticing a signal during another task. Applying it to a canvas opened on purpose is our
+  inference.
+- NN/g asks for labels that are always visible. The top bar's icons show theirs only under the pointer on a wide screen,
+  to leave the room to the canvas.
+- That Safari zooms into a field with small letters is known from search excerpts, and not tested here: the browser tests
+  run in Chromium. They check the size of the letters, not what Safari does.
+- No source addressed a "needs attention" queue as a named pattern, form defaults specifically, or where a commander
+  agent's line should sit beside a fleet (rule 10). Rules 2 and 5 extend the nearest evidence; they are judgment calls and
+  should be revisited against real use.

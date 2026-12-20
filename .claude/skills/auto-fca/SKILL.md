@@ -10,13 +10,15 @@ description: >
 # auto-fca · a component the FCA way
 
 The standard: [`architecture.md`](../../../docs/standards/architecture.md). The gate: `npm run gates` (`G-FCA`,
-`G-PACKAGE-SHAPE`, `G-FILE-SIZE`).
+`G-PACKAGE-SHAPE`, `G-FILE-SIZE`, and `G-PLUGIN` for a plugin).
 
 ## 1. Does it need to exist, and where?
 - **A new package** only when a second real consumer needs it, or it wraps one outside thing behind a port (like
   `terminal` wraps node-pty). Pick its level from what it imports: it may import only lower levels, and nothing on its
   own level. Add it to `tools/gates/fca-map.mjs` and the table in `architecture.md` (both are the owner's, outside the
   lane).
+- **A plugin** (`packages/plugin-<id>`, an ability on the canvas) is placed by its name and listed in neither: how to write
+  one is in [`packages/plugin-kit/README.md`](../../../packages/plugin-kit/README.md).
 - **A folder** under a package's `src/` for a part that changes for its own reason (a rule set, an adapter, a view).
   It depends one way: name its place in the package README's «Inside».
 - **A leaf file** directly in `src/` for small helpers everything shares (`util.ts`, `errors.ts`); it imports no folder.

@@ -1,0 +1,78 @@
+/* The plugins (plugins/): the common blocks of a card, on the canvas and opened, and the panel of their accounts. A
+   plugin's own face brings its own sheet (registry.ts). Words a model wrote are violet, with a mark. */
+.pb { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 12.5px; }
+.pb-panel { gap: 16px; font-size: 13.5px; }
+.pb-text { white-space: pre-line; overflow-wrap: anywhere; }
+.pb-card .pb-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.by-ai { padding-left: 10px; border-left: 2px solid var(--violet); }
+.pb-ai { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--violet); }
+.pb-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+.pb-stats > div { display: flex; flex-direction: column; }
+.pb-stats dd { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.pb-stats dt { font-size: 11px; color: var(--muted); }
+.pb-panel .pb-stats dd { font-size: 22px; }
+.pb [data-tone='needs-you'] > dd { color: var(--warn); }
+.pb [data-tone='broken'] > dd { color: var(--err); }
+.pb-list h3 { margin: 0 0 6px; }
+.pb-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.pb-panel .pb-list ul { gap: 8px; }
+.pb-more { margin-top: 6px; }
+/* On the canvas a list shows whole items only: one with no room goes to a column beside, out of sight, and is counted. */
+.pb-card { height: 100%; }
+.pb-card .pb-list { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pb-card .pb-list ul { flex: 0 1 auto; min-height: 0; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.pb-card .pb-list li { width: 100%; }
+/* Three items of two lines, and the count of the rest, are what a card of two rows has room for. */
+.pb-card .pb-list ul { gap: 3px 24px; }
+.pb-card .pi-body { gap: 0; }
+.pb-card .pb-more { flex: none; margin-top: 4px; }
+/* The headline over a card that is not large says both; one row has room for one item. */
+.mc-s .pb-list h3, .mc-m .pb-list h3, .mc-s .pb-more { display: none; }
+.pi { display: flex; gap: 8px; min-width: 0; }
+.pi-mark { flex: none; padding-top: 2px; color: var(--muted); }
+.pi-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pi-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pi-title b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-when { flex: none; margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pi-detail { color: #b6bdcf; overflow-wrap: anywhere; }
+.pi-who { margin-right: 6px; color: var(--muted); }
+.pb-card .pi-detail, .pb-card .pi-gist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pi-gist { color: var(--violet); font-size: 12.5px; }
+.pi-gist .icon { vertical-align: -2px; margin-right: 4px; }
+.pi-from { align-self: flex-start; font-size: 11px; color: var(--muted); padding: 1px 7px; border-radius: 6px; background: var(--glass-2); }
+.pi-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pb-panel .pi { padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); }
+.pb-panel .pi[data-tone='needs-you'] { border-color: rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .06); }
+.pb-panel .pi-title b { white-space: normal; overflow-wrap: anywhere; }
+.pb-meter { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.pb-code { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.pb-qr { width: 100%; max-width: 260px; border-radius: 12px; }
+.pb-card .pb-qr { max-width: 120px; }
+.pb-digits { font-size: 30px; letter-spacing: .12em; }
+.pb-card .pb-digits { font-size: 20px; }
+.pb-code.over { padding: 26px 14px; border: 1px dashed var(--line-2); border-radius: 12px; }
+
+/* ---- a card opened ---- */
+.plugin-open { display: flex; flex-direction: column; gap: 16px; }
+.plugin-open-head, .plugin-head { display: flex; align-items: flex-start; gap: 12px; }
+.plugin-open-head h2 { font-size: 18px; }
+.plugin-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 11px; color: var(--accent-2); background: var(--glass-2); }
+.plugin-open-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.plugin-open-foot .icon { vertical-align: -2px; }
+
+/* ---- the accounts ---- */
+.plugins { display: flex; flex-direction: column; gap: 12px; }
+.plugins .plugin { margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.plugin-head h2 { font-size: 15px; }
+.plugin-row { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.plugin-row:first-child { padding-top: 0; border-top: 0; }
+.plugin-row b { display: block; }
+.plugin-tools { font-size: 12px; color: var(--muted); }
+.plugin-tools summary { cursor: pointer; }
+.plugin-tools ul { margin: 8px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; }
+.plugin-form { margin: 0; }
+.plugin-form select, .plugin-form input:not([type='checkbox']), .plugins select { width: 100%; min-height: 38px; }
+.pf-link { display: inline-flex; color: var(--accent-2); }
+.pf-address { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, .32); overflow-wrap: anywhere; }
+.plugin-form .field-hint { white-space: pre-line; line-height: 1.5; font-size: 12px; color: var(--muted); }

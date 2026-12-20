@@ -1,0 +1,18 @@
+{
+  "name": "@fleet/plugin-github",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What waits for the owner on GitHub: reviews, their pull requests, issues.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/plugin-kit": "*",
+    "@fleet/protocol": "*"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@fleet/plugin-whatsapp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Who waits for the owner in WhatsApp, read only, as a linked device in a process of its own.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/plugin-kit": "*",
+    "@fleet/protocol": "*",
+    "baileys": "7.2.4",
+    "uqr": "^0.1.3"
+  }
+}

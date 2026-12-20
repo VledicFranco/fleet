@@ -14,7 +14,7 @@ has its own Claude subscription accounts; when one runs out, its work moves to a
 always awake, with a voice, a memory and tasks.
 
 - Vision: [`docs/vision.md`](docs/vision.md)
-- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
+- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap), kept as [`docs/standards/roadmap.md`](docs/standards/roadmap.md) says
 - Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)
 - UI design rules: [`packages/web/UX.md`](packages/web/UX.md)
@@ -53,7 +53,9 @@ FLEET_NODE_NAME=laptop FLEET_ROOTS=~/code npm run node
 #   FLEET_NODE_DATA=~/.fleet/node  FLEET_MAX_SESSIONS=8  FLEET_CLAUDE_BIN=claude
 ```
 
-Open the hub URL: it opens the fleet, no password. The page leads with whatever needs you; forms are dialogs.
+Open the hub URL: it opens the fleet, no password. The page is one canvas with everything on it: Lysica, the computers,
+their sessions and your plugins' cards. What needs you stays on top of it, every other page opens in a panel over it, and
+forms are dialogs.
 
 **On a phone, as an app.** Browsers install a web app only from HTTPS. With Tailscale (HTTPS certificates enabled for
 the tailnet in its admin console), keep the hub on 127.0.0.1 and let Tailscale add HTTPS for your tailnet only (no
@@ -68,18 +70,19 @@ opens full screen with Fleet's planet-and-moons logo as its icon. On an iPhone (
 button and **Add to Home Screen** instead: iOS browsers have no install button. To keep it running on an always-on
 computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
 
-1. **Accounts.** On first run the page offers one button: **Use the Claude login on <computer>** (your
-   existing `~/.claude` login, ready in seconds). **Add account** also offers **Log in another
+1. **Accounts.** On first run the page offers **Use the Claude login on <computer>** (your
+   existing `~/.claude` login, ready in seconds). **Add an account** (or press `A`) also offers **Log in another
    subscription**: it opens the real Claude Code login in a browser terminal; open the link on any device
-   and paste the code back. **Remove** is on each account card; an adopted login folder is never deleted.
+   and paste the code back. **Remove** is in each account's menu (the **Claude accounts** panel); an adopted login
+   folder is never deleted.
 2. **Sessions.** **New session** (or press `N`) opens a dialog where everything has a default: the folder
    is a searchable list of the repos on that computer (recently used first, then git repos by last
    activity; the root, e.g. `~/Repositories`, is the default), the account is automatic (most headroom),
    the name is the folder name, the model is a row of buttons. The full Claude Code TUI then streams to
    the page; type in it, use the composer or the key bar. Several browsers can watch the same session.
-3. **Needs you.** Permission requests, folder-trust questions and usage limits appear at the top of the
-   fleet page and on the session page, each with a one-click answer (**Approve / Deny**, **Trust this
-   folder**, **Switch account**).
+3. **Needs you.** Permission requests, folder-trust questions, usage limits and what your plugins found waiting are
+   cards over the canvas, each with a one-click answer (**Approve / Deny**, **Trust folder**, **Switch account**);
+   a session's own are on its page too.
 4. **Rotation.** Usage meters come from the statusline and from **Check usage** (`/usage`, no tokens).
    When an account hits its limit, a session with auto-rotate (on by default) moves to the account with
    the most headroom: same session id, transcript copied, `claude --resume`, then `continue`. **Hand
@@ -88,17 +91,23 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    (`fleet_status`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`, `fleet_answer_permission`,
    `fleet_spawn`, `fleet_handoff`, …), her studio, memory and tasks. Per session you grant her **observe** (its prompts become suggestions
    you accept) or **drive**. While you are typing in a session it is refused. Everything it does is in
-   **Audit**.
+   **Audit**. Her name, character and voice are yours to change: `persona.json` in the hub's data folder
+   (`docs/spec.md` «Lysica»); the page's own texts still say Lysica.
 6. **Releases.** Run the hub and the nodes under the keeper (`npm run hub:keeper`, `npm run node:keeper`, same
-   variables) and Fleet updates itself: **Release origin/main** on the fleet page builds that commit and starts the
+   variables) and Fleet updates itself: **Release origin/main** in the **Computers** panel builds that commit and starts the
    new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a
    computer. Then each computer restarts into it once its sessions are between turns, and their conversations resume.
    A computer that fails its canary goes back too. **Lysica may release origin/main** (off by default) lets the
    supervisor do the same, only with what is already on `origin/main`.
    [ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md), docs/spec.md «Releases».
+7. **Plugins.** In the **Plugins** panel you connect Google Calendar, Slack, WhatsApp and GitHub, several accounts of each if
+   you have them; the hub reads them and draws their cards on the canvas. Their keys are in the vault. Other people's
+   words stay on your screen until you let Lysica, or the reader that sums them up, have them, one connection at a time.
+   docs/spec.md «Plugins».
 
-Shortcuts: `N` new session, `A` add account, `F` fleet, `L` audit log, `⌘↵` send, `?` the list. The
-design rules and the research behind them are in [`packages/web/UX.md`](packages/web/UX.md).
+Shortcuts: `N` new session, `/` ask Lysica, `.` the next thing that needs you, `0` show everything, `F` back to the
+canvas, `P` plugins, `M` computers and releases, `⌘↵` send, `?` the list. The design rules and the research behind
+them are in [`packages/web/UX.md`](packages/web/UX.md).
 
 Nodes restart without losing conversations (sessions resume with `--resume`); the hub can restart at any
 time and rebuilds its view from the nodes.
@@ -120,11 +129,14 @@ node never import each other ([`docs/standards/architecture.md`](docs/standards/
 | 1 | [`@fleet/terminal`](packages/terminal/README.md) | node-pty spawner, headless xterm screen model with snapshots and sequence numbers, process-tree cleanup |
 | 1 | [`@fleet/claude`](packages/claude/README.md) | `claude` command line, environment, per-session hooks/statusline settings, screen classifier, usage parsing, transcripts |
 | 1 | [`@fleet/mcp`](packages/mcp/README.md) | `fleet` MCP server used by the supervisor |
-| 1 | [`@fleet/web`](packages/web/README.md) | React + xterm.js UI (design notes: `packages/web/UX.md`) |
 | 1 | [`@fleet/fake-claude`](packages/fake-claude/README.md) | Scripted stand-in for the `claude` TUI (same screens, hooks, statusline, `/usage`, limits) for tests |
-| 2 | [`@fleet/node`](packages/node/README.md) | Node daemon: accounts, sessions, hook receiver, hub link, persistence and resume |
-| 2 | [`@fleet/hub`](packages/hub/README.md) | Hub: REST + WebSockets, auth, arbitration and grants, rotation, SQLite events/audit |
-| 3 | [`@fleet/e2e`](packages/e2e/README.md) | Playwright end-to-end suite |
+| 1 | `@fleet/fake-providers` (`packages/fake-providers`) | Stand-in for every service a plugin reads, for tests and test environments |
+| 1 | [`@fleet/plugin-kit`](packages/plugin-kit/README.md) | What a plugin is written against: its contract, its context, the checks on its cards |
+| 2 | [`calendar`](packages/plugin-calendar/README.md), [`slack`](packages/plugin-slack/README.md), [`whatsapp`](packages/plugin-whatsapp/README.md), [`github`](packages/plugin-github/README.md), [`board`](packages/plugin-board/README.md) | The plugins, one package each (`packages/plugin-<id>`) |
+| 3 | [`@fleet/web`](packages/web/README.md) | React + xterm.js UI (design notes: `packages/web/UX.md`) |
+| 4 | [`@fleet/node`](packages/node/README.md) | Node daemon: accounts, sessions, hook receiver, hub link, persistence and resume |
+| 4 | [`@fleet/hub`](packages/hub/README.md) | Hub: REST + WebSockets, auth, arbitration and grants, rotation, SQLite events/audit |
+| 5 | [`@fleet/e2e`](packages/e2e/README.md) | Playwright end-to-end suite |
 
 ## Test
 
@@ -149,6 +161,9 @@ records the verdict; `sh tools/hooks/install.sh` makes `git push` to main refuse
 and specialist agents ([`docs/standards/agent-tooling.md`](docs/standards/agent-tooling.md)); hooks print context at
 start and run the gates before an agent stops. An optional autonomous lane lets an agent push a standard change
 without asking, once the owner switches it on ([`docs/standards/autonomous-lane.md`](docs/standards/autonomous-lane.md)).
+How agents build fast with no loss of quality, what was measured here and what each run learned:
+[`docs/standards/building-fast.md`](docs/standards/building-fast.md). What Lysica is measured against, as use cases
+with a check each: [`docs/use-cases.md`](docs/use-cases.md).
 
 ## History
 

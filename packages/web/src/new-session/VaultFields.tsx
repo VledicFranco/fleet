@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { VaultEntry } from '@fleet/protocol';
 import { ui, vault, type BrowserProfile } from '../data/index.ts';
-import { navigate, profilesOn, type BrowserChoice } from '../kit/index.ts';
+import { navigate, ownSecrets, profilesOn, type BrowserChoice } from '../kit/index.ts';
 
 /** The secrets (null: the vault could not be read) and browser profiles to offer, read once when the dialog opens. */
 export function useVaultChoices(): { secrets: VaultEntry[] | null; profiles: BrowserProfile[] } {
@@ -12,7 +12,7 @@ export function useVaultChoices(): { secrets: VaultEntry[] | null; profiles: Bro
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   useEffect(() => {
     let cancelled = false;
-    vault.list().then((r) => { if (!cancelled) setSecrets([...r.secrets].sort((a, b) => a.name.localeCompare(b.name))); }, () => { if (!cancelled) setSecrets(null); });
+    vault.list().then((r) => { if (!cancelled) setSecrets(ownSecrets(r.secrets)); }, () => { if (!cancelled) setSecrets(null); });
     vault.profiles().then((p) => { if (!cancelled) setProfiles(p); }, () => { /* none to suggest */ });
     return () => { cancelled = true; };
   }, []);

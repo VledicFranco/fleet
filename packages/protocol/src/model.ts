@@ -81,6 +81,14 @@ export const SpawnId = z.string().min(1).max(64);
 export const SupervisorGrant = z.enum(['observe', 'drive']);
 export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
 
+/**
+ * What a worker asks to be allowed. `summary`: all a yes would allow, for whoever answers. `brief`: what of it may be written
+ * down (an event, the audit log): never the values given to a tool Fleet does not know, which can be a password typed into a
+ * page (ADR-010 §4). A node of an older release sends none, and its summary holds no such values. `at`: when it asked, which tells
+ * it from the same words asked again.
+ */
+export const PendingPermission = z.object({ tool: z.string(), summary: z.string(), brief: z.string().optional(), at: z.string().optional() });
+
 export const SessionInfo = z.object({
   /** Fleet session id == Claude Code session id (UUID, assigned by the node via --session-id). */
   id: z.string(),
@@ -96,6 +104,8 @@ export const SessionInfo = z.object({
   pid: z.number().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** When it came into `state`: how long it waits, or works. */
+  stateAt: z.string().optional(),
   lastPrompt: z.string().nullable().optional(),
   /** Stop hook's last_assistant_message: the turn result. */
   lastMessage: z.string().nullable().optional(),
@@ -110,7 +120,7 @@ export const SessionInfo = z.object({
   /** Accounts this session ran on before (handoff history, oldest first). */
   previousAccounts: z.array(z.string()).optional(),
   transcriptPath: z.string().nullable().optional(),
-  pendingPermission: z.object({ tool: z.string(), summary: z.string() }).nullable().optional(),
+  pendingPermission: PendingPermission.nullable().optional(),
   /** Its browser, if it has one (ADR-010). */
   browser: SessionBrowser.nullable().optional(),
   /** Names of the vault secrets granted to it (ADR-010); never values. */

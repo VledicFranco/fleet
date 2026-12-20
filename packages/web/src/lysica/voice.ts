@@ -143,6 +143,12 @@ export const MAX_RECORDING_MS = 90_000;
 
 export class Recorder extends Emitter {
   recording = false;
+  /** When it last began to listen. */
+  since = 0;
+  /** The browser is opening the microphone, or asking the owner whether it may. */
+  opening = false;
+  /** Each start and each stop is a turn: a microphone that opens after its turn is over is shut again. */
+  private turn = 0;
   /** The microphone's loudness, 0..1 (read it in an animation frame; it does not emit). */
   level = 0;
   private rec: MediaRecorder | null = null;
@@ -155,10 +161,22 @@ export class Recorder extends Emitter {
   getRecording = (): boolean => this.recording;
   static supported(): boolean { return typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia; }
 
-  /** Starts listening; `onLimit` gets the recording if it runs past the limit before stop(). */
-  async start(onLimit: (b: Blob) => void): Promise<void> {
-    if (this.recording) return;
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  /** Starts listening, or answers false when it was stopped before the microphone was open. `onLimit` gets the recording if it runs past the limit before stop(). */
+  async start(onLimit: (b: Blob) => void): Promise<boolean> {
+    if (this.recording || this.opening) return this.recording;
+    const turn = ++this.turn;
+    this.opening = true;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      if (turn !== this.turn) return false;
+      this.opening = false;
+      throw e;
+    }
+    if (turn !== this.turn) { for (const t of stream.getTracks()) t.stop(); return false; }
+    this.opening = false;
+    this.stream = stream;
     const mimeType = RECORD_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
     this.rec = new MediaRecorder(this.stream, mimeType ? { mimeType, audioBitsPerSecond: 32_000 } : undefined);
     this.chunks = [];
@@ -171,13 +189,22 @@ export class Recorder extends Emitter {
     };
     this.rec.start(250);
     this.recording = true;
+    this.since = Date.now();
     this.listen();
     this.limit = setTimeout(() => { void this.stop().then(onLimit); }, MAX_RECORDING_MS);
     this.emit();
+    return true;
   }
 
-  /** Stops and returns what was said. */
+  /** Gives up on a microphone that is not open yet. */
+  private giveUp(): void {
+    this.turn++;
+    this.opening = false;
+  }
+
+  /** Stops and returns what was said: nothing, when the microphone was not open yet. */
   stop(): Promise<Blob> {
+    this.giveUp();
     return new Promise((resolve) => {
       if (!this.rec || this.rec.state === 'inactive') { this.release(); resolve(new Blob([], { type: 'audio/webm' })); return; }
       this.done = resolve;
@@ -186,6 +213,7 @@ export class Recorder extends Emitter {
   }
 
   cancel(): void {
+    this.giveUp();
     this.done = null;
     try { this.rec?.stop(); } catch { /* inactive */ }
     this.release();

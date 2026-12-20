@@ -104,7 +104,7 @@ test('a call the harness cuts short itself is counted when it is made, so its ow
   assert.equal(r.trace.filter((e) => e.type === 'call' && e.denial === undefined).length, 3, 'each is a line of the trace');
 });
 
-/** Ends only when the test says so: a run that waited for it would hang, whatever the speed of the computer. */
+/** Ends only when the test says so: a run that waits for it never answers, whatever the speed of the computer. */
 const heldProgram = () => {
   let letGo!: () => void;
   const held = new Promise<void>((r) => {
@@ -113,8 +113,9 @@ const heldProgram = () => {
   return { letGo, run: () => Effect.uninterruptible(Effect.andThen(Effect.promise(() => held), Effect.succeed({ claim: solved() }))) };
 };
 
-test('a harness that makes its program uninterruptible is still left at the deadline and at a stop', { timeout: 10_000 }, async () => {
+test('a harness that makes its program uninterruptible is still left at the deadline and at a stop', { timeout: 1_500 }, async (t) => {
   const { letGo, run: program } = heldProgram();
+  t.after(letGo);
   const stubborn = harness({
     id: 'stubborn',
     summary: 'will not let go',
@@ -125,7 +126,6 @@ test('a harness that makes its program uninterruptible is still left at the dead
   assert.equal(timed.outcome.status === 'residual' && timed.outcome.reason, 'budget');
   const request = solveWith(stubborn, ask('Read', { region: DEALS }), { policy: POLICY, backends: backendsOf(world()), now: clock() });
   assert.equal(await Effect.runPromise(Effect.timeoutOrElse(request, { duration: 30, orElse: () => Effect.succeed('stopped' as const) })), 'stopped');
-  letGo();
 });
 
 test("what a harness provides around a run it starts does not reach the kernel's code for that run: a clock that never fires does not lift the deadline", { timeout: 10_000 }, async () => {
@@ -281,8 +281,9 @@ test('a change a person says yes to is the one they were shown: what a harness k
   assert.equal(logged?.intent.args.text, w.notes.written[0]?.text);
 });
 
-test('the runs a harness left running are stopped all at once, not one after another', async () => {
+test('the runs a harness left running are stopped all at once, not one after another', { timeout: 10_000 }, async (t) => {
   const { letGo, run: program } = heldProgram();
+  t.after(letGo);
   const stubborn = harness({ id: 'stubborn', summary: 'will not let go', regions: [DEALS], run: program });
   const many = harness({
     id: 'many',
@@ -300,7 +301,6 @@ test('the runs a harness left running are stopped all at once, not one after ano
   await run(many, ask('Read', { region: DEALS }), world(), { timeoutMs: 20_000 });
   // each is waited for 50 ms: one after another takes 5 s, all at once a tenth of a second on a calm computer
   assert.ok(Date.now() - started < 2_500, `ended after ${Date.now() - started} ms`);
-  letGo();
 });
 
 test('an answer nested deeper than any record is a crash of that harness, and the request still answers', async () => {

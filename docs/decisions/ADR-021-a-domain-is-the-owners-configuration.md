@@ -103,7 +103,7 @@
 | A-15, the walls | the session's domain and that domain's lists; the role first, since Lysica has none; a worker without one is in `default`, and an id the file no longer has has nothing; a domain in doubt is `default` (below) | the code host's identity and the browser profiles of a domain; on `SpawnParams`, the folders a node holds a session to |
 | H-16, the map | `domains` and `domain` from the fleet; a domain's accounts from `GET /api/domains`; an empty list is today's map; an unknown id is shown as it is | nothing |
 | E-5, connections | the id, checked against the list when one is added | the id on the connection's own record, its one home; `tools` and `channels` in the file are for what has no record in Fleet |
-| A-18, knowledge; A-19, contacts; A-21, workstreams | the id, copied from the session when a note is written: the session's own record goes with the session | the id on their records; «general» is a mark of its own, never a domain |
+| A-18, knowledge; A-19, contacts; A-21, workstreams | the id, copied from the session when a note is written: the session's own record goes with the session | the id on their records; «general» is a mark of its own, never a domain. A workstream has a `domain` already, which is a label in free words (up to 40 characters, checked against nothing): one that should be an id of the file is a change of its own |
 
 A-15 must refuse more than a foreign folder: a session started in a folder that has another domain's folder inside it
 (a parent nobody lists, such as the home folder, included) can read that one. The deepest-wins rule neither causes nor cures this.
@@ -146,9 +146,10 @@ warning of point 4, and behind walls that would open home's accounts and secrets
 - A session that ran in the wrong domain has read what that domain may read. Taking the record back moves the conversation as
   it is; when that matters (A-15), the cure is a new session.
 - Putting the file right moves no session by itself: each is a call of its own, for the owner to make knowing what it has read.
-- **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too, and the page is being rewritten
-  on another branch. That branch takes, with a test: the domain's name on each session once there are domains, a sentence
-  for `session.domain` and `audit.domain` (shown by their raw names until then), and the warnings with the way back of point 15.
+- **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too. The page (mission control,
+  ADR-017) is sent both and shows neither yet. Still to build there, with a test: the domain's name on each session once
+  there are domains, a sentence for `session.domain` and `audit.domain` (shown by their raw names until then), and the
+  warnings with the way back of point 15.
 - On Windows a folder on a mapped drive has two names, `Z:\work` and `\\server\share\work`, and nothing joins them: the file
   writes the one `FLEET_ROOTS` has, since a session runs only inside those. A session in the second one, on a computer whose
   roots have it, starts where `cmd.exe` cannot run, as before this ADR. One folder mounted twice in a container has two names
