@@ -12,9 +12,9 @@ import { Recorder } from './voice.ts';
 
 const LEFT_MS = 300;
 
-export function Composer({ compact = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
-  /** `onSend` answers false when she could not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. */
-  compact?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
+export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
+  /** `onSend` answers false when she could not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
+  compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; onError: (e: string) => void;
 }) {
   const [text, setText, putBack] = useDraft('lysica');
@@ -34,8 +34,15 @@ export function Composer({ compact = false, onSend, onStop, busy, disabled, voic
   const [kept, setKept] = useState(false);
   if (was !== disabled) { setWas(disabled); setKept(disabled && box.current !== null && document.activeElement === box.current); }
   const off = disabled && !kept;
-  // Not at once: it makes room as it goes, and the click that left it is on its way to a button that would move.
-  const left = () => setTimeout(() => { if (document.activeElement !== box.current) setKept(false); }, LEFT_MS);
+  // Not at once, nor while a finger is down: it makes room as it goes, and the press that left it has still to land on a button that would move.
+  const pressed = useRef(false);
+  const left = () => setTimeout(() => { if (!pressed.current && document.activeElement !== box.current) setKept(false); }, LEFT_MS);
+  useEffect(() => {
+    const down = () => { pressed.current = true; }, up = () => { pressed.current = false; left(); };
+    const on = [['pointerdown', down], ['pointerup', up], ['pointercancel', up]] as const;
+    for (const [what, fn] of on) window.addEventListener(what, fn, true);
+    return () => { for (const [what, fn] of on) window.removeEventListener(what, fn, true); };
+  }, []);
 
   /** `own`: the owner's words, which come back to the box when she did not take them. A sticker is picked again. */
   const hand = async (words: string, begun: number, own = true) => {
@@ -99,7 +106,7 @@ export function Composer({ compact = false, onSend, onStop, busy, disabled, voic
   };
 
   // On the canvas her state stands in the place of a line that takes nothing.
-  if (compact && off && !hearing) return null;
+  if ((compact || away) && off && !hearing) return null;
   // Browsers open the microphone only on https or localhost; say so rather than hide the button.
   const noMic = voice && !canVoice ? (window.isSecureContext ? 'This browser cannot record audio.' : 'Voice needs https or localhost: browsers only open the microphone there.') : null;
   return (

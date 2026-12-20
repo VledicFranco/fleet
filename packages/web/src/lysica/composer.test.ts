@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { ApiError, type LysicaManifest } from '../data/index.ts';
-import { draw, hub, microphone, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { draw, happens, hub, microphone, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { recorder, speaker } from './talk.ts';
 
@@ -128,6 +128,22 @@ test('the line the owner writes in stays when she comes to a question, until the
     await type(p, '');
     await p.close();
   }
+});
+
+test('the line stays under a slow press that leaves it: what it makes room for moves only once the finger is up', async () => {
+  const p = await draw(line('one', true));
+  await p.focus('lys-input');
+  await p.show(line('one', true, true, true));
+  await happens('pointerdown');
+  await p.focus(null);
+  await wait(900);
+  assert.notEqual(p.text('lys-input'), null, 'the finger is still down');
+  await happens('pointerup');
+  await wait(200);
+  assert.notEqual(p.text('lys-input'), null);
+  await wait(200);
+  assert.equal(p.text('lys-input'), null);
+  await p.close();
 });
 
 test('a microphone that is open can be shut in her panel, also while the page does not know yet that she has a voice', async () => {

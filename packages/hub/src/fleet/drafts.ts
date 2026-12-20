@@ -5,7 +5,7 @@
 // after it: whatever stood there went in with it. A wrong guess is meant to make a note late, not to send the owner's
 // words. Kept on the hub's file (ADR-016): a release replaces the hub while the half message stays.
 import type { EventEmitter } from 'node:events';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, RpcResults, SessionInfo } from '@fleet/protocol';
 import type { FeatureState } from '../store/index.ts';
 
 export const DRAFTS = 'terminal.drafts';
@@ -60,13 +60,16 @@ export class Drafts {
   lost(id: string): void { this.guarded(() => { if (!this.h.standingBy() && this.has(id)) this.mark(id, 0); }); }
 
   /**
-   * The hub types a prompt into this session. Call what this returns with whether it went in. It did: no key since, the box is empty. Nothing
-   * says so: it waits for its Enter (a question opened before it) or for her turn's end, or opened a menu, and the box may hold it until a prompt goes in.
+   * The hub types a prompt into this session. Call what this returns with the answer. It went in: no key since, the box is empty. It waits, and a
+   * question stands open: its Enter waits for that (the node's submit), and the box holds it until a prompt goes in. Keys since then say more than that.
    */
-  sending(id: string): (wentIn: boolean) => void {
+  sending(id: string): (r: RpcResults['session.submit']) => void {
     const before = this.keys.get(id);
-    return (wentIn) => {
-      if (!wentIn) { if (!this.h.standingBy()) this.mark(id, Date.now() + FORGET_MS); } else if (this.keys.get(id) === before) this.empty(id);
+    return (r) => {
+      const untouched = this.keys.get(id) === before;
+      if (r.accepted) { if (untouched) this.empty(id); return; }
+      const asked = this.asked.get(id) || this.h.session(id)?.state === 'awaiting-permission';
+      if (r.queued && asked && !this.h.standingBy() && (untouched || !this.has(id))) this.mark(id, Date.now() + FORGET_MS);
     };
   }
 

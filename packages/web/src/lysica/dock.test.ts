@@ -153,6 +153,51 @@ test('the hub is gone while the owner talks or writes to her: the microphone can
   await p.close();
 });
 
+for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
+  test(`she is started again while the owner writes or speaks in her ${where}: neither the line nor the microphone goes, and what she was not there for comes back`, async () => {
+    remembers(95, 'All green.');
+    hub.set('/api/sessions/l/events', () => ({ events: [] }));
+    await (await open()).close();
+    const p = await draw(createElement(view as typeof Dock, { lost: false }));
+    const computer = (online: boolean) => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online }], accounts: [], sessions: [her], events: [], suggestions: [], hub: null });
+    const state = (s: string) => says({ t: 'session', session: { ...her, state: s } });
+    const enter = () => p.fire('lys-input', 'onKeyDown', { key: 'Enter', preventDefault: () => undefined, nativeEvent: {} });
+    const prompts = () => calls.filter((c) => c.path.endsWith('/prompt')).length;
+    await wait(50);
+    await p.focus('lys-input');
+    await p.fire('lys-input', 'onChange', { target: { value: 'look at the shop' } });
+    for (const [gone, back] of [[() => computer(false), () => computer(true)], [() => state('exited'), () => state('idle')]]) {
+      await gone();
+      assert.deepEqual([p.props('lys-input').value, p.props('lys-input').disabled], ['look at the shop', false]);
+      await enter();
+      await wait(50);
+      assert.deepEqual([p.props('lys-input').value, prompts()], ['look at the shop', 0]);
+      await back();
+    }
+    await p.focus(null);
+    await p.tap('lys-mic');
+    await state('exited');
+    assert.deepEqual([recorder.recording, p.props('lys-mic')['aria-label']], [true, 'Stop and send']);
+    recorder.cancel();
+    await wait(400);
+    assert.equal(p.text('lys-input'), null, 'with nobody in it there is no line to a Lysica who is away');
+    await p.close();
+  });
+}
+
+test('words sent while the page has no connection are back in the line at once, before anything the owner writes next', async () => {
+  remembers(96, 'All green.');
+  const p = await open();
+  await wait(50);
+  await p.focus('lys-input');
+  await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+  await act(async () => { socket.onclose({ code: 1006 }); });
+  await p.tap('lys-send');
+  await wait(50);
+  assert.deepEqual([p.props('lys-input').value, calls.filter((c) => c.path.endsWith('/prompt')).length], ['start the tests', 0]);
+  await p.close();
+});
+
 for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {
   test(`she comes to ask for her base camp: «Let her in» of her ${where} takes no tap until it stood there a moment`, async () => {
     remembers(80, 'All green.');

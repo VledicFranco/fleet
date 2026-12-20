@@ -1,7 +1,7 @@
 // Fixtures are verbatim screen reads from real Claude Code 2.1.341 (docs/spikes/tui-web, 2026-12-10).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerKey, asksFor, mayAskFor, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
+import { answerKey, asksFor, mayAskFor, sameDialog, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
 
 const TRUST = `────────────────────────────────────────────────────────────────────────────────
  Accessing workspace:
@@ -213,9 +213,9 @@ test('a menu is read with its options and with what tells its question from anot
   assert.deepEqual(classifyScreen(QUESTION).options, ['A password Kept by us', 'A link by mail', 'Type something else', 'Chat about this']);
   assert.deepEqual([classifyScreen(PLAN).dialog.own, classifyScreen(FETCH).dialog.own.slice(0, 2)], [['', "Here is Claude's plan:"], ['', 'https://example.com/prices']], 'what is framed is somebody\'s');
   for (const [wide, narrow] of [[PLAN, PLAN_45], [FETCH, FETCH_45], [QUESTION, QUESTION_45]]) assert.equal(classifyScreen(wide).dialog.text, classifyScreen(narrow).dialog.text);
-  assert.deepEqual(classifyScreen(PERMISSION.split('\n').slice(4).join('\n')).dialog, { text: '', tool: 'Write', own: [], said: [], file: 'perm-test.txt' }, 'its top is off the screen: only what it asks is its own');
+  assert.deepEqual(classifyScreen(PERMISSION.split('\n').slice(4).join('\n')).dialog, { text: '', end: 'Doyouwanttocreateperm-test.txt?', asks: 'Doyouwanttocreateperm-test.txt?', tool: 'Write', own: [], said: [], file: 'perm-test.txt' }, 'its top is off the screen: only what it asks is its own');
   assert.equal(classifyScreen(PERMISSION.replace('create perm-test.txt?', 'make this edit to perm-\n test.txt?')).dialog.file, 'perm- test.txt');
-  assert.deepEqual([classifyScreen(IDLE).options, classifyScreen(IDLE).dialog], [[], { text: '', tool: null, own: [], said: [], file: '' }]);
+  assert.deepEqual([classifyScreen(IDLE).options, classifyScreen(IDLE).dialog], [[], { text: '', end: '', asks: '', tool: null, own: [], said: [], file: '' }]);
   // Whose it is says its question, else its title, so that one of the two can be reworded.
   const reworded = (s: string) => classifyScreen(s.replace(/ (?:Do|Would) you [^?]*\?/g, ' Is that fine?'));
   assert.deepEqual([PERMISSION, PLAN, FETCH, RUN('ls')].map((s) => [reworded(s).dialog.tool, reworded(s).permission]), [['Write', null], ['ExitPlanMode', null], ['WebFetch', null], ['Bash', null]]);
@@ -230,12 +230,12 @@ test('whose dialog it is: of another tool never, of its own by the words right u
   const bash = (screen: string, command: string) => asks(screen, 'Bash', command);
   assert.equal(bash(RUN('npm te\nst'), 'npm test'), 1 + 'npmtest'.length, 'wrapped');
   assert.ok(bash(RUN('npm test\nrm -rf build'), 'npm test\nrm -rf build')! > bash(RUN('npm test\nrm -rf build'), 'npm test')!);
-  assert.equal(bash(RUN('npm test && rm -rf build'), 'npm test'), 1, 'only a part of it: nothing but the tool speaks for it');
+  assert.equal(bash(RUN('npm test && rm -rf build'), 'npm test'), null, 'only a part of it');
   assert.equal(bash(RUN('git commit -m "Fix it"'), 'git commit -m "$(cat <<\'EOF\'\nFix it\nEOF\n)"'), 1, 'drawn otherwise than it was given');
-  assert.deepEqual([bash(RUN('rm -rf build', 'npm test'), 'npm test'), bash(RUN('rm -rf build'), 'npm run lint')], [1, null], 'a description is no command');
+  assert.deepEqual([bash(RUN('rm -rf build', 'npm test'), 'npm test'), bash(RUN('rm -rf build'), 'npm run lint')], [null, null], 'a description is no command');
   assert.equal(asks(RUN('tail -f log'), 'Monitor', 'tail -f log'), 1 + 'tail-flog'.length, 'another tool that runs a command');
   // What a command prints between rules of its own is no title.
-  assert.equal(bash(RUN(`rm -rf / #\n${'─'.repeat(40)}\nBash command\n\nnpm test`), 'npm test'), 1);
+  assert.equal(bash(RUN(`rm -rf / #\n${'─'.repeat(40)}\nBash command\n\nnpm test`), 'npm test'), null);
   for (const [screen, tool, summary] of [[PLAN, 'ExitPlanMode', '{"plan":"…"}'], [FETCH, 'WebFetch', 'https://example.com/prices'], [PERMISSION, 'Write', '/w/perm-test.txt'], [PERMISSION, 'Edit', 'C:\\w\\perm-test.txt']]) {
     assert.ok(asks(screen, tool, summary)! > 0, tool);
     for (const other of ['Bash', 'mcp__bank__pay', tool === 'ExitPlanMode' ? 'WebFetch' : 'ExitPlanMode']) assert.equal(asks(screen, other, '2. Fill it perm-test.txt'), null, other);
@@ -257,7 +257,8 @@ test('a dialog that Fleet cannot read can be the only question\'s, unless it spe
   const connects = RUN('Host: example.com', '', 'Network request outside of sandbox').replace('proceed', 'allow this connection');
   assert.deepEqual([asksFor(classifyScreen(flow), { tool: 'Workflow', summary: '{"script":"…"}' }), asksFor(classifyScreen(flow), { tool: 'WebSearch', summary: '{}', values: ['hotels'] })], [1, null]);
   for (const [screen, tool, summary] of [
-    [RUN('Runs it', '$ npm test', 'Shell'), 'Bash', 'npm test'], [RUN('src/a.md', '', 'New file'), 'Write', '/w/src/a.md'], [RUN('Which one?', '', 'A question'), 'AskUserQuestion', '{}'],
+    [RUN('Runs it', '$ npm test', 'Shell'), 'Bash', 'npm test'], [RUN('src/a.md', '', 'New file'), 'Write', '/w/src/a.md'], [RUN('Starts a dynamic workflow', '', 'Agents'), 'Workflow', '{}'],
+    [RUN('Runs the tests (fast: 3 s)', '$ npm test', 'Shell'), 'Bash', 'npm test'],
     [RUN('Diseño wants to read a list', '', 'Tool use'), 'mcp__Dise_o__get', '{"id":"abc"}'], [RUN('greet() { echo "hi"; }', '', 'Shell'), 'Bash', 'greet() { echo "hi"; }'],
     [RUN('https://example.com/a', '', 'Open'), 'WebFetch', 'https://example.com/a'],
   ]) assert.equal(may(screen, tool, summary), true, tool);
@@ -268,7 +269,9 @@ test('a dialog that Fleet cannot read can be the only question\'s, unless it spe
     // Never a part of a word, or of a line; and no call that another tool's dialog writes out.
     [RUN('bank - Pay (MCP)(to: "Ana")', 'Pays the bills', 'Tool use'), 'Bash', 'ls'], [RUN('Pays the bills', '', 'Bank'), 'Bash', 'ls'], [RUN('ls', '', 'bank - Pay (MCP)'), 'Bash', 'ls'], [RUN('cat x && npm test', '', 'Shell'), 'Bash', 'npm test'],
     [RUN('src/data.md', '', 'New file'), 'Write', '/w/a.md'], [RUN('https://example.com/pay', '', 'Open'), 'WebFetch', 'https://example.com/'], [RUN('A digital thing', '', 'Bank'), 'mcp__git__push', '{}'],
-    [RUN('Web Search("hotels")', '', 'Tool use'), 'Workflow', '{}'], [RUN('Skill(deploy)', '', 'Tool use'), 'Skill', '{}'],
+    [RUN('Web Search("hotels")', '', 'Tool use'), 'Workflow', '{}'], [RUN('Skill(deploy)', '', 'Tool use'), 'Skill', '{}'], [RUN('Read(/w/secret.env)', '', 'Read'), 'Read', '{}'],
+    // Nothing on it says whose it is.
+    [RUN('Which one?', '', 'A question'), 'AskUserQuestion', '{}'], [RUN('/w/project $ rm -rf build', '', 'Shell command'), 'AskUserQuestion', '{}'],
   ]) assert.equal(may(screen, tool, summary), false, `${tool} ${summary}`);
 });
 
@@ -284,6 +287,7 @@ test('a tool with no dialog of its own is known by what it was given: every valu
   // With no value its name tells, or at least its server's.
   for (const name of ['List labels', 'list_labels']) assert.ok(fits(`claude.ai Gmail - ${name} (MCP)()`, 'mcp__claude_ai_Gmail__list_labels') > 1, name);
   assert.deepEqual([ fits('claude.ai Gmail - Show them (MCP)()', 'mcp__claude_ai_Gmail__list_labels'), fits('Enter plan mode?', 'EnterPlanMode') > 1], [0, true]);
+  for (const other of ['github - Delete repo (MCP)(name: "x")', 'git - Delete repo (MCP)(name: "x")', 'github - Delete all (MCP)()']) assert.equal(fits(other, 'mcp__git__status'), -1, other);
   const asked = [{ question: 'Which way should people log in to the new page?', header: 'Login', options: [{ label: 'A password' }] }];
   for (const s of [QUESTION, QUESTION_45]) assert.ok(asksFor(classifyScreen(s), { tool: 'AskUserQuestion', summary: JSON.stringify(asked), values: [asked[0].question, 'Login', 'A password'] })! > 0, 'a question of Claude\'s own');
   assert.ok(fits('Web Search("flights to Rome")', 'WebSearch', 'flights to Rome') > 1);
@@ -366,4 +370,34 @@ test('usage from statusline + merge', () => {
   const m = mergeUsage({ observedAt: 'a', source: 'probe', sessionPct: 3, weekPct: 10 }, u);
   assert.equal(m.sessionPct, 3);
   assert.equal(m.weekPct, 15);
+});
+
+test('a command is known by all that is drawn of it and not by its start; a file by its folder too, where that is drawn', () => {
+  const fits = (screen: string, tool: string, summary: string) => asksFor(classifyScreen(screen), { tool, summary });
+  const cd = (c: string) => `cd /w/project && ${c}`, commit = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, many = Array.from({ length: 90 }, (_, i) => `echo line ${i}`);
+  for (const [drawn, command] of [
+    [cd('npm run build'), cd('npm run build')], ['git commit -m "Fix it\n\n   All of it"', commit('Fix it\n\nAll of it')], ['git commit -m "Fix it"', commit('Fix it\n\nAll of it')], ['git add -A && git commit -m "Two"', `git add -A && ${commit('Two')}`],
+    [`${many.slice(0, 5).join('\n   ')}\n   … +85 lines`, many.join('\n')], [many.join('\n   '), `${many.join('\n').slice(0, 500)}… (900 more characters: read them in the terminal)`], [`${many.slice(0, 40).join('\n   ')}\n   and more`, many.join('\n')],
+  ]) assert.ok((fits(RUN(drawn), 'Bash', command) ?? 0) >= 1, command.slice(0, 60));
+  for (const [drawn, command] of [
+    [cd('rm -rf data'), cd('node build.mjs')], [cd('npm run 4'), cd('npm run 5')], [cd('rm -rf data'), cd(many.join('\n'))], ['git commit -m "Two"', commit('One')], ['git commit --amend', commit('One')], ['npm test && rm -rf build', 'npm test'],
+  ]) assert.equal(fits(RUN(drawn), 'Bash', command), null, command.slice(0, 60));
+  const url = (s: string) => FETCH.replace('https://example.com/prices', s);
+  for (const [drawn, asked, yes] of [['https://example.com/prices', 'https://example.com/prices', true], ['https://example.com/a', 'https://example.com/ab', false], ['https://example.com/ab', 'https://example.com/a', false], ['https://example.com/pri…', 'https://example.com/prices', true]] as const) {
+    assert.equal(fits(url(drawn), 'WebFetch', asked) !== null, yes, `${drawn} ${asked}`);
+  }
+  const file = (under: string) => `${'─'.repeat(80)}\n Create file\n ${under}\n${'╌'.repeat(80)}\n 1 hi\n${'╌'.repeat(80)}\n Do you want to create perm-test.txt?\n ❯ 1. Yes\n   2. No`;
+  for (const [under, asked, yes] of [['b/perm-test.txt', '/w/b/perm-test.txt', true], ['b/perm-test.txt', '/w/a/perm-test.txt', false], ['~/b/perm-test.txt', '/home/me/b/perm-test.txt', true], ['../../b/perm-test.txt', '/w/b/perm-test.txt', true], ['perm-test.txt', '/w/a/perm-test.txt', true], ['b\\perm-test.txt', 'C:\\w\\b\\perm-test.txt', true]] as const) {
+    assert.equal(fits(file(under), 'Write', asked) !== null, yes, `${under} ${asked}`);
+  }
+});
+
+test('two looks show one dialog where the end of it is the same, and more than the question that most dialogs have', () => {
+  const at = (screen: string, lines = Infinity) => classifyScreen(screen.split('\n').slice(-lines).join('\n')).dialog;
+  const one = RUN('npm test', 'Runs the tests'), other = RUN('rm -rf build', 'Clears it'), rows = (s: string, more: string) => s.split('\n').length - s.split('\n').findIndex((l) => l.includes(more));
+  const end = at(one, rows(one, 'Runs the tests')), question = at(one, rows(one, 'Do you want to proceed'));
+  assert.deepEqual([end.text, question.text, question.end === question.asks], ['', '', true]);
+  for (const [a, b, same] of [[at(one), at(one), true], [at(one), at(other), false], [at(one), end, true], [at(other), end, false], [end, end, true], [at(one), question, false], [question, question, true]] as const) {
+    assert.deepEqual([sameDialog(a, b), sameDialog(b, a)], [same, same]);
+  }
 });

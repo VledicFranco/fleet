@@ -390,7 +390,7 @@ export class Hub {
     // and API callers (UI navigation, supervisor) expect read-after-write.
     const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
     return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
-      wentIn?.((r as RpcResults['session.submit']).accepted);
+      wentIn?.(r as RpcResults['session.submit']);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);

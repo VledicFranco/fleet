@@ -38,8 +38,8 @@ export const runs = (command: string, description = 'Runs it') => whole('Bash co
 export const uses = (tool: string) => whole('Tool use', tool, '', 'Do you want to proceed?', ONCE);
 /** What the sandbox asks by itself: no hook tells of it. */
 export const CONNECTS = whole('Network request outside of sandbox', 'Host: example.com', '', 'Do you want to allow this connection?', ONCE);
-/** The end of a dialog that is taller than the screen. */
-export const tall = (screen: string) => screen.split('\r\n').slice(-7).join('\r\n');
+/** The end of a dialog that is taller than the screen: its question and what is below it, or more. */
+export const tall = (screen: string, lines = 7) => screen.split('\r\n').slice(-lines).join('\r\n');
 export const creates = (file: string, content: string) => whole('Create file', file, content, `Do you want to create ${file}?`, ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No']);
 export const plans = (plan: string) => whole('Ready to code?', "Here is Claude's plan:", plan, 'Would you like to proceed?', ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, keep planning']);
 export const PLAN = dialog('Would you like to proceed?').replace('1. Yes', '1. Yes, and use auto mode');
