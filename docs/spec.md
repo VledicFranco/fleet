@@ -493,8 +493,8 @@ line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `r
   decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
   owner answers it sooner (on the page, or with a key that answers, in that session's terminal: a number, Enter, Esc,
   Shift+Tab or Ctrl+C); one that Lysica answers, or a rotation or Claude Code settles, before that was never the owner's,
-  however long the command it allowed then runs. An answer of hers that did not take leaves it hers, unless the owner then
-  answers it on the page. Several permissions asked at once in a session are a card each: Claude Code's
+  however long the command it allowed then runs. One she answered is hers even if her answer did not take, until
+  the owner answers it on the page or it is shown again. Several permissions asked at once in a session are a card each: Claude Code's
   `PermissionRequest` hook says how many, they are shown one after the other, and each answer uses one up. One nobody
   answered that leaves the record and is back within 3 s is the same one (a subagent finished a tool meanwhile). One answer counts one question. It is
   judged only while its computer is linked and has reported; one whose computer goes away before it counted starts

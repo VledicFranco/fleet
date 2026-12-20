@@ -71,5 +71,11 @@ export function sessionAsk(s: SessionInfo): 'permission' | 'limited' | 'trust' |
  */
 export const answersByKey = (data: string): boolean => /^(?:\d|\r|\x03|\x1b(?:\[Z)?)+$/.test(data.replace(/\x1b\[[A-D]/g, ''));
 
+/**
+ * Whether an answer may settle the permissions queued behind its question too: «yes, and don't ask again», or Esc and
+ * Ctrl+C, which stop the turn. One still asked after it is shown again, and begins then.
+ */
+export const mayEndQueue = (data: string): boolean => ['2', '\x1b', '\x03'].includes(data);
+
 /** The question each of the owner's recorded answers answers. */
 export const ANSWERED: Record<string, string> = { 'audit.answer': 'permission', 'audit.trust': 'trust', 'audit.handoff': 'limited' };

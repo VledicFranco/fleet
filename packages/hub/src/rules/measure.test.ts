@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { addLooked, answersByKey, dayOf, HER_REQUESTS, MAX_REPORT_MS, sessionAsk, unaskedAct, weekOf, type Span } from './index.ts';
+import { addLooked, answersByKey, dayOf, HER_REQUESTS, mayEndQueue, MAX_REPORT_MS, sessionAsk, unaskedAct, weekOf, type Span } from './index.ts';
 
 test('a week runs from Monday to Sunday in the local time of the hub, across months and clock changes', () => {
   const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -51,6 +51,8 @@ test('acts done without asking: what Lysica or Fleet did in the owner\'s place, 
 test('keys that answer a question, and those that do not', () => {
   for (const k of ['1', '3', '\r', '\x1b', '\x1b[Z', '\x03', '2\r', '\x1b[B\r']) assert.equal(answersByKey(k), true, JSON.stringify(k));
   for (const k of ['', 'a', 'go on', '\x1b[A', '\x1b[I', '\x1b[O', '\x1b[?1;2c', '\x1b[24;80R', '\x1b[200~1\x1b[201~']) assert.equal(answersByKey(k), false, JSON.stringify(k));
+  for (const k of ['2', '\x1b', '\x03']) assert.equal(mayEndQueue(k), true, JSON.stringify(k));
+  for (const k of ['1', '3', '\r', 'use 2 files']) assert.equal(mayEndQueue(k), false, JSON.stringify(k));
 });
 
 test('what a session asks: permissions, an account out of usage, a folder, a setup screen; never a login or a probe', () => {

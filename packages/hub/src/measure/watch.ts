@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { keysToData, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { RECALL_DAYS, type Hub } from '../fleet/index.ts';
-import { ANSWERED, answersByKey, HER_REQUESTS, sessionAsk, unaskedAct } from '../rules/index.ts';
+import { ANSWERED, answersByKey, HER_REQUESTS, mayEndQueue, sessionAsk, unaskedAct } from '../rules/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { MeasureBook } from './book.ts';
 
@@ -31,10 +31,10 @@ export interface MeasureWatchOptions { graceMs?: number; tickMs?: number; now?: 
 interface Ask { nodeId: string; sessionId: string | null; kind: string }
 /**
  * A question. `settled`: it needs no card any more, because it waited long enough and has one, the owner or Lysica
- * answered it, or a hub before this one settled it. `asked`: the permissions requested and not answered, this one
- * included. `left`: since when nothing asks it any more.
+ * answered it, or a hub before this one settled it. `carded`: it has its card (or may have: a hub before this one knew).
+ * `asked`: the permissions requested and not answered, this one included. `left`: since when nothing asks it any more.
  */
-interface Question extends Ask { since: number; settled: 'waited' | 'owner' | 'hers' | 'before' | null; asked: number; left: number | null }
+interface Question extends Ask { since: number; settled: 'waited' | 'owner' | 'hers' | 'before' | null; carded: boolean; asked: number; left: number | null }
 
 /** Opaque and short: what was asked is never written to the file. */
 const hash = (...parts: string[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
@@ -86,7 +86,8 @@ export class MeasureWatch {
   look(): void { this.safely(() => this.lookNow()); }
 
   private lookNow(): void {
-    if (this.hub.handingOver) return;
+    // Should this hub serve again (a rollback), what the other one settled meanwhile is on the file.
+    if (this.hub.handingOver) { this.questions.clear(); return; }
     const now = this.now();
     this.book.open(now);
     const { open, pending } = this.asks();
@@ -101,7 +102,8 @@ export class MeasureWatch {
     }
     for (const [key, q] of this.questions) {
       if (open.has(key)) continue;
-      if (pending.has(key)) q.left = null;
+      if (pending.has(key) && q.settled) q.left = null;
+      else if (pending.has(key)) this.end(key);
       // Its computer went away: the question did not end. One not settled starts waiting again when it is back.
       else if (!this.hub.reported.has(q.nodeId)) { q.left = null; if (!q.settled || this.gone(q.nodeId, now)) this.end(key); }
       else if (q.left === null) q.left = now;
@@ -118,7 +120,7 @@ export class MeasureWatch {
   }
 
   private begin(key: string, ask: Ask, settled: Question['settled'] = null, asked = 0): Question {
-    const q: Question = { ...ask, since: this.now(), settled, asked, left: null };
+    const q: Question = { ...ask, since: this.now(), settled, carded: settled !== null, asked, left: null };
     this.questions.set(key, q);
     return q;
   }
@@ -130,6 +132,8 @@ export class MeasureWatch {
 
   private card(key: string, q: Question, settled: 'waited' | 'owner'): void {
     this.settle(key, q, settled);
+    if (q.carded) return;
+    q.carded = true;
     this.book.add('cards', 1, this.now());
   }
 
@@ -187,7 +191,9 @@ export class MeasureWatch {
     if (e.kind === 'audit.suggest' || e.kind === 'task.suspended') this.lookNow();
     if (e.actor !== 'human') return;
     // Keys sent as raw data are recorded as '[raw]', without saying which.
-    if (e.kind === 'audit.interrupt' || (e.kind === 'audit.keys' && (!Array.isArray(e.data.keys) || answers(e.data.keys)))) this.typedIn(e.sessionId);
+    const keys = e.kind === 'audit.interrupt' ? ['esc'] : e.kind === 'audit.keys' && Array.isArray(e.data.keys) ? e.data.keys : null;
+    if (e.kind === 'audit.keys' && !keys) this.typedIn(e.sessionId, []);
+    else if (keys && answers(keys)) this.typedIn(e.sessionId, keys);
     else this.answered(e);
   });
 
@@ -200,10 +206,10 @@ export class MeasureWatch {
     if (action === 'handoff' || (keys && !answers(keys))) return;
     const key = sessionKey(sessionId, 'permission');
     const q = this.current(key);
-    if (q && q.settled !== 'owner' && q.settled !== 'hers') { this.settle(key, q, 'hers'); this.next(key, q); }
+    if (q && q.settled !== 'owner' && q.settled !== 'hers') { this.settle(key, q, 'hers'); this.next(key, q, action === 'interrupt' ? ['esc'] : keys ?? []); }
   });
 
-  private readonly onTyped = (sessionId: string, data: string): void => this.safely(() => { if (answersByKey(data)) this.typedIn(sessionId); });
+  private readonly onTyped = (sessionId: string, data: string): void => this.safely(() => { if (answersByKey(data)) this.typedIn(sessionId, [data]); });
 
   /** Claude Code asks for a permission: a new question, or one more behind a question nobody answered yet. */
   private requested(sessionId: string): void {
@@ -219,19 +225,20 @@ export class MeasureWatch {
   }
 
   /** A permission was answered: if more were requested meanwhile, the next one is on the screen and begins to wait. */
-  private next(key: string, q: Question): void {
-    if (q.kind !== 'permission' || q.asked <= 1) { q.asked = 0; return; }
+  private next(key: string, q: Question, keys: unknown[]): void {
+    if (q.kind !== 'permission' || q.asked <= 1 || keys.some((k) => mayEndQueue(keysToData([String(k)])))) { q.asked = 0; return; }
     this.end(key);
     this.begin(key, q, null, q.asked - 1);
   }
 
   /** The owner typed an answer in a session: to what it asks now. Once that is answered, keys are about the work. */
-  private typedIn(sessionId: string | null | undefined): void {
+  private typedIn(sessionId: string | null | undefined, keys: unknown[]): void {
     if (!sessionId) return;
     for (const kind of TYPEABLE) {
       const key = sessionKey(sessionId, kind);
       const q = this.current(key);
-      if (q && q.settled !== 'owner' && q.settled !== 'hers') this.byOwner(key, q);
+      // A folder or setup question that left is over, and the keys are for what came after; a permission may flicker.
+      if (q && q.settled !== 'owner' && q.settled !== 'hers' && (q.left === null || kind === 'permission')) this.byOwner(key, q, keys);
     }
   }
 
@@ -250,14 +257,13 @@ export class MeasureWatch {
     const key = sessionKey(e.sessionId, kind);
     // A trust is recorded after its question ended.
     const q = kind === 'trust' ? this.questions.get(key) : this.current(key);
-    if (q) this.byOwner(key, q);
+    if (q) this.byOwner(key, q, [e.data.choice]);
   }
 
   /** A card, unless it has one; also when Lysica answered before, as her answer then did not take. */
-  private byOwner(key: string, q: Question): void {
-    if (q.settled === null || q.settled === 'hers') this.card(key, q, 'owner');
-    else this.settle(key, q, 'owner');
-    this.next(key, q);
+  private byOwner(key: string, q: Question, keys: unknown[] = []): void {
+    this.card(key, q, 'owner');
+    this.next(key, q, keys);
   }
 
   /** Counting never breaks what it counts: it runs inside the hub's own events. */

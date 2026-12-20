@@ -171,7 +171,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     guard(hub, c, s, 'act', 'answer');
     const choice = Number(c.body.choice);
     hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ?? null });
-    return acted(hub, c, s, 'answer', hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice }));
+    return acted(hub, c, s, 'answer', hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice }), [choice]);
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
   r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
