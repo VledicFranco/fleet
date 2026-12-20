@@ -36,6 +36,14 @@ test('redact: provider tokens, keys, JWTs and password assignments go; ordinary 
   assert.equal(redact(`${pem('BEGIN')}\nabc\n${pem('END')}`).text, '[redacted]');
 });
 
+test('redact: the secret a webhook\'s sender signs with goes whole; its bare prefix stays', () => {
+  for (const bytes of [24, 32, 64]) {
+    const secret = 'wh' + 'sec_' + Buffer.alloc(bytes, '\u00fb\u00ff>k').toString('base64');
+    assert.deepEqual(redact(`sign with "${secret}", please`), { text: 'sign with "[redacted]", please', redacted: 1 }, secret);
+  }
+  assert.equal(redact('a secret that begins with whsec_ and then base64').redacted, 0);
+});
+
 test('redact: a web token goes wherever it begins, also glued behind a dash, and what stood before it stays', () => {
   const jwt = ['ey' + 'JhbGciOiJI', 'ey' + 'JzdWIiOiIx', 'c2lnbmF0dXJl'].join('.');
   for (const before of ['', 'Bearer ', 'id-', 'a-b_c-', 'ey' + 'J-', 'aaaaaaaa.bbbbbbbb.', 'aaaaaaaa.']) {
@@ -49,7 +57,7 @@ test('redact: text made to be slow takes no longer than any other', () => {
   // The processor's time, not the clock's, so a busy computer does not fail it. A filter that begins again at each
   // «-eyJ» takes many seconds for the first; one that does not, a few milliseconds for them all.
   const begun = process.cpuUsage();
-  for (const s of ['-eyJ', '-eyJaaaaaaaa.', '-----BEGIN ', '-----BEGIN PRIVATE KEY', 'sk-', 'token ', 'token:', 'password is ', ' ']) redact(s.repeat(Math.ceil(256_000 / s.length)));
+  for (const s of ['-eyJ', '-eyJaaaaaaaa.', '-----BEGIN ', '-----BEGIN PRIVATE KEY', 'sk-', 'token ', 'token:', 'password is ', 'whsec_', 'whsec_aaaa ', ' ']) redact(s.repeat(Math.ceil(256_000 / s.length)));
   const { user, system } = process.cpuUsage(begun);
   assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`);
 });

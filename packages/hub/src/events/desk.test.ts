@@ -210,6 +210,41 @@ test('a decided event goes after 90 days or once 5,000 newer ones are decided, i
   } finally { b.close(); }
 });
 
+test('a timer forgets what is old once a day, and not on a hub another one has replaced', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const DAY = 86_400_000;
+  const b = bench();
+  const decideOne = (key: string): number => {
+    b.sensor.door!.offer('door', opened(key));
+    const { id } = b.one.list().events[0];
+    b.one.triage(id, { outcome: 'noted' }, 'supervisor');
+    b.clock.now += (EVENT_LIMITS.decidedDays + 1) * DAY;
+    return id;
+  };
+  const kept = () => b.one.list({ state: 'noted' }).events.map((e) => e.key);
+  try {
+    decideOne('first');
+    t.mock.timers.tick(DAY - 1);
+    assert.deepEqual(kept(), ['first'], 'not before a day has passed');
+    t.mock.timers.tick(1);
+    assert.deepEqual(kept(), []);
+
+    decideOne('second');
+    b.hub.handingOver = true;
+    t.mock.timers.tick(DAY);
+    b.one.stop(); b.one.start(); // nor when it starts
+    assert.deepEqual(kept(), ['second'], 'the database is the other hub\'s to change');
+    b.hub.handingOver = false;
+    t.mock.timers.tick(DAY);
+    assert.deepEqual(kept(), [], 'it goes on once the port is this hub\'s again');
+
+    decideOne('third');
+    b.one.stop();
+    t.mock.timers.tick(DAY);
+    assert.deepEqual(kept(), ['third'], 'a desk that stopped forgets nothing more');
+  } finally { b.close(); }
+});
+
 test('past the cap the events decided longest ago go, at the decision that passes it', () => {
   const b = bench();
   try {

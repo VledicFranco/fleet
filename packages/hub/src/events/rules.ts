@@ -11,8 +11,8 @@ export const MAX_DEPTH = 32;
 const REDACTED = '[redacted]';
 
 const clean = (s: string): string => redact(visible(s)).text;
-/** Control characters, line ends and runs of spaces as one space. */
-const oneLine = (s: string): string => clean(s).replace(/[\s\p{Cc}]+/gu, ' ').trim();
+/** Control characters, line ends and runs of spaces as one space, and only then cleaned: a space can complete the shape of a secret. */
+const oneLine = (s: string): string => clean(visible(s).replace(/[\s\p{Cc}]+/gu, ' ').trim());
 
 /** Cut to size, and saying so, without leaving half of a character. */
 function cut(s: string, max: number): string {

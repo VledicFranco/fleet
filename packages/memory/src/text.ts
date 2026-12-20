@@ -84,12 +84,12 @@ export function contextLine(title: string, where: string | null, at: string): st
 export const digest = (...parts: string[]): string => createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32);
 
 /**
- * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google API keys),
- * JSON Web Tokens, and «password: …»-style assignments. Memory never holds one (P-3): an episode has them replaced
- * by `[redacted]`, a fact that holds one is refused. Anyone outside Fleet may have written the text (ADR-020), so none may
- * take more than linear time. A web token's three parts are not bounded and its `eyJ` may begin at any `-`: the lookahead
- * finds the first such place of a run once and, being atomic, is not tried again at the next. What the run held before it
- * is `keep`, and stays.
+ * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google API keys), what a
+ * webhook's sender signs with (`whsec_` and base64, ADR-020 §7), JSON Web Tokens, and «password: …»-style assignments.
+ * Memory never holds one (P-3): an episode has them replaced by `[redacted]`, a fact that holds one is refused. Anyone
+ * outside Fleet may have written the text (ADR-020), so none may take more than linear time. A web token's three parts
+ * are not bounded and its `eyJ` may begin at any `-`: the lookahead finds the first such place of a run once and, being
+ * atomic, is not tried again at the next. What the run held before it is `keep`, and stays.
  */
 const SECRETS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -100,6 +100,7 @@ const SECRETS: RegExp[] = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bwhsec_[A-Za-z0-9+/_-]{20,}={0,2}/g,
   /(?<![A-Za-z0-9_-])(?=(?<keep>[A-Za-z0-9_-]*?)\b(?<head>eyJ[A-Za-z0-9_-]{8,}))\k<keep>\k<head>\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\b(password|passwd|pwd|secret|token|api[_-]?key|oauth[_-]?token)\b(\s*[:=]\s*|\s+is\s+)["']?[^\s"']{6,}/gi,
 ];

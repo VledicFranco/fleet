@@ -15,6 +15,11 @@ test('a summary is one line, with nothing invisible and no secret, cut to size w
   assert.equal(kept({ summary: '\u200b' }).summary, 'mail.received', 'one with nothing to read is its kind');
 });
 
+test('a control character that becomes a space does not put a secret together again', () => {
+  const split = 'the password\u0007is\u0007\u200b\u001bhunter22x';
+  assert.deepEqual([kept({ summary: split }).summary, kept({}, split).domain], ['the [redacted]', 'the [redacted]']);
+});
+
 test('every text of a payload is cleaned, at any depth, its field names included; the rest is as it came', () => {
   const p = JSON.parse(`{"a":["x\u200by",{"note":"token ${token}"}],"n":1,"b":true,"z":null,"__proto__":{"c":"d"}}`) as Record<string, unknown>;
   assert.equal(JSON.stringify(cleanJson(p)), '{"a":["xy",{"note":"token [redacted]"}],"n":1,"b":true,"z":null,"__proto__":{"c":"d"}}');
@@ -38,7 +43,7 @@ test('a payload past the limit is not kept, and its size still shows', () => {
 
 test('a kind shaped like a secret is not kept, also once a source has put it in small letters', () => {
   const aws = `ak${'ia'}abcdefghijklmnop`;
-  for (const kind of [token, aws, `build.${token}`]) assert.deepEqual([kept({ kind }).kind, kept({ kind, summary: '\u200b' }).summary], ['event', 'event'], kind);
+  for (const kind of [token, aws, `build.${token}`, `wh${'sec'}_${'a1'.repeat(16)}`]) assert.deepEqual([kept({ kind }).kind, kept({ kind, summary: '\u200b' }).summary], ['event', 'event'], kind);
   for (const kind of ['issue.opened', 'password.changed', 'token-expired', 'a'.repeat(64)]) assert.equal(kept({ kind }).kind, kind);
 });
 
