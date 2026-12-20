@@ -20,15 +20,20 @@ test('a node stopped while it starts keeps its saved sessions and the list of le
   saveState(file, { nodeId: 'node_t', accounts: [acc], sessions: [{ info }] });
   const d = new Daemon({ name: 't', dataDir: dir, hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [dir], claudeBin: path.join(dir, 'none'), maxSessions: 8, version: '0' });
   try {
+    // start() waits here for `claude auth status` until the test lets it go on.
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => { answer = r; });
+    const asked = new Promise<void>((r) => { d.accounts.refresh = async () => { r(); await answered; return acc; }; });
     const starting = d.start();
-    const { lock } = d as unknown as { lock: { held: boolean } };
-    while (!lock.held) await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    await d.shutdown(); // start() is still asking `claude` for its version
+    await asked;
+    await d.shutdown();
     assert.equal(d.sessions.size, 0);
     assert.deepEqual(readProcs(path.join(dir, 'procs.json')), left);
     assert.deepEqual(loadState(file).sessions.map((s) => s.info.id), ['s1']);
-    await starting; // ends without timers or a link
+    answer();
+    await starting; // ends there: no cleanup, no session, no link
+    assert.equal(d.sessions.size, 0);
+    assert.deepEqual(readProcs(path.join(dir, 'procs.json')), left);
     assert.deepEqual(loadState(file).sessions.map((s) => s.info.id), ['s1']);
     assert.equal(fs.existsSync(path.join(dir, 'outbox.json.123.tmp')), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

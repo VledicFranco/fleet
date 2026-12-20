@@ -16,7 +16,7 @@ import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefus
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { dropTemps, now } from '../util.ts';
+import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
@@ -127,16 +127,18 @@ export class Daemon implements RpcTarget {
     this.hooks = await startHookReceiver((id) => this.sessions.get(id));
     this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
+    // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
+    if (this.shuttingDown) { this.hooks.close(); return; }
     // Whatever the last run left behind (it crashed or was SIGKILLed) is ended before anything resumes.
     await this.procs.reapStranded(st.sessions);
+    if (this.shuttingDown) { this.hooks.close(); return; }
     // Durability v1 (RFC §4.1): sessions that were running when the daemon stopped are resumed.
     // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
     for (const ps of st.sessions) {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
-      // Created even if a signal arrived meanwhile: it stays in state.json as running and resumes next time.
       const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
-      if (!wasRunning || this.shuttingDown) continue;
+      if (!wasRunning) continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
@@ -149,7 +151,6 @@ export class Daemon implements RpcTarget {
       }
     }
     this.recovered = true;
-    if (this.shuttingDown) { this.hooks.close(); return; } // stopped meanwhile: no timers, no link
     this.persist();
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
@@ -171,15 +172,15 @@ export class Daemon implements RpcTarget {
     this.shutdownPromise = (async () => {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
-      this.safely('persist', () => this.flushPersist());
+      safely('persist', () => this.flushPersist());
       this.link?.close();
       await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
-      this.safely('persist', () => this.flushPersist());
+      safely('persist', () => this.flushPersist());
       // Every tree was ended by stop(); a session that would not stop stays listed for the next start.
       // Before the last run's leftovers were ended (start), procs.json still says what they are: it stays.
-      if (this.recovered) this.safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
+      if (this.recovered) safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
       this.hooks?.close();
       this.lock.release();
     })();
@@ -198,12 +199,8 @@ export class Daemon implements RpcTarget {
       if (process.platform !== 'win32') { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* not a group */ } }
       p.kill('SIGKILL');
     }
-    this.safely('persist', () => this.flushPersist());
+    safely('persist', () => this.flushPersist());
     this.lock.release();
-  }
-
-  private safely(what: string, fn: () => void): void {
-    try { fn(); } catch (e) { console.error(`[fleet-node] ${what} failed:`, e); }
   }
 
   // ================================================================== hub link
