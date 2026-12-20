@@ -858,12 +858,13 @@ folder without its marker).
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
-by its state or by any menu on its screen, read at that moment. Keys sent to the session (`session.input`) from the paste until the prompt
-is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait for the prompt box, and so do keys sent while
-any wait: they are written, in their order, at a later look at the screen that shows the box with nothing asked, never with the prompt, nor
-read with its Enter, which would make it a new line, nor into a dialog drawn since. A key goes into a dialog at once only where the screen,
-read up to all it printed and with no key typed into it since, shows one as the key comes; where it was not read so (a key just went into that
-dialog, or it printed since), the key waits for the next look and goes in only if that look still shows the same dialog, one key a look. Keys
+by its state or by any menu on its screen, read at that moment. Keys sent to the session (`session.input`) from that look (a note's: from
+its paste) until the prompt is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait for the prompt box,
+and so do keys sent while any wait: they are written as they came, one `session.input` a look, at later looks at the screen that show the box
+with nothing asked, never with the prompt, nor read with its Enter, which would make it a new line, nor an Enter or an Esc read with other
+keys, nor into a dialog drawn since. A look counts only where it read all the terminal printed, no key was typed into it since, and what the
+last key did had the time to show (something was printed after it, or 2 s passed). A key goes into a dialog at once only where such a look
+shows one as the key comes; else the key waits for the next such look and goes in only if it still shows the same dialog, one key a look. Keys
 that came at a dialog that is gone or another one by then, keys that waited 60 s for the box once no prompt was on its way, and keys whose
 claude ended are dropped: the event `session.input.dropped {inputs, reason}` says how many `session.input`s, never what they were. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
@@ -881,7 +882,8 @@ drew its hint dim), its first letter inverse where the caret stands on it and dr
 gives what is typed keeps that colour under the caret), and only with a caret at the box's start, before the hint (that
 inverse letter, or the terminal's cursor shown there): what stands in a box has the caret behind it, and without one such cells could be what
 Claude Code puts in the box itself. No caret may stand elsewhere on that line (the terminal's cursor, where it is shown, or an inverse cell).
-Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
+A hint begins with a letter or a quote: an inverse cell at the box's start on a sign (`/`, `@`, `[`, `-`, `#`), on a space before words, or on a
+letter alone stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
 go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). A node from before it answers `unknown method` and types nothing.

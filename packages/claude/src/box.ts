@@ -35,7 +35,7 @@ const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
 /**
  * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is a box of one line, the mark (`❯` and a space)
  * at its start, that holds nothing but the caret, or a hint: cells all drawn in one style that no typed word has (dim, or a colour of their
- * own), the first of which may be inverse and drawn apart from the rest (the caret on the hint's first letter), with a caret at the box's start: that inverse cell, or the
+ * own), the first of which may be inverse and drawn apart from the rest (the caret on the hint's first letter, a letter or a quote), with a caret at the box's start: that inverse cell, or the
  * terminal's cursor shown there. No caret may stand anywhere else on that line, neither the cursor nor an inverse cell. Anything else reads as
  * words, or as unsure: a wrong «empty» would send them in the owner's name, a wrong «not empty» only holds a note back until the box changes.
  */
@@ -54,10 +54,11 @@ export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null
   if (s.cursor.visible && s.cursor.row === at && s.cursor.col !== start) return BOX_HAS_WORDS;
   const cells = row.slice(start).map((x, i) => ({ ...x, i })), seen = cells.filter((x) => !blank(x));
   if (cells.some((x) => x.inverse && x.i > 0)) return BOX_HAS_WORDS;
-  // The caret on the hint's first letter: a hint begins with a letter or a quote (what completes a command follows a sign that was typed).
-  const onFirst = seen[0]?.i === 0 && seen[0].inverse && /^[\p{L}\p{N}"'“]/u.test(seen[0].ch);
+  // A caret drawn at the box's start stands on nothing with nothing behind it, or on a hint's first letter: a hint begins with a letter or a
+  // quote (what completes a command follows a sign that was typed). On a sign, on a space before words or on a letter alone, it is on words.
+  const onFirst = cells[0]?.inverse === true && seen[0]?.i === 0;
+  if (cells[0]?.inverse && seen.length && !(onFirst && seen.length > 1 && /^[\p{L}\p{N}"'“]/u.test(seen[0]!.ch))) return BOX_HAS_WORDS;
   const hint = onFirst ? seen.slice(1) : seen;
-  if (onFirst && !hint.length) return BOX_HAS_WORDS;
   if (!hint.every((x) => greyed(x) && style(x) === style(hint[0]!))) return BOX_HAS_WORDS;
   // The hint's letter under the caret is drawn apart from the rest of it (2.1.353: in the terminal's colour, the rest grey; 2.1.112's
   // code: not dim, the rest dim); a word in a colour that a theme gives what is typed keeps that colour under the caret (Home).

@@ -113,6 +113,10 @@ test('a word in a colour that a theme gives what is typed, the caret on its firs
   assert.equal(read(box('❯ ‹«h»ello›', 'hidden')), BOX_HAS_WORDS, 'dim, the same');
   assert.equal(read(box('❯ ‡«h»ello there‡', 'hidden')), BOX_HAS_WORDS, 'in the hint\'s own grey');
   assert.equal(read(box('❯ «d»‡escribe a task for a new session‡', 'hidden')), AGENTS, 'the hint\'s first letter in the terminal\'s colour, as recorded');
+  // A hint begins with a letter or a quote: the caret on any other first sign, or on a space before words, stands on what was typed.
+  for (const line of ['❯ †«/»compact†', '❯ †«[»Image #1]†', '❯ †«@»src/a.ts†', '❯ †«-»-force†', '❯ ‹«#»remember this›', '❯ ‡«/»compact now‡', '❯ †«(»a)†', '❯ †« »hello†', '❯ ‡« »hello there‡']) {
+    assert.equal(read(box(line, 'hidden')), BOX_HAS_WORDS, line);
+  }
 });
 
 test('greyed cells with no caret at the box\'s start to say they are the hint: an image, a collapsed paste or dictation might be drawn so', () => {

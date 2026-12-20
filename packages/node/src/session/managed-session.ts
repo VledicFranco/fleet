@@ -81,7 +81,9 @@ export class ManagedSession {
   private lastPreviewAt = 0;
   private promptSubmits = 0;
   /** Whether a note of Fleet's may go in now (note.ts). */
-  private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify() });
+  private readonly notes = new NoteGuard({
+    mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify(), carried: () => this.keys.carried(),
+  });
   /** Where the owner's keys go while a prompt of Fleet's is on its way in, or any of them wait (keys.ts). */
   private readonly keys = new OwnerKeys({
     carries: () => this.notes.carries, screen: () => this.lastClass, printed: () => this.mirror.seq, boxFree: () => this.enterIsSafe(),
@@ -260,11 +262,6 @@ export class ManagedSession {
   /** Keys into its terminal: until they show, nobody knows what they did there. */
   private type(data: string): void { this.keys.typed(); this.notes.keys(); this.pty?.write(data); }
 
-  /** A prompt of Fleet's on its way in. The owner's keys wait meanwhile, unless a dialog takes them, and then for the box (keys.ts). */
-  private async carrying<T>(f: () => Promise<T>): Promise<T> {
-    try { return await this.notes.carrying(f); } finally { if (!this.notes.carries) this.keys.carried(); }
-  }
-
   /**
    * Types a choice into the permission dialog that is open. Never blind: with none open the digit would land in the prompt, and
    * with another one open the owner would allow what they never read.
@@ -315,19 +312,22 @@ export class ManagedSession {
   /**
    * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
-   * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste.
+   * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other prompt holds
+   * the owner's keys from its look on (note.ts `carrying`): keys that wait for the box would go in at that look, in the step of its paste.
    */
   async submit(text: string, only: { emptyBox?: boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.emptyBox) await this.notes.firstLook();
-    const open = await this.asks(), p = this.pty;
-    if (!p) throw new Error('session is not running');
-    if (open) throw new Error(open);
-    const refused = only.emptyBox ? this.notes.refusal() : null;
-    if (refused) throw new Error(refused);
-    return this.carrying(() => this.typeIn(p, text));
+    const typed = async () => {
+      const open = await this.asks(), p = this.pty;
+      if (!p) throw new Error('session is not running');
+      const refused = open ?? (only.emptyBox ? this.notes.refusal() : null);
+      if (refused) throw new Error(refused);
+      return this.notes.carrying(() => this.typeIn(p, text));
+    };
+    return only.emptyBox ? typed() : this.notes.carrying(typed);
   }
 
-  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. The owner's keys wait meanwhile (`carrying`). */
+  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. The owner's keys wait meanwhile (keys.ts). */
   private async typeIn(p: PtyProcess, text: string): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
@@ -342,7 +342,7 @@ export class ManagedSession {
     if (await this.asks() && this.pty === p) {
       // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
       // or a new Claude Code could stop every prompt.)
-      void this.carrying(() => this.pressFor(p, settled));
+      void this.notes.carrying(() => this.pressFor(p, settled));
       return { accepted: false, queued: true };
     }
     p.write(KEYS.enter);

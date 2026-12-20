@@ -250,6 +250,30 @@ test('keys of the owner\'s that come between a note\'s paste and its Enter go in
   assert.deepEqual(c.written, [bracketedPaste(NOTE), KEYS.enter, 'rm the old branch'], 'theirs stand in the box, unsent');
 });
 
+test('keys of the owner\'s held while a note goes in are written as they came, an Enter alone: never read with the keys before it, as a new line', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => {
+    c.s.write('h', { human: true });
+    setTimeout(() => c.s.write('i', { human: true }), 60);
+    setTimeout(() => c.s.write(KEYS.enter, { human: true }), 120);
+  });
+  assert.deepEqual(await c.note(), { accepted: true });
+  await until(() => c.prompts.length === 2);
+  assert.deepEqual(c.prompts, [NOTE, 'hi'], 'theirs sent as they typed it, in their name');
+});
+
+test('keys of the owner\'s held for one prompt of Fleet\'s stay held while the next one goes in: never written at its look, in the step of its paste', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => { c.s.write('h', { human: true }); c.s.write('i', { human: true }); });
+  assert.deepEqual(await c.s.submit('first words'), { accepted: true });
+  assert.deepEqual(await c.s.submit('second words'), { accepted: true });
+  await until(() => c.written.length === 6);
+  assert.deepEqual(c.prompts, ['first words', 'second words']);
+  assert.deepEqual(c.written, [bracketedPaste('first words'), KEYS.enter, bracketedPaste('second words'), KEYS.enter, 'h', 'i'], 'theirs stand in the box, unsent');
+});
+
 test('a key of the owner\'s typed as a question opens under a note never answers it: it waits for the note, and a key typed at the drawn dialog answers it', async (t) => {
   const c = claude(t);
   await c.idle();
@@ -289,7 +313,7 @@ function guard(t: { after(f: () => void): void }, screen: string, looked: (n: nu
   t.after(() => m.dispose());
   m.write(screen);
   let looks = 0;
-  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); } });
+  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); }, carried: () => {} });
   return { g, m, looks: () => looks };
 }
 
