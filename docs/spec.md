@@ -19,7 +19,7 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 **The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
 (`application/manifest+json`: standalone, Fleet's planet-and-moons logo as 192 and 512 px icons, maskable too) and `/sw.js`, the
 service worker (scope `/`; network first, the app shell from its cache only when the hub cannot be reached: no answer,
-or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. A path with no
+or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`, or `no-store` from a hub on standby («Releases»). A path with no
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
@@ -149,7 +149,7 @@ POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, 
                                             another question or does not tell which of several it shows)
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
-POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
+POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
@@ -595,7 +595,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   until the owner or Lysica takes it up again (`reopen`): under the parent it had, which must be open, with its timeline and its tasks.
 - **Bounds:** 100 open at once, 60 opened in a day, 1,000 entries each; past that only a linked task's end and the close are written.
 - **Kept** through `db.state` (ADR-016): `workstreams`, one value each, and `workstream.<id>`, one value per entry. A hub on
-  standby answers a write with 503.
+  standby writes none: the request is sent on to the hub that has the port («Releases»), or answered 503 if the keeper routed it there.
 - **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
@@ -767,6 +767,9 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   stop is refused), `webhook-timestamp` (seconds, at most 5 minutes off either way) and `webhook-signature` (`v1,<base64>`, any one
   of several parted by spaces), HMAC-SHA256 over `id.timestamp.` and the exact body, a JSON object: `type` is the kind,
   `timestamp` (ISO 8601) when it happened, `summary` the line. A request sent again answers `{ok:true}` and adds nothing.
+  A hub replaced by a release answers one 503 and keeps nothing, on any connection and also once a body still coming at the
+  switch is read: never a `307`, which GitHub and Stripe do not follow on a POST; the sender's next try reaches the hub
+  that has the port, and is kept once (ADR-020 §7).
 - **Adding a sender:** the vault entry `webhook.<origin>` (letters, digits, `-` and `_`, at most 40; a name with another dot is no
   sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender. The vault opens an
   entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.
@@ -858,8 +861,17 @@ folder without its marker).
      is not waited for); if it does not, there is no switch.
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
-     connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
-     hand-over).
+     connection after its response (those open at the switch too), ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
+     hand-over). A silent connection stays open until the keep-alive timeout the client was told (5 s, closed a second
+     later), since closing it sooner could cut a request on its way; one that never sent a request (a browser's spare
+     one) stays with the old hub until that is stopped at the commit (or for Node's headers timeout, 60 to 90 s). An API request that still comes on either is answered
+     `307` with `connection: close` and its own address as `Location` (relative), so the caller (a `fetch`, in the page and the MCP
+     tools) asks the same again on a new connection, of the new hub: to the old one every node handed over is offline. So is
+     one whose body was still coming at the switch, once it is read whole; one the old hub was already acting on it answers itself.
+     The old hub itself still answers for the page's files (a service worker may not be given a redirected one; `no-store`,
+     so the new page is not paired with the old bundle from the browser's cache), for
+     `/api/vault/session/…` (read with `curl`, which would take the 307 for an empty secret) and for `POST /api/webhooks/:origin`:
+     503 and nothing kept, which a sender tries again after, where it would not follow a 307 («Outside events»).
      Nodes and pages redial at once and land on the new hub. A hub on standby leaves Lysica (her keeper, ADR-008) and
      the tasks to the hub that has the port: they share the database, and two hubs acting at once could each start her.
      Supervisor writes in the first `FLEET_HUMAN_ACTIVE_MS`
@@ -868,14 +880,15 @@ folder without its marker).
   3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had (they
      get 10 s more to reconnect, 150 s if each one missing told either hub it is restarting into a release of its
      own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
-     on standby (each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
+     on standby, itself (no 307; each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
      is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
      once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no
      rotation, nor reports one the hand-over cut short as failed; rolled back to, it rotates a session that ran out
      meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
      once), so a session the other hub rotated is not rotated again.
-  4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
+  4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped
+     after 7 s on standby, so a request on its way to it is answered. Another release may be asked for meanwhile.
      A hub stopping ends its long polls at once (timedOut) and lets responses being sent finish (5 s at most,
      answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.

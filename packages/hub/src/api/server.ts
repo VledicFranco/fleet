@@ -31,13 +31,14 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
   const router = routerOf(features);
 
   const server = http.createServer(async (req, res) => {
+    if (res.headersSent) return; // sent on to the hub that replaced this one (keeper/channel.ts)
     const url = new URL(req.url ?? '/', 'http://localhost');
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
       res.end(JSON.stringify(body));
     };
     try {
-      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
+      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
       if (refused) return json(403, { error: refused, refused: true });
@@ -48,6 +49,7 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       const hit = router.match(req.method ?? '', url.pathname);
       const signed = hit?.route.credential === 'signature'; // its route reads the exact bytes itself
       const body = !signed && (req.method === 'POST' || req.method === 'PUT') ? await readJson(req, limit) : {};
+      if (res.headersSent) return; // sent on while its body came: the hub was replaced meanwhile
       // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
       // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
       if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });

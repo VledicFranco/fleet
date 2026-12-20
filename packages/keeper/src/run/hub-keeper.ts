@@ -25,11 +25,15 @@ export interface HubKeeperConfig {
   reconnectMs?: number;
   /** The same for a node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
   restartingMs?: number;
+  /** How long a hub whose release is rolled back stands by before it is stopped. */
+  letGoMs?: number;
 }
 
 const READY_MS = 30_000;
 const RECONNECT_MS = 10_000;
 const RESTARTING_MS = 150_000;
+/** Longer than a hub on standby keeps a silent connection open (its keep-alive timeout, 5 s, and Node's second more). */
+const LET_GO_MS = 7000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The hub started and refused its configuration (HUB_EXIT_REFUSED): no release would do better. */
@@ -269,7 +273,8 @@ export class HubKeeper {
           if (next.alive) next.send({ t: 'standby' });
         }
         tell('rolled-back', { reason: verdict.reason, to: old.release });
-        await next.stop(10_000);
+        // Not waited for: the release is over, and the fix for it may be asked for at once.
+        this.letGo(next).catch((e) => this.cfg.log(`${next.name} could not be stopped: ${msg(e)}`));
         return;
       }
       this.state.save({ current: release, previous: old.release });
@@ -281,6 +286,15 @@ export class HubKeeper {
       this.replacing = null;
     }
     this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
+  }
+
+  /**
+   * Stops a hub whose release was rolled back once it had its time on standby: stopped in the same breath, it would cut
+   * the requests on their way to it. (A hub that a release replaced stood by through the whole watch.)
+   */
+  private async letGo(hub: Child): Promise<void> {
+    await Promise.race([hub.exited, new Promise((r) => setTimeout(r, this.cfg.letGoMs ?? LET_GO_MS).unref())]);
+    await hub.stop(10_000);
   }
 
   /**

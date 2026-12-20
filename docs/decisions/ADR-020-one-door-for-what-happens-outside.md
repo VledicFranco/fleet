@@ -112,6 +112,14 @@
      random key when the name is not there, so the time taken tells nothing either. Before that, for any name: 503 on
      standby, 413 past 64 KiB. After a right signature: 400 (not a JSON object), 429 with `Retry-After` (full), 200
      `{ok: true}`, for an event kept now or before, so a sender whose answer was lost stops trying.
+   - **A hub replaced by a release answers a webhook itself, 503, and keeps nothing** (*added 2026-12-20*, with ADR-006's
+     amendment of that day). Every other API request that still reaches it on a connection from before the switch is sent on
+     with a `307`, which a `fetch` follows. A webhook's sender does not: GitHub and Stripe count a redirect as a failed
+     delivery. A 503 says what happened, and senders try again after it (Stripe, and Standard Webhooks senders, after any
+     answer but a 2xx). The answer closes its connection, so the next try reaches the hub that has the port, and the key
+     keeps the event once whichever hub sees it first. One whose body was still coming at the switch is read whole, then
+     answered the same. A sender that never tries again (GitHub redelivers only by hand) loses such an event to a 307 as
+     much as to a 503; ADR-006 says how long that window is.
    - **It opens nothing to the internet.** A sender must be inside the VPN. Tailscale says of a port given to Funnel that it
      «will be completely public» ([docs](https://tailscale.com/kb/1223/funnel)), and on the hub's port that is the whole
      fleet. A sender outside needs a relay that carries this one route on a port of its own: not built, and its own decision.

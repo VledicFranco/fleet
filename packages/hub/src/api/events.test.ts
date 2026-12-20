@@ -1,11 +1,13 @@
 // The outside events' routes on a real server (ADR-020): the signed webhook beside the credentials of every other route,
-// the same answer to every request it does not accept, the body's limit, a burst, and decisions by whoever holds a credential.
+// the same answer to every request it does not accept, the body's limit, a burst, a hub replaced by a release, and decisions
+// by whoever holds a credential.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { EVENT_LIMITS } from '@fleet/protocol';
@@ -13,12 +15,13 @@ import { Vault } from '@fleet/vault';
 import { Auth, loadSecrets } from '../auth/index.ts';
 import { EventDesk, type EventSource } from '../events/index.ts';
 import { Hub } from '../fleet/index.ts';
+import { attachKeeper } from '../keeper/index.ts';
 import { Db } from '../store/index.ts';
 import { WebhookSource } from '../webhook/index.ts';
 import { Features } from './feature.ts';
 import { hubFeatures } from './features.ts';
 import { createServer } from './server.ts';
-import { soon } from './world.testkit.ts';
+import { soon, until } from './world.testkit.ts';
 
 const KEY = Buffer.alloc(32, 7);
 const SECRET = `whsec_${KEY.toString('base64')}`;
@@ -58,7 +61,7 @@ async function eventWorld() {
   };
   const done = async () => { features.stop(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await features.close(1000); db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   await owner('PUT', '/api/vault/webhook.ci', { value: SECRET, agents: false });
-  return { dir, db, replaced, rolledBack, base, secrets, ask, owner, lysica, headersOf, post, done };
+  return { dir, db, hub, server, features, replaced, rolledBack, base, secrets, ask, owner, lysica, headersOf, post, done };
 }
 const raw = JSON.stringify({ type: 'issue.opened', summary: PLANTED, data: { title: PLANTED } });
 
@@ -173,6 +176,54 @@ test('on standby the webhook says 503 to any name before it looks at anything, a
     assert.deepEqual([(await w.post('ci', raw, other)).status, (await w.post('nobody', raw, {})).status, (await w.owner('POST', '/api/events/1/triage', { outcome: 'noted' })).status], [503, 503, 503]);
     w.rolledBack();
     assert.deepEqual([(await w.owner('GET', '/api/events')).body.waiting, (await w.post('ci', raw, other)).status], [1, 200]);
+  } finally { await w.done(); }
+});
+
+test('a webhook that reaches a hub replaced by a release gets its 503, never a 307 its sender would not follow, and is kept once when sent again (ADR-020 §7)', async () => {
+  const w = await eventWorld();
+  const proc = Object.assign(new EventEmitter(), { send: () => true });
+  attachKeeper(w.hub, w.server, proc, { serve: () => w.features.serve(), standby: () => w.features.standby() });
+  const tell = (t: 'standby' | 'active') => { proc.emit('message', { t }); };
+  /** A sender's connection, byte by byte: `send` writes one webhook on it, its body only if `whole` (`body` the rest). */
+  const dial = () => {
+    const socket = net.connect((w.server.address() as AddressInfo).port, '127.0.0.1');
+    const c = {
+      socket, got: '', closed: false, answers: () => c.got.split('HTTP/1.1 ').slice(1), body: () => { socket.write(raw); },
+      send: (id: string, whole = true) => {
+        const head = Object.entries(w.headersOf(raw, { id })).map(([k, v]) => `${k}: ${v}\r\n`).join('');
+        socket.write(`POST /api/webhooks/ci HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(raw)}\r\n${head}\r\n${whole ? raw : ''}`);
+      },
+    };
+    socket.on('data', (d) => { c.got += d; });
+    socket.on('error', () => undefined);
+    socket.on('close', () => { c.closed = true; });
+    return c;
+  };
+  const kept = () => w.db.outside.waiting().get('webhook.ci')?.waiting ?? 0;
+  const replaced = /^503 [^]*connection: close[^]*this hub takes no events now/i;
+  try {
+    const k = dial();
+    k.send('msg_1');
+    await until('the first answer', () => k.got.includes('"ok":true'));
+    tell('standby');
+    k.send('msg_2'); // on a connection kept open from before the switch, as a sender's pool keeps them
+    await until('the kept connection to close', () => k.closed);
+    assert.match(k.answers()[1] ?? 'cut without an answer', replaced);
+    tell('active');
+    const half = dial();
+    const read = once(w.server, 'request');
+    half.send('msg_3', false);
+    await read;
+    tell('standby'); // its body still coming at the switch
+    half.body();
+    await until('the half sent one to close', () => half.closed);
+    assert.match(half.answers()[0] ?? 'cut without an answer', replaced);
+    assert.equal(kept(), 1, 'the hub that was replaced kept neither');
+    tell('active'); // the hub that has the port now (here the same one, rolled back to): the senders try again
+    for (const id of ['msg_2', 'msg_3', 'msg_2']) assert.equal((await w.post('ci', raw, w.headersOf(raw, { id }))).status, 200);
+    assert.equal(kept(), 3, 'each kept once');
+    k.socket.destroy();
+    half.socket.destroy();
   } finally { await w.done(); }
 });
 

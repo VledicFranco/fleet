@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { HUB_EXIT_REFUSED, NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
@@ -40,7 +41,11 @@ process.on('message', (m, h) => {
   }
   // Committed, it dies at every start from then on: a crash loop.
   if (m.t === 'active' && b.dieOnceCommitted && fs.existsSync(path.join(b.shared, b.name + '-committed'))) setTimeout(() => process.exit(6), 100);
-  if (m.t === 'release.event' && m.kind === 'rolled-back') told('rolled-back:' + m.data.reason);
+  if (m.t === 'release.event' && m.kind === 'rolled-back') {
+    told('rolled-back:' + m.data.reason);
+    if (b.releaseOnRollback && count(b.name + '-rollbacks') === 1) process.send({ t: 'release', id: 2, ref: 'main', actor: 'human' });
+  }
+  if (m.t === 'release.answer') told('answer:' + m.id + ':' + (m.ok ? 'ok' : m.error));
   if (m.t === 'health?' && b.dieOnHealth) process.exit(5);
   if (m.t === 'standby' && b.dieOnStandby) setTimeout(() => process.exit(4), 100);
   // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
@@ -127,6 +132,53 @@ test('hub: the hub that took the port back after a rollback is restarted if it d
     await until('the restarted A serves the port', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 3);
     assert.equal(await get(k.port), 'HTTP 401');
     assert.deepEqual(w.state.load(), { current: A, previous: null }, 'nothing committed');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a hub whose release is rolled back answers a request on its way to it before it is stopped', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { healthy: false } });
+  // Time enough for any computer to ask B again; the test's own stop ends it.
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  let got = '';
+  let closed = false;
+  try {
+    await k.start();
+    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    const client = net.connect(k.port, '127.0.0.1');
+    client.on('data', (d) => { got += d; });
+    client.on('error', () => undefined);
+    client.on('close', () => { closed = true; });
+    const ask = () => client.write('GET /api/me HTTP/1.1\r\nhost: x\r\n\r\n');
+    const answers = () => got.split('HTTP/1.1 401').length - 1;
+    ask();
+    await until('B answered', () => answers() === 1);
+    await until('A has the port back', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length === 2);
+    for (let n = 2; n <= 6 && !closed; n++) { ask(); await until('B answered again, or cut the connection', () => answers() === n || closed); }
+    assert.equal(answers(), 6, 'all answered by B, whose connection it is');
+    client.destroy();
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a hub whose release is rolled back is stopped once it had its time to let go', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { healthy: false } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    const pid = Number(/public port → hub bbbbbbbbbbbb \(pid (\d+)\)/.exec(w.logs.join('\n'))?.[1]);
+    await until('B has ended', () => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    assert.ok(w.logs.some((l) => /failed its canary/.test(l)));
+    assert.equal(await get(k.port), 'HTTP 401', 'A serves the port');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a release asked for as soon as one is rolled back is taken, while the hub taken back still stands by', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, releaseOnRollback: true, nodes: [] }, [B]: { healthy: false } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('the second release to be answered', () => w.told().some((t) => t.startsWith('A:answer:2:')));
+    assert.ok(w.told().includes('A:answer:2:ok'), w.told().join('\n'));
   } finally { await k.stop(); w.done(); }
 });
 

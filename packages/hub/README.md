@@ -114,7 +114,7 @@ and what of the answer is believed) ← `connection.ts` (the life of one, and th
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
 (`fleet/fleet.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
-server `api/events.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
+server `api/events.test.ts`, with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
 her persona: the built-in one byte for byte without a file, the safety layers out of its reach, a broken file (across a
@@ -122,7 +122,7 @@ restart too) and copied before a change replaces it, an edit by hand audited, a 
 the owner-only routes, forget's arbitration and audit, and what the audit of an answer holds (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
-back, a keeper's connection served on standby, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
+back, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); a keeper's connection served on standby, no request on its way nor answer being sent cut by a standby, a request on a connection from before the switch, or whose body was still coming at it, or that this hub would refuse before reading its body, answered by the new hub (`api/handover-connections.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,
 what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.test.ts`); the per-account session cap
 on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
 alone, `fleet/caps.test.ts`); the supervisor's budget on spawns, task filings, handoffs that restart and studio calls, in

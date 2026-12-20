@@ -2,15 +2,12 @@
 // after it takes the port it treats every session as typed in, since it cannot know whether the owner was typing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
-import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
 import { owner, sleep, soon, until, world } from './world.testkit.ts';
-
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
   const w = await world();
@@ -78,27 +75,6 @@ test('a session a hub before this one is rotating is not rotated again; a rotati
   } finally { await w.done(); }
 });
 
-test('a hub on standby serves a connection its keeper routes to it (a rollback under way), then closes it', async () => {
-  const w = await world();
-  const proc = Object.assign(new EventEmitter(), { send: () => true });
-  attachKeeper(w.hub, w.server, proc);
-  // The keeper's public port, as a plain listener that hands every connection to the hub over the "channel".
-  // (Over a real channel the hub gets a fresh socket for the handle; here it is the accepted one itself.)
-  const front = net.createServer((socket) => proc.emit('message', { t: 'conn' }, socket));
-  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
-  const get = () => new Promise<string>((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: (front.address() as AddressInfo).port, path: '/api/me', agent: false, timeout: 3000 }, (res) => { res.resume(); resolve(`${res.statusCode} ${res.headers.connection}`); });
-    req.on('error', (e) => resolve(`error: ${e.message}`));
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-  });
-  try {
-    proc.emit('message', { t: 'standby' });
-    assert.equal(await get(), '401 close', 'served, and its connection closed after the response');
-    proc.emit('message', { t: 'active' });
-    assert.match(await get(), /^401 /);
-  } finally { await new Promise((r) => front.close(r)); await w.done(); }
-});
-
 test('a node that went to sleep is linked but silent: the canary does not count it among the nodes to get back', async () => {
   const w = await world();
   try {
@@ -126,6 +102,20 @@ test('the keeper\'s health check hears only the nodes that answer a ping: a sile
     assert.deepEqual(sent.find((m) => m.t === 'health'), { t: 'health', id: 7, ok: true, detail: '', nodes: ['awake'], restarting: [] });
     awake.close();
     asleep.close();
+  } finally { await w.done(); }
+});
+
+test('the abilities are told when the hub takes the port, when it loses it (before its nodes leave) and when it is rolled back to', async () => {
+  const w = await world();
+  const proc = Object.assign(new EventEmitter(), { send: () => true });
+  const told: string[] = [];
+  const tell = (what: string) => () => { told.push(`${what}, linked: ${w.hub.linkedNodes().join() || 'none'}`); };
+  attachKeeper(w.hub, w.server, proc, { serve: tell('serve'), standby: tell('standby') });
+  try {
+    await w.node('idle');
+    assert.deepEqual(told, [], 'on trial: not before it has the port');
+    for (const t of ['active', 'standby', 'active']) proc.emit('message', { t });
+    assert.deepEqual(told, ['serve, linked: n1', 'standby, linked: n1', 'serve, linked: none']);
   } finally { await w.done(); }
 });
 
