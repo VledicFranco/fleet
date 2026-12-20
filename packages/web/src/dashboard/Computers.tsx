@@ -32,6 +32,7 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           Claude Code {node.claudeVersion ?? '?'}
           {(node.keeper || node.release) && <> · <span data-testid="node-release">release <span className="mono">{short(node.release)}</span></span></>}
           {behind && <> <span className="badge badge-warn">behind</span></>}
+          {node.claudeBlocked && <> <span className="badge badge-warn" title={node.claudeBlocked} data-testid="node-claude-blocked">blocked</span></>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
       </div>

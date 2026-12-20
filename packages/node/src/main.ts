@@ -8,6 +8,7 @@ import { KeeperChannel } from './keeper/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { exitAfterKill } from '@fleet/terminal';
 import { DataDirInUse } from './store/index.ts';
+import { parseMajors } from '@fleet/claude';
 
 const env = process.env;
 const underKeeper = env.FLEET_KEEPER === '1' && typeof process.send === 'function';
@@ -21,6 +22,8 @@ delete env.FLEET_KEEPER_CANARY;
 if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
+const accepted = parseMajors(env.FLEET_CLAUDE_MAJORS);
+if (accepted.bad.length) console.error(`[fleet-node] FLEET_CLAUDE_MAJORS: ignored ${accepted.bad.join(', ')} (it takes major versions, such as 3)`);
 const cfg = {
   name,
   dataDir: path.resolve(env.FLEET_NODE_DATA ?? path.join(os.homedir(), '.fleet', 'node')),
@@ -28,6 +31,7 @@ const cfg = {
   nodeToken: env.FLEET_NODE_TOKEN ?? '',
   roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
   claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
+  claudeMajors: accepted.majors,
   maxSessions: Number(env.FLEET_MAX_SESSIONS ?? 8),
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
   heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
@@ -87,4 +91,4 @@ try {
   process.exit(e instanceof DataDirInUse ? (e.orphaned ? NODE_EXIT_HELD : NODE_EXIT_REFUSED) : 1);
 }
 console.log(`[fleet-node] ${name} (${daemon.nodeId}) up · data=${cfg.dataDir} · hub=${cfg.hubUrl} · claude=${daemon.claudeVersion ?? 'not found'} · roots=${daemon.roots.join(',')}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
-if (!daemon.claudeVersion) console.error(`[fleet-node] warning: \`${cfg.claudeBin} --version\` failed; sessions will not start until FLEET_CLAUDE_BIN points at Claude Code`);
+if (!daemon.claudeVersion) console.error(`[fleet-node] warning: \`${cfg.claudeBin} --version\` said no version; unless FLEET_CLAUDE_BIN points at Claude Code, sessions will not start`);

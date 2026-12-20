@@ -2,7 +2,7 @@
 // running on a computer that is online (none while the owner has put her to sleep). She is the fleet's only supervisor
 // and is never "off": when her process exits she is revived (same session, same conversation) on her account or moved
 // to one with headroom; with no headroom on her computer she waits there; with no session of hers (or her computer
-// offline for 2 minutes) she is started. A successful new start supersedes every earlier session of hers
+// offline for 2 minutes, or its Claude Code blocked: O-3) she is started. A successful new start supersedes every earlier session of hers
 // (retired: stopped, never revived, never deleted), so only one conversation continues; should two still run (a start
 // that timed out but happened, or a superseded one the owner is typing into when its computer comes back), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
@@ -117,14 +117,17 @@ export function planKeep(i: KeepInput): KeepPlan {
   const revivable = (s: SessionInfo) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId);
   const current = i.current && !i.retired.has(i.current.id) ? i.current : null;
   const exited = current ? hers.find((s) => s.id === current.id && revivable(s)) : hers.find(revivable);
-  if (exited) {
+  // A computer whose Claude Code is blocked (O-3) starts nothing until someone works on it: like one that went offline,
+  // it does not keep her from starting on another.
+  const blocked = (id: string) => nodes.get(id)?.claudeBlocked ?? null;
+  if (exited && !blocked(exited.nodeId)) {
     const own = i.accounts.find((a) => a.id === exited.accountId);
     const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now) && !full.includes(own.id);
     if (ownOk) return { do: 'revive', session: exited };
     const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId, ...full], i.now);
     if (other) return { do: 'move', session: exited, accountId: other.id };
     // Her conversation lives on this computer: she waits for headroom here rather than start a new one elsewhere. Only
-    // the owner gives it up ("start her afresh"); only a computer that went offline makes her start elsewhere.
+    // the owner gives it up ("start her afresh"); only a computer that went offline or is blocked makes her start elsewhere.
     const where = nodes.get(exited.nodeId)?.name ?? 'her computer';
     // The cap, not usage, when an account would take her but for its session cap (H-3).
     const capped = ownOkButFull(own, i) || pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now) !== null;
@@ -135,7 +138,7 @@ export function planKeep(i: KeepInput): KeepPlan {
   if (!onlineNodes.length) return { do: 'wait', reason: 'no computer is online' };
   // Where she lived last, then any online computer with an account that has headroom.
   const home = [...all].sort(newestFirst).find((s) => online(s.nodeId))?.nodeId;
-  const order = [...onlineNodes].sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name));
+  const order = onlineNodes.filter((n) => !blocked(n.id)).sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name));
   for (const n of order) {
     const acc = pickAccount(i.accounts, n.id, full, i.now);
     // Only one conversation of hers continues: a new one supersedes every earlier session of hers (on a computer that
@@ -145,6 +148,8 @@ export function planKeep(i: KeepInput): KeepPlan {
     if (acc && n.roots.length) return { do: 'spawn', nodeId: n.id, accountId: acc.id, cwd: n.roots[0], supersede };
   }
   if (full.length && order.some((n) => n.roots.length && pickAccount(i.accounts, n.id, [], i.now))) return { do: 'wait', reason: 'every account with headroom on an online computer is at its session cap; she starts when a place frees up' };
+  const stuck = nodes.get(exited?.nodeId ?? '')?.claudeBlocked ? nodes.get(exited!.nodeId) : order.length ? null : onlineNodes[0];
+  if (stuck) return { do: 'wait', reason: `no other computer can take her, and on ${stuck.name} ${stuck.claudeBlocked}` };
   return { do: 'wait', reason: 'no account with headroom is logged in on an online computer' };
 }
 

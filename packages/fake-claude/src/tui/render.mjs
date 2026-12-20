@@ -1,5 +1,5 @@
-// Drawing the screens real Claude Code 2.1.341 shows (docs/spec.md «Screens fake-claude must reproduce»): onboarding,
-// login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim.
+// Drawing the screens real Claude Code shows (docs/spec.md «Screens fake-claude must reproduce»; all from 2.1.341 but
+// the Chrome question): onboarding, login, trust, that question, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim.
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 
@@ -51,6 +51,16 @@ function screenLines() {
         L(" Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first."),
         L(), L(" Claude Code'll be able to read, edit, and execute files here."), L(), L(' Security guide', COLOR.gray), L(),
         sel(S.trustSel === 0, 'No, exit'), sel(S.trustSel === 1, 'Yes, I trust this folder'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
+      ];
+    case 'chrome':
+      // From 2.1.353, transcribed from a screenshot and incomplete (packages/claude/fixtures/2.1.353): the second line was
+      // cut where the «…» is, and the real blank lines and indentation are unknown.
+      return [
+        L('Claude in Chrome extension detected'),
+        L('Claude will use your Chrome browser by default — navigating sites, filling forms, and capt…'),
+        L("Browser actions still go through Claude's regular permission prompts before they run."),
+        ...['No, keep browser tools off', 'Yes, use my browser'].map((t, i) => L(`${S.chromeSel === i ? '❯ ' : '  '}${t}`, S.chromeSel === i ? COLOR.blue : undefined)),
+        L('enter to confirm · esc to keep browser tools off', COLOR.gray),
       ];
     default:
       return mainLines(W, rule);

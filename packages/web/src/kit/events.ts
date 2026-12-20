@@ -6,6 +6,8 @@ import { shortPath } from './format.ts';
 const EVENT_TEXT: Record<string, string> = {
   'node.connected': 'Computer came online',
   'node.disconnected': 'Computer went offline',
+  'node.claude.blocked': 'Claude Code is a version this Fleet does not know: no session starts there',
+  'node.claude.changed': 'Claude Code was updated',
   'account.created': 'Account added',
   'account.depleted': 'Account ran out of usage',
   'account.recovered': 'Account has headroom again',
@@ -109,7 +111,7 @@ const EVENT_TEXT: Record<string, string> = {
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
-  'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
+  'node.disconnected': 'warn', 'node.claude.blocked': 'err', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'node.update.done': 'ok', 'node.update.failed': 'err',

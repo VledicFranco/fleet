@@ -7,6 +7,7 @@ import path from 'node:path';
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const now = () => new Date().toISOString();
 export const randomId = (prefix: string, bytes = 4) => `${prefix}_${crypto.randomBytes(bytes).toString('hex')}`;
+export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 export const secret = () => crypto.randomBytes(24).toString('base64url');
 
 /** `mode` for a file that holds tokens (state.json: a supervisor's API token, a session's vault token). */

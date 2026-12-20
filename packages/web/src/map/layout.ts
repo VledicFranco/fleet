@@ -29,9 +29,10 @@ export function sessionFlow(s: SessionInfo, suggestions: number): Flow {
   return s.state === 'busy' || s.state === 'spawning' ? 'busy' : 'idle';
 }
 
-/** A computer's edge shows the most urgent thing on it; an offline computer carries nothing. */
+/** A computer's edge shows the most urgent thing on it (its own blocked Claude Code first); an offline one carries nothing. */
 function computerFlow(node: NodeInfo, flows: Flow[]): Flow {
   if (!node.online) return 'off';
+  if (node.claudeBlocked) return 'waiting';
   return flows.reduce<Flow>((worst, f) => (WORSE[f] > WORSE[worst] ? f : worst), 'idle');
 }
 

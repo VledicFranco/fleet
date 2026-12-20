@@ -172,6 +172,28 @@ test('a worker that goes away is replaced after its lease; the second loss ends 
   assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.reason], ['residual', 'worker_exited']);
 });
 
+test('a computer whose Claude Code is blocked (O-3): a task there waits, its attempts kept, and goes on when the block lifts', async () => {
+  const w = world({ check: () => found });
+  const n = w.nodes.get('n1')! as { claudeBlocked?: string | null };
+  const { task } = await w.runner.create(brief, 'owner');
+  n.claudeBlocked = 'Claude Code 3.0.0 is blocked';
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.attempts, w.sessions.size], ['queued', 0, 0], 'no worker is asked for');
+  n.claudeBlocked = null;
+  await w.runner.tick();
+  n.claudeBlocked = 'Claude Code 3.0.0 is blocked';
+  w.sessions.get('w1')!.state = 'exited';
+  for (let i = 0; i < 3; i++) { w.advance(10 * 60_000); await w.runner.tick(); }
+  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.attempts], ['working', 1], 'its worker waits there: held, not lapsed');
+  n.claudeBlocked = null;
+  w.sessions.get('w1')!.state = 'busy';
+  await w.runner.tick();
+  assert.equal(w.store.get(task.id)!.sessionId, 'w1', 'the same worker goes on');
+  n.claudeBlocked = 'Claude Code 3.0.0 is blocked';
+  await w.stop('w1');
+  assert.equal(w.store.get(task.id)!.status, 'solved', 'one that runs on a computer blocked since is checked as ever');
+});
+
 test('deadlines, failed spawns and an old computer without the check end a task with their own reason', async () => {
   const late = world();
   const a = (await late.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner')).task;

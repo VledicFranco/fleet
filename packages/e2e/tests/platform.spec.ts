@@ -98,3 +98,33 @@ test('policy: bypassPermissions refused, cwd outside the node roots refused, sup
   const sup = await fleet.api('POST', '/api/accounts', { nodeId, name: 'sneaky' }, 'supervisor');
   expect(sup.status).toBe(403);
 });
+
+test('a Claude Code of an unknown major version: the computer stays online and says why, starts nothing, and its sessions wait until the owner accepts it', async ({ page }) => {
+  await fleet.startNode('gamma');
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'gamma' && n.online), 20_000, 'gamma online');
+  const acc = await fleet.loggedInAccount('gamma', 'drift');
+  const worker = await fleet.readyWorker('gamma', 'drift-worker', { accountId: acc.id });
+
+  await fleet.stopNode('gamma');
+  await fleet.startNode('gamma', { FAKE_CLAUDE_VERSION: '3.0.0' });
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'gamma' && n.online && n.claudeBlocked), 20_000, 'gamma blocked');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.state === 'exited'), 10_000, 'the worker waits');
+  const spawn = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('gamma'), accountId: acc.id, cwd: path.join(fleet.root('gamma'), 'proj') });
+  expect(spawn.status).toBeGreaterThanOrEqual(400);
+  expect(spawn.data.error).toMatch(/Claude Code 3\.0\.0 is blocked/);
+  await login(page, fleet);
+  await expect(page.getByTestId('need-gamma')).toContainText('FLEET_CLAUDE_MAJORS=3');
+  await expect(page.getByTestId('node-card-gamma').getByTestId('node-online')).toHaveText(/online/i);
+  await expect(page.getByTestId('node-card-gamma').getByTestId('node-claude-blocked')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('claude-blocked.png'), fullPage: true });
+  await page.getByRole('button', { name: 'New session' }).first().click();
+  await page.getByTestId('ns-node-gamma').click();
+  await expect(page.getByTestId('ns-claude-blocked')).toContainText('is blocked');
+  await expect(page.getByTestId('ns-submit')).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await fleet.stopNode('gamma');
+  await fleet.startNode('gamma', { FLEET_CLAUDE_MAJORS: '3' });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.state === 'idle'), 20_000, 'the worker is back');
+  await expect(page.getByTestId('need-gamma')).toHaveCount(0);
+});

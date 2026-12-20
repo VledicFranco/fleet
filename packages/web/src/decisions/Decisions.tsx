@@ -5,7 +5,7 @@ import { errorText, post, ui } from '../data/index.ts';
 import { Icon, navigate, type IconName } from '../kit/index.ts';
 import type { Answer, Decision } from './decide.ts';
 
-const ICON: Record<Decision['kind'], IconName> = { permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', suggestion: 'bot', task: 'check' };
+const ICON: Record<Decision['kind'], IconName> = { permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', suggestion: 'bot', task: 'check', computer: 'computer' };
 
 /** The hub call behind each answer. Owner-only routes: the hub decides by the cookie, never by this page. */
 async function send(d: Decision, answer: Exclude<Answer, 'open'>): Promise<void> {

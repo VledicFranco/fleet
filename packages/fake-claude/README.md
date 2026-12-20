@@ -1,8 +1,8 @@
 # @fleet/fake-claude
 
 A scripted stand-in for the Claude Code CLI, so Fleet's tests run real hubs and nodes without spending a token or
-touching a real login. It shows the same screens as real Claude Code 2.1.341, fires the same hooks, runs the
-statusline, draws `/usage`, hits limits and writes transcripts (`docs/spec.md` «Screens fake-claude must reproduce»).
+touching a real login. It shows the same screens as real Claude Code 2.1.341 (and, behind a switch, one seen on 2.1.353),
+fires the same hooks, runs the statusline, draws `/usage`, hits limits and writes transcripts (`docs/spec.md` «Screens fake-claude must reproduce»).
 Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports no other Fleet package and has no
 dependencies at run time.
 
@@ -13,6 +13,9 @@ dependencies at run time.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
   `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage.
+  `FAKE_CLAUDE_VERSION` plays another version (default `2.1.999`): `--version`, the header and the statusline show it.
+  `FAKE_CLAUDE_CHROME=1` asks the «Claude in Chrome extension detected» question at every start, before the main screen
+  and before `SessionStart`; Enter or Esc answers it.
 
 ## Boundary
 It plays Claude Code inside one `CLAUDE_CONFIG_DIR` (or `~/.fake-claude`), writing only fake files there
@@ -24,7 +27,7 @@ Its terminal (stdin in raw mode, stdout), its environment, the hook and statusli
 and the files of its config folder.
 
 ## Domain
-The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
+The behaviour Fleet relies on: onboarding → login → trust → (the Chrome question) → main screen; a prompt fires `UserPromptSubmit`, may open a
 permission dialog for "create file …", answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
 notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies).
 
@@ -32,7 +35,7 @@ notice and `StopFailure`; `--resume` needs the transcript in this config folder 
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
 `config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
 trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks and statusline), `flows.mjs`
-(onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
+(onboarding, login, trust, the Chrome question, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
@@ -46,5 +49,5 @@ honest.
 
 ## Documentation
 [`docs/spec.md`](../../docs/spec.md) «fake-claude test switches» and «Screens fake-claude must reproduce». When real
-Claude Code shows a new screen: copy it verbatim into a classifier fixture in `packages/claude`, then draw it in
+Claude Code shows a new screen: copy it verbatim into `packages/claude/fixtures/<version>/`, then draw it in
 `render.mjs` and reach it from `flows.mjs` or `input.mjs`, with a test here (`.claude/rules/claude-tui.md`).

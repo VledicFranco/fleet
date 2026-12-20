@@ -56,6 +56,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
   - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_CLAUDE_MAJORS` (default none; comma-separated, such as `3`): major versions of Claude Code the owner accepts on this computer besides the ones this Fleet knows (see «Session lifecycle»). Anything that is not a whole number is ignored with a warning.
   - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
@@ -360,7 +361,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `session.exited` says `requested: false`) count as a failure; failures are forgotten once she has stayed up a minute.
   Only a node without `session.revive` makes it start her afresh (that session is retired). When her session exited and
   no account on her computer has headroom, she waits there (`lysica.waiting`); she starts on another computer only when
-  hers has been offline for 2 minutes (a new conversation). **Only one conversation of hers continues:** a new one
+  hers has been offline for 2 minutes, or its Claude Code is blocked (O-3) and another can take her (a new conversation). **Only one conversation of hers continues:** a new one
   supersedes (retires) every earlier session of hers, and while her current session is known (setting `lysica.current`)
   only it is revived, so an older one never comes back in its place. Retired sessions are never her (`GET /api/lysica` lists them as `retired`), and are stopped first if they
   run (a stop that fails, `lysica.stop.failed`, does not hold her up and is retried after its own back-off); the list is never pruned (after a hub restart the
@@ -490,7 +491,7 @@ in `store/tasks.ts` (the hub's SQLite file).
 2. The hub replies `welcome {hubVersion, release}` (`release`: what it runs, null from a checkout), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
-5. Session and account changes go up as `session` / `account` messages.
+5. Session and account changes go up as `session` / `account` messages, and the computer's Claude Code as `node.claude {version, blocked}` (right after `hello` and whenever it changes; `blocked`: why no session may start on it, or null; the hub keeps it in `NodeInfo.claudeVersion` and `NodeInfo.claudeBlocked`, and an older hub ignores the message).
 6. Hook-derived and lifecycle events go up as `event`.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
 8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release`, `keeper` and `worktrees` (optional; an older node sends none). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
@@ -701,6 +702,33 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - If `claude auth status` cannot run or prints nothing readable, the account keeps its status and the node emits
   `account.refresh.failed {error}`: a broken binary never makes a logged-in account look logged out.
 
+**A Claude Code this Fleet does not know** (O-3, `packages/claude/src/version.ts`, `packages/node/src/daemon/claude-gate.ts`)
+- Fleet knows a major version once the screens it needs were recorded from a real run of a version of it
+  (`packages/claude/fixtures/<version>/`; today 2, by 2.1.341). A new minor or patch starts as usual; the node's log says its screens are not recorded.
+- On any other major version the node stays online and starts no `claude`: `session.spawn`, `session.revive`,
+  `session.handoff`, `account.login` and `account.probe` fail with `Claude Code <version> is blocked: …`, which says what
+  to do, before anything is stopped or made. Sessions already running go on. The page shows it under «Needs you», on the
+  computer's row and on the map; the New session dialog says it before Start; `fleet_status` gives it to Lysica (`blocked`).
+- What needs that computer waits: Lysica starts on another one if it can take her (a new conversation), else she waits for
+  it; a task there waits with its attempts kept (its deadline still counts).
+- The sessions a start would resume become `exited` (event `session.start.failed`) and wait: `state.json` keeps them as
+  they were, marked `waiting`. They are revived once a version that may run was read, at once or at a later start, after
+  the other sessions and under a revive's checks (a place under `FLEET_MAX_SESSIONS`, its browser profile free, its
+  account logged in: the logins are read again first); one that is refused is tried again every 15 s. Running, killing or
+  forgetting one ends its wait. Known limit: the hub's own rules are not asked again, so the worker of a task that was
+  given to another worker meanwhile comes back too, untracked, and may pass its account's session cap.
+- The way out: a Fleet release that knows the version, `FLEET_CLAUDE_MAJORS=<major>` and a restart of the node, or
+  `FLEET_CLAUDE_BIN` pointed at a version it knows.
+- The version is read at the node's start, and again when the program behind `claude` changed (its resolved path, size,
+  time or inode: Claude Code updates itself), looked at every 15 s and before each start the hub asks for. A wrapper
+  script that stays the same while what it runs changes is noticed only at the node's next start.
+- A version that cannot be read (`claude --version` fails, takes over 10 s or names none) blocks nothing: what was known
+  stands, and it is read again every 15 s.
+- A release (ADR-006): sessions the version block stops count as down in the canary, so a release that would block what
+  the one before ran is rolled back. One that finds them already waiting is not held to it. If Claude Code itself updated
+  while they ran, the release before is blocked too: after the rollback they wait.
+- Events: `node.claude.blocked {version, from, reason}`, `node.claude.changed {version, from}`.
+
 **Stopping and cleanup** (`stopPty`, `terminateTree` in `packages/terminal`)
 - Stop = SIGHUP to `claude` (what a closing terminal sends), up to 4 s for it to exit (it runs SessionEnd hooks), then
   SIGKILL. Then everything it started is ended too: its process group (the PTY child leads its own) and every
@@ -741,19 +769,23 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - A prompt `env NAME` answers `env NAME=<value>` (or `(unset)`): what reached the session's environment.
 - `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
+- `FAKE_CLAUDE_VERSION=3.0.0`: play another version (default `2.1.999`): `--version`, the header and the statusline show it.
+- `FAKE_CLAUDE_CHROME=1`: ask the Claude in Chrome question at every start, before the main screen and `SessionStart`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
 - Processes started by these switches exit on their own after 120 s.
 
 ## Screens fake-claude must reproduce
 
-These are taken from the real 2.1.341 spike (`docs/spikes/tui-web/results`). The
-classifier in `packages/claude` matches these strings, so keep them verbatim.
+Most are from the real 2.1.341 spike (`docs/spikes/tui-web/results`). The classifier in `packages/claude` matches these
+strings, so keep them verbatim; the screens it is tested against are in `packages/claude/fixtures/<version>/`, where
+`expected.json` says what each one's evidence is. That package's README says how to add a version.
 
 - **Trust:** `Quick safety check: Is this a project you created or one you trust?`, with options `❯ No, exit` and `Yes, I trust this folder`, and footer `enter to confirm · esc to cancel`. The default selection is "No, exit"; Down then Enter trusts.
 - **Onboarding:** `Let's get started.` and `Choose the text style that looks best with your terminal`, with the theme list; Enter continues.
 - **Login:** `Select login method:` with `❯ 1. Claude account with subscription · Individual, Team, or Enterprise`, `2. Anthropic Console account · API usage billing` and `3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI`.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
+- **Claude in Chrome** (seen on 2.1.353, Windows, with that extension installed; typed over from a cut screenshot, so incomplete): `Claude in Chrome extension detected`, with options `❯ No, keep browser tools off` and `Yes, use my browser`, and footer `enter to confirm · esc to keep browser tools off`. The session waits in gate `onboarding` until someone answers it in the terminal; Fleet does not answer it by itself.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
 - **Turns**
   - Busy: `✻ Thinking… (esc to interrupt)`.

@@ -1,89 +1,78 @@
-// Fixtures are verbatim screen reads from real Claude Code 2.1.341 (docs/spikes/tui-web, 2026-12-10).
+// The classifier against the screens in fixtures/<version>/: one <screen>.txt per screen, and an expected.json that says
+// where the screens come from and what the classifier must answer for each, in full: a field it does not list must be
+// neutral, so a screen that starts to match a second rule fails. Then this package's small rules (arguments, usage).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
+import fs from 'node:fs';
+import { classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage, RECORDED_VERSIONS, type ParsedUsage, type ScreenClass } from './index.ts';
 
-const TRUST = `────────────────────────────────────────────────────────────────────────────────
- Accessing workspace:
+interface Expected {
+  /** `capture`: the terminal's own text, from a real run. `transcribed`: typed over from a picture, so never proof of a version. */
+  source: 'capture' | 'transcribed';
+  /** Where, when, on which system. */
+  from: string;
+  /** `fragment`: not the whole screen; its `note` says what is missing or unknown. `usage`: what parseUsagePanel answers. */
+  screens: Record<string, { expect: Partial<ScreenClass>; usage?: ParsedUsage; fragment?: boolean; note?: string }>;
+}
 
- /private/tmp/claude-501/s/608948910429/scratchpad/tui-proto/work-a
+const NEUTRAL: ScreenClass = { gate: null, idlePrompt: false, busy: false, permission: null, limit: null, usagePanel: false, loginUrl: null, loginSuccess: false };
+/** What a version must have on record before Fleet says it knows it. Not busy or limit: hooks report those first. */
+const REQUIRED = ['trust', 'onboarding', 'login', 'idle', 'permission', 'usage'];
 
- Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source
- project, or work from your team). If not, take a moment to review what's in this folder first.
+const ROOT = new URL('../fixtures/', import.meta.url);
+const read = (file: string): string => fs.readFileSync(new URL(file, ROOT), 'utf8').replace(/\r\n/g, '\n');
+/** A screen as the node reads it: without the file's last line break. */
+const screen = (version: string, name: string): string => read(`${version}/${name}.txt`).replace(/\n$/, '');
+const versions = new Map(fs.readdirSync(ROOT).sort().map((v) => [v, JSON.parse(read(`${v}/expected.json`)) as Expected]));
 
- ❯ No, exit
-   Yes, I trust this folder
+for (const [version, { source, from, screens }] of versions) {
+  test(`${version} · says where it comes from, and every screen has its expectation`, () => {
+    assert.ok(source === 'capture' || source === 'transcribed', `fixtures/${version}/expected.json: source is "capture" or "transcribed", not ${JSON.stringify(source)}`);
+    assert.ok(from, `fixtures/${version}/expected.json: "from" says where, when and on which system`);
+    const files = fs.readdirSync(new URL(`${version}/`, ROOT)).filter((f) => f !== 'expected.json');
+    const none = (names: string[], what: string) => assert.equal(names.length, 0, `fixtures/${version}: ${what}: ${names.join(', ')}`);
+    none(files.filter((f) => !f.endsWith('.txt') || !(f.slice(0, -4) in screens)), 'files that expected.json does not list');
+    none(Object.keys(screens).filter((s) => !files.includes(`${s}.txt`)), 'screens in expected.json with no .txt');
+    none(Object.keys(screens).filter((s) => screens[s].fragment && !screens[s].note), 'fragments whose note does not say what is missing');
+  });
+  for (const [name, { expect, usage }] of Object.entries(screens)) {
+    test(`${version} · ${name}`, () => {
+      const text = screen(version, name);
+      const same = (got: unknown, want: unknown, what: string) => assert.deepEqual(got, want, `fixtures/${version}/${name}.txt: ${what}\n  answers ${JSON.stringify(got)}\n  expected ${JSON.stringify(want)}`);
+      same(classifyScreen(text), { ...NEUTRAL, ...expect }, 'classifyScreen');
+      same(parseUsagePanel(text), usage ?? null, 'parseUsagePanel');
+    });
+  }
+}
 
- enter to confirm · esc to cancel`;
-
-const LOGIN = ` Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.
- Select login method:
- ❯ 1. Claude account with subscription · Individual, Team, or Enterprise
-   2. Anthropic Console account · API usage billing`;
-
-const ONBOARD = ` Let's get started.
- Choose the text style that looks best with your terminal
- ❯ ✔ Auto (match terminal)`;
-
-const IDLE = ` ▐▛███▛█   Claude Code v2.1.341
-▝▜██████▀  Haiku 5.5 · Claude Ultra
-❯ Reply with one short sentence confirming you can see this. Do not use any tools.
-⏺ Yes, I can see this.
-✻ Baked for 3s · done 1:41 PM
-────────────────────────────────────────────────────────────────────────────────
-❯
-────────────────────────────────────────────────────────────────────────────────
-  ⏵⏵ auto mode on (shift+tab to cycle)`;
-
-const PERMISSION = `⏺ Write(perm-test.txt)
-────────────────────────────────────────────────────────────────────────────────
- Create file
- perm-test.txt
- Do you want to create perm-test.txt?
- ❯ 1. Yes
-   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
-   3. No
- tab to amend · ctrl+x r to report unwanted prompt · esc to cancel`;
-
-const USAGE = `  Settings  Status   Config   Usage   Stats
-  Current week (all models)
-  ████████████                                       24% used
-  Resets Dec 16 at 10pm (Etc/UTC)
-  Current week (Fable)
-                                                     0% used
-  Resets Dec 16 at 10pm (Etc/UTC)
-  Usage credits
-  You're out of usage credits · /usage-credits to buy more
-  ←/→ to switch · esc to close`;
-
-test('gates', () => {
-  assert.equal(classifyScreen(TRUST).gate, 'trust');
-  assert.equal(classifyScreen(LOGIN).gate, 'login');
-  assert.equal(classifyScreen(ONBOARD).gate, 'onboarding');
-  assert.equal(classifyScreen(IDLE).gate, null);
+test('a version is recorded only with a capture of every required screen', () => {
+  for (const v of RECORDED_VERSIONS) {
+    const e = versions.get(v);
+    assert.ok(e, `RECORDED_VERSIONS lists ${v}, but there is no fixtures/${v}/`);
+    assert.equal(e.source, 'capture', `RECORDED_VERSIONS lists ${v}, whose screens are ${e.source}: only a capture proves a version`);
+    const missing = REQUIRED.filter((s) => !(s in e.screens));
+    assert.equal(missing.length, 0, `RECORDED_VERSIONS lists ${v}, but fixtures/${v}/ lacks: ${missing.join(', ')}`);
+    // 2.1.341 was recorded before whole screens were asked for: its excerpts stand, and no other version may follow it.
+    const cut = v === '2.1.341' ? [] : REQUIRED.filter((s) => e.screens[s].fragment);
+    assert.equal(cut.length, 0, `RECORDED_VERSIONS lists ${v}, but of these it has only fragments: ${cut.join(', ')}`);
+  }
 });
 
-test('idle prompt and busy', () => {
-  const c = classifyScreen(IDLE);
-  assert.equal(c.idlePrompt, true);
-  assert.equal(c.busy, false);
-  assert.equal(classifyScreen(TRUST).idlePrompt, false);
-  assert.equal(classifyScreen('✻ Crunching… (esc to interrupt)').busy, true);
-});
-
-test('permission dialog', () => {
-  assert.deepEqual(classifyScreen(PERMISSION).permission, { tool: 'Write', summary: 'Do you want to create perm-test.txt?' });
-});
-
-test('usage panel parse; "out of usage credits" is not a limit', () => {
-  const c = classifyScreen(USAGE);
-  assert.equal(c.usagePanel, true);
-  assert.equal(c.limit, null);
-  assert.deepEqual(parseUsagePanel(USAGE), { sessionPct: null, sessionResetsText: null, weekPct: 24, weekResetsText: 'Dec 16 at 10pm (Etc/UTC)' });
-});
-
-test('limit notice', () => {
-  assert.equal(classifyScreen(`❯ hi\n  ⎿ You've hit your weekly limit · resets Dec 16 at 10pm`).limit, "You've hit your weekly limit · resets Dec 16 at 10pm");
+test('the Chrome question is a gate only as a dialog: not when a conversation quotes it, nor half drawn', () => {
+  const chrome = screen('2.1.353', 'chrome');
+  const quoting = (version: string, name: string, after: string): ScreenClass => {
+    const text = screen(version, name);
+    assert.ok(text.includes(after));
+    return classifyScreen(text.replace(after, `${after}\n${chrome}`));
+  };
+  assert.deepEqual(quoting('2.1.341', 'idle', '⏺ Yes, I can see this.'), { ...NEUTRAL, idlePrompt: true });
+  assert.equal(quoting('2.1.341', 'permission', '⏺ Write(perm-test.txt)').gate, null);
+  assert.equal(classifyScreen(`${chrome}\n${screen('2.1.341', 'usage')}`).gate, null);
+  const [title, ...rest] = chrome.split('\n');
+  assert.equal(classifyScreen(title).gate, null);
+  assert.equal(classifyScreen(rest.join('\n')).gate, null);
+  assert.equal(classifyScreen(`⏺ It says "${title}" and offers "Yes, use my browser".`).gate, null);
+  assert.equal(classifyScreen(chrome.replace('❯ No', '  No').replace('  Yes', '❯ Yes')).gate, 'onboarding', 'with the other option selected');
 });
 
 test('args/env/settings', () => {

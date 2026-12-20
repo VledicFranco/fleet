@@ -7,10 +7,11 @@ paths:
 ---
 # Claude Code's screens, fake-claude and the terminal
 - `packages/claude/src/classify.ts` is the only screen-text logic in Fleet. No regex over output elsewhere.
-- A new screen from real Claude Code: copy it **verbatim** into a fixture in `classify.test.ts` (from a real run, with
-  personal details replaced by placeholders: `/home/me`, `someone@example.com`, `Etc/UTC`), teach `classifyScreen`,
-  then draw it in fake-claude (`src/tui/render.mjs`, reached from `flows.mjs` or `input.mjs`) with a test in
-  `fake-claude.test.ts`. The strings in `docs/spec.md` «Screens fake-claude must reproduce» stay in step.
+- A new screen from real Claude Code: copy it **verbatim** into `packages/claude/fixtures/<version>/<screen>.txt`
+  (from a real run, with personal details replaced by placeholders: `/home/me`, `someone@example.com`, `Etc/UTC`), with
+  its whole answer and its origin in that folder's `expected.json` (typed over from a picture: `transcribed`), teach
+  `classifyScreen`, then draw it in fake-claude (`src/tui/render.mjs`, reached from `flows.mjs` or `input.mjs`) with
+  a test in `fake-claude.test.ts`. The strings in `docs/spec.md` «Screens fake-claude must reproduce» stay in step.
 - P-3 and P-4: `launch.ts` strips `STRIPPED_ENV`; `cli.ts` reads login state only from `claude auth status`; nothing
   reads a credential file or the keychain. A change to either is a security review (Law 2).
 - Process cleanup (`terminal/src/proctree.ts`) trusts a pid only with its command line, never signals Fleet itself, its

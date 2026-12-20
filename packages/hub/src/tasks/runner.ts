@@ -184,7 +184,9 @@ export class TaskRunner {
     if (!t || FINAL.includes(t.status)) return;
     const session = t.sessionId ? this.hub.sessions.get(t.sessionId) ?? null : null;
     const node = this.hub.nodes.get(t.nodeId);
-    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId));
+    // A blocked Claude Code (O-3) starts no worker, and one that is down waits there: the task waits too, its attempts kept.
+    const down = Boolean(node?.claudeBlocked) && (!session || session.state === 'exited');
+    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId)) && !down;
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
       case 'deadline': this.finish(t, 'residual', { reason: 'deadline' }); return;

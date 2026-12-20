@@ -44,6 +44,20 @@ test('a retired session is never revived nor counted; one still running is liste
   assert.deepEqual(retiredRunning([lingering], [node('n1')], new Set(['old']), new Set()), [], 'not before its computer has reported again');
 });
 
+test('her computer\'s Claude Code is blocked (O-3): she starts on another, and with no other she waits and says why, never asked of it', () => {
+  const blocked: NodeInfo = Object.assign(node('n1'), { claudeBlocked: 'Claude Code 3.0.0 is blocked' });
+  const hers = lys('a', 'n1', { state: 'exited' });
+  for (const current of [{ id: 'a', nodeId: 'n1' }, null]) {
+    const on = (nodes: NodeInfo[], more: Partial<Omit<KeepInput, 'nodes'>> = {}) => planKeep(input({ nodes, sessions: [hers], current, ...more }));
+    assert.equal(on([node('n1'), node('n2')]).do, 'revive', 'not blocked: her own conversation');
+    const moved = on([blocked, node('n2')]);
+    assert.ok(moved.do === 'spawn' && moved.nodeId === 'n2' && moved.supersede[0].id === 'a');
+    for (const p of [on([blocked]), on([blocked, node('n2')], { accounts: [acc('n1-a', 'n1')] }), on([blocked], { sessions: [], current: null })]) assert.ok(p.do === 'wait' && /n1 Claude Code 3\.0\.0 is blocked/.test(p.reason), JSON.stringify(p));
+  }
+  const running = lys('a', 'n1');
+  assert.deepEqual(planKeep(input({ nodes: [blocked, node('n2')], sessions: [running] })).do, 'nothing', 'one that runs goes on');
+});
+
 test('her account is out and her computer has no other with headroom: she waits there, not a new conversation elsewhere', () => {
   const mine = lys('a', 'n1', { state: 'exited' });
   const plan = planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [mine], accounts: [acc('n1-a', 'n1', { status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' }), acc('n2-a', 'n2')] }));

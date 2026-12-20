@@ -295,6 +295,16 @@ export class Hub {
         this.changed();
         break;
       }
+      case 'node.claude': {
+        const n = this.nodes.get(nodeId);
+        if (!n || (n.claudeVersion === m.version && (n.claudeBlocked ?? null) === m.blocked)) break; // said again on each link
+        const next: NodeInfo = { ...n, claudeVersion: m.version, claudeBlocked: m.blocked };
+        this.nodes.set(nodeId, next);
+        if (!this.standingBy) this.db.saveNode(next);
+        this.broadcast({ t: 'node', node: next });
+        this.changed();
+        break;
+      }
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.
       case 'event':
         if (m.event.kind === 'session.exited' && m.event.sessionId) {

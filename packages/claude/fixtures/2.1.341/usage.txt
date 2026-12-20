@@ -1,0 +1,10 @@
+  Settings  Status   Config   Usage   Stats
+  Current week (all models)
+  ████████████                                       24% used
+  Resets Dec 16 at 10pm (Etc/UTC)
+  Current week (Fable)
+                                                     0% used
+  Resets Dec 16 at 10pm (Etc/UTC)
+  Usage credits
+  You're out of usage credits · /usage-credits to buy more
+  ←/→ to switch · esc to close

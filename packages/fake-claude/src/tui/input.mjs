@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
 import { S } from './state.mjs';
 import { render } from './render.mjs';
-import { afterOnboarding, nextAfterLogin, enterMain, submit, exit } from './flows.mjs';
+import { afterOnboarding, afterTrust, nextAfterLogin, enterMain, submit, exit } from './flows.mjs';
 
 function onKey(k) {
   log('key', k.type, k.ch ?? '');
@@ -49,12 +49,17 @@ function onKey(k) {
         if (S.trustSel === 1) {
           const list = readJson(FILES.trusted, []);
           writeJson(FILES.trusted, [...(Array.isArray(list) ? list : []), cwd]);
-          enterMain();
+          afterTrust();
           return;
         }
         exit(1, 'other');
         return;
       }
+      render();
+      return;
+    case 'chrome':
+      if (k.type === 'up' || k.type === 'down') S.chromeSel = S.chromeSel ? 0 : 1;
+      else if (k.type === 'enter' || k.type === 'esc') { enterMain(); return; } // nothing here uses a browser: every answer goes on
       render();
       return;
     default:

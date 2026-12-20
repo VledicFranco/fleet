@@ -1,7 +1,7 @@
 // Decision cards: what waits for the owner, in which order, with which answers. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { NodeInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { decisions } from './decide.ts';
 
 const session = (name: string, state: SessionInfo['state'], more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -39,6 +39,14 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
   }
   assert.equal(out[0].testId, 'need-ask');
   assert.match(out.find((d) => d.kind === 'task')!.effect!, /^In ~\/notes, try 1\/3\. /);
+});
+
+test('decisions: a computer whose Claude Code is blocked comes first, with the reason and what to do; offline it waits', () => {
+  const computer = (name: string, more: Partial<NodeInfo>) => ({ id: `id-${name}`, name, online: true, lastSeen: '2026-01-01T00:00:00Z', ...more } as unknown as NodeInfo);
+  const why = 'Claude Code 3.0.0 is blocked: set FLEET_CLAUDE_MAJORS=3';
+  const out = decisions([session('out', 'limited')], new Map(), [], [computer('fine', { claudeBlocked: null }), computer('old-node', {}), computer('mac', { claudeBlocked: why }), computer('away', { claudeBlocked: why, online: false })]);
+  assert.deepEqual(out.map((d) => [d.kind, d.who, d.options.length]), [['computer', 'mac', 0], ['limited', 'out', 2]]);
+  assert.equal(out[0].effect, why);
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {

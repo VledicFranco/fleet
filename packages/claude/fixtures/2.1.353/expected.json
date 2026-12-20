@@ -1,0 +1,11 @@
+{
+  "source": "transcribed",
+  "from": "Typed over from a screenshot of a new session on Windows with the Claude in Chrome extension installed; not a capture of the terminal's text.",
+  "screens": {
+    "chrome": {
+      "fragment": true,
+      "note": "Incomplete: the second line was cut at the window's edge (the «…»), and the blank lines and the indentation are unknown. Fleet kept the session as starting, with nothing under «Needs you», until Enter was pressed by hand.",
+      "expect": { "gate": "onboarding" }
+    }
+  }
+}

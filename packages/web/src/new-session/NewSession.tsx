@@ -27,8 +27,8 @@ interface Option { path: string; name: string; sub: string; git: boolean; tag?: 
 
 export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string }) {
   const [savedNode, saveNode] = useSaved('ns.node', '');
-  const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
-  const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? ''));
+  const firstOnline = nodes.find((n) => n.online && !n.claudeBlocked) ?? nodes.find((n) => n.online) ?? nodes[0];
+  const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online && !n.claudeBlocked) ? savedNode : firstOnline?.id ?? ''));
   const setNodeId = (id: string) => { setNodeIdRaw(id); saveNode(id); };
   const node = nodes.find((n) => n.id === nodeId);
 
@@ -98,7 +98,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
     else if (e.key === 'Escape' && listOpen) { e.preventDefault(); setListOpen(false); }
   };
 
-  const ready = accounts.filter((a) => a.nodeId === nodeId && a.status === 'ready');
+  // None can start a session on a computer whose Claude Code is blocked (O-3): the dialog says that reason instead.
+  const ready = accounts.filter((a) => a.nodeId === nodeId && a.status === 'ready' && !node?.claudeBlocked);
   const derivedName = useMemo(() => {
     const base = baseName(cwd.trim()) || 'session';
     const taken = new Set(sessions.filter((s) => s.state !== 'exited').map((s) => s.name));
@@ -232,7 +233,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
           </span>
         </label>
 
-        {blocked === 'no-account' && (
+        {blocked === 'no-account' && node?.claudeBlocked && <div className="hint hint-warn" data-testid="ns-claude-blocked">{node.claudeBlocked}</div>}
+        {blocked === 'no-account' && !node?.claudeBlocked && (
           <div className="callout" data-testid="ns-no-account">
             <Icon name="user" />
             <span><b>No account is ready on {node?.name}.</b> A session needs a logged-in Claude account.</span>

@@ -1,0 +1,47 @@
+{
+  "source": "capture",
+  "from": "A real run on macOS (arm64), 2026-12-10: docs/spikes/tui-web. Every screen here is an excerpt: lines are left out, and the note says what of it the spike's results show.",
+  "screens": {
+    "trust": {
+      "fragment": true,
+      "note": "Matches results/01-a-trust.png, without the lines «Claude Code'll be able to read, edit, and execute files here.» and «Security guide».",
+      "expect": { "gate": "trust" }
+    },
+    "onboarding": {
+      "fragment": true,
+      "note": "Matches results/02-b-onboarding.png, without the art, the other themes and the preview.",
+      "expect": { "gate": "onboarding" }
+    },
+    "login": {
+      "fragment": true,
+      "note": "results/findings.yaml (C7) names only «Select login method»; the results show no picture or text of the rest.",
+      "expect": { "gate": "login" }
+    },
+    "idle": {
+      "fragment": true,
+      "note": "Matches results/03-a-latejoin-after-prompt.png, without the folder line, the notice about auto mode and the blank lines.",
+      "expect": { "idlePrompt": true }
+    },
+    "permission": {
+      "fragment": true,
+      "note": "Matches results/05-d-permission-dialog.png, without the header, the prompt and the file's preview.",
+      "expect": { "permission": { "tool": "Write", "summary": "Do you want to create perm-test.txt?" } }
+    },
+    "usage": {
+      "fragment": true,
+      "note": "The results do not show this panel (C9 read usage from the statusline). It has no «Current session» block; «out of usage credits» is not a limit.",
+      "expect": { "usagePanel": true },
+      "usage": { "sessionPct": null, "sessionResetsText": null, "weekPct": 24, "weekResetsText": "Dec 16 at 10pm (Etc/UTC)" }
+    },
+    "busy": {
+      "fragment": true,
+      "note": "One line; the results do not show it.",
+      "expect": { "busy": true }
+    },
+    "limit": {
+      "fragment": true,
+      "note": "Two lines; the results do not show them.",
+      "expect": { "limit": "You've hit your weekly limit · resets Dec 16 at 10pm" }
+    }
+  }
+}
