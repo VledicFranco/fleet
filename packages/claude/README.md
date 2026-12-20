@@ -42,7 +42,7 @@ drawn in the terminal's own colour, never dim (a run of 2.1.353 recorded raw on 
 cursor hidden, the caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter inverse; 2.1.112's code
 drew its hint dim; how an image or dictation is drawn was not seen), so a caret past the box's start, or cells not all drawn alike in a style no typed
 word has (dim, or a colour of their own), read as words, and so does a draft whose last lines look like an empty box; such cells count as the hint only
-with a caret at the box's start, the hint's inverse first letter (a letter or a quote, drawn apart from the rest, as a word a theme colours is not; on a sign or a space it stands on words) or the cursor shown there, since what stands in a box has the caret behind it),
+under Claude Code's caret at the box's start, the hint's inverse first letter (a letter or a quote, drawn apart from the rest; on a sign or a space it stands on words, and the terminal's cursor shown there allows nothing in the box), since what stands in a box has the caret behind it, and only as a hint Claude Code is known to draw (`Try "…"`), since a theme may draw typed words in one colour and the caret over them in the terminal's),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 

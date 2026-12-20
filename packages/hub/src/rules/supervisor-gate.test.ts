@@ -33,6 +33,8 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'mcp__fleet__fleet_kill' })]), 'principal');
   const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
   assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
+  const joined = ev('hook.UserPromptSubmit', { prompt: `x${NOTE_FROM_FLEET}a release is live` });
+  assert.equal(conversationTaint([fresh, joined]), 'untrusted', 'keys typed in front of the note as it went in (Home, then «x»): still Fleet\'s');
   const served = (floor: string) => ev('memory.read', { floor });
   assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
   assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');

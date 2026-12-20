@@ -17,6 +17,7 @@ test('episodeOfEvent: prompts and replies of workers and the supervisor; never p
     { at: '2026-12-14T10:00:00.000Z', sessionId: 's1', nodeId: 'n1', title: 'builder', where: 'laptop · /w/app', kind: 'prompt', text: 'fix the lint', integrity: 'model' });
   assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'status?' }), session({ role: 'supervisor' }), node)?.integrity, 'principal', 'a prompt to Lysica is the owner\'s');
   assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: releaseNews([{ kind: 'back', release: null, to: null, reason: 'x' }]) }), session({ role: 'supervisor' }), node)?.integrity, 'untrusted', 'Fleet\'s note quotes commits and build output: never the owner\'s words');
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: `x${releaseNews([{ kind: 'back', release: null, to: null, reason: 'x' }])}` }), session({ role: 'supervisor' }), node)?.integrity, 'untrusted', 'keys typed in front of the note as it went in (Home, then «x»): still Fleet\'s');
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'done: lint fixed' }), session(), node)?.integrity, 'untrusted', 'a reply is untrusted');
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'probe' }), node), null);
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), session({ role: 'login' }), node), null);

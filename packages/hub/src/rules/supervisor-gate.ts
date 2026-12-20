@@ -42,8 +42,8 @@ const FRESH = new Set(['startup', 'clear']);
 
 /**
  * The integrity of a session's conversation from its events (oldest first): the lowest integrity of every tool result
- * and every `memory.read` since Claude Code last started it fresh; Fleet's own note on a release counts as
- * `untrusted`, as `fleet_status` does, which shows the same: it quotes commit subjects and what a failed build printed. Prompts (the owner's, Lysica's, the hub's `continue`) do not reset it; nothing but a
+ * and every `memory.read` since Claude Code last started it fresh; Fleet's own note on a release (a prompt that
+ * holds its mark `[Fleet]`, wherever it stands: keys typed as it went in may come before it) counts as `untrusted`, as `fleet_status` does, which shows the same: it quotes commit subjects and what a failed build printed. Prompts (the owner's, Lysica's, the hub's `continue`) do not reset it; nothing but a
  * fresh start does. With no fresh start in sight, `untrusted`.
  */
 export function conversationTaint(events: readonly FleetEvent[]): Integrity {
@@ -54,7 +54,7 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
     // A tool that failed was read as well: its error can be anybody's words.
     if (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
-    if (e.kind === 'hook.UserPromptSubmit' && String(d.prompt ?? '').startsWith(NOTE_FROM_FLEET)) taint = meet(taint, 'untrusted');
+    if (e.kind === 'hook.UserPromptSubmit' && String(d.prompt ?? '').includes(NOTE_FROM_FLEET)) taint = meet(taint, 'untrusted');
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';

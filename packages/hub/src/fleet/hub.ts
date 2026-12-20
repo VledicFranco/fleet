@@ -195,7 +195,7 @@ export class Hub {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
     this.markHuman(s.id);
     this.terminalTyped.set(s.id, Date.now());
-    this.olderHub.typed(s.id);
+    this.olderHub.typed(s.id, data);
     return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */

@@ -327,7 +327,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`, a plugin's tool that writes, by its name), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
-  does not reset it; Fleet's own note on a release counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
+  does not reset it; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands, counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
@@ -484,7 +484,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 
 ## Memory (RFC 002 §3)
 - **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
-  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `untrusted` for Fleet's own note on a release and `model` for a worker's, since Lysica may have
+  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `untrusted` for Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands, and `model` for a worker's, since Lysica may have
   typed it) and its replies (`hook.Stop`, labelled `untrusted`), cut into
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
@@ -871,20 +871,23 @@ news for Lysica) goes in only where nothing would go in with it. The node types 
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
-further than the rule that closes the box, so none of them is taken for it), that holds nothing but the caret, or only Claude Code's hint: cells all
-drawn alike in a style no typed word has, dim or a colour of their own (2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code
-drew its hint dim), its first letter inverse where the caret stands on it and drawn apart from the rest (a word in a colour that a theme
-gives what is typed keeps that colour under the caret), and only with a caret at the box's start, before the hint (that
-inverse letter, or the terminal's cursor shown there): what stands in a box has the caret behind it, and without one such cells could be what
-Claude Code puts in the box itself. No caret may stand elsewhere on that line (the terminal's cursor, where it is shown, or an inverse cell).
-A hint begins with a letter or a quote: an inverse cell at the box's start on a sign (`/`, `@`, `[`, `-`, `#`), on a space before words, or on a
-letter alone stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
+further than the rule that closes the box, so none of them is taken for it), that holds nothing but the caret, or only a hint Claude Code is
+known to draw (`Try "…"`, as 2.1.112's code drew it; 2.1.353 drew none in the session's own box): its first letter inverse under Claude Code's
+caret at the box's start and drawn apart from the rest, the rest all drawn alike in a style no typed word has, dim or a colour of its own
+(2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code drew its hint dim). What stands in a box has the caret behind it;
+a theme may draw typed words in a colour of its own, and the caret over them in the terminal's colour, as 2.1.353 draws it over its hint, so
+greyed cells that are no hint Fleet knows, or have no caret before them, refuse it as unsure. No caret may stand elsewhere on that line (the
+terminal's cursor, where it is shown, or an inverse cell); the terminal's cursor shown at the box's start allows nothing in the box. A caret at
+the box's start, the inverse cell or that cursor, on a sign (`/`, `@`, `[`, `-`, `#`), on a space before words, on a letter alone, or on a
+letter drawn as the rest stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
 go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
 its paste and its Enter (a fraction of a second; longer where its Enter waits for a question or is pressed again) go in with it, and the prompt
-then is nobody's message: it begins with `[Fleet]`, so it counts as Fleet's note (`untrusted`), never as the owner's words, and the owner
-sees it in the terminal. A node from before it answers `unknown method` and types nothing.
+then is nobody's message: it holds `[Fleet]`, at its start or behind keys typed in front of it (Home, then a letter), and a prompt that
+holds `[Fleet]` anywhere counts as Fleet's note (`untrusted`), never as the owner's words; the owner sees it in the terminal. Keys that take
+the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
+as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.

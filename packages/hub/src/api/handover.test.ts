@@ -307,7 +307,7 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
   } finally { await w.done(); }
 });
 
-test('the owner\'s keys in a terminal hold back the notes of the release before, should a rollback bring its hub back: that one reads no box', async () => {
+test('the owner\'s keys in a terminal hold back the notes of the release before, should a rollback bring its hub back: that one reads no box; focus coming and going is no key', async () => {
   const w = await world();
   try {
     const n1 = await w.node('idle');
@@ -316,10 +316,14 @@ test('the owner\'s keys in a terminal hold back the notes of the release before,
     // 0 stays until Claude Code starts anew or a prompt it typed goes in.
     const older = w.db.state('terminal.drafts', (v) => v as { at: number; sends: number });
     const holds = () => { const d = older.get('s-n1'); return d !== null && Date.now() - d.at < 24 * 3600_000; };
+    const keys = (data: string) => fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ data }) });
     assert.equal(holds(), false);
-    const keys = await fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ data: 'and also check the invoices' }) });
-    assert.equal(keys.status, 200);
-    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input']);
+    // What xterm sends by itself as the owner leaves the terminal and comes back (Claude Code asks for focus reports, ?1004h): no key.
+    for (const report of ['\u001b[O', '\u001b[I']) assert.equal((await keys(report)).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input'], 'they reach the terminal');
+    assert.equal(holds(), false, 'that hub\'s notes are not held back for them');
+    assert.equal((await keys('and also check the invoices')).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input', 'session.input']);
     assert.equal(holds(), true);
     assert.equal(older.get('s-n1')?.sends, 0, 'no prompt that goes in later is taken to have sent them');
     n1.close();

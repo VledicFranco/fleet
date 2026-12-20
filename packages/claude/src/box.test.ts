@@ -76,7 +76,6 @@ test('an empty box: nothing in it, a hint behind a caret at its start, the sessi
   assert.equal(read(box('❯ «^ »')), null, 'a caret of its own, on the first cell');
   assert.equal(read(box('❯ ^«T»‡ry "fix lint errors"‡')), null, 'a hint drawn as the agent view\'s is');
   assert.equal(read(box('❯ «T»‡ry "fix lint errors"‡', 'hidden')), null, 'a hidden cursor stands anywhere: it says nothing');
-  assert.equal(read(box('❯ ^‡run the tests‡')), null, 'no caret drawn, the terminal\'s cursor shown at the box\'s start');
   assert.equal(read(box('❯ ^«T»‹ry "fix lint errors"›')), null, 'dim, as 2.1.112\'s code drew it');
   assert.equal(read(box('❯ ^«T»‡ry "fix lint errors"‡', 'shown', `── fleet-lysica ${'─'.repeat(20)}`)), null);
   assert.equal(read(box('❯ ', 'hidden')), null, 'nothing drawn at all needs no caret');
@@ -119,8 +118,25 @@ test('a word in a colour that a theme gives what is typed, the caret on its firs
   }
 });
 
+test('a draft drawn as a hint is: words in one colour or dim behind a caret on their first letter drawn apart, or behind the terminal\'s cursor alone', () => {
+  // Four screens of the review of box-read-r5 that read as empty: a caret over a themed word may be drawn in the terminal's colour, as
+  // 2.1.353 draws it over its grey hint, and the terminal's cursor at the box's start stands on a first sign or letter as the inverse cell does.
+  assert.equal(read(box('❯ «h»†ello there†', 'hidden')), BOX_UNSURE, 'a word in a theme\'s colour, the caret over its first letter in the terminal\'s');
+  assert.equal(read(box('❯ ^†/compact†')), BOX_HAS_WORDS, 'the cursor alone on a typed sign');
+  assert.equal(read(box('❯ ^‹hello there›')), BOX_HAS_WORDS, 'the cursor alone on dim words, the letter under it drawn as the rest');
+  assert.equal(read(box('❯ «f»‡ix the build‡', 'hidden')), BOX_UNSURE, 'one letter typed under the caret, a grey ghost of the rest behind it');
+  // The terminal's cursor alone at the box's start is no caret of a hint: Claude Code draws the letter under its caret inverse.
+  assert.equal(read(box('❯ ^‡run the tests‡')), BOX_HAS_WORDS, 'the cursor alone on grey words, the letter under it drawn as the rest');
+  assert.equal(read(box('❯ ^‡Try "fix lint errors"‡')), BOX_HAS_WORDS, 'the same on a hint\'s words');
+  assert.equal(read(box('❯ ^T‡ry "fix lint errors"‡')), BOX_HAS_WORDS, 'the same, the letter under it drawn apart but not inverse');
+  // A hint is one Claude Code is known to draw, whole.
+  assert.equal(read(box('❯ «T»‡ry "fix lint errors" and then‡', 'hidden')), BOX_UNSURE, 'more than the hint');
+  assert.equal(read(box('❯ «r»‡un the tests‡', 'hidden')), BOX_UNSURE, 'no hint Claude Code is known to draw');
+});
+
 test('greyed cells with no caret at the box\'s start to say they are the hint: an image, a collapsed paste or dictation might be drawn so', () => {
   assert.equal(read(box('❯ ‡run the tests‡', 'hidden')), BOX_UNSURE, 'the cursor hidden, and no caret drawn');
+  assert.equal(read(box('❯ ‡Try "fix lint errors"‡', 'hidden')), BOX_UNSURE, 'a hint Claude Code is known to draw, but no caret before it');
   assert.equal(read(box('❯ ‹run the tests›', 'hidden')), BOX_UNSURE, 'dim, the same');
   assert.equal(read(screen(['⏺ Done.', RULE, '❯ ‡run the tests‡', RULE, '  ? for shortcuts^'])), BOX_UNSURE, 'the cursor shown, on another line');
 });

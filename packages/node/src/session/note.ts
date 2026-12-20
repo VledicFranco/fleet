@@ -2,7 +2,8 @@
 // off its screen as drawn (@fleet/claude's boxRefusal), where no other prompt of Fleet's is on its way and no key typed into its
 // terminal may still be unseen. Otherwise it is pasted behind somebody's words and goes in with them, in their name. It never
 // guesses what keys wrote: it waits for them to show, and then reads the box. It never holds keys back either: keys the owner types between
-// its paste and its Enter go in with it, as a prompt that begins with Fleet's mark (`[Fleet]`: Fleet's, untrusted, never the owner's).
+// its paste and its Enter go in with it, as a prompt that holds Fleet's mark (`[Fleet]`, at its start or behind keys typed in front of it):
+// the hub counts a prompt that holds it anywhere as Fleet's, untrusted, never the owner's.
 import { boxRefusal, BOX_DRAWING, classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';

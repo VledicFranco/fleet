@@ -1,7 +1,7 @@
 // A note of Fleet's goes only into an empty prompt box (session.note): read through the real mirror and classifier, off a screen
-// drawn as Claude Code draws it. The box is written `‹dim›`, `«inverse»`, `‡grey, not dim‡` (the colour 2.1.353 draws its hint in), `^`
-// where the cursor stands. As 2.1.353 drew it on Windows (docs/spikes/tui-web/results/2026-12-20-box-windows): the cursor hidden, the caret
-// an inverse cell, an empty box nothing but that caret.
+// drawn as Claude Code draws it. The box is written `‹dim›`, `«inverse»`, `‡grey, not dim‡` (the colour 2.1.353 draws its hint in), `†`
+// another colour (a theme's for what is typed), `^` where the cursor stands. As 2.1.353 drew it on Windows
+// (docs/spikes/tui-web/results/2026-12-20-box-windows): the cursor hidden, the caret an inverse cell, an empty box nothing but that caret.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,11 +19,12 @@ const rule = (name = '') => (name ? `── ${name} ${'─'.repeat(50)}` : '─'
 
 /** A box's lines in markup as the terminal gets them, and where its caret stands, from the box's first line (null: they have none). */
 function ansi(line: string): { data: string; caret: { row: number; col: number } | null } {
-  let data = '', row = 0, col = 0, caret: { row: number; col: number } | null = null, grey = false;
+  let data = '', row = 0, col = 0, caret: { row: number; col: number } | null = null, coloured = false;
   const codes: Record<string, string> = { '‹': '\x1b[2m', '›': '\x1b[22m', '«': '\x1b[7m', '»': '\x1b[27m' };
+  const colours: Record<string, string> = { '‡': '\x1b[38;2;168;168;168m', '†': '\x1b[38;2;215;119;87m' };
   for (const ch of line) {
     if (codes[ch]) data += codes[ch];
-    else if (ch === '‡') data += (grey = !grey) ? '\x1b[38;2;168;168;168m' : '\x1b[39m';
+    else if (colours[ch]) data += (coloured = !coloured) ? colours[ch] : '\x1b[39m';
     else if (ch === '^') caret = { row, col };
     else { data += ch; if (ch === '\n') row++; else col = ch === '\r' ? 0 : col + 1; }
   }
@@ -114,7 +115,6 @@ const EMPTY: Array<[string, string, Parameters<typeof claude>[1]?, string?]> = [
   ['as 2.1.353 draws it with the terminal unfocused: no caret at all', '❯ ', { cursor: 'hidden' }],
   ['nothing in it, the cursor shown at its start', '❯ ^'],
   ['a hint drawn as 2.1.353 draws the agent view\'s: its first letter under the caret, the rest grey', '❯ «T»‡ry "fix lint errors"‡', { cursor: 'hidden' }],
-  ['a grey hint with no caret drawn, the cursor shown at the box\'s start', '❯ ^‡run the tests‡'],
   ['a hint drawn dim, as 2.1.112\'s code drew it', '❯ ^«T»‹ry "fix lint errors"›'],
   ['the session\'s name in its upper rule', '❯ « »', { cursor: 'hidden' }, 'fleet-lysica'],
   ['vim mode, inserting', '❯ « »', { cursor: 'hidden', footer: '  -- INSERT --' }],
@@ -146,8 +146,13 @@ const HELD: Array<[string, string, RegExp, Parameters<typeof claude>[1]?]> = [
   ['spaces alone, the caret behind them', '❯    ^', /words stand/],
   ['dictation not done: dim words, the caret behind them', '❯ ‹hello there›^', /words stand/],
   ['dictation not done, the cursor hidden: the caret drawn behind the dim words', '❯ ‹hello there›« »', /words stand/, { cursor: 'hidden' }],
-  ['something grey and no caret at all, the cursor hidden: what Claude Code puts in the box itself may be drawn so', '❯ ‡run the tests‡', /^Error: something greyed stands in its prompt box, and no caret shows that it is only a hint$/, { cursor: 'hidden' }],
+  ['something grey and no caret at all, the cursor hidden: what Claude Code puts in the box itself may be drawn so', '❯ ‡run the tests‡', /^Error: something greyed stands in its prompt box: no hint Fleet knows, or no caret before it$/, { cursor: 'hidden' }],
   ['the same, dim', '❯ ‹run the tests›', /something greyed stands/, { cursor: 'hidden' }],
+  ['grey words behind the terminal\'s cursor alone at the box\'s start: no caret of Claude Code\'s on their first letter', '❯ ^‡run the tests‡', /words stand/],
+  ['a word in a theme\'s colour, the caret over its first letter in the terminal\'s, as 2.1.353 draws it over its hint', '❯ «h»†ello there†', /something greyed stands/, { cursor: 'hidden' }],
+  ['a typed sign in a theme\'s colour, the terminal\'s cursor alone on it', '❯ ^†/compact†', /words stand/],
+  ['dim words, the terminal\'s cursor alone on their first letter', '❯ ^‹hello there›', /words stand/],
+  ['one letter typed under the caret, a grey ghost of the rest behind it', '❯ «f»‡ix the build‡', /something greyed stands/, { cursor: 'hidden' }],
   ['a hint cut with a «…» of the terminal\'s colour: late, never wrong', '❯ «T»‡ry "write a test for the logi‡…', /words stand/, { cursor: 'hidden' }],
   ['a word partly grey, the caret on its first letter', '❯ «u»‡ltra‡think', /words stand/, { cursor: 'hidden' }],
   ['a draft whose last line is a mark of its own', '❯ hello\r\n  ❯^', /words stand/],
@@ -288,6 +293,16 @@ test('a frame being drawn at the first look is waited for, and the box read once
   assert.deepEqual([ending.looks(), ending.g.refusal()], [2, null]);
   const endless = guard(t, `\x1b[?2026h${EMPTY_BOX}`);
   await assert.rejects(endless.g.firstLook(), /^Error: its screen is being drawn$/);
+});
+
+test('a frame half drawn at the first look, the box\'s line still empty, its words 50 ms later: the second look, 150 ms after the first, refuses', async (t) => {
+  // On Windows ConPTY sends no synchronized output (the 2.1.353 recording holds no ?2026): the time between the two looks is all that lets a frame end.
+  const words = '\x1b[3;3Hhello\x1b[7m \x1b[27m';
+  const { g, m, looks } = guard(t, `\x1b[?25l${EMPTY_BOX}`, (n, m) => { if (n === 0) setTimeout(() => m.write(words), 50); });
+  await g.firstLook();
+  assert.equal(looks(), 1);
+  await m.flush(); // the second look, in the step of the paste (ManagedSession.submit: asks() reads the screen as it is that moment)
+  assert.equal(g.refusal(), 'words stand in its prompt box');
 });
 
 test('the box\'s rows as 2.1.353 wrote them on Windows, byte for byte: empty, a collapsed paste, the agent view with the terminal focused and not', async (t) => {
