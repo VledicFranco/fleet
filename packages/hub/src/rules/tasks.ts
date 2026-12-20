@@ -4,6 +4,7 @@
 // attempts remain. Every way a task ends without being solved has a closed reason (TASK_RESIDUALS).
 import path from 'node:path';
 import type { DoneCheck, SessionInfo, TaskInfo, TaskResidual, TaskStatus } from '@fleet/protocol';
+import { saysNoRoom } from '../errors.ts';
 
 export const TASK_LIMITS = {
   /** A lease outlives a few ticks: renewed every tick while the session lives. */
@@ -111,6 +112,12 @@ export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
  * read by Lysica as the hub's own word (mcp tasks.ts); she sees who takes what in fleet_status.
  */
 export const roomReason = (refusal: string): string => refusal.split('. ', 1)[0];
+
+/** The reason of a task that ran out of time: `deadline`, and for one that only ever waited, what it waited for last. */
+export function deadlineReason(t: Pick<TaskInfo, 'attempts' | 'reason'>): string {
+  if (t.attempts || !t.reason) return 'deadline';
+  return `deadline: ${saysNoRoom(t.reason) ? 'it never had room' : 'it never got a worker'} (${t.reason})`;
+}
 
 /** Statuses a task never leaves. */
 export const FINAL: readonly TaskStatus[] = ['solved', 'residual', 'canceled'];

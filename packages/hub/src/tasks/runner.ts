@@ -8,7 +8,7 @@ import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskS
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
+  afterCheck, afterLapse, arbitrate, checkVerdict, deadlineReason, DRIVE_ALL, FINAL, leaseStep, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
   taskCharter, taskPrompt, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
@@ -202,7 +202,7 @@ export class TaskRunner {
     const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId));
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
-      case 'deadline': this.finish(t, 'residual', { reason: 'deadline' }); return;
+      case 'deadline': this.finish(t, 'residual', { reason: deadlineReason(t) }); return;
       case 'claim': await this.claim(t); return;
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
       case 'recheck': await this.verify(t); return;

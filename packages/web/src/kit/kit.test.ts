@@ -45,6 +45,8 @@ test('task statuses and reasons read in plain words; unknown ones pass through',
   assert.equal(taskReasonText('supervisor_budget'), "Lysica's budget has no worker free", 'a task of hers waiting on her budget (V-4)');
   assert.equal(taskReasonText('refused: outside_folder'), 'the file could not be checked (outside_folder)');
   assert.equal(taskReasonText('file missing'), 'file missing');
+  assert.equal(taskReasonText('deadline: it never got a worker (folder_busy)'), 'ran out of time: it never got a worker (another worker is in that folder)');
+  assert.equal(taskReasonText('deadline: it never had room (node session cap reached (8))'), 'ran out of time: it never had room (node session cap reached (8))');
   assert.equal(taskStatusText('new_state'), 'new_state');
 });
 

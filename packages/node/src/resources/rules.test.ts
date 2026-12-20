@@ -80,10 +80,12 @@ test('past the limit, the refusal says the limit, what is used and which session
   assert.match(overLimit(1, [s(`a\n${'x'.repeat(5000)}`, 2)])!, /The most: a x{58} 2 MB\. Stop/, 'a name is free text: one line, and not all of it');
 });
 
-test('a hidden session counts and is not named, however much it takes; alone past the limit, the refusal says to wait', () => {
+test('a hidden session counts and is not named, however much it takes; where the others fit without it, the refusal says to wait and names none to stop', () => {
   const s = (name: string | null, mb: number) => ({ name, memBytes: mb * MB, young: false });
-  assert.match(overLimit(4000, [s(null, 3000), s('a', 400), s('b', 300), s(null, 2000), s('c', 200), s('d', 100)])!, /take 6000 MB .* The most: a 400 MB, b 300 MB, c 200 MB\. Stop one to start another$/);
-  assert.equal(overLimit(400, [s(null, 500)]), "node memory cap reached: its sessions take 500 MB and may take 400 MB together (FLEET_MAX_MEMORY_MB). Only short checks of Fleet's own are running, and they end by themselves. Ask again in a few minutes");
+  const all = [s(null, 3000), s('a', 400), s('b', 300), s(null, 2000), s('c', 200), s('d', 100)]; // 1000 MB without the hidden ones
+  assert.match(overLimit(999, all)!, /take 6000 MB .* The most: a 400 MB, b 300 MB, c 200 MB\. Stop one to start another$/);
+  assert.equal(overLimit(1000, all), "node memory cap reached: its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes");
+  assert.match(overLimit(400, [s(null, 500)])!, /take 500 MB .*\. A short check of Fleet's own is running, and ends by itself\. Ask again in a few minutes$/, 'nothing else runs');
 });
 
 test('a session that just started holds a place: what the others take on average, 700 MB at least, or what it takes where that is more', () => {

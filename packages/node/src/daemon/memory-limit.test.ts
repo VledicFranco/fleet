@@ -105,7 +105,7 @@ test('a full computer still reads for a plugin, and a worker has room for it onl
     const build = await f.start(d, 'build');
     const reader = await read();
     assert.equal(d.session(reader.id).sealed, true);
-    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB .* The most: build 1000 MB\. Stop one/, 'what it takes counts, and nobody is told to stop what no list shows');
+    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB and may take 1500 MB together \(FLEET_MAX_MEMORY_MB\)\. A short check of Fleet's own is running, and ends by itself\. Ask again in a few minutes$/, 'what it takes counts, and nobody is told to stop what no list shows, nor build, which fits without it');
     d.session(reader.id).pty!.kill();
     await f.start(d, 'web');
     await f.read(d);

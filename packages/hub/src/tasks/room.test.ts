@@ -1,5 +1,6 @@
 // A task whose computer has no room for a worker, or is gone as it is asked (O-12): it waits uncharged and says why, the
-// computer is asked once a pass at most and not at all while its readings say it is full, and the deadline still ends it.
+// computer is asked once a pass at most and not at all while its readings say it is full, and the deadline still ends it,
+// with what it waited for last.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
@@ -185,12 +186,13 @@ test('a computer gone before it was asked charges nothing', async () => {
   assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.attempts], ['working', 1]);
 });
 
-test('a task whose computer never has room ends at its deadline, not before', async () => {
-  const w = world({ refuses: () => 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts' });
+test('a task whose computer never has room ends at its deadline, not before, and still says that', async () => {
+  const problem = 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more';
+  const w = world({ refuses: () => `${problem}. No new work starts` });
   const { task } = await w.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner');
   for (let pass = 0; pass < 4; pass++) { await w.runner.tick(); w.advance(60_000); }
   assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.attempts], ['queued', 0]);
   w.advance(2 * 60_000);
   await w.runner.tick();
-  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.reason], ['residual', 'deadline']);
+  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.reason], ['residual', `deadline: it never had room (${problem})`]);
 });

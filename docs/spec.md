@@ -593,7 +593,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
   or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
   sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
-  its deadline. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what. The computer is
+  its deadline. A task that reaches its deadline with no attempt made keeps what it waited for last: `deadline: it never had room (node
+  session cap reached (8))`, or for another reason `deadline: it never got a worker (no_account)`. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what. The computer is
   not asked while its last reading says why it would refuse a worker (`refuses`; see «What sessions take») and every session in that reading
   still runs; else a tick asks it, and once it answers that it has no room, not again for the other tasks of that tick.
 - **A spawn that fails** is charged as an attempt, and tried again while attempts remain (`spawn_failed`). Not charged: one whose computer
@@ -673,14 +674,16 @@ in `packages/protocol/src/plugin.ts`.
 - **The reader** (`desk.ts`, `reader.ts`) writes a summary when a button or a tool asks for one: a Claude session with no tools
   (`account.read`, «Node <-> hub») on the ready account with the most headroom of a computer that is online, or of the next
   one if that fails. One at a time: a computer still at an earlier one refuses, and the hub asks the next
-  computer, or says so and to ask again in a few minutes. For Lysica 60 in any 24 hours, counted as each begins (the next
-  answers 429 and says when one frees): none begins for a caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
+  computer, or says so and to ask again in a few minutes. For Lysica 60 in any 24 hours, counted as each is asked for (the next
+  answers 429 and says when one frees) and taken back when every computer asked refused as still at an earlier one: none is asked for a
+  caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
   characters each and 55,000 together with the instructions; the rest is left out. Its answer counts only in one closed
   shape: at most 40 items, each about notes it was given, with a line of at most 200 characters, and a headline of at
   most 140, every web address in them replaced by `(link)`.
 - **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent), `plugin.remove`,
   `plugin.again`, `plugin.login`, `plugin.logged-in`, `plugin.act`, `plugin.undo` (the plugin and its connection), `plugin.tool` (every call, with its `effect`) and
-  `plugin.read` (how many notes, on which account). Never a setting's value, a tool's input or answer, or a word that was read.
+  `plugin.read` (how many notes, on which account; once the computer answered or failed, and not for one that refused as still at an
+  earlier summary, which read nothing). Never a setting's value, a tool's input or answer, or a word that was read.
 
 ## Outside events (E-1, ADR-020)
 What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
@@ -997,7 +1000,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
   a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
-  does not show it; with nothing else to name, the refusal says that it ends by itself, and to ask again in a few minutes.
+  does not show it. Where the others alone are within the limit the refusal names none: `… (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
+  running, and ends by itself. Ask again in a few minutes`.
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
   (it takes what it took, and keeps its place while it has no claude), a login, a usage check or a reader. Nothing that runs is stopped or paused. What a restart resumes comes back
