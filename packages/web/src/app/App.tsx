@@ -10,6 +10,7 @@ import { AuditView } from '../audit/index.ts';
 import { VaultView } from '../vault/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { AddAccountDialog } from '../accounts/index.ts';
+import { startLooking } from '../measure/index.ts';
 import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
 
 /** `refused`: the hub answered, but this page cannot hold the owner's cookie (`why` says what to do). */
@@ -71,6 +72,9 @@ export function App() {
     wsManager.start();
     return () => wsManager.stop();
   }, [state]);
+
+  // How long Fleet's pages are looked at (the measure, B-3): every page counts, once it holds the owner's cookie.
+  useEffect(() => (state === 'in' ? startLooking() : undefined), [state]);
 
   return (
     <>

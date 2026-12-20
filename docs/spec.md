@@ -186,6 +186,8 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
 PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
 DELETE /api/state/:key                  (human only) -> {ok:true}
+GET    /api/measure                     (human only) -> {thisWeek: 'YYYY-MM-DD', weeks: {week, since, seconds, cards, acts}[]}  (newest first; a week missing has no data; «The measure»)
+POST   /api/measure/looked {seconds}    (human only) -> {ok:true}  (a page was looked at for the last `seconds`, at most 120 counted; 400 not a number over 0; not audited: the page's heartbeat)
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
 ```
@@ -468,6 +470,41 @@ in `store/tasks.ts` (the hub's SQLite file).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
   answering with ids, states and the hub's own reasons only (`{id, check, nodeId, sessionId, status, attempts,
   maxAttempts, deadlineAt, reason, verified, finishedAt}`), never the words a task was filed with.
+
+## The measure (roadmap B-3, ADR-019)
+Per week: the owner's time on Fleet's pages, the cards asked of them, and the acts done without asking. Shown in one
+line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `rules/measure.ts`, the page's side in
+`packages/web/src/measure/`. Nothing in the hub decides anything by these numbers.
+- **A week** runs from Monday to Sunday and is named by its Monday, in the time zone of the hub's process: its
+  computer's, or the standard `TZ` variable's (a container without it runs in UTC). A week's row is made when a hub first
+  looks at what waits in that week; `since` is that day, so a week begun midway says so. A week with no row has no data, which is not
+  a zero. A hub stopped in the middle of a week leaves no mark.
+- **Time on Fleet's pages** (`seconds`): a page counts while it is visible and the owner gave it a sign (it came into
+  view, a key, a touch, the wheel, the pointer moving) in the last 2 minutes; whoever walks away is counted 2 minutes
+  more at most. The page reports every 30 s, and once more as it is hidden or closed, how long that was; it never says
+  which page. The hub reads each report as the stretch that ends now and adds only the part nobody had counted, so two
+  tabs, or a phone and a computer, count once (when two screens overlap, up to one 30 s report can be lost). A report
+  the hub did not take goes with the next one; one report adds 2 minutes at most, so a longer outage is not counted,
+  nor is a page that has no cookie or cannot reach the hub. A browser killed outright loses its last 30 s.
+- **Cards asked** (`cards`): one per question, counted by the hub, never by a page: a permission, a folder to trust, a
+  setup screen, an account out of usage, a suggestion of Lysica's, a task whose check is the owner (what the page draws as
+  decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
+  owner answers it sooner (on the page, or by typing in that session); one that Lysica, a rotation or Claude Code settles
+  before that was never the owner's. It is judged only while its computer is linked and has reported. Questions counted
+  and still open are kept as hashes until they end, so a restart or a release does not count them again.
+- **Acts done without asking** (`acts`): one per recorded event that did something the owner would otherwise have done
+  or been asked for. Lysica's (actor `supervisor`): `audit.spawn`, `kill`, `prompt`, `answer`, `interrupt`, `handoff`,
+  `task`, `task.cancel`, `release`. Fleet's (actor `system`): `rotation.complete` and `audit.lysica.trust`. Not counted:
+  an act that did not happen (a release refused, a prompt Claude did not take); what only reads or is her own (secrets,
+  the web, pictures, usage, memory); keystrokes and `forget`; suggestions (they ask); keeping Lysica awake; a rotation's
+  handoff and resume prompt (the rotation is the act); a task's worker (its filing is the act). Work the owner ordered by
+  voice or text counts: it was done without a question.
+- **Kept** (`db.state`, ADR-016): four values a week for 53 weeks (`measure.weeks`), the moment up to which looking was
+  counted (`measure.clock`) and the hashes above (`measure.cards`). No page, visit, word or name. During a release the
+  two hubs add to the same rows; only the one whose computers are linked counts cards.
+- **What it is not:** proof. A report takes the owner's credential, and a worker's shell can take the owner's cookie
+  (ADR-013); it could add time, never more than the clock's own. Nor the owner's screen time: only Fleet's own pages are
+  seen, and the page says so, because being sent to another screen is not a saving.
 
 ## Browser WebSocket `/ws`
 

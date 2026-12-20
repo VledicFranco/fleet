@@ -1,0 +1,18 @@
+/* The measure (measure/MeasureLine.tsx): one quiet line above the map. On a phone last week goes under this one, and the
+   weeks stay a table (app.css stacks `.table` there, which would lose its headings). Nothing in it moves. */
+.measure { padding: 0; margin-bottom: 12px; }
+.measure > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 9px 14px; font-size: 13.5px; }
+.measure > summary::-webkit-details-marker { display: none; }
+.measure > summary .icon { align-self: center; flex: none; color: var(--muted); }
+.measure-now { display: flex; flex-wrap: wrap; gap: 2px 14px; flex: 1; min-width: 0; }
+.measure-now b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.measure-more { padding: 0 14px 12px; overflow-x: auto; }
+.measure-more p { margin: 8px 0 0; max-width: 70ch; }
+.measure-weeks { width: 100%; border-collapse: collapse; font-size: 13px; }
+.measure-weeks th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); vertical-align: bottom; }
+.measure-weeks th, .measure-weeks td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .measure-now { flex-basis: calc(100% - 30px); }
+  .measure-last { padding-left: 27px; }
+  .measure-weeks small { display: block; }
+}
