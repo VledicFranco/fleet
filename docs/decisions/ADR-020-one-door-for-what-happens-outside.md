@@ -33,8 +33,9 @@
    and when it arrived (the hub's clock), one line of at most 500 characters, a JSON object of at most 64 KiB, the source's
    own id of it, the state. A larger payload is not kept and its size still shows. The domain belongs to the source, never to
    what arrived, and is a label that opens and closes nothing until domains are built (A-14). The door takes out invisible
-   characters and secret-shaped text (the memory's `redact`) before anything is stored. All of it is outside text, whatever
-   source brought it.
+   characters and secret-shaped text (the memory's `redact`) before anything is stored; a key that this would change is
+   kept as its SHA-256, so two events never become one by being cleaned. All of it is outside text, whatever source brought
+   it.
 3. **The port.** A component brings events by implementing `EventSource` and being one element of the list in `main.ts`:
    ```ts
    // packages/hub/src/events (its door, index.ts)
@@ -77,7 +78,11 @@
 7. **The signed webhook** is the first source, in its own component, `POST /api/webhooks/:origin`. It is Standard Webhooks as
    published: `webhook-id`, `webhook-timestamp`, `webhook-signature` (any one `v1` of several, so a secret can be changed),
    HMAC-SHA256 over `id.timestamp.` and the exact body, compared in constant time, refused when more than 5 minutes off
-   either way. The id is the event's key.
+   either way. The id is the event's key, and one with a full stop is refused, as the published scheme asks: the stop is what
+   parts the signed text, so an id that holds one could be cut elsewhere.
+   - **The body** is read as the scheme suggests: `type` is the kind (`event` when it is not a token of the hub's, or begins
+     with `fleet.`), `timestamp` when it happened, `summary` the line (without it, the `type`), and the whole object the
+     payload. The sender's domain is not set until domains are built (A-14): the vault entry has no place for it.
    - **The secret** is the vault entry `webhook.<origin>`, as `whsec_` and the base64 of 24 to 64 bytes. Adding the entry
      adds the sender and deleting it ends it, from the phone, without a release. An entry open to agents is refused, since an
      agent could then sign as the sender; the vault opens entries to agents by default, so the source's `problem` says it.
