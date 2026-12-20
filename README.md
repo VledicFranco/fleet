@@ -148,6 +148,8 @@ records the verdict; `sh tools/hooks/install.sh` makes `git push` to main refuse
 and specialist agents ([`docs/standards/agent-tooling.md`](docs/standards/agent-tooling.md)); hooks print context at
 start and run the gates before an agent stops. An optional autonomous lane lets an agent push a standard change
 without asking, once the owner switches it on ([`docs/standards/autonomous-lane.md`](docs/standards/autonomous-lane.md)).
+How agents build fast with no loss of quality, what was measured here and what each run learned:
+[`docs/standards/building-fast.md`](docs/standards/building-fast.md).
 
 ## History
 
