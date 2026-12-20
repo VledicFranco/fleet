@@ -60,7 +60,7 @@ function fixture(t: TestContext, limit?: string, maxSessions = 8) {
   return { pc, daemon, ready, spawn, start, read, later, accounts, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('past the limit a new worker is refused with the limit, what is used and who uses most, and nothing of it is left', async (t) => {
+test('O-12 AC-2: past the limit a new worker is refused with the limit, what is used and who uses most, and nothing of it is left', async (t) => {
   const f = fixture(t, '1500');
   try {
     const d = f.ready(f.daemon());

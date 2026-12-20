@@ -26,7 +26,7 @@ const resources = async () => (await fleet.ok<{ nodes: NodeResources[] }>('GET',
 const takes = async (id: string) => (await resources())[0]?.sessions.find((s) => s.sessionId === id);
 const lysica = async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session;
 
-test('the node reports what each session takes, and fleet_status shows it', async () => {
+test('O-12 AC-1 (node and hub half, not the page or the map): the node reports what each session takes, and fleet_status shows it', async () => {
   // The second reading, 10 s after the first, is the first with a CPU figure.
   await expect.poll(async () => (await takes(worker.id))?.cpuPct ?? null, { timeout: 40_000 }).not.toBeNull();
   const [node] = await resources();
@@ -50,7 +50,7 @@ test('the node reports what each session takes, and fleet_status shows it', asyn
   } finally { await mcp.close(); }
 });
 
-test('past the owner\'s limit a new worker is refused with the figures, and what the node had goes on', async () => {
+test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figures, and what the node had goes on', async () => {
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '1' });
   await fleet.waitFor((st) => st.nodes[0].online && st.sessions.some((x) => x.id === worker.id && x.state === 'idle' && x.pid !== worker.pid), 30_000, 'builder resumed, past the limit');
@@ -70,14 +70,20 @@ test('past the owner\'s limit a new worker is refused with the figures, and what
 });
 
 test('past the limit a task waits, uncharged, and says why; it runs once a session stops', async () => {
-  const cwd = path.join(fleet.root('alpha'), 'task');
-  fs.mkdirSync(cwd, { recursive: true });
-  const { task } = await fleet.ok<{ task: TaskInfo }>('POST', '/api/tasks', { objective: 'say hello', output: 'a greeting', done: { kind: 'owner' }, nodeId: await fleet.nodeId('alpha'), cwd });
-  const now = () => fleet.ok<TaskInfo>('GET', `/api/tasks/${task.id}`);
-  await expect.poll(async () => (await now()).reason, { timeout: 20_000 }).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
-  await new Promise((r) => setTimeout(r, 11_000)); // two more passes of the task runner: the attempts it may make
+  const waits = async (folder: string) => {
+    const cwd = path.join(fleet.root('alpha'), folder);
+    fs.mkdirSync(cwd, { recursive: true });
+    const { task } = await fleet.ok<{ task: TaskInfo }>('POST', '/api/tasks', { objective: 'say hello', output: 'a greeting', done: { kind: 'owner' }, nodeId: await fleet.nodeId('alpha'), cwd });
+    const now = () => fleet.ok<TaskInfo>('GET', `/api/tasks/${task.id}`);
+    await expect.poll(async () => (await now()).reason, { timeout: 20_000 }).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
+    return { id: task.id, now };
+  };
+  const { now } = await waits('task');
+  // The runner goes through them oldest first: once it has judged this one, it has judged the first again.
+  const later = await waits('later');
   const waiting = await now();
   expect([waiting.status, waiting.attempts]).toEqual(['queued', 0]);
+  await fleet.ok('POST', `/api/tasks/${later.id}/cancel`);
   await fleet.ok('DELETE', `/api/sessions/${worker.id}`);
   await expect.poll(async () => { const t = await now(); return [t.attempts, t.sessionId !== null]; }, { timeout: 30_000 }).toEqual([1, true]);
 });
