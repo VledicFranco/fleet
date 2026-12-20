@@ -76,6 +76,13 @@ test('A-17 AC-1: after a reset she is given what waits, her open workstreams and
   assert.doesNotMatch(text, /A note nobody asked|Closed already|Long ago/);
 }));
 
+test('A-17 AC-1: its sections come in the order the spec and her charter give, empty ones included', () => on(({ ask }) => {
+  assert.deepEqual(ask()!.split('\n').filter((l) => l.startsWith('## ')), [
+    '## Waiting for the owner', '## What the owner last said to you, newest first', '## Outside events waiting for you, oldest first',
+    '## Open workstreams', '## Tasks running, or ended in the last day', '## Last decisions', '## How the owner wants things',
+  ]);
+}));
+
 test('A-17 AC-1: with more than fits, it stays within its size and what waits for the owner comes first', () => on(({ db, memory, ask, say }) => {
   for (let i = 0; i < 30; i++) {
     db.addSuggestion('w1', `${i} ${'prompt '.repeat(60)}`, 'model');
