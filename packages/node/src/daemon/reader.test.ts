@@ -31,7 +31,7 @@ test('a file named with an @ in someone\'s message is not attached', () => {
 
 function session(events: Array<{ kind: string; data: Record<string, unknown> }>, sealed = true) {
   const typed: string[] = [];
-  const host = { dataDir: os.tmpdir(), changed: () => {}, event: (_s: unknown, kind: string, data: Record<string, unknown>) => { events.push({ kind, data }); }, limit: () => {}, usage: () => {}, exited: () => {} } as unknown as SessionHost;
+  const host = { dataDir: os.tmpdir(), changed: () => {}, event: (_s: unknown, kind: string, data: Record<string, unknown>) => { events.push({ kind, data }); }, hubReadsWhole: () => true, limit: () => {}, usage: () => {}, exited: () => {} } as unknown as SessionHost;
   const info = { id: 'r1', nodeId: 'n', accountId: 'a', name: 'reader', cwd: '/x', role: 'probe', state: 'idle', createdAt: '', updatedAt: '', cols: 100, rows: 30, autoRotate: false, grant: 'observe', limitHit: null } as SessionInfo;
   const s = new ManagedSession(host, info, sealed ? { sealed: true } : {});
   s.pty = { pid: 1, write: (d: string) => { typed.push(d); }, resize: () => {}, kill: () => {}, onData: () => {}, onExit: () => {} } as unknown as ManagedSession['pty'];
