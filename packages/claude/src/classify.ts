@@ -1,6 +1,6 @@
 // Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3). It recognizes states that come
 // before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
-// panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures).
+// panel, permission dialog fallback). Strings come from real Claude Code: fixtures/<version>/ holds them per version.
 import type { GateKind } from '@fleet/protocol';
 
 export interface ScreenClass {
@@ -16,6 +16,9 @@ export interface ScreenClass {
 }
 
 const RULE = /^\s*[─━]{10,}/;
+/** The question about the Claude in Chrome extension before a session's first prompt (seen on 2.1.353): its title and an option line. */
+const CHROME_TITLE = /Claude in Chrome extension detected/;
+const CHROME_OPTION = /^\s*(?:❯\s*)?(?:No, keep browser tools off|Yes, use my browser)\s*$/m;
 
 export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
@@ -40,11 +43,14 @@ export function classifyScreen(text: string): ScreenClass {
   }
 
   const busy = /esc to interrupt/i.test(text);
-  let idlePrompt = false;
+  let promptBox = false;
   for (let i = 1; i < lines.length - 1; i++) {
-    if (/^\s*❯/.test(lines[i]) && RULE.test(lines[i - 1]) && lines.slice(i + 1, i + 4).some((l) => RULE.test(l))) { idlePrompt = true; break; }
+    if (/^\s*❯/.test(lines[i]) && RULE.test(lines[i - 1]) && lines.slice(i + 1, i + 4).some((l) => RULE.test(l))) { promptBox = true; break; }
   }
-  if (gate || permission || usagePanel) idlePrompt = false;
+  // A setup question only the owner answers, so it is an onboarding gate. It takes the prompt box's place: with the box
+  // (or another dialog) on screen, the same words are a conversation quoting it.
+  if (!gate && !promptBox && !permission && !usagePanel && CHROME_TITLE.test(text) && CHROME_OPTION.test(text)) gate = 'onboarding';
+  const idlePrompt = promptBox && !gate && !permission && !usagePanel;
 
   const url = text.replace(/\n/g, '').match(/(https:\/\/[^\s]*oauth[^\s]*)/);
   return {

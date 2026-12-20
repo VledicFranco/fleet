@@ -1,0 +1,3 @@
+ Let's get started.
+ Choose the text style that looks best with your terminal
+ ❯ ✔ Auto (match terminal)

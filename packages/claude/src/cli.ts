@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildClaudeEnv, DEFAULT_CONFIG_DIR } from './launch.ts';
+import { versionIn } from './version.ts';
 
 export interface AuthStatus {
   loggedIn: boolean;
@@ -17,13 +18,15 @@ export interface AuthStatus {
 
 function run(bin: string, args: string[], env: Record<string, string>, timeoutMs = 15000): Promise<{ code: number; stdout: string; failure: string | null }> {
   return new Promise((resolve) => {
-    execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, stdout) => {
+    const done = (err: Error | null, stdout: string) => {
       const e = err as (NodeJS.ErrnoException & { code?: unknown; killed?: boolean }) | null;
       const code = e ? (typeof e.code === 'number' ? e.code : 1) : 0;
       // Not an exit status: the binary is missing, not executable, or hung past the timeout.
       const failure = !e || typeof e.code === 'number' ? null : e.killed ? `timed out after ${timeoutMs / 1000}s` : e.code === 'ENOENT' ? `${bin} not found` : String(e.code ?? e.message);
       resolve({ code, stdout: String(stdout ?? ''), failure });
-    });
+    };
+    // A file Windows cannot run (half an update, a program its policy refuses) is thrown here, not handed to the callback.
+    try { execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 1 << 20 }, done); } catch (e) { done(e as Error, ''); }
   });
 }
 
@@ -44,9 +47,21 @@ export async function authStatus(bin: string, configDir: string): Promise<AuthSt
   }
 }
 
+/** The version `claude --version` reports; null when it did not run, did not answer in 10 s or named no version. */
 export async function claudeVersion(bin: string): Promise<string | null> {
   const { code, stdout } = await run(bin, ['--version'], buildClaudeEnv(process.env, DEFAULT_CONFIG_DIR), 10000);
-  return code === 0 ? stdout.trim().split(/\s+/)[0] ?? null : null;
+  return code === 0 ? versionIn(stdout) : null;
+}
+
+/** Changes when the program behind `bin` does (Claude Code updates itself while the node runs); null when there is none. */
+export function executableStamp(bin: string): string | null {
+  const file = findExecutable(bin);
+  if (!file) return null;
+  try {
+    const real = fs.realpathSync(file);
+    const st = fs.statSync(real);
+    return `${real} ${st.ino} ${st.size} ${st.mtimeMs}`;
+  } catch { return null; }
 }
 
 /**

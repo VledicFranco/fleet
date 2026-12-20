@@ -66,6 +66,9 @@ export class AccountBook {
     return a;
   }
 
+  /** Every account's login state; one that cannot be read keeps what was known. */
+  async refreshAll(): Promise<void> { await Promise.allSettled(this.list().map((a) => this.refresh(a.id))); }
+
   async refresh(id: string): Promise<AccountInfo> {
     const a = this.must(id);
     const st = await authStatus(this.host.claudeBin, a.configDir);

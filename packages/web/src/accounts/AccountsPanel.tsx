@@ -18,14 +18,15 @@ export function AccountsPanel({ nodes, accounts, sessions }: { nodes: NodeInfo[]
       </div>
       {accounts.length === 0 && <p className="muted small">No accounts yet. Add the one you already use, or log in another subscription.</p>}
       {accounts.map((a) => (
-        <AccountRow key={a.id} a={a} node={nodes.length > 1 ? nodeName.get(a.nodeId) : undefined}
+        <AccountRow key={a.id} a={a} node={nodes.length > 1 ? nodeName.get(a.nodeId) : undefined} blocked={nodes.find((n) => n.id === a.nodeId)?.claudeBlocked ?? null}
           running={sessions.filter((s) => s.accountId === a.id && s.state !== 'exited' && (s.role === 'worker' || s.role === 'supervisor')).length} />
       ))}
     </section>
   );
 }
 
-function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; running: number }) {
+/** `blocked`: why its computer may start no Claude Code now, so neither a login nor a usage check (O-3). */
+function AccountRow({ a, node, running, blocked }: { a: AccountInfo; node?: string; running: number; blocked: string | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const base = `/api/accounts/${encodeURIComponent(a.id)}`;
@@ -74,8 +75,8 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
                 <summary className="icon-btn" aria-label={`More for ${a.name}`} title="More" data-testid={`account-menu-${a.name}`}><Icon name="more" /></summary>
                 <div className="menu-items">
                   {!needsLogin && (
-                    <button disabled={!!busy} onClick={() => void run('probe', () => post(`${base}/probe`))} data-testid={`account-probe-${a.name}`}
-                      title="Reads Claude Code’s /usage screen. Costs no tokens.">
+                    <button disabled={!!busy || !!blocked} onClick={() => void run('probe', () => post(`${base}/probe`))} data-testid={`account-probe-${a.name}`}
+                      title={blocked ?? 'Reads Claude Code’s /usage screen. Costs no tokens.'}>
                       <Icon name="gauge" size={14} /> Check usage
                     </button>
                   )}
@@ -99,7 +100,7 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
       )}
       {foot && <div className="muted small" title={a.usage ? `Usage checked ${relTime(a.usage.observedAt)}` : undefined}>{foot}</div>}
       {needsLogin && (
-        <button className="btn btn-primary btn-small" disabled={!!busy} onClick={() => void login()} data-testid={`account-login-${a.name}`}><Icon name="login" size={14} /> Log in</button>
+        <button className="btn btn-primary btn-small" disabled={!!busy || !!blocked} title={blocked ?? undefined} onClick={() => void login()} data-testid={`account-login-${a.name}`}><Icon name="login" size={14} /> Log in</button>
       )}
     </div>
   );

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
 import { encodeTermFrame } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
-import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
+import { copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
@@ -18,24 +18,17 @@ import { DataDirLock, loadState, saveState, type PersistedSession } from '../sto
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
+import { ClaudeGate } from './claude-gate.ts';
+import { Comeback } from './comeback.ts';
+import { errorText } from '../util.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
+import type { NodeSettings } from './settings.ts';
 import { ProcWatch } from './reaper.ts';
-import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
+import { savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
 import { Updater, type KeeperPort } from './update.ts';
 
-export interface DaemonConfig {
-  name: string;
-  dataDir: string;
-  hubUrl: string;
-  nodeToken: string;
-  roots: string[];
-  claudeBin: string;
-  maxSessions: number;
-  accountTemplate?: string | null;
-  version: string;
-  /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
-  heartbeatMs?: number;
+export interface DaemonConfig extends NodeSettings {
   /** The release this daemon runs (ADR-006), or null for a source checkout. */
   release?: string | null;
   /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */
@@ -45,13 +38,11 @@ export interface DaemonConfig {
    * was, so that the release before, started again on a rollback, resumes it.
    */
   onTrial?: boolean;
-  /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
-  browser?: string | null;
 }
 
 export class Daemon implements RpcTarget {
   nodeId = '';
-  claudeVersion: string | null = null;
+  private readonly claude: ClaudeGate;
   readonly roots: string[];
   readonly sessions = new Map<string, ManagedSession>();
   readonly accounts: AccountBook;
@@ -70,12 +61,7 @@ export class Daemon implements RpcTarget {
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
-  private readonly resumed = new Set<string>();
-  /**
-   * On trial (cfg.onTrial): the saved record of each resumed session (renewed by a handoff), written back for one whose
-   * process dies before the commit.
-   */
-  private readonly held = new Map<string, PersistedSession>();
+  private readonly comeback: Comeback;
   private saidUp = false;
   /** The sessions of the last run are back in `sessions`: before that, saving would write an empty list over them. */
   private recovered = false;
@@ -84,6 +70,22 @@ export class Daemon implements RpcTarget {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
+    this.claude = new ClaudeGate(cfg.claudeBin, cfg.claudeMajors ?? [], (event) => {
+      if (event) this.emit(null, event.kind, event.data);
+      this.sayClaude();
+      // What an unknown version said of the logins may be wrong: they are read again before what waited comes back.
+      if (this.recovered && this.claude.mayRun) void this.accounts.refreshAll().then(() => this.resumeWaiting());
+    });
+    this.comeback = new Comeback({
+      onTrial: cfg.onTrial ?? false,
+      hasAccount: (id) => this.accounts.has(id),
+      create: (ps: PersistedSession) => this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras)),
+      session: (id) => this.sessions.get(id),
+      start: (s) => this.startSession(s),
+      cannotRevive: (s) => this.cannotRevive(s),
+      revive: (id) => void this.revive({ sessionId: id }),
+      event: (s, kind, data) => this.emit(s, kind, data),
+    });
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,
@@ -125,34 +127,17 @@ export class Daemon implements RpcTarget {
     this.accounts.load(st.accounts);
     this.outbox.load();
     this.hooks = await startHookReceiver((id) => this.sessions.get(id));
-    this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
-    await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
+    await this.claude.check();
+    await this.accounts.refreshAll();
     // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
     if (this.shuttingDown) { this.hooks.close(); return; }
     // Whatever the last run left behind (it crashed or was SIGKILLed) is ended before anything resumes.
     await this.procs.reapStranded(st.sessions);
     if (this.shuttingDown) { this.hooks.close(); return; }
-    // Durability v1 (RFC §4.1): sessions that were running when the daemon stopped are resumed.
-    // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
-    for (const ps of st.sessions) {
-      if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
-      const wasRunning = ps.info.state !== 'exited';
-      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
-      if (!wasRunning) continue;
-      this.resumed.add(s.id);
-      if (this.cfg.onTrial) this.held.set(s.id, ps);
-      try {
-        this.startSession(s);
-        this.emit(s, 'session.resumed', { reason: 'node-restart' });
-      } catch (e) {
-        const error = e instanceof Error ? e.message : String(e);
-        console.error(`[fleet-node] could not resume session ${s.info.name}: ${error}`);
-        s.failed('resume after node restart', error);
-      }
-    }
+    this.comeback.start(st.sessions, this.claude.refusal, this.claude.version !== null);
     this.recovered = true;
     this.persist();
-    this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
+    this.recoveryTimer = setInterval(() => { this.accounts.recover(); void this.claude.check().then(() => this.resumeWaiting()); }, 15_000);
     this.procs.start();
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
@@ -210,7 +195,13 @@ export class Daemon implements RpcTarget {
     this.outbox.flush();
   }
 
-  private send(m: NodeToHub): void { this.outbox.send(m); }
+  /** The hello is followed by why no session may start, before the inventory with those that are down because of it. */
+  private send(m: NodeToHub): void { this.outbox.send(m); if (m.t === 'hello') this.sayClaude(); }
+
+  get claudeVersion(): string | null { return this.claude.version; }
+  claudeReady(): void | Promise<void> { return this.claude.ready(); }
+  private resumeWaiting(): void { if (!this.shuttingDown && this.claude.mayRun) this.comeback.resume(); }
+  private sayClaude(): void { this.send({ t: 'node.claude', version: this.claude.version, blocked: this.claude.refusal }); }
 
   private async onHubMessage(m: HubToNode): Promise<void> {
     if (m.t === 'welcome') {
@@ -218,7 +209,7 @@ export class Daemon implements RpcTarget {
       if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
     } else if (m.t === 'rpc') {
       const answer = await rpcAnswer(m.id, () => dispatchRpc(this, m.method as RpcMethod, m.params), () => this.flushSessionUpdates(),
-        (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
+        (e) => console.error(`[fleet-node] flush session updates: ${errorText(e)}`));
       this.send(answer);
     } else if (m.t === 'term.sub') {
       const s = this.sessions.get(m.sessionId);
@@ -255,7 +246,7 @@ export class Daemon implements RpcTarget {
    * stopped on purpose (killed, or it exited cleanly by itself, as after /exit). A start that failed counts as down.
    */
   health(): { ok: boolean; detail: string } {
-    return canaryHealth(Boolean(this.link?.connected), [...this.resumed].map((id) => {
+    return canaryHealth(Boolean(this.link?.connected), [...this.comeback.counted].map((id) => {
       const s = this.sessions.get(id);
       return s && { name: s.info.name, running: s.pty !== null, killRequested: s.killRequested, exitCode: s.info.exitCode };
     }));
@@ -264,7 +255,7 @@ export class Daemon implements RpcTarget {
   /** The keeper committed this daemon's release, or rolled a newer one back to it: say so on the timeline. */
   updateSettled(outcome: { release: string; committed: true; previous: string | null } | { release: string; committed: false; reason: string }): void {
     if (outcome.committed) {
-      this.held.clear();
+      this.comeback.committed();
       this.persist();
       this.emit(null, 'node.update.done', { release: outcome.release, from: outcome.previous });
     } else this.emit(null, 'node.update.failed', { release: outcome.release, stage: 'canary', reason: outcome.reason, rolledBackTo: this.cfg.release ?? null });
@@ -364,20 +355,24 @@ export class Daemon implements RpcTarget {
   revive(p: RpcParams<'session.revive'>): SessionInfo {
     const s = this.session(p.sessionId);
     if (s.pty) return s.info;
-    const acc = this.accounts.must(s.info.accountId);
-    const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
-    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, profileHeldBy });
+    const refused = this.cannotRevive(s);
     if (refused) throw new Error(refused);
     this.relaunch(s, p);
     s.clearLimit();
     try { this.startSession(s); } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      s.failed('revive', error);
-      throw new Error(`could not revive ${s.info.name}: ${error}`);
+      s.failed('revive', errorText(e));
+      throw new Error(`could not revive ${s.info.name}: ${errorText(e)}`);
     }
     this.emit(s, 'session.revived', {});
     this.persist();
     return s.info;
+  }
+
+  private cannotRevive(s: ManagedSession): string | null {
+    const { name: accountName, status: accountStatus } = this.accounts.must(s.info.accountId);
+    const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
+    const { shuttingDown, cfg: { maxSessions } } = this;
+    return reviveRefusal({ info: s.info, accountName, accountStatus, shuttingDown, running: this.running(), maxSessions, profileHeldBy });
   }
 
   /** What the hub sends now wins over what the session was first started with (charter, token, URL, model); its browser and vault stay. */
@@ -398,7 +393,15 @@ export class Daemon implements RpcTarget {
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
     if (s.handingOff) throw new Error('a handoff of this session is already under way');
     s.handingOff = true;
-    try { return await this.handoffNow(s, toAccountId, p); } finally { s.handingOff = false; }
+    const wasRunning = s.pty !== null;
+    try {
+      // Here, not in rpc.ts: a session that ends while the version is read again is not brought back.
+      const { kills } = s;
+      const reading = this.claude.ready();
+      if (reading) await reading;
+      if (s.kills !== kills || (wasRunning && !s.pty)) throw new Error('the session was stopped during the handoff');
+      return await this.handoffNow(s, toAccountId, p);
+    } finally { s.handingOff = false; }
   }
 
   private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
@@ -422,9 +425,8 @@ export class Daemon implements RpcTarget {
       copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
     } catch (e) {
       // Nothing changed yet: put the session back on its own account rather than leave it stopped.
-      const error = e instanceof Error ? e.message : String(e);
-      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
-      throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
+      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', errorText(e2)); }
+      throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${errorText(e)}`);
     }
     s.clearLimit();
     s.autoTrustOnce = true;
@@ -433,13 +435,11 @@ export class Daemon implements RpcTarget {
     try {
       s.start(copied !== null);
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      s.failed('handoff', error);
-      throw new Error(`handoff failed: ${error}`);
+      s.failed('handoff', errorText(e));
+      throw new Error(`handoff failed: ${errorText(e)}`);
     }
     this.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
-    // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
-    if (this.held.has(s.id)) this.held.set(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) });
+    this.comeback.movedTo(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) });
     return s.info;
   }
 
@@ -452,6 +452,7 @@ export class Daemon implements RpcTarget {
   }
 
   private sessionChanged(s: ManagedSession): void {
+    if (s.pty) this.comeback.runs(s.id);
     if (s.pty && this.lastScannedState.get(s.id) !== s.info.state) { this.lastScannedState.set(s.id, s.info.state); this.procs.schedule(); }
     if (!this.sendTimers.has(s.id)) {
       this.sendTimers.set(s.id, setTimeout(() => {
@@ -488,7 +489,7 @@ export class Daemon implements RpcTarget {
     this.outbox.save();
     if (!this.recovered) return;
     // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
-    const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
+    const sessions = savedSessions(this.sessions.values(), this.comeback.records(), this.extras);
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
   }
 }

@@ -1,7 +1,8 @@
 // What waits for the owner, as decision cards (docs/vision.md, the «Decide» test; UX.md rule 2): one shape for a
-// permission, a folder's trust, an account out of usage, a setup screen, Lysica's suggestions and a task whose check
-// is the owner. Each card says who asks, what, what each answer does, and carries its answers. Pure: the view runs them.
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+// permission, a folder's trust, an account out of usage, a setup screen, Lysica's suggestions, a task whose check
+// is the owner and a computer whose Claude Code this Fleet does not know (settled on that computer, so without answers).
+// Each card says who asks, what, what each answer does, and carries its answers. Pure: the view runs them.
+import type { NodeInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { attention, shortPath } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `open` only shows the session. */
@@ -17,11 +18,11 @@ export interface Option {
 
 export interface Decision {
   key: string;
-  kind: 'permission' | 'trust' | 'gate' | 'limited' | 'suggestion' | 'task';
-  /** The session or task that asks. */
+  kind: 'permission' | 'trust' | 'gate' | 'limited' | 'suggestion' | 'task' | 'computer';
+  /** The session, task or computer that asks. */
   who: string;
   what: string;
-  /** What the answers do, in one sentence. Null when the only answer is to open the session. */
+  /** What the answers do, in one sentence (with no answers here: what to do). Null when the only answer is to open the session. */
   effect: string | null;
   options: Option[];
   sessionId: string | null;
@@ -47,14 +48,15 @@ const SESSION_OPTIONS: Record<'permission' | 'trust' | 'limited', Option[]> = {
 
 const OPEN: Option = { answer: 'open', label: 'Open', testId: 'need-open' };
 
-/** Blocked agents first (the most expensive state), then tasks, then suggestions; oldest first within each. */
-const RANK: Record<Decision['kind'], number> = { permission: 0, limited: 1, trust: 2, gate: 3, task: 4, suggestion: 5 };
+/** A computer that starts nothing first, then blocked agents (the most expensive state), tasks, suggestions; oldest first within each. */
+const RANK: Record<Decision['kind'], number> = { computer: -1, permission: 0, limited: 1, trust: 2, gate: 3, task: 4, suggestion: 5 };
 
 /**
  * Every decision that waits for the owner. `sessions` are the live ones (Lysica included, logins excluded by
- * `attention`); `suggestions` counts Lysica's waiting suggestions per session; `tasks` are the active tasks.
+ * `attention`); `suggestions` counts Lysica's waiting suggestions per session; `tasks` are the active tasks; `nodes`
+ * are the computers.
  */
-export function decisions(sessions: SessionInfo[], suggestions: ReadonlyMap<string, number>, tasks: TaskInfo[]): Decision[] {
+export function decisions(sessions: SessionInfo[], suggestions: ReadonlyMap<string, number>, tasks: TaskInfo[], nodes: NodeInfo[] = []): Decision[] {
   const out: Array<Decision & { at: string }> = [];
   for (const s of sessions) {
     const why = attention(s, suggestions.get(s.id) ?? 0);
@@ -78,6 +80,13 @@ export function decisions(sessions: SessionInfo[], suggestions: ReadonlyMap<stri
         ...(t.sessionId ? [{ ...OPEN, label: 'Worker' }] : []),
       ],
       sessionId: t.sessionId, taskId: t.id, testId: 'decision-task',
+    });
+  }
+  for (const n of nodes) {
+    if (!n.online || !n.claudeBlocked) continue;
+    out.push({
+      key: `n-${n.id}`, kind: 'computer', who: n.name, what: 'starts no sessions: its Claude Code is a version this Fleet does not know', at: n.lastSeen,
+      effect: n.claudeBlocked, options: [], sessionId: null, taskId: null, testId: `need-${n.name}`,
     });
   }
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.at.localeCompare(b.at)).map(({ at: _at, ...d }) => d);

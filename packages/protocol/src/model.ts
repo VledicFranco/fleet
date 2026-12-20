@@ -127,6 +127,8 @@ export const NodeInfo = z.object({
   os: z.string(),
   version: z.string(),
   claudeVersion: z.string().nullable().optional(),
+  /** Why no session may start there: its Claude Code is a major version that node's Fleet does not know (O-3). */
+  claudeBlocked: z.string().nullable().optional(),
   roots: z.array(z.string()),
   online: z.boolean(),
   connectedAt: z.string().nullable().optional(),

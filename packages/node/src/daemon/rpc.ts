@@ -19,7 +19,12 @@ export interface RpcTarget {
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
   resolveFolder(cwd: string): string;
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
+  /** Throws why this computer's Claude Code may start no session now; a promise only when its version must be read again (claude-gate.ts). */
+  claudeReady(): void | Promise<void>;
 }
+
+/** The calls that start a `claude`; refused before anything is made when its version is blocked (O-3). A handoff asks by itself. */
+const STARTS: ReadonlySet<RpcMethod> = new Set<RpcMethod>(['session.spawn', 'session.revive', 'account.login', 'account.probe']);
 
 /**
  * The answer to one hub RPC. Only `call` decides ok or not: the hub reads an error answer as "the node did nothing"
@@ -56,6 +61,13 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
   const schema = RpcMethods[method];
   if (!schema) throw new Error(`unknown method ${method}`);
   const p = schema.parse(raw) as Record<string, unknown> & { sessionId: string; accountId: string };
+  if (STARTS.has(method)) {
+    const s = p.sessionId ? d.session(p.sessionId) : null;
+    const kills = s?.kills;
+    const reading = d.claudeReady();
+    if (reading) await reading;
+    if (s?.kills !== kills) throw new Error('the session was stopped meanwhile');
+  }
   switch (method) {
     case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }

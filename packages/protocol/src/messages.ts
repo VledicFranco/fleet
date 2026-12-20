@@ -27,6 +27,9 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
+  /** O-3: this computer's Claude Code, after the inventory and whenever it changes: its version, and why no session may
+   *  start on it (null: it may). A hub from before it ignores the message. */
+  z.object({ t: z.literal('node.claude'), version: z.string().nullable(), blocked: z.string().nullable() }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;
 

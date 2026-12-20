@@ -60,6 +60,22 @@ test('a rotation\'s resume prompt outlives the hub that rotated: the hub that re
   } finally { await old.done(true); await next.done(); }
 });
 
+test('a node says why its Claude Code may start nothing (O-3): the owner and the supervisor see it, until it says otherwise', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle');
+    const told: unknown[] = [];
+    (w.hub as unknown as { broadcast: (m: { t: string; node?: { claudeBlocked?: string | null } }) => void }).broadcast = (m) => { if (m.t === 'node') told.push(m.node?.claudeBlocked); };
+    const say = async (version: string, blocked: string | null) => { n.send({ t: 'node.claude', version, blocked }); await sleep(60); };
+    await say('3.0.0', 'Claude Code 3.0.0 is blocked');
+    await say('3.0.0', 'Claude Code 3.0.0 is blocked');
+    assert.deepEqual([w.hub.nodes.get('n1')?.claudeVersion, w.db.nodes()[0].claudeBlocked], ['3.0.0', 'Claude Code 3.0.0 is blocked']);
+    await say('2.2.0', null);
+    assert.deepEqual(told, ['Claude Code 3.0.0 is blocked', null], 'said again unchanged, it is no news');
+    n.close();
+  } finally { await w.done(); }
+});
+
 test('a session a hub before this one is rotating is not rotated again; a rotation long over holds nothing up', async () => {
   const w = await world();
   try {

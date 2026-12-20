@@ -32,13 +32,14 @@ profile outlives its sessions.
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, and `restartBlocker`: whether a session
 may be stopped for an update now), an account's status
-(`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
+(`accounts/rules.ts`: logged in, depleted until its reset, recovered), no start on a major version of Claude Code Fleet
+does not know (`daemon/claude-gate.ts`, O-3; a test hands in its own `ClaudeProbe`), and process hygiene: a stopped session takes
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
+`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `settings.ts` what the owner sets; `account-book.ts` the accounts; `claude-gate.ts` Claude Code's version and whether it may run; `comeback.ts` the sessions a start brings back, and those that wait; `probe.ts` the `/usage`
 reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
@@ -48,6 +49,7 @@ end of the keeper channel) ← `main.ts`.
 ## Verification
 `npm --workspace @fleet/node test`: the state machine, when a restart may happen and the canary's verdict
 (`session/signals.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
+a Claude Code of an unknown major version: what is refused, what waits, and a release's canary (`daemon/claude-gate.test.ts`);
 what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
@@ -60,7 +62,7 @@ updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks,
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
-(`node.update.*`). The process logs to stderr with
+(`node.update.*`), Claude Code's own updates (`node.claude.*`). The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation

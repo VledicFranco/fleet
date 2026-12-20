@@ -16,7 +16,7 @@ export function suggestAccountName(accounts: AccountInfo[], nodeId: string): str
 
 export function AddAccountDialog({ nodes, accounts, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; initialNodeId?: string }) {
   const online = nodes.filter((n) => n.online);
-  const [nodeId, setNodeId] = useState(initialNodeId ?? online[0]?.id ?? nodes[0]?.id ?? '');
+  const [nodeId, setNodeId] = useState(initialNodeId ?? (online.find((n) => !n.claudeBlocked) ?? online[0])?.id ?? nodes[0]?.id ?? '');
   const [name, setName] = useState('');
   const [adoptDir, setAdoptDir] = useState('');
   const [advanced, setAdvanced] = useState(false);
@@ -65,6 +65,7 @@ export function AddAccountDialog({ nodes, accounts, initialNodeId }: { nodes: No
         </div>
         {nameTaken && <div className="hint hint-warn">There is already an account called “{finalName}” on {node?.name}.</div>}
         {node && !node.online && <div className="hint hint-warn">{node.name} is offline. Start its Fleet node first.</div>}
+        {node?.online && node.claudeBlocked && <div className="hint hint-warn">No login can be opened on {node.name} now. {node.claudeBlocked}</div>}
 
         <div className="choices">
           {!hasDefault && (
@@ -76,7 +77,7 @@ export function AddAccountDialog({ nodes, accounts, initialNodeId }: { nodes: No
               </span>
             </button>
           )}
-          <button type="button" className="choice" disabled={disabled} onClick={() => void createAndLogin()} data-testid="acc-submit">
+          <button type="button" className="choice" disabled={disabled || !!node?.claudeBlocked} onClick={() => void createAndLogin()} data-testid="acc-submit">
             <span className="choice-icon"><Icon name="login" size={20} /></span>
             <span>
               <b>{busy === 'login' ? 'Opening login…' : 'Log in another subscription'}</b>

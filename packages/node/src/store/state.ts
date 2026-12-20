@@ -6,7 +6,12 @@ import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import type { LaunchExtras } from '../session/index.ts';
 import { randomId, writeJsonAtomic } from '../util.ts';
 
-export interface PersistedSession { info: SessionInfo; extras?: LaunchExtras }
+export interface PersistedSession {
+  info: SessionInfo;
+  extras?: LaunchExtras;
+  /** Down because Claude Code's version was blocked (O-3), until it may run again (daemon/comeback.ts). `info` says how it was before. */
+  waiting?: boolean;
+}
 export interface PersistedState { nodeId: string; accounts: AccountInfo[]; sessions: PersistedSession[] }
 
 export function loadState(file: string): PersistedState {

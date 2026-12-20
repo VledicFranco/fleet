@@ -50,7 +50,7 @@ export function Dashboard() {
   }, [fleet.sessions]);
   const setup = fleet.sessions.filter((s) => s.role === 'login' && s.state !== 'exited');
   // Her folder question is answered on her own card («Let her in»), so it is not asked a second time as a card.
-  const waiting = useMemo(() => decisions([...her.filter((s) => !(s.state === 'gate' && s.gate === 'trust')), ...live], sugCount, tasks), [her, live, sugCount, tasks]);
+  const waiting = useMemo(() => decisions([...her.filter((s) => !(s.state === 'gate' && s.gate === 'trust')), ...live], sugCount, tasks, fleet.nodes), [her, live, sugCount, tasks, fleet.nodes]);
   const running = tasks.filter((t) => t.status !== 'suspended');
   const readyAccounts = fleet.accounts.filter((a) => a.status === 'ready').length;
   const centre = useMemo(() => <LysicaFace />, []);
@@ -136,7 +136,7 @@ function NoComputers() {
 
 function Onboarding({ nodes }: { nodes: NodeInfo[] }) {
   const [busy, setBusy] = useState(false);
-  const node = nodes.find((n) => n.online) ?? nodes[0];
+  const node = nodes.find((n) => n.online && !n.claudeBlocked) ?? nodes.find((n) => n.online) ?? nodes[0];
   const adopt = async () => {
     setBusy(true);
     try {

@@ -62,6 +62,15 @@ test('status hides probe sessions', async () => {
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
 });
 
+test('status says why a computer starts nothing, and stays silent about the others', async () => {
+  const { tools, server } = fakeServer();
+  const client = stubClient([], () => ({ status: 200, data: {} }));
+  (client as unknown as { fleet: () => Promise<FleetState> }).fleet = async () => ({ ...state([]), nodes: [{ id: 'n1', name: 'alpha', claudeBlocked: 'Claude Code 3.0.0 is blocked' }, { id: 'n2', name: 'beta', claudeBlocked: null }] }) as unknown as FleetState;
+  registerFleetTools(server as never, client);
+  const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+  assert.deepEqual(st.nodes.map((n: { blocked?: string }) => n.blocked), ['Claude Code 3.0.0 is blocked', undefined]);
+});
+
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {
   let auth = '';
   const srv = http.createServer((req, res) => { auth = req.headers.authorization ?? ''; res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'human is typing in this session' })); });

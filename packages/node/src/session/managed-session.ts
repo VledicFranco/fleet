@@ -62,6 +62,8 @@ export class ManagedSession {
   private lastPreviewAt = 0;
   private promptSubmits = 0;
   private lastAutoTrust = 0;
+  /** How often it was stopped for good: a start that had to wait compares it, so a stop meanwhile stands. */
+  kills = 0;
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
   /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
@@ -173,8 +175,13 @@ export class ManagedSession {
    * round, so a session the owner stopped is never brought back by a concurrent handoff.
    */
   stop(opts: { replacing?: boolean } = {}): Promise<void> {
+    if (!opts.replacing) this.kills++;
     const p = this.pty;
-    if (!p) return Promise.resolve();
+    if (!p) {
+      // Nothing to end, but the owner's word stands: one that waits to be resumed does not come back (saved.ts).
+      if (!opts.replacing) { this.stopping = true; this.replacing = false; this.set({}); }
+      return Promise.resolve();
+    }
     if (this.stopping && this.stopPromise) {
       if (!opts.replacing) this.replacing = false;
       return this.stopPromise;

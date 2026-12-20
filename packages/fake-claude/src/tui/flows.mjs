@@ -1,15 +1,20 @@
-// What happens between screens: onboarding, login and trust lead to the main screen; a prompt runs a turn (echo,
+// What happens between screens: onboarding, login, trust and a setup question lead to the main screen; a prompt runs a turn (echo,
 // a file write behind a permission dialog, a limit notice when usage is spent), and exit fires SessionEnd.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, modelId, log, sleep, readJson, writeJson } from './config.mjs';
+import { FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, ASK_CHROME, COLOR, cwd, sessionId, transcriptPath, opts, modelId, log, sleep, readJson, writeJson } from './config.mjs';
 import { S, isTrusted, readUsage } from './state.mjs';
 import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
+  afterTrust();
+}
+/** The Chrome question comes before SessionStart fires: the real one left the session "starting" until it was answered. */
+function afterTrust() {
+  if (ASK_CHROME) { S.screen = 'chrome'; S.chromeSel = 0; render(); return; }
   enterMain();
 }
 function afterOnboarding() {
@@ -140,4 +145,4 @@ async function exit(code, reason) {
   process.exit(code);
 }
 
-export { nextAfterLogin, afterOnboarding, enterMain, submit, exit };
+export { nextAfterLogin, afterTrust, afterOnboarding, enterMain, submit, exit };

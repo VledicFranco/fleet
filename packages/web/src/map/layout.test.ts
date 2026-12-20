@@ -59,6 +59,12 @@ test('map edges: work moves, a session that needs the owner turns its whole path
   assert.equal(flow('l-eeeee'), 'off');
 });
 
+test('map edges: a computer whose Claude Code is blocked needs the owner, while it is online', () => {
+  const blocked = (id: string, online = true) => ({ ...node(id, online), claudeBlocked: 'Claude Code 3.0.0 is blocked' });
+  const g = fleetGraph([blocked('one'), blocked('two', false)], [], accounts, none);
+  assert.deepEqual(g.links.map((l) => [l.id, l.flow]), [['l-one', 'waiting'], ['l-two', 'off']]);
+});
+
 test('map layout: an empty fleet is Lysica alone; a session whose computer is unknown is left out', () => {
   const g = fleetGraph([], [session('a', 'nowhere', 'busy')], accounts, none);
   assert.deepEqual(g.spots.map((s) => s.kind), ['lysica']);

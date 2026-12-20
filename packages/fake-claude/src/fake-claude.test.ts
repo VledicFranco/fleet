@@ -80,7 +80,8 @@ function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Re
     return exit;
   };
   const type = async (s: string) => { p.write(s); await sleep(80); };
-  const kill = async () => { if (!exit) { p.kill('SIGHUP'); await waitExit(); } };
+  // node-pty refuses a signal's name on Windows, where closing the terminal ends what runs in it.
+  const kill = async () => { if (!exit) { p.kill(process.platform === 'win32' ? undefined : 'SIGHUP'); await waitExit(); } };
   return { p, term, screen, waitFor, waitExit, type, kill, raw: () => raw };
 }
 async function waitHook(tag: string, ev: string, n = 1, timeout = 6000) {
@@ -104,6 +105,50 @@ test('--version and auth status exit codes', () => {
   assert.equal(j.loggedIn, true);
   assert.equal(j.email, `fake+${path.basename(dir)}@example.com`);
   assert.equal(j.projectsDirectory, path.join(dir, 'projects'));
+});
+
+test('FAKE_CLAUDE_VERSION: --version and the header show that version', async () => {
+  const configDir = tmp('fc-ver-');
+  const cwd = tmp('fc-vercwd-');
+  const v = spawnSync(process.execPath, [fakeClaudeBin, '--version'], { encoding: 'utf8', env: { ...process.env, FAKE_CLAUDE_VERSION: '3.0.1' } });
+  assert.equal(v.stdout.trim(), '3.0.1 (Claude Code)');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, env: { FAKE_CLAUDE_VERSION: '3.0.1' } });
+  try {
+    await s.waitFor(/Claude Code v3\.0\.1/);
+  } finally { await s.kill(); }
+});
+
+test('FAKE_CLAUDE_CHROME: the Chrome question waits before the main screen; Enter and Esc both go on', async () => {
+  const configDir = tmp('fc-chrome-');
+  const cwd = tmp('fc-chromecwd-');
+  seed(configDir, cwd);
+  // The same text as the classifier's fixture, packages/claude/fixtures/2.1.353/chrome.txt.
+  const question = [
+    'Claude in Chrome extension detected',
+    'Claude will use your Chrome browser by default — navigating sites, filling forms, and capt…',
+    "Browser actions still go through Claude's regular permission prompts before they run.",
+    '❯ No, keep browser tools off',
+    '  Yes, use my browser',
+    'enter to confirm · esc to keep browser tools off',
+  ].join('\n');
+  for (const [i, key] of ['\r', '\x1b'].entries()) {
+    const tag = `chrome${i}`;
+    const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor(tag))], env: { FAKE_CLAUDE_CHROME: '1' } });
+    try {
+      await s.waitFor(/esc to keep browser tools off/);
+      assert.equal(s.screen().trimEnd(), question);
+      assert.equal(hooksFor(tag).length, 0, 'the session has not started yet');
+      await s.type('\x1b[B');
+      await s.waitFor(/❯ Yes, use my browser/);
+      await s.type('\x1b[A');
+      await s.waitFor(/❯ No, keep browser tools off/);
+      await s.type(key);
+      await s.waitFor(/\? for shortcuts/);
+      assert.doesNotMatch(s.screen(), /Claude in Chrome/);
+      await waitHook(tag, 'SessionStart');
+    } finally { await s.kill(); }
+  }
 });
 
 const flow = { configDir: '', cwd: '', sessionId: 'c0ffee00-0000-4000-8000-000000000001' };
