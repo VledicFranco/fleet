@@ -10,8 +10,8 @@ import { atDensity, DENSITIES, fleetTree, type Branch, type Density, type Group,
 export interface Room { width: number; height: number }
 const DESK: Room = { width: 1400, height: 600 };
 
-/** Below these widths the columns would be too small to read: one side of her, then under her. */
-const SIDES_FROM = 1100;
+/** Narrower than this, columns on both sides would shrink under nine tenths: one side of her then, and under her on a phone. */
+const SIDES_FROM = 1312;
 const SIDE_FROM = 740;
 const GAP = { column: 34, branch: 28, group: 14, box: 12, row: 6 } as const;
 

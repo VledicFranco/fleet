@@ -61,9 +61,10 @@ const AccountView = memo(function AccountView({ data }: Props<AccountSpot>) {
   );
 });
 
-/** A session's one state word. While it rests, a task that is being checked or waits for the owner says more than «idle». */
+/** A session's one state word. A task that waits for the owner says more than «idle» or «working»; one being checked, than «idle». */
 function SessionState({ spot: { session: s, task } }: { spot: SessionSpot }) {
-  if (task && s.state === 'idle' && task.status !== 'working') {
+  const calm = s.state === 'idle' || s.state === 'busy' || s.state === 'spawning';
+  if (task && ((task.status === 'suspended' && calm) || (task.status === 'verifying' && s.state === 'idle'))) {
     return <span className={`badge ${task.status === 'suspended' ? 'state-awaiting-permission' : 'state-busy'}`} data-testid="task-state"><i className="dot" />{taskStatusText(task.status)}</span>;
   }
   return <StateBadge state={s.state} gate={s.gate} />;

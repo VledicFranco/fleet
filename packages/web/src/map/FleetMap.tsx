@@ -72,6 +72,8 @@ export function FleetMap({ nodes, sessions, accounts, tasks, suggestions, centre
   const rfNodes = useMemo(() => (graph?.spots ?? []).map((spot) => ({
     id: spot.id, type: spot.kind, data: { spot }, position: { x: spot.x, y: spot.y }, width: spot.w, height: spot.h,
     draggable: false, selectable: false, focusable: false, handles: handles(spot.w, spot.h),
+    // React Flow's wrapper is an `application`, where a screen reader reads only what takes the focus: this restores reading.
+    ariaRole: 'document',
   }) as SpotNode), [graph]);
   const rfEdges = useMemo<FleetEdge[]>(() => (graph?.links ?? []).map((l) => ({
     id: l.id, type: 'line', source: l.from, target: l.to, data: { path: l.path },
@@ -89,7 +91,9 @@ export function FleetMap({ nodes, sessions, accounts, tasks, suggestions, centre
         <SpotContext.Provider value={context}>
           <ReactFlow nodes={rfNodes} edges={rfEdges} nodeTypes={SPOT_TYPES} edgeTypes={LINE} forceColorMode="dark" viewport={viewport} minZoom={0.1}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
-            panOnDrag={false} zoomOnPinch={false} zoomOnScroll={false} zoomOnDoubleClick={false} preventScrolling={false} />
+            panOnDrag={false} zoomOnPinch={false} zoomOnScroll={false} zoomOnDoubleClick={false} preventScrolling={false}
+            // Its shortcuts listen on the whole page: Space would no longer scroll it or open a folded panel.
+            panActivationKeyCode={null} zoomActivationKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} deleteKeyCode={null} />
         </SpotContext.Provider>
       )}
     </div>

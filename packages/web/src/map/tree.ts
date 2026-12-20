@@ -80,11 +80,13 @@ export interface UsageWords { text: string; pct: number | null; level: 'none' | 
 export function accountUsage(a: AccountInfo): UsageWords {
   if (a.status === 'needs-login') return { text: 'needs login', pct: null, level: 'none' };
   if (a.status === 'unknown') return { text: 'checking its login', pct: null, level: 'none' };
-  if (a.status === 'depleted') {
-    const back = a.depletedUntil && Date.parse(a.depletedUntil) > Date.now() ? `out, back ${relTime(a.depletedUntil)}` : 'out of usage';
-    return { text: back, pct: 100, level: 'out' };
-  }
   const week = a.usage?.weekPct ?? null, hours = a.usage?.sessionPct ?? null;
+  if (a.status === 'depleted') {
+    const spent = (used: number | null) => used !== null && used >= 100;
+    const which = spent(week) === spent(hours) ? '' : spent(week) ? 'week ' : '5 h ';
+    const back = a.depletedUntil && Date.parse(a.depletedUntil) > Date.now() ? `, back ${relTime(a.depletedUntil)}` : ' of usage';
+    return { text: `${back.startsWith(',') ? which : ''}out${back}`, pct: 100, level: 'out' };
+  }
   // The fuller one first: it is the one that stops the work, and the one kept when there is no room for both.
   const said = [{ name: 'week', used: week }, { name: '5 h', used: hours }].filter((l): l is { name: string; used: number } => l.used !== null)
     .sort((x, y) => y.used - x.used);

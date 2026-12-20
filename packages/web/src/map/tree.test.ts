@@ -89,6 +89,8 @@ test('map accounts: the node says both limits, the fuller first, colours by it, 
   assert.equal(accountUsage(account('a', 'n', { status: 'needs-login', ...usage(95, 95) })).text, 'needs login');
   const back = account('a', 'n', { status: 'depleted', depletedUntil: new Date(Date.now() + 2 * 3600_000 + 5000).toISOString() });
   assert.deepEqual(accountUsage(back), { text: 'out, back in 2h', pct: 100, level: 'out' });
+  assert.equal(accountUsage({ ...back, ...usage(100, 30) }).text, 'week out, back in 2h', 'which limit ran out');
+  assert.equal(accountUsage({ ...back, ...usage(60, 100) }).text, '5 h out, back in 2h');
   assert.equal(accountUsage({ ...back, depletedUntil: '2020-01-01T00:00:00Z' }).text, 'out of usage', 'a time that passed is not promised');
 });
 
@@ -110,10 +112,10 @@ test('map folding: quiet work folds first, working sessions next, and what waits
 
 test('map layout: 5 computers, 4 accounts, 25 sessions and 10 tasks stay within a glance, on a desk and on a phone', () => {
   const f = busyFleet();
-  for (const room of [DESK, { width: 980, height: 600 }, { width: 800, height: 600 }, PHONE, { width: 296, height: 660 }]) {
+  for (const room of [DESK, { width: 1312, height: 600 }, { width: 1311, height: 600 }, { width: 980, height: 600 }, { width: 800, height: 600 }, PHONE, { width: 296, height: 660 }]) {
     const g = draw(f, room);
     wellDrawn(g);
-    assert.ok(scaleFor(g, room) > 0.75, `${room.width}px: text keeps a readable size`);
+    assert.ok(scaleFor(g, room) >= 0.9, `${room.width}px: text keeps a readable size`);
     const kinds = (k: Spot['kind']) => g.spots.filter((s) => s.kind === k).length;
     assert.deepEqual([kinds('computer'), kinds('account')], [5, 4], 'computers and accounts are always all there');
     for (const id of ['s-s3', 's-s9', 's-s14', 't-7']) assert.ok(g.spots.some((s) => s.id === id), `${room.width}px: ${id} waits for the owner, so it is drawn`);
