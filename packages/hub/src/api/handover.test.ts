@@ -105,6 +105,20 @@ test('the keeper\'s health check hears only the nodes that answer a ping: a sile
   } finally { await w.done(); }
 });
 
+test('the abilities are told when the hub takes the port, when it loses it (before its nodes leave) and when it is rolled back to', async () => {
+  const w = await world();
+  const proc = Object.assign(new EventEmitter(), { send: () => true });
+  const told: string[] = [];
+  const tell = (what: string) => () => { told.push(`${what}, linked: ${w.hub.linkedNodes().join() || 'none'}`); };
+  attachKeeper(w.hub, w.server, proc, { serve: tell('serve'), standby: tell('standby') });
+  try {
+    await w.node('idle');
+    assert.deepEqual(told, [], 'on trial: not before it has the port');
+    for (const t of ['active', 'standby', 'active']) proc.emit('message', { t });
+    assert.deepEqual(told, ['serve, linked: n1', 'standby, linked: n1', 'serve, linked: none']);
+  } finally { await w.done(); }
+});
+
 test('a hub on standby starts no rotation: a session running out during the hand-over is the new hub\'s to rotate', async () => {
   const w = await world();
   try {

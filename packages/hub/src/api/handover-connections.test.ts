@@ -8,6 +8,7 @@ import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { attachKeeper } from '../keeper/index.ts';
+import { DRIVE_ALL } from '../rules/index.ts';
 import { owner, sleep, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -135,15 +136,19 @@ test('a request whose body is still coming at the switch is sent on once it is w
     const wait = await begun('/api/sessions/s-n1/wait', JSON.stringify({ until: 'idle', timeoutMs: 60_000 }));
     const prompt = await begun('/api/sessions/s-n1/prompt', JSON.stringify({ text: 'hello' }));
     const broken = await begun('/api/sessions/s-n1/prompt', '{"text":');
+    // One that needs no node: the replaced hub could still do it, and the new one would do it again.
+    const drive = await begun('/api/lysica/drive', JSON.stringify({ drive: true }));
     t.k.release();
-    for (const [r, status] of [[wait, 200], [prompt, 200], [broken, 400]] as const) {
+    for (const [r, status] of [[wait, 200], [prompt, 200], [broken, 400], [drive, 200]] as const) {
       r.send();
       await until('an answer: the replaced hub would hold the wait', () => Boolean(r.answer || r.failed));
       assert.deepEqual([r.failed, r.answer?.statusCode, r.answer?.headers.location, r.answer?.headers.connection], ['', 307, `./${r.path.split('/').at(-1)}`, 'close']);
+      assert.equal(t.old.db.setting(DRIVE_ALL), null, 'sent on, and not acted on by the replaced hub');
       const there = await fetch(`http://127.0.0.1:${t.k.port}${r.path}`, { method: 'POST', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: r.body });
       assert.equal(there.status, status, 'asked again, the new hub answers');
     }
     assert.equal(t.n1.calls.filter((c) => c.method === 'session.submit').length, 1, 'the prompt was sent once');
+    assert.equal(t.old.db.recentEvents().filter((e) => e.kind === 'audit.lysica.drive').length, 1, 'the switch was set once, by the new hub');
   } finally { await t.done(); }
 });
 
