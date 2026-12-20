@@ -24,7 +24,7 @@ export function world(issues = seed(), options) {
   /** The branches other agents have, for `ready`, `show` and `claim`. */
   const branches = [];
   const w = { fake, branches, said, slept, hub, change: changer(hub, { say }), at: (n) => fake.issues.get(n) };
-  w.run = (argv, files = {}) => { said.length = 0; const code = main(argv, { hub, say, branches: () => branches, name: () => 'tree-a', read: (f) => files[f] }); return { code, out: said.join('\n') }; };
+  w.run = (argv, files = {}) => { said.length = 0; const code = main(argv, { hub, say, branches: () => branches, name: () => 'tree-a', read: (f) => files[f], write: (f, text) => { files[f] = text; } }); return { code, out: said.join('\n') }; };
   /** What an agent does: read the issue, then change some of it. */
   w.read = (...refs) => JSON.parse(w.run(['export', ...refs]).out);
   w.update = (ref, over) => { const [{ number, asRead }] = w.read(ref); w.change.apply([{ number, asRead, ...over }]); };

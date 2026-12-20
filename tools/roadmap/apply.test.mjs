@@ -1,7 +1,7 @@
 // Applying a list of tasks (change.mjs), against a fake gh: no network, no login.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fields } from './model.mjs';
+import { fields, textChanges } from './model.mjs';
 import { body, refused, seed, snapshot, task, world } from './world.testkit.mjs';
 
 test('apply: an update keeps every part, label and link it does not name', () => {
@@ -80,6 +80,28 @@ test('apply: an edit between the check and the write stops it, whatever was edit
     assert.throws(() => w.change.apply([{ number, asRead, done: 'x', parent: 'B-1', blockedBy: ['H-11'] }]), /edited since it was read/);
     assert.deepEqual(w.fake.writes, []);
   }
+});
+
+test('apply: the dry run says what each part of the text loses, and prints it, so a yes sees it', () => {
+  const ac = ['one', 'two', 'three'].map((n) => `Fleet shall do ${n}.`);
+  const w = world([...seed(), { title: 'H-12: c', labels: ['roadmap', 'now'], body: body('H-12', { ac, outcome: 'First.\nSecond.' }), parent: 1 }]);
+  const dry = (over) => { const [{ number, asRead }] = w.read('H-12'); w.run(['apply', 'f', '--dry-run'], { f: JSON.stringify([{ number, asRead, ...over }]) }); const [first, ...lost] = w.said.at(-1).split('\n').map((l) => l.trim()); return [/would update #6 \(([^)]*)\)/.exec(first)[1], ...lost]; };
+  assert.deepEqual(dry({ ac: [ac[0], 'Fleet shall do four.'], outcome: 'First.' }), ['outcome reworded; ac: 2 of 3 gone, 1 new', 'outcome was: First.', 'Second.', `ac gone: ${ac[1]}`, `ac gone: ${ac[2]}`]);
+  assert.deepEqual(dry({ ac: [...ac].reverse() }), ['ac: renumbered']);
+  assert.deepEqual(dry({ ac: ['Fleet shall do four.', ...ac] }), ['ac: 1 new, renumbered']);
+  assert.deepEqual(dry({ ac: [...ac, ac[2]] }), ['ac: 1 new'], 'a double counts');
+  assert.deepEqual(dry({ ac: [ac[0], ac[2]] }), ['ac: 1 of 3 gone, renumbered', `ac gone: ${ac[1]}`]);
+  assert.deepEqual(dry({ bounds: [], done: 'a part', left: 'the rest', pointers: ['Revive when it is slow.', '`docs/spec.md`'] }), ['bounds: 1 of 1 gone; pointers: 1 new, reordered; done new; left new', 'bounds gone: Not built here: money.']);
+  assert.deepEqual(dry({ title: 'renamed', horizon: 'next', blockedBy: ['H-9'], check: '`npm run e2e`' }), ['title; check reworded; labels; links', 'title was: H-12: c', 'check was: `npm test`']);
+  assert.deepEqual(dry({ check: '', horizon: 'later' }), ['check gone; labels', 'check was: `npm test`']);
+  assert.equal(w.fake.writes.length, 0);
+  w.update('H-12', { check: '`npm run e2e`' });
+  assert.doesNotMatch(w.said.at(-1), /\n/, 'the real run says it in one line');
+});
+
+test('the words for a list are never empty, whatever its doubles do', () => {
+  const text = (xs) => `## Pointers\n${xs.map((x) => `- ${x}`).join('\n')}`;
+  assert.deepEqual(textChanges(text(['a', 'b', 'a', 'b']), text(['a', 'b', 'b', 'a'])), { said: ['pointers: reordered'], lost: [] });
 });
 
 test('apply: a criterion written before the one-«shall» check stays as it is until somebody changes it', () => {
