@@ -2,6 +2,7 @@
 import pty from 'node-pty';
 import { processTable, terminateTree, treeOf, type ProcInfo } from './proctree.ts';
 import { windowsCommandLine } from './winargs.ts';
+import { windowsKill } from './winkill.ts';
 
 export interface PtyOptions {
   file: string;
@@ -20,6 +21,7 @@ export interface PtyProcess {
   readonly exit: PtyExit | null;
   write(data: string): void;
   resize(cols: number, rows: number): void;
+  /** SIGHUP asks, as a closing terminal does; SIGKILL ends it at once. Windows has no other signals (winkill.ts). */
   kill(signal?: string): void;
   onData(cb: (data: string) => void): () => void;
   onExit(cb: (e: PtyExit) => void): () => void;
@@ -40,13 +42,15 @@ export const nodePtySpawner: PtySpawner = (o) => {
   const p = pty.spawn(o.file, ptyArgs(o.args), { name: 'xterm-256color', cols: o.cols, rows: o.rows, cwd: o.cwd, env: o.env });
   let exit: PtyExit | null = null;
   p.onExit((e) => { exit = { exitCode: e.exitCode, signal: e.signal }; });
+  let closing = false; // Windows only: the console is closed, the process may still be exiting
   const alive = () => exit === null;
+  const kill = process.platform === 'win32' ? windowsKill(p, () => { closing = true; }) : (s?: string) => p.kill(s);
   return {
     pid: p.pid,
     get exit() { return exit; },
-    write: (d) => { if (alive()) { try { p.write(d); } catch { /* closing */ } } },
-    resize: (c, r) => { if (alive()) { try { p.resize(c, r); } catch { /* closing */ } } },
-    kill: (s) => { if (alive()) { try { p.kill(s); } catch { /* already gone */ } } },
+    write: (d) => { if (alive() && !closing) { try { p.write(d); } catch { /* closing */ } } },
+    resize: (c, r) => { if (alive() && !closing) { try { p.resize(c, r); } catch { /* closing */ } } },
+    kill: (s) => { if (alive()) { try { kill(s); } catch { /* already gone */ } } },
     onData: (cb) => { const d = p.onData(cb); return () => d.dispose(); },
     onExit: (cb) => { const d = p.onExit(cb); return () => d.dispose(); },
   };
@@ -66,6 +70,7 @@ function waitExit(p: PtyProcess, ms: number): Promise<PtyExit | null> {
  * after SIGHUP because it runs SessionEnd hooks (spike finding). Then everything the process started is
  * ended too: its process group and every descendant seen before the stop (MCP servers, tool shells and
  * background jobs, including ones that moved to their own process group), SIGTERM then SIGKILL.
+ * On Windows the SIGHUP closes the console (winkill.ts), and a process outside it is not ended (proctree.ts).
  */
 export async function stopPty(p: PtyProcess, graceMs = 4000): Promise<PtyExit> {
   const known = new Map<number, ProcInfo>();

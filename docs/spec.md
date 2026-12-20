@@ -673,6 +673,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   descendant seen before the stop and again before a SIGKILL, including ones that moved to their own process group:
   SIGTERM, then SIGKILL after 1 s. A remembered process is signalled only if the same pid still runs the same command
   line. Fleet never signals its own process, its ancestors or its own process group.
+- On Windows (outside v1's scope, `docs/hosting.md`) there are no signals: the stop closes the console, which reaches
+  `claude` as a SIGHUP, and after the same 4 s ends it. What it started outside that console is not ended.
 - When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the
