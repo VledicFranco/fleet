@@ -3,3 +3,4 @@
 export * from './pty.ts';
 export * from './proctree.ts';
 export * from './mirror.ts';
+export { exitAfterKill } from './winkill.ts';

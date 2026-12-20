@@ -1,9 +1,10 @@
+import { spawn } from 'node:child_process';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAlive, nodePtySpawner, stopPty, type PtyProcess } from './index.ts';
 import { closeReturnsAtOnce } from './winkill.ts';
 
@@ -142,6 +143,31 @@ test('on Windows, sessions stopped together end one after another, each with its
     assert.ok(ended[7] - ended[0] > 800, `spread out, not at once: ${ended[7] - ended[0]} ms`);
     for (const s of many) assert.deepEqual(s.notes(), ['SIGHUP', 'HOOK-DONE']);
   } finally { for (const s of many) s.end(); }
+});
+
+test('on Windows, a process that has just killed its PTY can exit at once', windows, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-winexit-'));
+  const file = path.join(dir, 'child.mjs');
+  // The 40 ms of work are what makes process.exit hang here every time: the death is reported meanwhile.
+  fs.writeFileSync(file, `
+    import { exitAfterKill, nodePtySpawner } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'index.ts')).href)};
+    const p = nodePtySpawner({ file: process.execPath, args: ['-e', 'console.log("READY"); setTimeout(() => {}, 15000)'], cwd: process.cwd(), env: { ...process.env }, cols: 80, rows: 10 });
+    let out = '';
+    p.onData((d) => {
+      out += d;
+      if (!out.includes('READY')) return;
+      p.kill('SIGKILL');
+      for (const t0 = Date.now(); Date.now() - t0 < 40;);
+      exitAfterKill(1);
+    });`);
+  const child = spawn(process.execPath, ['--import', 'tsx', file], { stdio: 'ignore' });
+  const hung = setTimeout(() => child.kill('SIGKILL'), 10_000);
+  try {
+    const t0 = Date.now();
+    const code = await new Promise((resolve) => { child.on('exit', resolve); });
+    assert.equal(code, 1);
+    assert.ok(Date.now() - t0 < 9000, 'it did not hang');
+  } finally { clearTimeout(hung); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
 
 test('closing a console returns at once from Windows 11 24H2 on', () => {

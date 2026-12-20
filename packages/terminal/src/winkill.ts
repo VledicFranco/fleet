@@ -82,3 +82,12 @@ export function windowsKill(p: IPty, onClose: () => void): (signal?: string) => 
     if (canClose) agent._ptyNative.kill(agent._pty, agent._useConptyDll);
   };
 }
+
+/**
+ * Exits this process right after it killed its PTYs, not waiting for them. On Windows process.exit can then hang for
+ * good, while a thread of node-pty reports a death, so there the process ends itself outright, always with code 1.
+ */
+export function exitAfterKill(code: number): never {
+  if (process.platform === 'win32') process.kill(process.pid, 'SIGKILL');
+  process.exit(code);
+}

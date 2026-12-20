@@ -8,7 +8,8 @@ server-side copy of its screen, and make sure that when it stops, everything it 
 `@fleet/terminal` (`src/index.ts`):
 - **PTY port** (`src/pty.ts`): `PtySpawner`, `PtyProcess`, `PtyOptions`, `PtyExit`; the adapter `nodePtySpawner`;
   `stopPty(p, graceMs)` (SIGHUP, a grace period, then SIGKILL and the process tree; on Windows, closing the
-  console stands for SIGHUP, and Windows tells `claude`'s children before it).
+  console stands for SIGHUP, and Windows tells `claude`'s children before it); `exitAfterKill(code)`,
+  how a process that has just killed its PTYs exits without waiting for them.
 - **Screen mirror** (`src/mirror.ts`): `TerminalMirror` numbers every output chunk (`seq`), keeps a bounded ring, feeds
   a headless xterm, and answers `snapshot()` (for a late joiner: screen plus the `seq` it covers), `screenText()`,
   `preview(lines)`, `onChunk(cb)`, `resize`, `flush`.
@@ -26,9 +27,11 @@ the port types, never those libraries.
 adapter ends the process itself (`winkill.ts`): node-pty's `kill` refuses signals and gives no time to exit, so it
 closes the console through node-pty's internals (the version is pinned; without them it falls back to node-pty's
 `kill`, with no time to exit). Upgrade node-pty only after running `winkill.test.ts` on Windows: neither CI does.
-Before Windows 11 24H2 closing a console blocks, so there a stop kills `claude` alone. It also builds the command line
-(`winargs.ts`, every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so
-free text such as a session name stays one argument.
+Before Windows 11 24H2 closing a console blocks, so there a stop kills `claude` alone. Left in node-pty itself:
+processes that end by themselves at the same moment can crash the node (its list of them has no lock); stops take
+turns to avoid it, an exit nobody asked for cannot. It also builds the command line (`winargs.ts`, every argument
+quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so free text such as a session name
+stays one argument.
 
 ## Domain
 The rules of a clean stop (RFC O-7): hang up first, wait, then kill; end the process group and every descendant seen
