@@ -74,6 +74,13 @@ export type VaultEntry = z.infer<typeof VaultEntry>;
 export const SessionBrowser = z.object({ profile: VaultName.nullable() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
+/**
+ * A session's own git worktree (N-7), made by its node inside the repository: the folder, its branch, the commit it
+ * started from and the repository's main checkout. Fleet never deletes one a session ran in.
+ */
+export const SessionWorktree = z.object({ path: z.string(), branch: z.string(), base: z.string(), repo: z.string() });
+export type SessionWorktree = z.infer<typeof SessionWorktree>;
+
 /** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7, V-4): a spawn's session is matched to it by this alone. */
 export const SpawnId = z.string().min(1).max(64);
 
@@ -117,6 +124,8 @@ export const SessionInfo = z.object({
   secrets: z.array(VaultName).optional(),
   /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
   spawnId: SpawnId.optional(),
+  /** The git worktree made for it (N-7); absent when it runs in the folder it was given. `cwd` is inside it. */
+  worktree: SessionWorktree.nullable().optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
@@ -135,6 +144,8 @@ export const NodeInfo = z.object({
   release: z.string().nullable().optional(),
   /** Run by fleet-keeper, so the hub may ask it to update itself (`node.update`). */
   keeper: z.boolean().optional(),
+  /** It can start a session in its own git worktree (N-7). Absent: it predates them, and the hub never asks it to. */
+  worktrees: z.boolean().optional(),
 });
 export type NodeInfo = z.infer<typeof NodeInfo>;
 

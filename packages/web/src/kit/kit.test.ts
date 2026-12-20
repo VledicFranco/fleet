@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { attention } from './attention.ts';
 import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
-import { baseName, compactData, relTime, shortPath } from './format.ts';
+import { baseName, compactData, relTime, sessionFolder, shortPath } from './format.ts';
 
 const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
 const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at: '2026-01-01T00:00:00.000Z', kind, data, nodeId: null, sessionId: null, accountId: null, actor: 'system' }) as FleetEvent;
@@ -11,6 +11,7 @@ const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at
 test('paths and times read as the owner would say them', () => {
   assert.equal(shortPath('/home/me/Repositories/fleet'), '~/Repositories/fleet');
   assert.equal(baseName('/a/b/repo/'), 'repo');
+  assert.equal(baseName('C:\\work\\repo\\'), 'repo');
   assert.equal(relTime(null), '—');
   assert.equal(relTime(new Date(Date.now() - 2 * 3600_000).toISOString()), '2h ago');
   assert.equal(compactData({ a: 1, b: '', c: null, d: 'x'.repeat(100) }), `a=1 · d=${'x'.repeat(77)}…`);
@@ -70,4 +71,9 @@ test('a rotation the session cap blocked is toasted as the cap, not as usage', (
   assert.match(rotationToastDetail(ev({ reason: 'anything', cap: 2 })), /session cap/);
   assert.equal(rotationToastDetail(ev({ reason: 'every other account with headroom is at its session cap' })), 'No other account on that computer has headroom.', 'decided by data.cap, never by the wording');
   assert.equal(rotationToastDetail(ev({})), 'No other account on that computer has headroom.');
+});
+
+test('a row names the repository of a session in its own worktree, and the folder of any other', () => {
+  assert.equal(sessionFolder({ cwd: '/w/repo/.claude/worktrees/fix-1a2b3c4d/sub', worktree: { path: '', branch: 'fleet/fix-1a2b3c4d', base: '', repo: '/w/repo' } }), 'repo');
+  assert.equal(sessionFolder({ cwd: '/w/repo' }), 'repo');
 });

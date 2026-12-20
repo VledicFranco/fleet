@@ -136,6 +136,7 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
           <h2 className="row gap wrap"><span data-testid="session-name">{s.name}</span> <StateBadge state={s.state} gate={s.gate} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
+            {s.worktree && <span title={`A git worktree of its own, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. It and its branch stay on ${nodeName} when the session ends or is removed.`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
             <span><Icon name="user" size={13} /><b data-testid="session-account">{accountName}</b></span>
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}

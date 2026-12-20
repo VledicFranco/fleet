@@ -46,8 +46,8 @@ current tip (403). `vault_read` reads only a secret the owner left open to agent
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
-browser; `studio.test.ts`: references and `saveTo` refused
+probe sessions hidden, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets,
+browser and worktree (refused before anything starts on a Fleet that predates worktrees); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.

@@ -2,7 +2,7 @@
 // (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
 // supervisor write goes through arbitration first, and every write is audited.
 import crypto from 'node:crypto';
-import { keysToData, PERMISSION_MODES, type SessionInfo } from '@fleet/protocol';
+import { keysToData, PERMISSION_MODES, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
@@ -30,9 +30,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // One writer per folder: a task's worker owns its folder until the task ends, and only the hub names a session
     // `task-<id>` (the runner adopts such a session as its task's worker; RFC 002 A-4).
     if (tasks && /^task-/i.test(String(c.body.name ?? ''))) throw new HttpError(400, 'names starting with task- belong to Fleet\'s tasks');
-    // Resolving costs a round trip, so only when a task is active on that computer.
     const cwd = str(c.body.cwd, 'cwd');
-    const task = tasks?.hasActive(nodeId) ? tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd)) : undefined;
+    // Its own git worktree (N-7). Never a fallback to the shared folder: anything but a yes or a no is refused, and so is
+    // a node that would not understand the question.
+    const worktree = c.body.worktree ?? false;
+    if (typeof worktree !== 'boolean') throw new HttpError(400, 'worktree must be true or false');
+    if (worktree && !hub.nodes.get(nodeId)?.worktrees) throw new HttpError(409, 'the Fleet on that computer predates worktrees: update it, or start without one');
+    // Resolving costs a round trip, so only when a task is active on that computer. A worktree is a folder no task has.
+    const task = !worktree && tasks?.hasActive(nodeId) ? tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd)) : undefined;
     if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
     // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (the supervisor only a
     // profile the owner opened to agents; the profile free on that node).
@@ -74,9 +79,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
           accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
           permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
           grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
-          browser: wants.browser, spawnId,
+          browser: wants.browser, spawnId, worktree: worktree || undefined,
           vault: grant ? { token: grant.token, names } : undefined,
-        });
+        }, worktree ? WORKTREE_SPAWN_MS : undefined);
       } catch (e) {
         // Never reached the node (offline), or the node refused it (`unsent`): settled, nothing will turn up. Otherwise (a
         // timeout, a link lost mid-call) the node may still start it, so the profile stays held, and its chooser pending,
@@ -94,7 +99,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       if (lock) starting.delete(lock);
       started = s;
       // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
-      hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}) });
+      hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}), ...(s.worktree ? { branch: s.worktree.branch } : {}) });
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
       // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
       if (profile !== null) {
@@ -123,7 +128,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     guard(hub, c, s, 'act', 'forget');
     // Audited once the node removed it: a node refuses to forget a running session.
     const r = await hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id });
-    hub.audit(c.actor, 'forget', refs(s));
+    // Its worktree stays on that computer, and from here on only this line says where.
+    hub.audit(c.actor, 'forget', refs(s), s.worktree ? { worktree: s.worktree.path, branch: s.worktree.branch } : {});
     return r;
   });
   // One-click answer to Claude Code's "trust this folder?" question. Owner only: it is a security decision. For Lysica the

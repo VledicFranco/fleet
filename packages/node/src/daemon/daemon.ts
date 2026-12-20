@@ -12,10 +12,10 @@ import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
+import { checkSpawn, launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
-import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
+import { addWorktree, listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
 import { now } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
@@ -310,20 +310,18 @@ export class Daemon implements RpcTarget {
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
-    if (this.shuttingDown) throw new Error('node is shutting down');
-    const acc = this.accounts.must(p.accountId);
-    if (p.role === 'worker' || p.role === 'supervisor') {
-      if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
-      if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
-    }
-    const holder = profileHolder(p.browser?.profile, this.liveSessions());
-    if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
-    const cwd = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
+    const check = () => checkSpawn(p, { account: this.accounts.must(p.accountId), shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, live: this.liveSessions() });
+    check();
+    const folder = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
-    const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: acc.id, cwd, name: `${path.basename(cwd)}-${id.slice(0, 4)}`, at: now() });
+    const tree = p.worktree ? await addWorktree({ roots: this.roots, cwd: folder, name: p.name, id }) : null;
+    const info = newSessionInfo(p, {
+      id, nodeId: this.nodeId, accountId: p.accountId, cwd: tree?.cwd ?? folder, name: `${path.basename(folder)}-${id.slice(0, 4)}`, at: now(), worktree: tree?.info,
+    });
     const extras = launchExtras(p, mcpCommand());
     const s = this.createSession(info, extras);
     try {
+      if (tree) check(); // again: others may have started while git worked
       s.start(false);
     } catch (e) {
       // It never ran and the hub never saw it: leave nothing behind.
@@ -331,7 +329,7 @@ export class Daemon implements RpcTarget {
       this.extras.delete(id);
       s.dispose();
       fs.rmSync(s.dir, { recursive: true, force: true });
-      throw e;
+      throw tree ? await tree.undo(e) : e;
     }
     if (p.prompt) void s.promptWhenReady(p.prompt);
     return s.info;

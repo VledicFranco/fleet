@@ -230,7 +230,7 @@ export class Hub {
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
     const t = new Date().toISOString();
-    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false };
+    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false };
     this.nodes.set(info.id, info);
     // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
     // saw the old link close).

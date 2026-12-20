@@ -1,8 +1,8 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
-// the session's first record, and whether an exited session may be started again.
-import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
+// the session's first record, and whether a new session may start or an exited one start again.
+import { profileKey, type AccountInfo, type SessionBrowser, type SessionInfo, type SessionWorktree, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
 /** How to run the `fleet` MCP server: this node binary, tsx, and the server's entry file. */
@@ -92,7 +92,7 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
  * A new session's first record: its browser, the names of its secrets (never the vault token) and the hub's id for the
  * spawn (it matches a session the hub got no answer for to the spawn that asked, ADR-010 §7).
  */
-export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string }): SessionInfo {
+export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string; worktree?: SessionWorktree }): SessionInfo {
   return {
     id: o.id, nodeId: o.nodeId, accountId: o.accountId, name: p.name || o.name, cwd: o.cwd,
     model: p.model ?? null, permissionMode: p.permissionMode ?? null, role: p.role, state: 'spawning', gate: null,
@@ -101,6 +101,7 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
     ...(p.browser ? { browser: { profile: p.browser.profile } } : {}),
     ...(p.vault ? { secrets: [...p.vault.names] } : {}),
     ...(p.spawnId ? { spawnId: p.spawnId } : {}),
+    ...(o.worktree ? { worktree: o.worktree } : {}),
   };
 }
 
@@ -116,6 +117,19 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
     if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
   }
   return null;
+}
+
+/** Throws why a session cannot be started now (a login or a probe needs neither a logged-in account nor a free place). */
+export function checkSpawn(p: SpawnParams, o: {
+  account: AccountInfo; shuttingDown: boolean; running: number; maxSessions: number; live: Iterable<{ info: SessionInfo; running: boolean }>;
+}): void {
+  if (o.shuttingDown) throw new Error('node is shutting down');
+  if (p.role === 'worker' || p.role === 'supervisor') {
+    if (o.account.status === 'needs-login') throw new Error(`account ${o.account.name} needs login`);
+    if (o.running >= o.maxSessions) throw new Error(`node session cap reached (${o.maxSessions})`);
+  }
+  const holder = profileHolder(p.browser?.profile, o.live);
+  if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
 }
 
 /** Why an exited session cannot be revived now, or null when it can. */

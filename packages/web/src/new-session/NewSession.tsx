@@ -1,6 +1,7 @@
 // "New session" dialog. Everything has a working default, so the shortest path is: open, pick a repo,
 // Start. The repo picker lists the folders on that computer (recently used first, then git repos by
-// last activity); it also accepts a typed path. Optional: vault secrets and a browser for the session (VaultFields.tsx).
+// last activity); it also accepts a typed path. Optional: vault secrets and a browser for the session (VaultFields.tsx),
+// and a git worktree of its own (N-7).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
@@ -47,6 +48,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
   const [secrets, setSecrets] = useState<string[]>([]);
   const [browser, setBrowser] = useState<BrowserChoice>({ mode: 'none' });
   const vaultChoices = useVaultChoices();
+  // Off every time too: remembered, the next session's work would land on a branch nobody asked for (UX rule 5).
+  const [worktree, setWorktree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -118,6 +121,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
       const m = isCustom ? customModel.trim() : model;
       if (m) body.model = m;
       if (prompt.trim()) body.prompt = prompt;
+      if (worktree && node?.worktrees) body.worktree = true;
       Object.assign(body, vaultSpawnFields(secrets, browser));
       const s = await post<SessionInfo>('/api/sessions', body);
       rememberCwd(nodeId, cwd.trim());
@@ -210,6 +214,16 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
         <VaultFields nodeId={nodeId} nodeName={node?.name ?? 'that computer'} available={vaultChoices.secrets} profiles={vaultChoices.profiles}
           secrets={secrets} setSecrets={setSecrets} browser={browser} setBrowser={setBrowser} />
 
+        {node?.worktrees && (
+          <label className="switch-row">
+            <input type="checkbox" className="switch" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} data-testid="ns-worktree" />
+            <span>
+              <b>Work in a separate copy of the repository</b>
+              <small>A git worktree on a new branch, so sessions do not touch each other's files. It starts from the last commit, without the folder's uncommitted changes, and stays when the session ends. Needs a git repository.</small>
+            </span>
+          </label>
+        )}
+
         <label className="switch-row">
           <input type="checkbox" className="switch" checked={autoRotate} onChange={(e) => setAutoRotate(e.target.checked)} data-testid="ns-autorotate" />
           <span>
@@ -232,7 +246,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
           <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>
           <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
           <button ref={submitRef} className="btn btn-primary btn-glow" type="submit" disabled={busy || !!blocked} data-testid="ns-submit">
-            <Icon name="bolt" />{busy ? 'Starting…' : 'Start session'} <Kbd>⌘↵</Kbd>
+            <Icon name="bolt" />{busy ? (worktree ? 'Copying the repository…' : 'Starting…') : 'Start session'} <Kbd>⌘↵</Kbd>
           </button>
         </footer>
       </form>
