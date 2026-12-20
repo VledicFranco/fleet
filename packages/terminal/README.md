@@ -26,7 +26,7 @@ the port types, never those libraries.
 adapter ends the process itself (`winkill.ts`): node-pty's `kill` refuses signals and gives no time to exit, so it
 closes the console through node-pty's internals (the version is pinned; without them it falls back to node-pty's
 `kill`, with no time to exit). Upgrade node-pty only after running `winkill.test.ts` on Windows: neither CI does.
-Before Windows 11 24H2 closing a console blocks, so there a stop is a kill. It also builds the command line
+Before Windows 11 24H2 closing a console blocks, so there a stop kills `claude` alone. It also builds the command line
 (`winargs.ts`, every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so
 free text such as a session name stays one argument.
 

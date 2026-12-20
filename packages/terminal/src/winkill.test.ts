@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -100,6 +100,36 @@ test('on Windows, a stop ends a child that shares the console and ignores the ha
     for (let i = 0; i < 280 && isAlive(child); i++) await new Promise((r) => setTimeout(r, 25));
     assert.equal(isAlive(child), false, 'the child is gone');
   } finally { s.end(); }
+});
+
+test('on Windows, a stop reports the exit even while something else keeps printing to the console', windows, async () => {
+  const noisy = start('noisy');
+  const left = start('left');
+  try {
+    await Promise.all([noisy.ready, left.ready]);
+    const t0 = Date.now();
+    await stopPty(noisy.p, 700);
+    assert.ok(noisy.p.exit, 'stopped: the exit is known when the stop ends');
+    assert.equal(isAlive(noisy.p.pid), false);
+    await stopPty(left.p);
+    assert.equal(left.p.exit?.exitCode, 7, 'it had exited by itself');
+    assert.ok(Date.now() - t0 < 4000, 'without waiting for the printers');
+  } finally { noisy.end(); left.end(); }
+});
+
+test('on Windows before 24H2, a stop is a kill, and a resize queued before the first output does not end this process', windows, async () => {
+  const release = mock.method(os, 'release', () => '10.0.22631');
+  const uncaught: unknown[] = [];
+  const note = (e: unknown) => { uncaught.push(e); };
+  process.on('uncaughtException', note);
+  const many = Array.from({ length: 5 }, () => start('normal'));
+  try {
+    for (const s of many) s.p.resize(100, 20);
+    await Promise.all(many.map((s) => stopPty(s.p)));
+    assert.ok(many.every((s) => s.p.exit && !isAlive(s.p.pid)), 'all gone');
+    assert.deepEqual(many.flatMap((s) => s.notes()), [], 'no hangup');
+    assert.deepEqual(uncaught, []);
+  } finally { release.mock.restore(); process.off('uncaughtException', note); for (const s of many) s.end(); }
 });
 
 test('closing a console returns at once from Windows 11 24H2 on', () => {
