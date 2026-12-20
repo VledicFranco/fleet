@@ -1,73 +1,83 @@
-// Whose input box may hold a message the owner has not sent, followed from the keys they type in the session's terminal:
-// text fills the box, Enter empties it (sent, or queued while she works). What the hub types by itself (teller.ts) would
-// otherwise be pasted behind that half message and go in with it, in the owner's name. Kept on the hub's file (ADR-016):
-// a release replaces the hub while the half message stays.
+// Whose input box may hold a message the owner has not sent. What the hub types by itself (teller.ts) would be pasted
+// behind it and go in with it, in the owner's name. From the keys alone nobody can tell what the box holds: Enter sends,
+// but it also picks an old message to write again. So any key of the owner's in a session's terminal counts as a message
+// begun, until one goes in (the session says so) after the owner's last key was Enter. Wrong, it makes a note late,
+// never sends the owner's words. Kept on the hub's file (ADR-016): a release replaces the hub while the half message stays.
 import type { EventEmitter } from 'node:events';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import type { FeatureState } from '../store/index.ts';
 
 export const DRAFTS = 'terminal.drafts';
-/** `at`: when text last began to fill the box (ms). */
-export interface Draft { at: number }
+/** `at`: when the last key but one changed this (ms). `entered`: the last key was an Enter that sends. */
+export interface Draft { at: number; entered: boolean }
 export const readDraft = (v: unknown): Draft => {
-  const at = (v as Draft | null)?.at;
-  if (typeof at !== 'number') throw new Error('not a draft');
-  return { at };
+  const { at, entered } = v as Draft;
+  if (typeof at !== 'number' || typeof entered !== 'boolean') throw new Error('not a draft');
+  return { at, entered };
 };
-/** A box left half full this long counts as empty: keys the hub misread must not keep her from hearing for ever. */
+/** Nothing said the message went in for this long: the box counts as empty, so she is not left without news for ever. */
 const FORGET_MS = 24 * 3600_000;
 
-/** One thing a terminal sends: a paste, an escape sequence (a key, or xterm's own answer), or a character. */
-const TOKEN = /\u001b\[200~([^]*?)\u001b\[201~|\u001b\[[0-?]*[ -/]*[@-~]|\u001bO[^]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[^]|[^]/gu;
-/** Keys that put text in an empty box: up and Ctrl-P (history), Ctrl-R (its search), right and Tab (a suggestion), Ctrl-Y (yank). */
-const FILLS = new Set(['\u001b[A', '\u001bOA', '\u0010', '\u0012', '\u001b[C', '\u001bOC', '\t', '\u0019']);
-
-/**
- * Whether the box holds text after these keys. Enter empties it, but not after a backslash nor with Alt (a new line).
- * Deleting is not followed: a box the owner emptied by hand counts as full until the next Enter.
- */
-export function boxAfter(data: string, box: { full: boolean; backslash: boolean }): { full: boolean; backslash: boolean } {
-  let { full, backslash } = box;
-  for (const [token, pasted] of data.matchAll(TOKEN)) {
-    if (token === '\r') { if (!backslash) full = false; } else if (pasted !== undefined ? /\S/.test(pasted) : FILLS.has(token) || /^[^\s\p{Cc}]$/u.test(token)) full = true;
-    backslash = token === '\\';
-  }
-  return { full, backslash };
-}
+/** What xterm sends by itself: focus, the mouse, and its answers to the program's questions (position, size, colours). */
+const REPORTS = /\u001b\[(?:[IO]|<[\d;]+[Mm]|\??[\d;]*[cnRt])|\u001b[\]P][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+/** Keys that answer a question of Claude Code's and end it, and those that only move in it. Anything else is words. */
+const ANSWER = /^(?:\d|\r|\u001b)$/;
+const MOVE = /^(?:\u001b(?:\[|O)[A-DZ]|\t)$/;
 
 export class Drafts {
-  /** Sessions whose last key was a backslash: an Enter next is a new line. */
-  private readonly backslash = new Set<string>();
+  /** The last character of each session's last key: an Enter after a backslash or an escape is a new line. */
+  private readonly last = new Map<string, string>();
+  /** Sessions with a permission question on screen that the owner has not answered in the terminal. */
+  private readonly asked = new Set<string>();
 
   constructor(private readonly state: Pick<FeatureState<Draft>, 'get' | 'set' | 'delete'>, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean }) {
-    // Claude Code started anew has an empty box; a compaction, in the middle of a conversation, leaves it as it is. A
-    // prompt that went in says nothing: it may have been queued long before what stands in the box now.
-    bus.on('event', (e: FleetEvent) => {
-      if (e.kind === 'hook.SessionStart' && e.sessionId && e.data?.source !== 'compact' && h.session(e.sessionId)?.nodeId === e.nodeId) this.empty(e.sessionId);
-    });
+    bus.on('event', (e: FleetEvent) => { if (e.sessionId && h.session(e.sessionId)?.nodeId === e.nodeId) this.heard(e.sessionId, e); });
     bus.on('session.removed', (id: string) => this.empty(id));
   }
 
   /** The owner's keys for this session's terminal. At a question they are its answer. Never throws: a key is not lost for it. */
   typed(s: SessionInfo, data: string): void {
-    if (s.state === 'gate' || s.state === 'awaiting-permission') return;
-    this.guarded(() => {
-      const full = this.has(s.id);
-      const box = boxAfter(data, { full, backslash: this.backslash.has(s.id) });
-      if (box.backslash) this.backslash.add(s.id); else this.backslash.delete(s.id);
-      if (box.full && !full) this.state.set(s.id, { at: Date.now() });
-      else if (!box.full && full) this.state.delete(s.id);
-    });
+    const keys = data.replace(REPORTS, '');
+    if (!keys || s.state === 'gate' || this.h.standingBy()) return; // standing by, the key is refused and the file is the new hub's
+    if (this.asked.has(s.id)) {
+      if (MOVE.test(keys)) return;
+      this.asked.delete(s.id);
+      if (ANSWER.test(keys)) return;
+    }
+    const entered = keys.endsWith('\r') && !/[\\\u001b]/.test(keys.at(-2) ?? this.last.get(s.id) ?? '');
+    this.last.set(s.id, keys.at(-1)!);
+    this.mark(s.id, entered);
   }
 
-  has(sessionId: string): boolean {
-    const d = this.state.get(sessionId);
-    return d !== null && Date.now() - d.at < FORGET_MS;
+  /** Keys that did not reach the session's computer: an Enter among them sent nothing. */
+  lost(id: string): void { this.guarded(() => { if (!this.h.standingBy() && this.has(id)) this.mark(id, false); }); }
+
+  has(id: string): boolean { return this.draft(id) !== null; }
+
+  private heard(id: string, e: FleetEvent): void {
+    switch (e.kind) {
+      case 'hook.PermissionRequest': this.asked.add(id); return;
+      case 'hook.PostToolUse': case 'hook.Stop': case 'audit.answer': this.asked.delete(id); return;
+      // Claude Code started anew has an empty box; a compaction, in the middle of a conversation, leaves it as it is.
+      case 'hook.SessionStart': if (e.data?.source !== 'compact') this.empty(id); return;
+      // This one may have been queued long ago, with another half written since: only an Enter after that sends it.
+      case 'hook.UserPromptSubmit': this.asked.delete(id); this.guarded(() => { if (this.draft(id)?.entered) this.empty(id); });
+    }
+  }
+
+  private draft(id: string): Draft | null {
+    const d = this.state.get(id);
+    return d && Date.now() - d.at < FORGET_MS ? d : null;
+  }
+
+  private mark(id: string, entered: boolean): void {
+    this.guarded(() => { if (this.draft(id)?.entered !== entered) this.state.set(id, { at: Date.now(), entered }); });
   }
 
   private empty(id: string): void {
-    this.backslash.delete(id);
-    if (!this.h.standingBy()) this.guarded(() => this.state.delete(id)); // standing by, the file is the new hub's
+    this.last.delete(id);
+    this.asked.delete(id);
+    if (!this.h.standingBy()) this.guarded(() => this.state.delete(id));
   }
 
   private guarded(write: () => void): void {

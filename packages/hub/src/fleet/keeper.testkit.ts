@@ -36,6 +36,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     startedAt: 0,
     fullAccounts: (_except?: string): Set<string> => new Set(),
     release: { release: 'b'.repeat(40) as string | null, releasing: false },
+    telling: new Map<string, Promise<unknown>>(),
     drafts: { has: (_id: string): boolean => false },
     releases: { info: () => hub.release, updating: (_id: string): string | null => null, awaitsUpdate: (_id: string): boolean => false, restarting: (): string[] => [] },
     cfg: { publicUrl: 'http://hub', humanActiveMs: 10_000 },

@@ -8,7 +8,7 @@ import type { FeatureState } from '../store/index.ts';
 
 /** A release and what it changed. */
 interface Live { release: string | null; changes: ReleaseChanges | null }
-/** The collection's one shape: `live` (and `gone`, the release taken back for it) is under the key 'live', `untold` under 'untold'. */
+/** The collection's one shape: `live` (and `gone`, the release last taken back for it) is under the key 'live', `untold` under 'untold'. */
 export interface NewsState { live?: Live; gone?: Live; untold?: ReleaseNote[] }
 
 const str = (v: unknown): string => { if (typeof v !== 'string') throw new Error('not a string'); return v; };
@@ -60,9 +60,9 @@ export class ReleaseNews {
   /** `release` was taken back and `to` runs: live again, it is news again. What it changed is kept for then. */
   back(release: string | null, to: string | null, reason: string): void {
     const { live, gone } = this.state.get('live') ?? {};
-    if (live?.release !== to) this.state.set('live', { live: gone?.release === to ? gone : { release: to, changes: null }, gone: live });
-    const last = this.untold().at(-1);
-    if (last?.kind === 'back' && last.release === release && last.to === to) return; // fleet-keeper started on it once more
+    if (gone && live?.release === to && gone.release === release) return; // fleet-keeper started on `to` once more
+    const changes = (r: string | null): ReleaseChanges | null => [live, gone].find((x) => x?.release === r)?.changes ?? null;
+    this.state.set('live', { live: { release: to, changes: changes(to) }, gone: { release, changes: changes(release) } });
     this.add({ kind: 'back', release, to, reason });
   }
 

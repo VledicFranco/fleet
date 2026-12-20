@@ -44,6 +44,7 @@ test('a session recalled as out of usage is still rotated when its computer firs
     assert.equal(r.hub.sessions.get('s-n1')?.state, 'limited');
     const n = await r.node('limited', { accounts: [...accounts, { id: 'a3', status: 'ready' }] });
     await arrived(n, 'session.handoff');
+    await sleep(100); // time for a second one, which must not come
     assert.equal(n.calls.filter((c) => c.method === 'session.handoff').length, 1);
   } finally { await r.done(); }
 });

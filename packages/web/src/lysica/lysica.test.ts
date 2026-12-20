@@ -26,6 +26,8 @@ test('long messages: a prompt the node cut still matches what was sent; a cut re
   assert.equal(reply.kind === 'her' && reply.cut, true);
   const [short] = threadFrom([ev(2, 'hook.Stop', { lastMessage: 'done' })]);
   assert.equal(short.kind === 'her' && short.cut, undefined);
+  const notes = threadFrom([ev(3, 'hook.UserPromptSubmit', { prompt: `[Fleet] ${long}`.slice(0, PROMPT_CAP) }), ev(4, 'hook.UserPromptSubmit', { prompt: '[Fleet] short' })]);
+  assert.deepEqual(notes.map((n) => n.kind === 'note' && n.cut), [true, undefined], 'and so does a cut note of Fleet\'s');
 });
 
 test('which session is Lysica: the newest live one on an online computer', () => {

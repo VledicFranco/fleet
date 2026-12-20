@@ -1,74 +1,117 @@
-// What stands in a terminal's input box after the owner's keys: text, a paste or a recalled message fill it, Enter empties
-// it. And what empties it without a key: Claude Code started anew, never a compaction or a prompt queued earlier.
+// When a session's input box may hold a message the owner has not sent: from their first key until a message goes in
+// after an Enter. Every case here that leaves it «may hold» is one where a note of Fleet's would go in with their words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { SessionInfo } from '@fleet/protocol';
-import { boxAfter, Drafts, readDraft, type Draft } from './drafts.ts';
+import { Drafts, readDraft, type Draft } from './drafts.ts';
 
-const empty = { full: false, backslash: false };
-const full = (data: string, from = empty) => boxAfter(data, from).full;
-
-test('text, a paste and the keys that recall or suggest one fill the box; moving, and the terminal\'s own answers, do not', () => {
-  for (const d of ['a', 'ñ', '1', '🦊', '\u001b[200~pasted\nwords\u001b[201~', '\u001b[Dx', '\u001b[A', '\u0012', '\t']) assert.equal(full(d), true, JSON.stringify(d));
-  for (const d of ['\r', '\u001b', '\u001b[D', '\u001b[B', '\u001b[I', '\u001b[?1;2c', '\u001b[24;80R', '\u001b]11;rgb:0000/0000/0000\u001b\\', '\u0003', '\u007f', ' ', '\u001b[200~ \u001b[201~']) assert.equal(full(d), false, JSON.stringify(d));
-});
-
-test('Enter empties it, whatever comes after fills it again; a new line inside the message does not', () => {
-  assert.equal(full('check the tests\r'), false);
-  assert.equal(full('check the tests\rand tell the bui'), true, 'the first one went, the second stands there');
-  assert.equal(full('\r', { full: true, backslash: false }), false);
-  assert.equal(full('one\u001b\r'), true, 'Alt and Enter');
-  assert.equal(full('one\\\r'), true, 'a backslash and Enter');
-  assert.equal(full('\r', boxAfter('one\\', empty)), true, 'also when they come apart');
-  assert.equal(full('one\\\r\r'), false);
-  assert.equal(full('\u001b[200~two\rlines\u001b[201~'), true, 'an Enter inside a paste sends nothing');
-});
-
-/** Drafts over a map, with a session `her` on `n1` in `state`. */
-function drafts() {
+/** Drafts over a map, with a session `her` on `n1`. */
+function drafts(state: SessionInfo['state'] = 'idle') {
   const bus = new EventEmitter();
   const kept = new Map<string, Draft>();
   const at = { standby: false, broken: false };
-  const her = { id: 'her', nodeId: 'n1', state: 'idle' } as SessionInfo;
+  const her = { id: 'her', nodeId: 'n1', state } as SessionInfo;
   const check = () => { if (at.broken) throw new Error('database is locked'); };
   const d = new Drafts({ get: (k) => { check(); return kept.get(k) ?? null; }, set: (k, v) => { check(); kept.set(k, v); }, delete: (k) => { check(); kept.delete(k); } }, bus, { session: (id) => (id === 'her' ? her : undefined), standingBy: () => at.standby });
-  const start = (source: string, nodeId = 'n1') => bus.emit('event', { kind: 'hook.SessionStart', sessionId: 'her', nodeId, data: { source } });
-  return { d, bus, kept, at, her, start };
+  const hook = (kind: string, data = {}, nodeId = 'n1') => bus.emit('event', { kind: `hook.${kind}`, sessionId: 'her', nodeId, data });
+  return { d, bus, kept, at, her, hook, type: (...keys: string[]) => { for (const k of keys) d.typed(her, k); }, has: () => d.has('her') };
 }
+/** Whether the box may hold a message after these keys and one message that went in. */
+const left = (...keys: string[]) => { const t = drafts(); t.type(...keys); t.hook('UserPromptSubmit'); return t.has(); };
 
-test('a queued message that goes in later, and a compaction, leave what stands in the box; a new start, and a removed session, do not', () => {
+test('a key begins a message, and one that goes in after Enter ends it; what the terminal says by itself is no key', () => {
   const t = drafts();
-  t.d.typed({ ...t.her, state: 'busy' }, 'check the tests');
-  t.d.typed({ ...t.her, state: 'busy' }, '\r');
-  assert.equal(t.d.has('her'), false);
-  t.d.typed({ ...t.her, state: 'busy' }, 'and tell the bui');
-  t.bus.emit('event', { kind: 'hook.UserPromptSubmit', sessionId: 'her', nodeId: 'n1', data: { prompt: 'check the tests' } });
-  t.start('compact');
-  t.start('resume', 'n2');
-  assert.equal(t.d.has('her'), true, 'not the queued prompt, a compaction, nor another computer naming her session');
-  t.start('resume');
-  assert.equal(t.d.has('her'), false);
-  t.d.typed(t.her, 'again');
+  t.type('\u001b[I', '\u001b[O', '\u001b[?1;2c', '\u001b[24;80R', '\u001b[?997;1n', '\u001b[<64;10;5M', '\u001b]11;rgb:0000/0000/0000\u001b\\');
+  assert.equal(t.has(), false);
+  t.type('check the tests');
+  assert.equal(t.has(), true);
+  t.type('\r');
+  assert.equal(t.has(), true, 'Enter alone proves nothing');
+  t.hook('UserPromptSubmit');
+  assert.equal(t.has(), false);
+  assert.equal(left('check the tests\r'), false, 'in one piece too');
+});
+
+test('Enter that picks an old message to write again leaves it in the box', () => {
+  for (const keys of [['\u001b', '\u001b', '\r', '\r'], ['\u0012', 'deploy', '\r'], ['\u0013'], ['\u001f'], ['\u001b[A']]) {
+    const t = drafts();
+    t.type(...keys);
+    t.hook('Stop');
+    assert.equal(t.has(), true, JSON.stringify(keys));
+  }
+});
+
+test('an Enter that makes a new line, or stands inside a paste, sends nothing', () => {
+  assert.equal(left('one\u001b\r'), true, 'Alt and Enter');
+  assert.equal(left('one\\\r'), true, 'a backslash and Enter');
+  assert.equal(left('one\\', '\r'), true, 'also when they come apart');
+  assert.equal(left('one\\\r', '\r'), false);
+  assert.equal(left('\u001b[200~a long log\r', 'its second half\r\u001b[201~'), true, 'a paste the page sent in two');
+});
+
+test('a message queued earlier that goes in, a compaction and another computer leave what stands in the box', () => {
+  const t = drafts('busy');
+  t.type('check the tests', '\r', 'and tell the bui');
+  t.hook('UserPromptSubmit', { prompt: 'check the tests' });
+  t.hook('SessionStart', { source: 'compact' });
+  t.hook('SessionStart', { source: 'resume' }, 'n2');
+  assert.equal(t.has(), true);
+  t.hook('SessionStart', { source: 'resume' });
+  assert.equal(t.has(), false, 'started anew, its box is empty');
+});
+
+test('the answer to a question is no message; what is written while the tool it allowed still runs is', () => {
+  const t = drafts('awaiting-permission');
+  for (const answer of [['1'], ['\u001b[B', '\r'], ['\u001b']]) {
+    t.hook('PermissionRequest');
+    t.type(...answer);
+    assert.equal(t.has(), false, JSON.stringify(answer));
+  }
+  t.type('and tell the bui');
+  assert.equal(t.has(), true);
+  t.hook('PermissionRequest');
+  t.type('1');
+  t.hook('UserPromptSubmit');
+  assert.equal(t.has(), true, 'the answer sent nothing');
+  const other = drafts('awaiting-permission');
+  other.hook('PermissionRequest');
+  other.bus.emit('event', { kind: 'audit.answer', sessionId: 'her', nodeId: 'n1', data: { choice: 1 } });
+  other.type('\u001b[A');
+  assert.equal(other.has(), true, 'answered from the page: this recalls a message');
+  const words = drafts('awaiting-permission');
+  words.hook('PermissionRequest');
+  words.type('no, first');
+  assert.equal(words.has(), true);
+  const gate = drafts('gate');
+  gate.type('1', '\r');
+  assert.equal(gate.has(), false);
+});
+
+test('a key the computer never got sent nothing; a hub standing by leaves the file to the one with the port', () => {
+  const t = drafts();
+  t.type('half', '\r');
+  t.d.lost('her');
+  t.hook('UserPromptSubmit');
+  assert.equal(t.has(), true);
   t.at.standby = true;
-  t.start('resume');
-  assert.equal(t.kept.size, 1, 'standing by, it leaves the file to the hub with the port');
+  t.type('\r');
+  t.hook('SessionStart', { source: 'resume' });
+  assert.deepEqual([...t.kept.values()].map((d) => d.entered), [false]);
   t.at.standby = false;
   t.bus.emit('session.removed', 'her');
   assert.equal(t.kept.size, 0);
-});
-
-test('the answer to a question is no message, with or without Enter', () => {
-  const t = drafts();
-  for (const state of ['gate', 'awaiting-permission'] as const) t.d.typed({ ...t.her, state }, '1');
-  assert.equal(t.d.has('her'), false);
+  t.d.lost('her');
+  assert.equal(t.has(), false, 'nothing was begun');
 });
 
 test('keys misread do not silence her for ever, and a file that cannot be written loses no key', () => {
   const t = drafts();
-  t.kept.set('her', { at: Date.now() - 25 * 3600_000 });
-  assert.equal(t.d.has('her'), false);
+  t.kept.set('her', { at: Date.now() - 25 * 3600_000, entered: false });
+  assert.equal(t.has(), false);
+  t.type('a');
+  assert.equal(t.has(), true, 'and the next key counts again');
   t.at.broken = true;
-  assert.doesNotThrow(() => t.d.typed(t.her, 'a'));
-  assert.throws(() => readDraft(true), 'another shape reads as absent');
+  assert.doesNotThrow(() => { t.type('a', '\r'); t.hook('UserPromptSubmit'); t.hook('SessionStart'); t.d.lost('other'); });
+  assert.throws(() => readDraft({ at: 1 }), 'another shape reads as absent');
 });

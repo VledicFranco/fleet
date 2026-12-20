@@ -209,10 +209,14 @@ test('the first release a hub knows of is no news, and a release given up again 
   news.live(B, A, { subjects: ['One'], total: 1, dropped: 0 });
   news.take();
   news.back(B, A, 'could not start it');
+  assert.equal(news.take().length, 1);
   news.back(B, A, 'could not start it');
-  assert.equal(news.untold().length, 1);
+  assert.deepEqual(news.untold(), [], 'told already: the next start says nothing new');
+  news.live(B, A, undefined);
+  news.back(B, A, 'kept dying');
+  assert.equal(news.untold().length, 2, 'released again and taken back again is');
   news.runs(null);
-  assert.equal(news.untold().length, 1, 'a source checkout is no release to tell of');
+  assert.equal(news.untold().length, 2, 'a source checkout is no release to tell of');
 });
 
 test('news that could not be told comes back before what arrived meanwhile, and only the newest are kept', () => {

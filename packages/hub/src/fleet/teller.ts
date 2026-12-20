@@ -30,7 +30,9 @@ export class NewsTeller {
     const notes = hub.news.take();
     const text = releaseNews(notes);
     try {
-      const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: id, text });
+      const typed = hub.rpc(s.nodeId, 'session.submit', { sessionId: id, text });
+      hub.telling.set(id, typed.catch(() => undefined));
+      const r = await typed.finally(() => hub.telling.delete(id));
       hub.audit('system', 'prompt', refs(s), { text: text.slice(0, 2000), reason: 'release news', accepted: r.accepted });
       if (!r.accepted) this.failed(s, 'typed, but she did not take it', false);
     } catch (e) {

@@ -381,15 +381,15 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
-- **She hears of releases:** when a release goes live, is taken back (a canary that failed after the switch, a committed
+- **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
-  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (followed from
-  the owner's keys there: text fills the box, Enter or a new start of Claude Code empties it, 24 h at most; state
-  `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
+  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
+  the owner's there may have begun one, until a prompt goes in after an Enter or Claude Code starts anew, 24 h at most;
+  the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
-  `audit.prompt` as `system`, reason `release news`. One that was never typed (`lysica.news.failed`, `again: true`) is
+  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`) is
   tried again after a minute; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
   the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).

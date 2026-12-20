@@ -73,8 +73,8 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
-  /** The last prompt being typed into each session: the next one waits for it. */
-  private readonly submits = new Map<string, Promise<void>>();
+  /** Fleet's own note on its way into a session (teller.ts): a prompt of the owner's waits for it, or both go in as one. */
+  readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
@@ -128,6 +128,7 @@ export class Hub {
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       typed: (s, data) => { this.markHuman(s.id); this.terminalTyped.set(s.id, Date.now()); this.drafts.typed(s, data); },
+      lost: (s) => this.drafts.lost(s.id),
     }, cfg.heartbeatMs);
     this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
@@ -362,17 +363,6 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
-    // A node types a prompt as a paste and, a moment later, Enter: two at once for one session would go in as one.
-    if (method !== 'session.submit') return this.call(nodeId, method, params, timeoutMs);
-    const { sessionId } = params as RpcParams<'session.submit'>;
-    const before = this.submits.get(sessionId);
-    const mine = before ? before.then(() => this.call(nodeId, method, params, timeoutMs)) : this.call(nodeId, method, params, timeoutMs);
-    const settled = mine.then(() => undefined, () => undefined).then(() => { if (this.submits.get(sessionId) === settled) this.submits.delete(sessionId); });
-    this.submits.set(sessionId, settled);
-    return mine;
-  }
-
-  private call<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
     let held: ReturnType<AccountCaps['hold']>;
