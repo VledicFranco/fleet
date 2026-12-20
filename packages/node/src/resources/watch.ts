@@ -1,16 +1,14 @@
 // Reads what the sessions take every 10 s while the node runs (O-12), one question to the operating system for all of them,
 // sends it to the hub, and answers whether new work may start under the owner's limit. A question that is slow or fails
 // never holds the daemon: readings come one at a time and none is sent for a failed one. A limit is never lifted by one:
-// the last reading holds for 2 minutes, and after that new work is refused until there is another. However much work is
-// asked for, reading stays a small part of the time, and what just started holds a place until it has grown (rules.ts).
+// the last reading holds for 2 minutes, and after that new work is refused until there is another. A start asks for no
+// reading and waits for none: it is judged on the last one, and what started since holds a place until it has grown (rules.ts).
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
 import { now } from '../util.ts';
 import { QUERY_MS, type MachineUse, type ProcUse, type ResourceReader } from './port.ts';
 import { cpuPct, firstSentence, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
-/** How long a start under a limit waits for its own reading, at most. */
-const WAIT_MS = 3000;
 /** The limit is not judged on a reading older than this, which is past the slowest one that still works. */
 const STALE_MS = 120_000;
 
@@ -29,11 +27,8 @@ export class ResourceWatch {
   private readAt = performance.now();
   /** The one last sent to the hub: CPU is what was used since then. */
   private sent: Taken | null = null;
-  private reading: Promise<boolean> | null = null;
   /** The question the system has not answered yet, one given up included. */
   private asked: Promise<Taken> | null = null;
-  /** Before this a start is judged on the last reading: another would take more than its share of the time (rules.ts). */
-  private restUntil = 0;
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
   /** What the last reading failed with; null once one works. */
@@ -47,18 +42,6 @@ export class ResourceWatch {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.reader.rest();
-  }
-
-  /**
-   * Before a start, when there is a limit to hold: a reading of now (it costs far less than a start), or the last one
-   * while that is younger than twenty times what it took, so that many starts asked for in a row, refused or not, do not
-   * keep the computer reading. Never rejects, and gives up after WAIT_MS.
-   */
-  async fresh(): Promise<void> {
-    if (this.limit.mb === null || performance.now() < this.restUntil) return;
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([this.read(), new Promise<void>((r) => { timer = setTimeout(r, WAIT_MS); })]);
-    clearTimeout(timer);
   }
 
   /**
@@ -89,21 +72,17 @@ export class ResourceWatch {
     this.timer.unref();
   }
 
-  /** One reading at a time: whoever asks while one is under way gets that one. False: it failed, and `last` is as it was. */
-  private read(): Promise<boolean> {
-    if (this.reading) return this.reading;
-    const from = performance.now();
-    this.reading = this.answer().then((t) => { this.last = t; this.readAt = t.at; this.failure = null; return !this.stopped; }, (e: unknown) => {
+  /** One reading, as `tick` takes them in turn. False: it failed, and `last` is as it was. */
+  async read(): Promise<boolean> {
+    try { this.last = await this.answer(); } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       if (this.failure === null && !this.stopped) console.error(`[fleet-node] cannot read what the sessions take: ${why}`);
       this.failure = why;
       return false;
-    }).finally(() => {
-      this.reading = null;
-      const end = performance.now();
-      this.restUntil = end + nextReadingIn(end - from, 0);
-    });
-    return this.reading;
+    }
+    this.readAt = this.last.at;
+    this.failure = null;
+    return !this.stopped;
   }
 
   /**

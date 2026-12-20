@@ -54,6 +54,8 @@ test('past the owner\'s limit a new worker is refused with the figures, and what
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '1' });
   await fleet.waitFor((st) => st.nodes[0].online && st.sessions.some((x) => x.id === worker.id && x.state === 'idle' && x.pid !== worker.pid), 30_000, 'builder resumed, past the limit');
+  // A start is judged on the last regular reading: the one that has the resumed builder in it.
+  await expect.poll(async () => (await takes(worker.id))?.memMb ?? 0, { timeout: 20_000 }).toBeGreaterThan(1);
   const cwd = path.join(fleet.root('alpha'), 'second');
   fs.mkdirSync(cwd, { recursive: true });
   const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'second' });

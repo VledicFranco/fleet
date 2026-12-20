@@ -69,9 +69,17 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   /** A hub's runner on what the store holds: it listens for Stop hooks; its own timer is an hour away (ticks are driven by hand). */
   const start = () => { const r = new TaskRunner(hub, store, { now: () => clock, log: () => {}, tickMs: 3_600_000 }); r.start(); return r; };
   const runner = start();
+  /** Files a task while its computer has not reported, so that nothing claims it before the test's next tick. */
+  const filed = async (more: Record<string, unknown>) => {
+    reported.delete('n1');
+    const { task } = await runner.create({ ...brief, ...more }, 'owner');
+    await runner.tick();
+    reported.add('n1');
+    return task;
+  };
   const stop = async (sessionId: string) => { bus.emit('event', { kind: 'hook.Stop', sessionId } as FleetEvent); await new Promise((r) => setTimeout(r, 0)); };
   return {
-    hub, store, runner, calls, events, sessions, reported, nodes, stop, humans, suggestions,
+    hub, store, runner, calls, events, sessions, reported, nodes, stop, filed, humans, suggestions,
     /** `dead`'s hub is gone, whatever it was waiting for: the next one's runner. */
     nextHub: (dead: TaskRunner) => { dead.stop(); return start(); },
     advance: (ms: number) => { clock += ms; },

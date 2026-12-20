@@ -482,10 +482,11 @@ in `store/tasks.ts` (the hub's SQLite file).
   not asked while its last reading says why it would refuse a worker (`refuses`; see «What sessions take») and every session in that reading
   still runs; else a tick asks it, and once it answers that it has no room, not again for the other tasks of that tick.
 - **A spawn that fails** is charged as an attempt, and tried again while attempts remain (`spawn_failed`). Not charged: one whose computer
-  was offline or shutting down, so that nothing started; and, once per task (`startLost`), one that got no answer because the link was
-  lost while the task had been waiting for room, or because the hub died as it asked, which the next hub sees when the lease ends (the
-  worker, if it did start, is adopted once the computer is back). Every later one without an answer is charged, whatever the computer
-  said in between: a start that brings its computer down is not repeated until the deadline.
+  was offline or shutting down, so that nothing started; and, once per task (`startLost`), the first that got no answer: the link was
+  lost, the answer timed out, or the hub died as it asked, which the next hub sees when the lease ends. Every later one without an
+  answer is charged, whatever the computer said in between: a start that brings its computer down is not repeated until the deadline.
+  A worker that did start is adopted once the computer is back, also after the last attempt: that one is judged only when the computer
+  has reported and the lease is over, so a task never ends `spawn_failed` beside its running worker.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
@@ -730,9 +731,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started), and 1 to 9 ms more, off the node's
   own thread, for each process of a session; Windows 10 to 40 ms with
   650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
-  short commands per reading (`ps`, `vm_stat`), not measured. The regular readings take a twentieth of the time at most: a slow one
-  moves the next one away, by 100 s at most. Those that starts ask for under a limit (below) keep to a twentieth of their own, so it is
-  a tenth at most, however many starts are asked for. One that fails or takes over 5 s, whatever part of it stalls, is logged once and not
+  short commands per reading (`ps`, `vm_stat`), not measured. Readings take a twentieth of the time at most: a slow one
+  moves the next one away, by 100 s at most. One that fails or takes over 5 s, whatever part of it stalls, is logged once and not
   sent, and holds nothing up: its late answer is dropped, and no other is asked until the system lets go of it. A read that the Linux
   kernel never answers also keeps the stopping node from exiting by itself: Docker, Kubernetes or the keeper end it after their grace.
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
@@ -749,8 +749,13 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   (it takes what it took, and keeps its place while it has no claude), a login or a usage check. Nothing that runs is stopped or paused. What a restart resumes comes back
   all at once, also after the system killed the node's container for its memory: idle, without what it had started. That
   this then fits is not measured.
-- A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most), or on the
-  last one while that is younger than twenty times what it took (0.1 s for one of 6 ms, 7 s for one of 350 ms); a revive on the last one.
+- A start asks for no reading and waits for none: each is judged on the last regular one, about 10 s old at most where the
+  system answers quickly, up to 105 s where it is slow, and never over 2 minutes (below). So what a session took on since is not seen
+  yet; one that ended since counts no more, and one that started since holds a place. Nothing waits between a spawn's arrival and
+  its session either: a hub that loses the link as it asks finds the session when the node is back, and starts no second one.
+- **One check for both limits.** `FLEET_MAX_SESSIONS` (`node session cap reached (8)`, 409) and this one are asked together, before
+  a spawn, a revive and the handoff of a worker that is not running. The session cap counts every session that runs but usage checks,
+  and holds for Lysica's spawn and revive too, not for her handoff. A session between the two claudes of a handoff counts for both.
 - **What just started holds a place.** A claude takes a few MB as it starts and hundreds later, so until a reading taken a minute after its
   start a session counts as what the older ones take on average, 700 MB at least, or as what it takes where that is more. Several starts
   asked for at once, by a spawn, a revive or a handoff, then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory

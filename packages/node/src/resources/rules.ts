@@ -18,10 +18,7 @@ export function sessionProcs(table: Map<number, ProcUse>, sessions: Array<{ id: 
   return treesOf(table, sessions.filter((s) => table.has(s.pid)).map((s) => ({ id: s.id, roots: [s.pid, ...known(s.id)] })));
 }
 
-/**
- * A reading takes a twentieth of the time at most: where one takes a second, the next comes 20 s later. The regular ones
- * and those that starts ask for keep to it apart (watch.ts), so it is a tenth at most while work keeps being asked for.
- */
+/** A reading takes a twentieth of the time at most: where one takes a second, the next comes 20 s later. */
 const SHARE = 20;
 /**
  * The longest wait for the next reading: what one that is given up after 5 s gives. The computer may have slept through

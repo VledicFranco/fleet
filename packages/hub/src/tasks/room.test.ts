@@ -59,7 +59,7 @@ test('a computer that answers it has no room is not asked again for the other ta
   for (const t of all.filter((x) => x.status === 'queued')) assert.deepEqual([t.reason, t.attempts], [held, 0]);
 });
 
-test('a link lost while a task that waited for room was asking charges nothing, and the worker that did start is adopted', async () => {
+test('a link lost while a task was asking for its worker charges nothing the first time, and the worker that did start is adopted', async () => {
   const gone = () => new HttpError(503, 'node disconnected');
   let lost: HttpError | null = null;
   let refusal: string | null = 'node session cap reached (8)';
@@ -77,10 +77,33 @@ test('a link lost while a task that waited for room was asking charges nothing, 
   await w.runner.tick();
   assert.deepEqual([...state(), w.store.get(task.id)!.sessionId], ['working', null, 1, 'back'], 'its worker had started: its first attempt');
 
-  refusal = null;
-  const other = (await w.runner.create({ ...brief, cwd: '/w/other', maxAttempts: 1 }, 'owner')).task;
+  // One that waited for nothing, with no answer in time instead: free once too. Then its last attempt gets none either.
+  const other = await w.filed({ cwd: '/w/other', maxAttempts: 1 });
+  const then = () => { const t = w.store.get(other.id)!; return [t.status, t.reason, t.attempts, t.sessionId]; };
+  lost = new HttpError(504, 'node rpc session.spawn timed out');
   await w.runner.tick();
-  assert.deepEqual([w.store.get(other.id)!.status, w.store.get(other.id)!.reason], ['residual', 'spawn_failed'], 'it waited for nothing: a start that takes its computer down is not tried for hours');
+  assert.deepEqual(then(), ['queued', 'spawn_failed', 0, null]);
+  lost = gone();
+  await w.runner.tick();
+  assert.deepEqual(then(), ['working', null, 1, null], 'not judged before its computer has said what runs there');
+  w.advance(3 * 60_000);
+  await w.runner.tick();
+  assert.deepEqual(then(), ['residual', 'spawn_failed', 1, null], 'a start that takes its computer down is not tried for hours');
+});
+
+test('a task never ends as one that could not start while its worker runs, whichever attempt its start was', async () => {
+  let lost: HttpError | null = new HttpError(503, 'node disconnected');
+  const w = world({ lost: () => lost });
+  const task = await w.filed({ maxAttempts: 1 });
+  await w.runner.tick(); // the free one
+  await w.runner.tick(); // the last one: the worker started, and the link was lost before the hub heard
+  lost = null;
+  w.sessions.set('back', { id: 'back', name: `task-${task.id}`, nodeId: 'n1', cwd: '/w/app', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
+  w.advance(3 * 60_000);
+  await w.runner.tick();
+  const t = w.store.get(task.id)!;
+  assert.deepEqual([t.status, t.reason, t.attempts, t.sessionId], ['working', null, 1, 'back']);
+  assert.ok(!w.kinds().includes('task.residual'));
 });
 
 test('only the first start that gets no answer is free, whatever the computer says before the next one', async () => {
@@ -88,14 +111,16 @@ test('only the first start that gets no answer is free, whatever the computer sa
   let says: string | null = held;
   const w = world({ refuses: () => says, lost: () => new HttpError(503, 'node disconnected') });
   const { task } = await w.runner.create({ ...brief, maxAttempts: 2 }, 'owner');
-  const states = [];
-  for (let restart = 0; restart < 3; restart++) {
-    for (says of [held, null]) { await w.runner.tick(); const t = w.store.get(task.id)!; states.push([t.status, t.reason, t.attempts]); }
-  }
+  const states: unknown[] = [];
+  const tick = async () => { await w.runner.tick(); const t = w.store.get(task.id)!; states.push([t.status, t.reason, t.attempts]); };
+  for (let restart = 0; restart < 3; restart++) for (says of [held, null]) await tick();
+  w.advance(3 * 60_000);
+  await tick();
   assert.deepEqual(states, [
     ['queued', held, 0], ['queued', 'spawn_failed', 0],
     ['queued', held, 0], ['queued', 'spawn_failed', 1],
-    ['queued', held, 1], ['residual', 'spawn_failed', 2],
+    ['queued', held, 1], ['working', null, 2],
+    ['residual', 'spawn_failed', 2],
   ]);
 });
 

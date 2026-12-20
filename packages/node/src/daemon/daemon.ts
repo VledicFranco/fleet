@@ -47,7 +47,7 @@ export class Daemon implements RpcTarget {
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
   /** What each session takes, told to the hub, and the owner's limit on their memory together (O-12). */
-  private readonly resources: ResourceWatch;
+  readonly resources: ResourceWatch;
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
   /**
@@ -296,24 +296,26 @@ export class Daemon implements RpcTarget {
   private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null || s.handingOff })); }
 
   /**
-   * Throws when the sessions are past the owner's memory limit and this one is new work (resources/watch.ts refusal), or
-   * when the node began to stop while a start waited for a reading.
+   * Why this computer may not start one more session with this role now, or null: its session cap (a usage check is not
+   * counted), then the owner's memory limit (resources/watch.ts). For both a session that is between its two claudes (a
+   * handoff) has its place: it comes back.
    */
-  private mayTakeMemory(role: SessionInfo['role']): void {
-    const refused = this.shuttingDown ? 'node is shutting down' : this.resources.refusal(role);
-    if (refused) throw new Error(refused);
+  private noRoom(role: SessionInfo['role']): string | null {
+    const live = [...this.sessions.values()].filter((s) => s.place && s.info.role !== 'probe').length;
+    return live >= this.cfg.maxSessions ? `node session cap reached (${this.cfg.maxSessions})` : this.resources.refusal(role);
   }
 
-  private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
-
+  /**
+   * Nothing in it waits: the session is there before anything can happen to the link, so a hub that lost the answer finds
+   * it once the link is back, and does not start another for the same task.
+   */
   async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
     if (this.shuttingDown) throw new Error('node is shutting down');
-    if (p.role === 'worker') await this.resources.fresh(); // nothing below waits: what it checks still holds at the start
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
       if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
-      if (this.running() >= this.cfg.maxSessions) throw new Error(`node session cap reached (${this.cfg.maxSessions})`);
-      this.mayTakeMemory(p.role);
+      const full = this.noRoom(p.role);
+      if (full) throw new Error(full);
     }
     const holder = profileHolder(p.browser?.profile, this.liveSessions());
     if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
@@ -362,7 +364,7 @@ export class Daemon implements RpcTarget {
     if (s.pty) return s.info;
     const acc = this.accounts.must(s.info.accountId);
     const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
-    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, overMemory: this.resources.refusal(s.info.role), profileHeldBy });
+    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, noRoom: this.noRoom(s.info.role), profileHeldBy });
     if (refused) throw new Error(refused);
     this.relaunch(s, p);
     s.clearLimit();
@@ -389,14 +391,11 @@ export class Daemon implements RpcTarget {
 
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
-    const { sessionId, toAccountId } = p;
-    const asked = this.session(sessionId);
-    if (asked.info.role === 'worker' && !asked.pty) await this.resources.fresh(); // new work, as in spawn: all checks come after
-    const s = this.session(sessionId);
+    const s = this.session(p.sessionId);
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
     if (s.handingOff) throw new Error('a handoff of this session is already under way');
     s.handingOff = true;
-    try { return await this.handoffNow(s, toAccountId, p); } finally { s.handingOff = false; }
+    try { return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
   }
 
   private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
@@ -411,7 +410,9 @@ export class Daemon implements RpcTarget {
     const wasRunning = s.pty !== null;
     await s.stop({ replacing: true });
     // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
-    if (!wasRunning) this.mayTakeMemory(s.info.role); // a running one is replaced: it takes what it took
+    // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
+    const full = !wasRunning && s.info.role === 'worker' ? this.noRoom(s.info.role) : null;
+    if (full) throw new Error(full);
     // Someone stopped the session while we waited, or the node is going down: do not bring it back.
     // (A session that had already exited may still be handed off: that resumes it on the new account.)
     if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');

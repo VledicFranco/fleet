@@ -28,7 +28,8 @@ supervisor under grants and arbitration, keep secrets in the vault and give a se
 behind.
 
 ## Inside
-`src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `tests/*.spec.ts` (one
+`src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/*.test.ts` (what needs the hub
+and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
 file per area: platform, sessions, rotation, durability, supervisor, ux, vault, hygiene, release, release-sessions, resources, live), `playwright.config.ts`.
 
 ## Verification

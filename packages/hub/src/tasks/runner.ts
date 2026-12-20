@@ -206,24 +206,29 @@ export class TaskRunner {
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
       case 'recheck': await this.verify(t); return;
       case 'wait': return;
-      // No session yet: the hub that asked for its worker died before the answer.
-      case 'lapse': if (t.sessionId === null) this.startFailed(t, true); else this.move(t, afterLapse(t), true); return;
+      case 'lapse':
+        // No session yet: nobody heard the answer to its start (a hub that died as it asked, or `claim` below). Its worker may run.
+        if (t.sessionId !== null) this.move(t, afterLapse(t), true); else if (!this.adopt(t)) this.startFailed(t, true);
+        return;
     }
   }
 
   /**
-   * Hands a queued task to a worker: one already running under its name in its folder (a spawn whose answer was lost;
-   * only the hub may give a session a `task-` name, so the name is the hub's word), or a new one.
+   * Takes the worker already running under the task's name in its folder, if there is one: a spawn whose answer was lost.
+   * Only the hub may give a session a `task-` name, so the name is the hub's word.
    */
-  private async claim(t: TaskInfo): Promise<void> {
-    const name = `task-${t.id}`;
+  private adopt(t: TaskInfo): boolean {
     const os = this.hub.nodes.get(t.nodeId)?.os;
-    const adopted = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === name && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && sameFolder(s.cwd, t.cwd, os));
-    if (adopted) {
-      const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts: Math.max(1, t.attempts), sessionId: adopted.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? adopted.createdAt ?? null }, this.iso());
-      if (back) this.announce(back, 'task.started');
-      return;
-    }
+    const worker = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === `task-${t.id}` && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && sameFolder(s.cwd, t.cwd, os));
+    if (!worker) return false;
+    const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued', 'working'] }, { status: 'working', attempts: Math.max(1, t.attempts), sessionId: worker.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? worker.createdAt ?? null }, this.iso());
+    if (back) this.announce(back, 'task.started');
+    return true;
+  }
+
+  /** Hands a queued task to its worker that already runs, or to a new one. */
+  private async claim(t: TaskInfo): Promise<void> {
+    if (this.adopt(t)) return;
     const busy = this.folderBusy(t.nodeId, t.cwd, null, t.id);
     if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'folder_busy' }, this.iso()); return; }
     // The task's own account while it is ready and has a place under its session cap (H-3), else the one with most headroom.
@@ -248,7 +253,7 @@ export class TaskRunner {
     try {
       s = await this.hub.rpc(t.nodeId, 'session.spawn', {
         // autoRotate: a task outlives an account that runs out (P-5).
-        accountId, cwd: t.cwd, name, model: t.model ?? undefined, role: 'worker', grant: 'observe', autoRotate: true,
+        accountId, cwd: t.cwd, name: `task-${t.id}`, model: t.model ?? undefined, role: 'worker', grant: 'observe', autoRotate: true,
         prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t), ...(spawnId ? { spawnId } : {}),
       });
     } catch (e) {
@@ -259,13 +264,16 @@ export class TaskRunner {
       // and waits for some until its deadline. The same when the computer was gone before it was asked.
       const room = noRoom(e) ? roomReason(why) : null;
       if (room) this.full.set(t.nodeId, room);
-      const gone = e instanceof HttpError && e.status === 503;
-      if (room || (gone && e.unsent)) {
+      const away = e instanceof HttpError && e.status >= 503; // offline or shutting down; or, sent and not answered, a lost link or a timeout
+      if (room || (away && e.unsent)) {
         this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', attempts: t.attempts, accountId: t.accountId, leaseUntil: null, reason: room ?? 'spawn_failed' }, this.iso());
         return;
       }
       this.log(`task ${t.id}: spawn failed (${why})`);
-      this.startFailed(claimed, gone && saysNoRoom(t.reason), t.accountId);
+      // The last start it may have got no answer: whether its worker runs shows once the computer has reported. Till then it
+      // stays as a hub that died would leave it, and the lapse judges it.
+      if (away && claimed.startLost && attempts >= claimed.maxAttempts) return;
+      this.startFailed(claimed, away, t.accountId);
       return;
     }
     if (spawnId) this.hub.budget.started(s);
@@ -276,9 +284,9 @@ export class TaskRunner {
 
   /**
    * A start with no worker to show for it costs an attempt, and is tried again while some remain. `unanswered`: the hub
-   * died as it asked, or the link was lost while a task that had waited for room was asking. The first such start is free
-   * (a worker that did start is adopted by its name), and recorded, so that the next one is not, whatever the computer said
-   * in between and whichever hub asks: a start that brings its computer down must not be repeated until the deadline.
+   * died as it asked, the link was lost, or no answer came in time. The first such start is free (a worker that did start
+   * is adopted by its name), and recorded, so that the next one is not, whatever the computer said in between and whichever
+   * hub asks: a start that brings its computer down must not be repeated until the deadline.
    */
   private startFailed(t: TaskInfo, unanswered: boolean, accountId = t.accountId): void {
     const free = unanswered && !t.startLost;

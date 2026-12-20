@@ -120,13 +120,12 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
 
 /** Why an exited session cannot be revived now, or null when it can. */
 export function reviveRefusal(o: {
-  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; running: number; maxSessions: number; overMemory?: string | null; profileHeldBy?: string | null;
+  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null;
 }): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (o.info.role !== 'worker' && o.info.role !== 'supervisor') return 'only worker/supervisor sessions can be revived';
   if (o.accountStatus === 'needs-login') return `account ${o.accountName} needs login`;
-  if (o.running >= o.maxSessions) return `node session cap reached (${o.maxSessions})`;
-  if (o.overMemory) return o.overMemory;
+  if (o.noRoom) return o.noRoom;
   if (o.profileHeldBy) return `browser profile ${o.info.browser?.profile} is in use by session ${o.profileHeldBy}`;
   return null;
 }

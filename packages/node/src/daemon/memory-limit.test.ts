@@ -1,7 +1,7 @@
 // The owner's limit on the memory of all sessions together (O-12, AC-2) through the real Daemon, with a stub PTY and a
 // stub operating system: past it a new worker is refused with the figures; Lysica (the supervisor) is started, revived
 // and handed over all the same, a running worker changes account, and a restarted node resumes every session it had. A
-// burst of starts does not pass it together, and one the node's stop overtook starts nothing.
+// burst of starts does not pass it together. The session cap is asked by the same check.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,6 @@ function computer() {
   let pid = 2 ** 24;
   let asked = 0;
   let startsWith = 1000;
-  let held: Promise<void> | null = null;
   const spawner = (): PtyProcess & { end(): void } => {
     const exits: Array<(e: PtyExit) => void> = [];
     let exit: PtyExit | null = null;
@@ -31,32 +30,33 @@ function computer() {
   };
   const reader: ResourceReader = {
     processes: async () => { asked++; return new Map(live); },
-    machine: async () => { await held; return { memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }; },
+    machine: async () => ({ memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }),
     rest() {},
   };
   /** The claude started last now holds this much. */
   const grow = (memMb: number) => { live.get(pid)!.memBytes = memMb * MB; };
-  /** Every question from now on gets its answer only once the returned function is called. */
-  const hold = () => { let release!: () => void; held = new Promise((r) => { release = r; }); return release; };
-  return { spawner, reader, asked: () => asked, live: () => live.size, grow, hold, startWith: (memMb: number) => { startsWith = memMb; } };
+  return { spawner, reader, asked: () => asked, live: () => live.size, grow, startWith: (memMb: number) => { startsWith = memMb; } };
 }
 
-function fixture(t: TestContext, limit?: string) {
+function fixture(t: TestContext, limit?: string, maxSessions = 8) {
   const real = performance.now.bind(performance);
   let ahead = 0;
   t.mock.method(performance, 'now', () => real() + ahead);
-  /** The clock goes on this much. A reading answers for the starts asked for right after it, so each one here comes 5 s later. */
+  /** The clock goes on this much. */
   const later = (ms: number) => { ahead += ms; };
+  /** The next regular reading, 10 s on: a daemon that was not started takes none by itself. */
+  const read = async (d: Daemon) => { later(10_000); assert.ok(await d.resources.read()); };
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-memory-limit-')));
   const work = path.join(dir, 'work');
   fs.mkdirSync(work);
   const accounts = ['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null }) as AccountInfo);
   const pc = computer();
-  const daemon = (raw = limit) => new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0', memoryLimit: memoryLimitOf(raw) }, pc.spawner, pc.reader);
+  const daemon = (raw = limit) => new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions, version: '0', memoryLimit: memoryLimitOf(raw) }, pc.spawner, pc.reader);
   const spawn = (d: Daemon, name: string, role: SpawnParams['role'] = 'worker') => d.spawn({ accountId: 'acc_1', cwd: work, role, name });
-  const start = (d: Daemon, name: string, role?: SpawnParams['role']) => { later(5000); return spawn(d, name, role); };
+  /** One asked for right after a reading. */
+  const start = async (d: Daemon, name: string, role?: SpawnParams['role']) => { await read(d); return spawn(d, name, role); };
   const ready = (d: Daemon) => { d.nodeId = 'node_t'; d.accounts.load(accounts); return d; };
-  return { pc, daemon, ready, spawn, start, later, accounts, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { pc, daemon, ready, spawn, start, read, later, accounts, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 test('past the limit a new worker is refused with the limit, what is used and who uses most, and nothing of it is left', async (t) => {
@@ -94,7 +94,7 @@ test('past the limit Lysica starts, is revived and is handed over; a running wor
   } finally { f.cleanup(); }
 });
 
-test('an exited worker handed over is judged on what the sessions take now, not at the last reading', async (t) => {
+test('an exited worker handed over is judged on the last reading, as a start is', async (t) => {
   const f = fixture(t, '1500');
   try {
     const d = f.ready(f.daemon());
@@ -102,10 +102,10 @@ test('an exited worker handed over is judged on what the sessions take now, not 
     d.session(w.id).pty!.kill();
     await f.start(d, 'build');
     f.pc.grow(2000);
-    f.later(5000);
+    await f.read(d);
     await assert.rejects(d.handoff({ sessionId: w.id, toAccountId: 'acc_2' }), /take 2000 MB .* The most: build 2000 MB/);
     f.pc.grow(1200);
-    f.later(5000);
+    await f.read(d);
     assert.equal((await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
   } finally { f.cleanup(); }
 });
@@ -121,6 +121,7 @@ test('room for one lets one in, however many ask at once: what just started hold
     f.later(60_000);
     f.pc.startWith(5); // as a real claude: next to nothing at first
     const burst = async () => {
+      await f.read(d);
       const answers = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => f.spawn(d, `w${i}`)));
       return { started: answers.filter((a) => a.status === 'fulfilled').length, why: answers.flatMap((a) => (a.status === 'rejected' ? [String(a.reason)] : [])) };
     };
@@ -129,10 +130,10 @@ test('room for one lets one in, however many ask at once: what just started hold
     const first = await burst();
     assert.equal(first.started, 1);
     for (const why of first.why) assert.match(why, /^Error: node memory cap held: its sessions take 3500 MB and may take 4000 MB together \(FLEET_MAX_MEMORY_MB\), but 1 just started and will grow, so they count as 7000 MB for now\. Ask again in a minute$/);
-    f.later(40_000);
+    f.later(30_000);
     assert.equal((await burst()).started, 0, 'read since, and still young');
     f.pc.grow(300);
-    f.later(25_000);
+    f.later(15_000);
     assert.equal((await burst()).started, 1, 'it settled at 300 MB: there is room for another');
     f.pc.grow(700);
     f.later(65_000);
@@ -149,6 +150,7 @@ test('room for one brings one exited worker back, however many are asked for at 
     await f.start(d, 'build');
     f.pc.grow(3000);
     f.later(60_000);
+    await f.read(d);
     f.pc.startWith(5);
     const back = () => gone.filter((id) => d.session(id).pty);
     const held = /^Error: node memory cap held: its sessions take 3000 MB and may take 4000 MB together .* but 1 just started/;
@@ -184,16 +186,28 @@ test('a running worker that changes account keeps its place while its claude is 
   } finally { f.cleanup(); }
 });
 
-test('a start that waited for its reading when the node began to stop starts nothing', async (t) => {
-  const f = fixture(t, '4000');
+test('at the session cap a spawn, a revive and the handoff of an exited worker are refused; a worker between its two claudes counts, a usage check does not', async (t) => {
+  const f = fixture(t, undefined, 2);
   try {
     const d = f.ready(f.daemon());
-    const release = f.pc.hold();
-    const refused = assert.rejects(f.start(d, 'late'), /^Error: node is shutting down$/);
-    await d.shutdown();
-    release();
-    await refused;
-    assert.equal(f.pc.live(), 0, 'no claude is left running');
+    const gone = await f.spawn(d, 'gone');
+    d.session(gone.id).pty!.kill();
+    await f.spawn(d, 'usage', 'probe');
+    const w = await f.spawn(d, 'w');
+    const lysica = await f.spawn(d, 'Lysica', 'supervisor');
+    const full = /^Error: node session cap reached \(2\)$/;
+    const revive = () => { try { d.revive({ sessionId: gone.id }); return 'started'; } catch (e) { return String(e); } };
+    await assert.rejects(f.spawn(d, 'more'), full);
+    assert.match(revive(), full);
+    await assert.rejects(d.handoff({ sessionId: gone.id, toAccountId: 'acc_2' }), full);
+    assert.deepEqual([d.session(gone.id).info.state, d.session(gone.id).info.accountId], ['exited', 'acc_1'], 'as it was');
+    let between = '';
+    d.session(w.id).pty!.onExit(() => { between = revive(); });
+    assert.equal((await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
+    assert.match(between, full);
+    d.session(lysica.id).pty!.kill();
+    await f.spawn(d, 'third');
+    assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_2' })).state, 'spawning', 'the owner reaches the fleet through her');
   } finally { f.cleanup(); }
 });
 
@@ -210,20 +224,24 @@ test('a node that restarts past the limit resumes every session it had, and stil
   try {
     const first = await run('');
     first.accounts.load(f.accounts);
-    const ids = [(await f.start(first, 'w1')).id, (await f.start(first, 'w2')).id, (await f.start(first, 'Lysica', 'supervisor')).id];
+    const ids = [(await f.spawn(first, 'w1')).id, (await f.spawn(first, 'w2')).id, (await f.spawn(first, 'Lysica', 'supervisor')).id];
     await first.shutdown();
     const again = await run();
     assert.deepEqual([...again.sessions.values()].filter((s) => s.pty).map((s) => s.id).sort(), ids.sort());
-    await assert.rejects(f.start(again, 'new'), /sessions take 3000 MB and may take 1 MB/);
+    const says = () => again.resources.refusal('worker') ?? '';
+    while (!/sessions take 3000 MB/.test(says())) await new Promise((r) => setTimeout(r, 10)); // the reading its start takes
+    await assert.rejects(f.spawn(again, 'new'), /sessions take 3000 MB and may take 1 MB/);
   } finally { for (const d of daemons) await d.shutdown(); f.cleanup(); }
 });
 
-test('without a limit nothing is asked before a start, and none is refused', async (t) => {
-  const f = fixture(t);
-  try {
-    const d = f.ready(f.daemon());
-    for (const name of ['a', 'b', 'c']) await f.start(d, name);
-    assert.equal(f.pc.asked(), 0);
-    assert.equal(d.sessions.size, 3);
-  } finally { f.cleanup(); }
+test('a start asks the system for no reading, with a limit or without; without one none is refused', async (t) => {
+  for (const limit of [undefined, '4000']) {
+    const f = fixture(t, limit);
+    try {
+      const d = f.ready(f.daemon());
+      for (const name of ['a', 'b', 'c']) await f.spawn(d, name);
+      assert.equal(f.pc.asked(), 0);
+      assert.equal(d.sessions.size, 3);
+    } finally { f.cleanup(); }
+  }
 });
