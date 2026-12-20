@@ -159,6 +159,7 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | CI's output went through `tail`, whose exit code said success on a red run | Read the recorded verdict (`--status`), never the pipe's exit code |
 | 2026-12-20 | Another session needed the computer calm for a release; agents inside a running workflow take no messages, so the heaviest one was stopped | Commit early, so stopping costs little; say in the brief when heavy runs may start |
 | 2026-12-20 | Tests that timed a stop in short looks, a late look counted as 16 ms, passed a stop blocked 5 s in pieces and a kill sent 4.5 s late on a starved computer | A test that bounds a time takes off only what Linux says its process waited for a CPU; it never guesses the load from how late its looks come |
+| 2026-12-20 | That clock, handed a stop already called, began after the stop's first await: a stop that blocked 4 s before it passed | A clock is handed the call, never its promise, and starts before it |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every

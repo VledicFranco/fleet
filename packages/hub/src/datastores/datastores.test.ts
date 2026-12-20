@@ -40,8 +40,11 @@ function cpuWait(): number {
  * counts, however it slices the block, and a busy computer holding it up does not.
  */
 const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
-/** What `p` gives, and how long it took in looks 10 ms apart, each `counted`. Where nothing tells the wait, the clock counts whole. */
-async function took<T>(p: Promise<T>): Promise<{ got: T; ms: number }> {
+/**
+ * What `start` gives, and how long it took in looks 10 ms apart, each `counted`. The clock starts before `start` is
+ * called: a check that blocks before its first await counts too. Where nothing tells the wait, the clock counts whole.
+ */
+async function took<T>(start: () => Promise<T>): Promise<{ got: T; ms: number }> {
   let ms = 0, last = Date.now(), held = cpuWait();
   const look = () => {
     const [now, w] = [Date.now(), cpuWait()];
@@ -49,11 +52,16 @@ async function took<T>(p: Promise<T>): Promise<{ got: T; ms: number }> {
     [last, held] = [now, w];
   };
   const t = setInterval(look, 10).unref(); // a check that never ends fails the test, and does not hold its process
-  try { const got = await p; look(); return { got, ms }; } finally { clearInterval(t); }
+  try { const got = await start(); look(); return { got, ms }; } finally { clearInterval(t); }
 }
 
 test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
   assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
+});
+
+test('the clock counts what blocks this process before the first await of what it times', async () => {
+  const { ms } = await took(async () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); });
+  assert.ok(ms >= 250, `a block of 300 ms (${ms} ms)`);
 });
 
 test('unconfigured: both stores say so, and nothing is opened', async () => {
@@ -105,7 +113,7 @@ test('down: the error is answered and logged with every URL, user and password r
 test('slow: a store that does not answer within the timeout is reported down, and the other is unaffected', async () => {
   const s = stubs({ mongo: () => new Promise(() => undefined) });
   const d = new Datastores({ mongoUrl: MONGO_URL, pgUrl: PG_URL, timeoutMs: 50, log: () => undefined }, s.openers);
-  const { got: h, ms } = await took(d.health());
+  const { got: h, ms } = await took(() => d.health());
   assert.ok(ms < 1000, `no longer than its timeout and a margin (${ms} ms)`);
   assert.deepEqual(h.mongo, { configured: true, ok: false, error: 'no answer within 50 ms' });
   assert.equal(h.postgres.ok, true);
