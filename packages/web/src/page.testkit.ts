@@ -1,0 +1,167 @@
+// A page without a browser, for the tests of what a view does over time (a second tap, a question that comes right after
+// another): the least of the DOM that React draws into, a hub that answers what the test says, and a clock and places that the
+// test moves (each thing stands a line under what comes before it, and where `lay` puts it).
+import { mock } from 'node:test';
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+
+/** Who wants to hear that something moved: what a ResizeObserver or a scroll would call. */
+const watching = new Set<() => void>();
+
+const LINE = 20;
+
+class Node {
+  childNodes: Node[] = [];
+  parentNode: Node | null = null;
+  attributes: Record<string, string> = {};
+  style = { setProperty: () => undefined };
+  ownerDocument: unknown = null;
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  nodeValue = '';
+  offsetLeft = 0; offsetParent = null;
+  private down = 0;
+  scrollLeft = 0; scrollTop = 0; scrollHeight = 0; clientHeight = 0;
+  private words = '';
+  constructor(readonly nodeName: string, readonly nodeType = 1) {}
+  get tagName() { return this.nodeName; }
+  get parentElement(): Node | null { return this.parentNode?.nodeType === 1 ? this.parentNode : null; }
+  get children(): Node[] { return this.childNodes.filter((c) => c.nodeType === 1); }
+  set offsetTop(v: number) { this.down = v; }
+  get offsetTop(): number {
+    let top = this.down;
+    for (let at: Node = this; at.parentNode; at = at.parentNode) {
+      const before = at.parentNode.childNodes;
+      for (const c of before.slice(0, before.indexOf(at))) top += c.tall;
+    }
+    return top;
+  }
+  /** A list that scrolls (`clientHeight`) is as tall as it is, whatever is in it. */
+  get tall(): number { return this.nodeType !== 1 ? 0 : this.clientHeight || LINE + this.childNodes.reduce((sum, c) => sum + c.tall, 0); }
+  get firstChild(): Node | null { return this.childNodes[0] ?? null; }
+  get lastChild(): Node | null { return this.childNodes.at(-1) ?? null; }
+  get nextSibling(): Node | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  insertBefore(c: Node, before: Node | null) {
+    c.parentNode?.removeChild(c);
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, c);
+    c.parentNode = this;
+    return c;
+  }
+  appendChild(c: Node) { return this.insertBefore(c, null); }
+  removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
+  setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); }
+  removeAttribute(k: string) { delete this.attributes[k]; }
+  addEventListener() { /* a tap calls the button's own handler */ }
+  removeEventListener() { /* as above */ }
+  scrollTo() { /* a browser takes its time: the test says where it is by then (`lay`) */ }
+  focus() { /* nobody is at the keyboard */ }
+  matches() { return false; }
+  get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(v: string) { this.childNodes = []; this.words = v; }
+  all(): Node[] { return [this, ...this.childNodes.flatMap((c) => c.all())]; }
+}
+
+const make = (name: string, type = 1): Node => Object.assign(new Node(name.toUpperCase(), type), { ownerDocument: page });
+const page = Object.assign(new Node('#document', 9), {
+  createElement: (name: string) => make(name), createElementNS: (_: string, name: string) => make(name),
+  addEventListener: (what: string, fn: () => void) => { if (what === 'scroll') watching.add(fn); },
+  removeEventListener: (_: string, fn: () => void) => { watching.delete(fn); },
+  createTextNode: (v: string) => Object.assign(make('#text', 3), { nodeValue: v }),
+  visibilityState: 'visible', hidden: false, body: new Node('BODY'), documentElement: new Node('HTML'), activeElement: null as Node | null,
+});
+page.activeElement = page.body;
+
+/** Replaces a global of the browser's. */
+export const put = (name: string, value: unknown): void => { Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
+const kept = new Map<string, string>();
+put('window', globalThis);
+put('document', page);
+put('location', { hash: '#/', protocol: 'http:', host: 'hub.test', replace: () => undefined });
+put('history', { state: {}, replaceState: () => undefined, pushState: () => undefined, back: () => undefined });
+put('HTMLIFrameElement', class {});
+put('addEventListener', () => undefined);
+put('removeEventListener', () => undefined);
+put('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
+put('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
+put('IS_REACT_ACT_ENVIRONMENT', true);
+put('ResizeObserver', class {
+  constructor(private readonly told: () => void) {}
+  observe() { watching.add(this.told); }
+  disconnect() { watching.delete(this.told); }
+});
+
+/** A microphone that hears a few words each time, and what writes a recording down for the hub: for who asks for it. */
+export function microphone(): void {
+  put('MediaRecorder', class {
+    static isTypeSupported = () => true;
+    state = 'inactive';
+    mimeType = 'audio/webm';
+    onstop: (() => void) | null = null;
+    ondataavailable: ((e: { data: Blob }) => void) | null = null;
+    start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['said '.repeat(400)]) }); this.onstop?.(); }
+  });
+  put('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) } });
+  put('requestAnimationFrame', () => 0);
+  put('cancelAnimationFrame', () => undefined);
+  put('FileReader', class { result = ''; onload: (() => void) | null = null; readAsDataURL() { this.result = 'data:audio/webm;base64,AA'; queueMicrotask(() => this.onload?.()); } });
+}
+
+/** What the page asked the hub, oldest first. */
+export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words. */
+export const hub = new Map<string, (body: Record<string, unknown>) => unknown>();
+put('fetch', async (url: string, init?: { body?: string }) => {
+  const path = url.split('?')[0], body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
+  calls.push({ at: Date.now(), path, body });
+  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ error: (e as Error).message }), { status: 409 }); }
+});
+
+/** A new page at time 0, with nothing kept and nothing asked. */
+export function newPage(): void {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  kept.clear();
+  hub.clear();
+  calls.length = 0;
+}
+
+/** Lets `ms` go by in small steps, as a browser draws between its timers. */
+export async function wait(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 10) await act(async () => { mock.timers.tick(Math.min(10, left)); });
+}
+
+export interface Drawn {
+  show(view: ReactNode): Promise<void>;
+  /** The words of what carries this test id (or, here and below, this title), or null when nothing does. */
+  text(testId: string): string | null;
+  /** What React gave it: its value, its title, whether it is off. */
+  props(testId: string): Record<string, unknown>;
+  /** Calls its handler: nothing when it is not there or is off. */
+  fire(testId: string, on: string, event?: object): Promise<void>;
+  tap(testId: string): Promise<void>;
+  /** The keyboard goes to it, away from where it was; null: to the page. */
+  focus(testId: string | null): Promise<void>;
+  /** Puts it so far down from its line, or scrolls it. `told`: false as in the moment before the browser tells the page of what it laid out. */
+  lay(testId: string, where: Partial<Record<'offsetLeft' | 'offsetTop' | 'scrollTop' | 'scrollHeight' | 'clientHeight', number>>, told?: boolean): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Draws `view`. */
+export async function draw(view: ReactNode): Promise<Drawn> {
+  const box = make('div'), root = createRoot(box as unknown as Element);
+  const find = (id: string) => box.all().find((n) => n.attributes['data-testid'] === id || n.attributes.title === id);
+  const propsOf = (n: Node | undefined) => (n ? Object.entries(n).find(([k]) => k.startsWith('__reactProps$'))?.[1] as Record<string, unknown> : {});
+  const show = (v: ReactNode) => act(async () => { root.render(v); });
+  const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });
+  await show(view);
+  return {
+    show, text: (id) => find(id)?.textContent ?? null, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
+    lay: (id, where, told = true) => act(async () => { Object.assign(find(id)!, where); if (told) for (const fn of [...watching]) fn(); }),
+    focus: (id) => act(async () => {
+      const was = page.activeElement!, gone = propsOf(was)?.onBlur as (() => void) | undefined;
+      page.activeElement = (id !== null && find(id)) || page.body;
+      if (was !== page.activeElement) gone?.();
+    }),
+    close: () => act(async () => { page.activeElement = page.body; root.unmount(); }),
+  };
+}

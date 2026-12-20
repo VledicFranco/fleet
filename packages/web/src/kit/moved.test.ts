@@ -1,0 +1,83 @@
+// The one rule for what asks (UX.md rule 2): a button takes no tap for 450 ms after it came, changed its words or moved,
+// whatever moved it, and no other button waits with it.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { AnswerButton } from './widgets.tsx';
+
+let taken: string[] = [];
+const ask = (id: string, answers: string, label = 'Approve') => createElement(AnswerButton, { key: id, answers, onClick: () => { taken.push(answers); }, 'data-testid': id, children: label });
+const list = (...asks: JSX.Element[]) => createElement('section', null, createElement('div', { 'data-testid': 'list' }, asks));
+/** Whether a tap on it is taken now, which the button shows too. */
+const takes = async (p: Drawn, id = 'one') => {
+  const n = taken.length, held = p.props(id)['aria-disabled'] === true;
+  await p.tap(id);
+  assert.equal(taken.length > n, !held, 'it shows what it does');
+  return taken.length > n;
+};
+const open = async (...asks: JSX.Element[]) => { const p = await draw(list(...asks)); await wait(500); return p; };
+beforeEach(() => { newPage(); taken = []; });
+
+test('it takes no tap for 450 ms after it came, and after it asks or says something else', async () => {
+  const p = await draw(list(ask('one', 'npm test')));
+  assert.equal(await takes(p), false);
+  await wait(440);
+  assert.equal(await takes(p), false);
+  await wait(20);
+  assert.equal(await takes(p), true);
+  await p.show(list(ask('one', 'rm -rf build')));
+  assert.equal(await takes(p), false, 'another question under the same button');
+  await wait(460);
+  assert.equal(await takes(p), true);
+  await p.show(list(ask('one', 'rm -rf build', 'Deny')));
+  assert.equal(await takes(p), false, 'the same question, another answer');
+  await wait(460);
+  await p.show(list(ask('one', 'rm -rf build', 'Deny')));
+  assert.equal(await takes(p), true, 'drawn again as it was, it stands');
+  await p.close();
+});
+
+test('moved, it waits again: told by the browser, or found by the tap that came before the browser told', async () => {
+  const p = await open(ask('one', 'a'), ask('two', 'b'));
+  await p.lay('one', { offsetTop: 74 });
+  assert.equal(p.props('one')['aria-disabled'], true);
+  assert.deepEqual([await takes(p), await takes(p, 'two')], [false, true], 'only the one that moved');
+  await wait(460);
+  assert.equal(await takes(p), true);
+  await p.lay('one', { offsetTop: 114 }, false);
+  await p.tap('one');
+  assert.equal(taken.length, 2, 'in the same frame');
+  assert.equal(p.props('one')['aria-disabled'], true);
+  await wait(460);
+  assert.equal(await takes(p), true);
+  await p.close();
+});
+
+test('something that comes above pushes it; a pixel of rounding is no move, and many of them are one', async () => {
+  const p = await open(ask('one', 'a'));
+  await p.show(list(ask('zero', 'b'), ask('one', 'a')));
+  assert.equal(await takes(p), false);
+  await wait(460);
+  for (const down of [1, 2]) { await p.lay('one', { offsetTop: down }); assert.equal(await takes(p), true, `${down} px`); }
+  await p.lay('one', { offsetTop: 3 });
+  assert.equal(await takes(p), false);
+  await p.close();
+});
+
+test('scrolled by the owner it stands; pulled along by a list that got shorter, or gliding on after a push, it moved', async () => {
+  const p = await open(ask('one', 'a'));
+  await p.lay('list', { scrollHeight: 900, clientHeight: 400 });
+  await p.lay('list', { scrollTop: 300 });
+  assert.equal(await takes(p), true);
+  // Another card went: the list is shorter, and its end comes down with it.
+  await p.lay('list', { scrollHeight: 600, scrollTop: 200 });
+  assert.equal(await takes(p), false);
+  await wait(300);
+  await p.lay('list', { scrollTop: 100 });
+  await wait(300);
+  assert.equal(await takes(p), false, '450 ms from where it came to rest');
+  await wait(200);
+  assert.equal(await takes(p), true);
+  await p.close();
+});

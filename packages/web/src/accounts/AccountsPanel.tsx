@@ -1,31 +1,28 @@
-// The owner's Claude accounts on the fleet page: who is ready, how much of the week and of the five hours each has
+// The owner's Claude accounts, in their panel: who is ready, how much of the week and of the five hours each has
 // used, and when it comes back. A row shows one action only when the account needs it (Log in); the rare ones (check
 // usage, re-check the login, remove) sit behind one menu, so nothing destructive is a stray click away.
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
-import { Icon, Meter, navigate, relTime, shortPath } from '../kit/index.ts';
+import { accountTone, Icon, Meter, navigate, relTime, shortPath, ToneBadge } from '../kit/index.ts';
 
-const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'depleted' };
+const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'out of usage' };
 
 export function AccountsPanel({ nodes, accounts, sessions }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[] }) {
-  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
+  const on = new Map(nodes.map((n) => [n.id, n]));
   return (
-    <section className="card panel" data-testid="accounts-panel">
-      <div className="section-head">
-        <h2><Icon name="user" /> Accounts <span className="count">{accounts.length}</span></h2>
-        <button className="btn btn-small" disabled={nodes.length === 0} onClick={() => ui.open({ kind: 'add-account' })} data-testid="add-account"><Icon name="plus" size={14} /> Add</button>
-      </div>
+    <section data-testid="accounts-panel">
       {accounts.length === 0 && <p className="muted small">No accounts yet. Add the one you already use, or log in another subscription.</p>}
       {accounts.map((a) => (
-        <AccountRow key={a.id} a={a} node={nodes.length > 1 ? nodeName.get(a.nodeId) : undefined}
+        <AccountRow key={a.id} a={a} online={on.get(a.nodeId)?.online ?? false} node={nodes.length > 1 ? on.get(a.nodeId)?.name : undefined}
           running={sessions.filter((s) => s.accountId === a.id && s.state !== 'exited' && (s.role === 'worker' || s.role === 'supervisor')).length} />
       ))}
+      <button className="btn add-row" disabled={nodes.length === 0} onClick={() => ui.open({ kind: 'add-account' })} data-testid="add-account"><Icon name="plus" size={15} /> Add an account</button>
     </section>
   );
 }
 
-function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; running: number }) {
+function AccountRow({ a, online, node, running }: { a: AccountInfo; online: boolean; node?: string; running: number }) {
   const [busy, setBusy] = useState<string | null>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const base = `/api/accounts/${encodeURIComponent(a.id)}`;
@@ -65,9 +62,9 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
       <div className="row gap">
         <div className="grow min0">
           <div className="row between gap">
-            <b className="ellipsis">{a.name}</b>
+            <b className="name">{a.name}</b>
             <span className="row gap">
-              <span className={`badge acc-badge-${a.status}`} data-testid="account-status" data-status={a.status}><i className="dot" />{busy === 'probe' || busy === 'refresh' ? 'checking…' : LABEL[a.status]}</span>
+              <ToneBadge tone={busy === 'probe' || busy === 'refresh' ? 'working' : accountTone(a, online)} data-testid="account-status" data-status={a.status}>{busy === 'probe' || busy === 'refresh' ? 'checking…' : LABEL[a.status]}</ToneBadge>
               <details className="menu" ref={menu}
                 onKeyDown={(e) => { if (e.key === 'Escape' && menu.current?.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}
                 onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) closeMenu(false); }}>
@@ -88,7 +85,7 @@ function AccountRow({ a, node, running }: { a: AccountInfo; node?: string; runni
               </details>
             </span>
           </div>
-          <div className="muted small ellipsis">{[a.email, a.plan, node].filter(Boolean).join(' · ') || (needsLogin ? 'Not logged in yet' : '')}</div>
+          <div className="muted small name">{[a.email, a.plan, node].filter(Boolean).join(' · ') || (needsLogin ? 'Not logged in yet' : '')}</div>
         </div>
       </div>
       {!needsLogin && (

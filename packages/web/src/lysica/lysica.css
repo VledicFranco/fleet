@@ -1,6 +1,6 @@
-/* Lysica's page and launcher (ADR-005). Her night: deep indigo sky, a crescent moon, moonlight silver and teal
+/* Lysica: her panel, her dock and her face (ADR-005). Her night: deep indigo sky, a crescent moon, moonlight silver and teal
    wisps (her palette: docs/lysica/LOOK.md). Motion follows app.css's rules: UI transitions 150-400ms, ambient loops
-   slow, nothing clickable moves, everything still under prefers-reduced-motion. build.mjs appends this file to app.css. */
+   slow, nothing clickable moves, everything still under prefers-reduced-motion. */
 :root {
   --lys-ink: #0a0820;
   --lys-night: #140f36;
@@ -14,15 +14,6 @@
   --lys-rose: #ff8fc8;
   --lys-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
 }
-
-/* her sky replaces the fleet's warm aurora while her page is open */
-body[data-route='lysica'] .aurora i:nth-child(1) { background: radial-gradient(circle, #5b3cff, transparent 62%); }
-body[data-route='lysica'] .aurora i:nth-child(2) { background: radial-gradient(circle, #1fd6b8, transparent 62%); opacity: .14; }
-body[data-route='lysica'] .aurora i:nth-child(3) { background: radial-gradient(circle, #b9a3e3, transparent 62%); opacity: .12; }
-body[data-route='lysica'] .particles { opacity: .55; }
-
-.nav-lysica { display: inline-flex; align-items: center; gap: 7px; }
-.nav-moon { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset -3px 1px 0 0 var(--lys-silver); filter: drop-shadow(0 0 4px rgba(94, 242, 214, .8)); transform: rotate(-20deg); }
 
 /* ---- layout ---- */
 .lys { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -152,10 +143,10 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .lys-tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 10px; cursor: pointer; }
 .lys-tabs button:hover { color: var(--text); background: rgba(185, 163, 227, .08); }
 .lys-tabs button.on { color: var(--lys-silver); background: rgba(139, 108, 255, .18); box-shadow: inset 0 0 0 1px rgba(185, 163, 227, .28); }
-.lys-thread { flex: 1; overflow-y: auto; padding: 18px 18px 8px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+.lys-thread { flex: 1; overflow-y: auto; padding: 18px 18px 8px; display: flex; flex-direction: column; gap: 12px; }
 .lys-empty { margin: auto; max-width: 460px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--lys-silver); }
 .lys-msg { display: flex; gap: 10px; align-items: flex-end; max-width: 86%; animation: lys-msg-in .34s var(--ease) both; }
-.lys-msg time { font-size: 10.5px; color: var(--muted); opacity: .75; }
+.lys-msg time { font-size: 11px; color: var(--muted); }
 .lys-msg.you { align-self: flex-end; flex-direction: column; align-items: flex-end; gap: 3px; }
 .lys-msg.her { align-self: flex-start; }
 .lys-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -189,7 +180,10 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .act-stop i { color: var(--err); }
 .lys-note { align-self: center; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
-.lys-ask { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .08); }
+/* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
+@media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
+/* Under the conversation. What is asked is never cut: a long one scrolls in here, and its answers come after it. */
+.lys-ask { flex: 0 1 auto; max-height: 60%; overflow-y: auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .08); }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }
 .lys-typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); animation: lys-dot 1.2s ease-in-out infinite; }
 .lys-typing > i:nth-of-type(2) { animation-delay: .15s; } .lys-typing > i:nth-of-type(3) { animation-delay: .3s; }
@@ -200,7 +194,7 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .lys-portrait .ava-sigil { inset: 0; width: 100%; height: 100%; }
 
 .lys-composer { padding: 10px 12px 12px; border-top: 1px solid rgba(185, 163, 227, .12); background: rgba(8, 6, 24, .4); }
-.lys-inputrow { display: flex; align-items: flex-end; gap: 8px; padding: 6px; border-radius: 18px; border: 1px solid rgba(185, 163, 227, .22); background: rgba(6, 5, 20, .55);
+.lys-inputrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 18px; border: 1px solid rgba(185, 163, 227, .22); background: rgba(6, 5, 20, .55);
   transition: border-color .2s, box-shadow .2s; }
 .lys-inputrow:focus-within, .lys-inputrow.hearing { border-color: rgba(94, 242, 214, .55); box-shadow: 0 0 0 3px rgba(94, 242, 214, .12), 0 0 30px -10px rgba(94, 242, 214, .6); }
 .lys-inputrow textarea { flex: 1; min-height: 40px; max-height: 160px; resize: none; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px;
@@ -211,8 +205,8 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .lys .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #7af7e2, #9d83ff); box-shadow: 0 8px 26px -8px rgba(94, 242, 214, .8); }
 .lys input:focus, .lys select:focus { border-color: rgba(94, 242, 214, .6); box-shadow: 0 0 0 3px rgba(94, 242, 214, .14); }
 .lys-inputrow .icon-btn.on { color: var(--lys-teal); }
-.lys-send, .lys-stop { align-self: center; }
-.lys-mic { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; align-self: center;
+
+.lys-mic { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
   background: radial-gradient(circle at 35% 30%, #3d2f8f, #1a1342); box-shadow: inset 0 0 0 1.5px rgba(185, 163, 227, .5), 0 0 18px -4px rgba(139, 108, 255, .8); transition: transform .15s var(--ease); }
 .lys-mic:hover:not(:disabled) { transform: scale(1.06); }
 .lys-mic:disabled { opacity: .5; cursor: not-allowed; }
@@ -221,8 +215,7 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .lys-mic.on { background: radial-gradient(circle at 35% 30%, #2de0c2, #0f6f66); }
 .lys-mic.on .lys-mic-moon { box-shadow: inset -6px 3px 0 0 #fff; }
 .lys-mic.on .lys-mic-ring { border-color: rgba(94, 242, 214, .7); animation: lys-ring 1.2s ease-out infinite; }
-.lys-mic.busy .lys-mic-ring { border-top-color: var(--lys-teal); animation: spin .9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.lys-mic.busy .lys-mic-ring { border-top-color: var(--lys-teal); animation: lys-turn .9s linear infinite; }
 .lys-stickerbar { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; padding: 6px 4px 10px; }
 .lys-stickerpick { background: none; border: 1px solid transparent; border-radius: 12px; padding: 4px; cursor: pointer; transition: transform .15s var(--ease), background .15s; }
 .lys-stickerpick:hover { background: rgba(185, 163, 227, .1); transform: scale(1.08) rotate(-3deg); }
@@ -249,76 +242,98 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .lys-stickercard .icon-btn { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; }
 
 /* ---- waking her ---- */
-.lys-wake { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 40px clamp(20px, 5vw, 64px); max-width: 100%;
+.lys-wake { flex: 1; display: flex; flex-direction: column; justify-content: safe center; overflow-y: auto; gap: 14px; padding: 40px clamp(20px, 5vw, 64px); max-width: 100%;
   background-size: cover; background-position: right center; }
 .lys-wake h2 { font-family: var(--lys-serif); font-size: 34px; font-weight: 600; color: var(--lys-silver); letter-spacing: .02em; }
 .lys-wake p { max-width: 520px; line-height: 1.6; }
 .lys-wake .btn { align-self: flex-start; }
 
-/* ---- the launcher on every other page ---- */
-.lys-orb { position: fixed; right: 22px; bottom: 22px; z-index: 40; width: 64px; height: 64px; padding: 6px; border: 0; border-radius: 50%; cursor: pointer;
-  background: radial-gradient(circle at 35% 30%, #3a2b85, #0f0b2a); box-shadow: 0 14px 36px -10px rgba(139, 108, 255, .9); transition: transform .2s var(--ease); }
-.lys-orb:hover { transform: translateY(-3px) scale(1.05); }
-.lys-orb::before { content: ''; position: absolute; inset: -3px; border-radius: 50%; padding: 3px; animation: spin 6s linear infinite;
-  background: conic-gradient(from 0deg, var(--lys-teal), var(--lys-violet), var(--lys-silver), var(--lys-teal));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-.lys-orb.tone-busy::before { animation-duration: 1.4s; background: conic-gradient(from 0deg, var(--lys-violet), #c9b8ff, var(--lys-violet), transparent); }
-.lys-orb.tone-warn::before { background: conic-gradient(var(--warn), #ffe2a8, var(--warn)); animation-duration: 2.4s; }
-.lys-orb.tone-rest::before { opacity: .35; animation-duration: 14s; }
-.lys-orb .lys-portrait { width: 52px !important; height: 52px !important; }
-.lys-orb-dot { position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--lys-teal); box-shadow: 0 0 0 3px var(--bg), 0 0 12px var(--lys-teal); }
-body[data-route='session'] .lys-orb { bottom: 86px; }
+/* ---- the dock: one line to talk to her from the canvas (lysica/Dock.tsx) ---- */
+.lys-dock { position: fixed; z-index: 23; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 340px)); margin: 0; transform: translateX(-50%); display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 8px; }
+.lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: 29px; border: 1px solid rgba(185, 163, 227, .28); background: rgb(17, 14, 38); box-shadow: 0 20px 50px -22px rgba(139, 108, 255, .9); }
+.lys-dock-row:has(textarea:focus) { border-color: rgba(94, 242, 214, .7); box-shadow: 0 0 0 3px rgba(94, 242, 214, .16), 0 20px 50px -22px rgba(139, 108, 255, .9); }
+.lys-dock-face { position: relative; flex: none; width: 44px; height: 44px; padding: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.lys-dock-face .lys-portrait { box-shadow: 0 0 0 2px rgba(94, 242, 214, .4); }
+.lys-dock-face.tone-busy .lys-portrait, .lys-dock-face.tone-speak .lys-portrait { box-shadow: 0 0 0 2px var(--lys-violet); }
+.lys-dock-face.tone-warn .lys-portrait { box-shadow: 0 0 0 2px var(--warn); }
+.lys-dock-face.tone-rest .lys-portrait { box-shadow: 0 0 0 2px rgba(255, 255, 255, .2); filter: saturate(.5); }
+.lys-dock-face:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 2px; }
+.lys-orb-dot { position: absolute; top: 0; right: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--lys-teal); box-shadow: 0 0 0 3px rgb(17, 14, 38); }
+.lys-dock-status { flex: 1; min-width: 0; font-size: 13px; color: var(--lys-silver); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.lys-dock-row > .btn { border-radius: 999px; }
+.lys-dock .lys-composer { flex: 1; min-width: 0; padding: 0; border: 0; background: none; }
+.lys-dock .lys-inputrow { padding: 0; border: 0; background: none; box-shadow: none; }
+.lys-dock .lys-inputrow textarea { min-height: 42px; max-height: 120px; padding: 11px 6px; }
+.lys-dock .lys-mic { order: 2; }
+.lys-dock .lys-send, .lys-dock .lys-stop { order: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+.lys-dock .lys-send:disabled { display: none; }
+.lys-said { display: flex; align-items: flex-start; gap: 4px; padding: 10px 8px 10px 16px; border-radius: 18px; border: 1px solid rgba(185, 163, 227, .3); background: rgb(24, 20, 50); box-shadow: 0 20px 50px -24px #000; font-size: 13.5px; line-height: 1.45; animation: lys-msg-in .25s var(--ease) both; }
+.lys-said-text { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow-wrap: anywhere; cursor: pointer; }
+.lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: 6px; }
+.lys-asked { align-items: center; gap: 10px; color: var(--lys-lilac); }
 
-@media (max-width: 960px) {
-  .lys { grid-template-columns: 1fr; }
-  .lys-stage { position: relative; top: 0; }
-  .lys-stage .ava { --size: 230px !important; }
-  .lys-panel { height: 72vh; }
+/* ---- in a panel: her page fills it; narrow, she stands over the conversation, and on a phone beside her name ---- */
+.panel-body:has(> .lys) { padding: 12px; scrollbar-gutter: auto; }
+.panel-body > .lys { height: 100%; align-items: stretch; }
+.panel-body > .lys > section { margin-bottom: 0; }
+.panel-body > .lys .lys-stage { position: relative; top: 0; overflow-y: auto; }
+.panel-body > .lys .lys-stage > :not(.lys-sky) { flex: none; }
+.panel-body > .lys .lys-stage .ava { --size: min(320px, 36vh) !important; }
+.panel-body > .lys .lys-panel { height: auto; min-height: 0; }
+@container panel (max-width: 860px) {
+  .panel-body > .lys { display: flex; flex-direction: column; gap: 10px; }
+  .panel-body > .lys .lys-stage { flex: none; padding: 10px 12px; gap: 6px; max-height: 42%; }
+  .panel-body > .lys .lys-stage .ava { --size: 104px !important; }
+  .lys-stage .lys-name h1 { font-size: 22px; }
+  .lys-stage .lys-name span, .lys-stage .lys-host, .lys-stage .lys-legion { display: none; }
+  .panel-body > .lys .lys-panel { flex: 1; }
   .lys-msg { max-width: 94%; }
 }
+@container panel (max-width: 560px) {
+  .panel-body > .lys .lys-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 6px 12px; max-height: none; overflow: hidden; }
+  .panel-body > .lys .lys-stage .ava { --size: 64px !important; grid-row: 1 / span 2; margin: 0; }
+  .lys-stage .lys-name { margin: 0; align-self: end; }
+  .lys-stage .lys-status { align-self: start; }
+  .lys-stage > :is(.lys-controls, .lys-drive, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
+  .lys-stage .lys-moon { width: 40px; height: 40px; right: 14px; top: 12px; box-shadow: inset -8px 4px 0 0 #f1edff; }
+  .lys-tabs { padding: 4px 8px; }
+  /* The words have a line of their own, the buttons the one under it. */
+  .lys-inputrow { flex-wrap: wrap; }
+  .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
+  .lys-inputrow .lys-mic { margin-right: auto; }
+}
+/* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .panel-body:has(> .lys) { padding: 8px 12px; }
+  .panel-body > .lys { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+  .panel-body > .lys .lys-stage { max-height: none; }
+  .panel-body > .lys .lys-stage .ava { --size: 72px !important; }
+  .lys-tabs { padding: 2px 8px; }
+  .lys-composer { padding: 6px 8px; }
+}
+/* Without motion she stands still, but for her mouth. What circled her has a place of its own beside her. */
 @media (prefers-reduced-motion: reduce) {
-  .lys *, .lys-orb, .lys-orb::before, .lys-stage, .lys-panel { animation: none !important; transition: none !important; }
+  .lys *, .lys-stage, .lys-panel { animation: none !important; transition: none !important; }
+  .ava-layer, .ava-listening .ava-rings { transform: none; }
+  .fx-runes i:nth-child(1) { left: 4%; top: 44%; }
+  .fx-runes i:nth-child(2) { left: auto; right: 4%; top: 28%; }
+  .fx-runes i:nth-child(3) { left: auto; right: 6%; top: 60%; }
+  .fx-pop i { right: 4%; }
 }
 .lys-gate { margin: 12px 14px 0; }
 .lys-voice-hint { color: var(--lys-teal); }
-.lys-drive-warning { display: inline-flex; align-items: center; gap: 7px; margin-right: 10px; padding: 4px 4px 4px 11px; border-radius: 999px; font-size: 12.5px;
-  color: var(--warn); background: rgba(242, 184, 75, .1); border: 1px solid rgba(242, 184, 75, .45); white-space: nowrap; }
-.lys-drive-warning button { border: 0; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; color: #1c1408; background: var(--warn); }
-.lys-drive-warning button:hover { filter: brightness(1.1); }
-@media (max-width: 960px) { .lys-drive-warning { font-size: 0; gap: 4px; } .lys-drive-warning button { font-size: 12px; } }
 .ava-base, .ava-blink, .ava-talk { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); }
 .lys-shelf-title { margin: 8px 0 0; color: var(--lys-lilac); font-size: 13px; letter-spacing: .04em; }
 
-/* ---- her card at the head of the fleet page (ADR-008): the commander first, always there ---- */
-.lys-card { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 18px; padding: 16px 18px; position: relative; overflow: hidden;
-  background: radial-gradient(120% 140% at 0% 0%, rgba(91, 60, 255, .22), transparent 55%), linear-gradient(135deg, rgba(20, 15, 54, .82), rgba(10, 8, 32, .78));
-  border: 1px solid rgba(185, 163, 227, .22); }
-.lys-card::after { content: ''; position: absolute; right: -40px; top: -60px; width: 180px; height: 180px; border-radius: 50%; pointer-events: none;
-  box-shadow: inset -26px 10px 0 0 rgba(223, 230, 255, .07); transform: rotate(-20deg); }
-.lys-card.tone-warn { border-color: rgba(242, 184, 75, .45); }
-.lys-card-face { flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; box-shadow: 0 0 0 2px rgba(94, 242, 214, .35), 0 10px 30px -10px rgba(139, 108, 255, .8); }
-.lys-card-face:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; }
-.lys-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.lys-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.lys-card-head h2 { margin: 0; font-family: var(--lys-serif); font-size: 22px; letter-spacing: .02em; color: var(--lys-silver); }
-.lys-card-head a { color: inherit; }
-/* Her face at the centre of the live map (Card.tsx, LysicaFace). */
-.lys-face img, .lys-face .lys-portrait { border-radius: 50%; box-shadow: 0 0 0 2px rgba(94, 242, 214, .35), 0 10px 30px -10px rgba(139, 108, 255, .8); }
-.lys-face.tone-busy img, .lys-face.tone-busy .lys-portrait { box-shadow: 0 0 0 2px rgba(140, 150, 255, .7), 0 0 26px -2px rgba(139, 108, 255, .9); }
-.lys-face.tone-warn img, .lys-face.tone-warn .lys-portrait { box-shadow: 0 0 0 2px rgba(242, 184, 75, .7), 0 0 26px -4px rgba(242, 184, 75, .8); }
-.lys-card-last { margin: 0; color: var(--lys-silver); font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lys-card-ask { display: flex; gap: 8px; margin-top: 2px; }
-.lys-card-ask input { flex: 1; min-width: 0; }
-.lys-card .btn-primary { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); color: #0b0820; }
+/* Her face in the middle of the canvas (Face.tsx; its place is mission.css's). */
+.lys-face .lys-portrait { box-shadow: 0 0 0 3px rgba(94, 242, 214, .45), 0 16px 44px -14px rgba(139, 108, 255, .9); }
+.lys-face.tone-busy .lys-portrait, .lys-face.tone-speak .lys-portrait { box-shadow: 0 0 0 3px var(--lys-violet), 0 0 40px -6px rgba(139, 108, 255, .9); }
+.lys-face.tone-warn .lys-portrait { box-shadow: 0 0 0 4px var(--warn); }
+.lys-face.tone-rest .lys-portrait { box-shadow: 0 0 0 3px rgba(255, 255, 255, .2); filter: saturate(.5); }
 .lys-waking-line { display: flex; align-items: center; gap: 10px; color: var(--lys-silver); margin: 0; }
 .lys-spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(94, 242, 214, .25); border-top-color: var(--lys-teal); animation: lys-turn .9s linear infinite; }
 @keyframes lys-turn { to { transform: rotate(360deg); } }
-@media (max-width: 700px) {
-  .lys-card { flex-direction: column; align-items: center; text-align: center; }
-  .lys-card-head { justify-content: center; }
-  .lys-card-ask { width: 100%; }
-}
-@media (prefers-reduced-motion: reduce) { .lys-card *, .lys-spinner { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .lys-spinner { animation: none !important; transition: none !important; } }
 
 /* Above words already there, her earlier conversation did not load: a slim line kept in sight, not the empty card. */
 .lys-history-note { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: center; text-align: left; background: var(--lys-night); border-radius: 10px; }

@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, lastReplyId, safeImage, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
-import { emptyLead, herSession, herStatus, historyView, settleHistory, speechBaseline, speechStep, threadNote, type History, type Spoken } from './her.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, plainText, safeImage, sameMessage, speechChunks, speechText, threadFrom, withSaid } from './chat.ts';
+import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -48,6 +48,12 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.deepEqual(herStatus(null, { hour: 12, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
 });
 
+test('she takes an order only where words reach her: typed into a question they would answer it', () => {
+  const takes = (state: SessionInfo['state']) => takesOrders({ state } as SessionInfo);
+  assert.deepEqual([takes('idle'), takes('busy')], [true, true]);
+  assert.deepEqual([takes('gate'), takes('awaiting-permission'), takes('limited'), takes('spawning'), takes('exited')], [false, false, false, false, false]);
+});
+
 test('the thread: prompts, her acts and replies, in event order, once each', () => {
   const events = [
     ev(5, 'hook.Stop', { lastMessage: 'Two workers are on it.' }),
@@ -78,6 +84,34 @@ test('markdown: paragraphs, lists, code, links; pictures only from her studio or
   assert.equal(safeImage('/lysica/../api/secret.png'), false);
   assert.equal(safeImage('javascript:alert(1)'), false);
   assert.deepEqual(blocks('[link](javascript:alert(1))'), [{ t: 'p', inl: [{ t: 'text', v: '[link](javascript:alert(1))' }] }]);
+});
+
+test('only marks are marks: file names, sums, issue numbers and addresses keep every character, in the thread and in the dock', () => {
+  const said = 'I changed my_config_file.ts for issue #58: a > b, 2*3*4, *.ts and *.tsx, a_b_ or _a_b, x*y* or *x*y, and __init__.py. See https://example.com/a_b_c#top';
+  assert.deepEqual(inline(said), [{ t: 'text', v: said }]);
+  const nameOf = (id: string) => (id === 'wave' ? 'Hi!' : id);
+  assert.equal(plainText(said, nameOf), said);
+  assert.equal(plainText('# Done\n\n**All** _three_ *tests* in (_año_) `a_b`.\n> quoted\n- one\n```ts\nconst a = b * c * d;\n```\n![moon](/api/lysica/media/0123456789abcdef)\n[the PR](https://x.dev/1)', nameOf),
+    'Done\nAll three tests in (año) a_b.\nquoted\n- one\nconst a = b * c * d;\n🖼\nthe PR');
+  assert.equal(plainText('[sticker: wave]', nameOf), '🖼 Hi!', 'an answer that is only a sticker says which');
+});
+
+test('what the owner said takes along what stood in the box, unless they wrote on meanwhile', () => {
+  assert.deepEqual(withSaid('', '', 'what is this?'), { words: 'what is this?', stays: '' });
+  assert.deepEqual(withSaid('![a](/x)\n', '![a](/x)\n', 'what is this?'), { words: '![a](/x) what is this?', stays: '' });
+  assert.deepEqual(withSaid('', 'and the', 'fix it'), { words: 'fix it', stays: 'and the' });
+  assert.deepEqual(withSaid('draft', 'draft goes on', 'fix it'), { words: 'fix it', stays: 'draft goes on' });
+});
+
+test('her newest answer: the hub remembers the one a busy fleet pushed out of the page, and a newer one on the page wins', () => {
+  const reply = (id: number) => ({ id, at: '', text: `answer ${id}` });
+  const status = (lastReply: ReturnType<typeof reply> | null | undefined, id = 'l') => ({ session: { id } as SessionInfo, lastReply });
+  assert.equal(newestReply(null, status(reply(40)), 'l')?.id, 40);
+  assert.equal(newestReply(reply(41), status(reply(40)), 'l')?.id, 41);
+  assert.equal(newestReply(reply(39), status(reply(40)), 'l')?.id, 40);
+  assert.equal(newestReply(null, status(reply(40), 'before'), 'l'), null, 'not an answer of a session she left');
+  for (const none of [null, undefined]) assert.equal(newestReply(reply(7), status(none), 'l')?.id, 7);
+  assert.equal(newestReply(null, null, 'l'), null);
 });
 
 test('her voice: words only, in short pieces, the first one shortest', () => {

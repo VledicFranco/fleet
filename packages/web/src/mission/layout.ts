@@ -1,0 +1,178 @@
+// Where everything stands on the canvas (ADR-017, UX.md rule 13). Pure, so it is tested without a browser.
+// Lysica is the middle. Around her stand zones, each on its own side: the work (the owner's computers) east, their life
+// (the plugins) west, her board north, the machine itself south; on a tall screen the same in two columns under her, and
+// on a low one (a phone on its side) in one row to her left and right.
+// A zone is a grid of slots: a card keeps its slot for as long as it is there, and a zone keeps the largest size it has
+// had, so most of what starts or ends moves nothing and the owner learns where things are. When a zone outgrows that
+// size, its side is centred again and the zones of that side move to make room. What is placed here never overlaps; the
+// zones the owner placed themselves may.
+
+export type Side = 'north' | 'south' | 'east' | 'west';
+export type Shape = 'wide' | 'tall' | 'low';
+
+/** Sizes in canvas pixels. mission.css draws to them: a change here moves there too. */
+export const CARD = { w: 264, h: 96, gap: 12 } as const;
+export const FRAME = { side: 16, top: 56, bottom: 16 } as const;
+export const LYSICA = { w: 220, h: 232 } as const;
+const GAP = { lysica: 72, above: 56, zones: 30, columns: 28 } as const;
+const STEP = 20;
+
+export interface Box { x: number; y: number; w: number; h: number }
+export interface ZoneIn { id: string; side: Side; cards: Array<{ id: string; rows: number }> }
+/** A card's box is relative to its zone's corner. */
+export interface PlacedZone extends Box { id: string; side: Side; cards: Array<Box & { id: string }> }
+export interface Placed { lysica: Box; zones: PlacedZone[]; bounds: Box }
+
+interface Slot { col: number; row: number; rows: number }
+interface Kept { slots: Map<string, Slot>; cols: number; rows: number }
+/** What a zone remembers from one drawing to the next: whose slot is whose, and how large it has been. */
+export type Memory = Map<string, Kept>;
+/** Where the owner put a zone: its top corner nearest to Lysica's side, so it grows away from her. */
+export type Origins = Record<string, { x: number; y: number }>;
+
+/** A zone fills `rows` downwards and then grows sideways, or fills `cols` across and then grows down. */
+type Flow = { rows: number } | { cols: number };
+const flowOf = (side: Side, shape: Shape): Flow => {
+  if (shape === 'low') return { rows: 3 };
+  if (shape === 'tall') return { cols: side === 'south' ? 2 : 1 };
+  return { rows: side === 'east' || side === 'west' ? 6 : 2 };
+};
+
+const height = (rows: number) => rows * CARD.h + (rows - 1) * CARD.gap;
+const width = (cols: number) => cols * CARD.w + (cols - 1) * CARD.gap;
+
+function seat(zone: ZoneIn, flow: Flow, before: Kept | undefined): Kept {
+  const tallest = Math.max(1, ...zone.cards.map((c) => c.rows));
+  const maxRows = 'rows' in flow ? Math.max(flow.rows, tallest) : Infinity;
+  const maxCols = 'cols' in flow ? flow.cols : Infinity;
+  const taken = new Set<string>();
+  const cells = (s: Slot) => Array.from({ length: s.rows }, (_, i) => `${s.col}:${s.row + i}`);
+  const fits = (s: Slot) => s.row + s.rows <= maxRows && s.col < maxCols && cells(s).every((c) => !taken.has(c));
+  const slots = new Map<string, Slot>();
+  const take = (id: string, s: Slot) => { slots.set(id, s); for (const c of cells(s)) taken.add(c); };
+  for (const c of zone.cards) {
+    const own = before?.slots.get(c.id);
+    if (own && own.rows === c.rows && fits(own)) take(c.id, own);
+  }
+  for (const c of zone.cards) {
+    if (slots.has(c.id)) continue;
+    for (let i = 0; ; i++) {
+      const s: Slot = 'rows' in flow
+        ? { col: Math.floor(i / maxRows), row: i % maxRows, rows: c.rows }
+        : { col: i % maxCols, row: Math.floor(i / maxCols), rows: c.rows };
+      if (fits(s)) { take(c.id, s); break; }
+    }
+  }
+  const all = [...slots.values()];
+  return {
+    slots,
+    cols: Math.max(1, before?.cols ?? 0, ...all.map((s) => s.col + 1)),
+    rows: Math.max(1, before?.rows ?? 0, ...all.map((s) => s.row + s.rows)),
+  };
+}
+
+export const overlap = (a: Box, b: Box, apart = 0): boolean => a.x < b.x + b.w + apart && b.x < a.x + a.w + apart && a.y < b.y + b.h + apart && b.y < a.y + a.h + apart;
+
+/** The side of her a zone stands on: a low screen has room only beside her. */
+export function standsOn(side: Side, shape: Shape): Side {
+  return shape === 'low' ? (side === 'north' ? 'west' : side === 'south' ? 'east' : side) : side;
+}
+
+const OUT: Record<Side, [number, number]> = { east: [1, 0], west: [-1, 0], north: [0, -1], south: [0, 1] };
+
+/** `memory` is read and written: hand the same one in for the next drawing of the same shape. */
+export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: Origins = {}): Placed {
+  const zones = shape === 'low' ? given.map((z) => ({ ...z, side: standsOn(z.side, shape) })) : given;
+  const lysica: Box = { x: -LYSICA.w / 2, y: -LYSICA.h / 2, w: LYSICA.w, h: LYSICA.h };
+  for (const id of memory.keys()) if (!zones.some((z) => z.id === id)) memory.delete(id);
+  const sized = zones.map((zone) => {
+    const kept = seat(zone, flowOf(zone.side, shape), memory.get(zone.id));
+    memory.set(zone.id, kept);
+    return { zone, kept, w: width(kept.cols) + 2 * FRAME.side, h: FRAME.top + height(kept.rows) + FRAME.bottom };
+  });
+  type Sized = (typeof sized)[number];
+  const at = new Map<string, Box>();
+  const placed: Box[] = [lysica];
+  const put = (s: Sized, box: Box) => { at.set(s.zone.id, box); placed.push(box); };
+  /** Moves away from Lysica until nothing is near. */
+  const clear = (box: Box, [dx, dy]: [number, number]): Box => {
+    const b = { ...box };
+    while (placed.some((p) => overlap(b, p, GAP.columns - 1))) { b.x += dx * STEP; b.y += dy * STEP; }
+    return b;
+  };
+  const on = (side: Side) => sized.filter((s) => s.zone.side === side && !at.has(s.zone.id));
+
+  for (const s of sized) {
+    const o = origins[s.zone.id];
+    if (o) put(s, { x: s.zone.side === 'west' ? o.x - s.w : o.x, y: o.y, w: s.w, h: s.h });
+  }
+  const near = LYSICA.w / 2 + GAP.lysica;
+  if (shape === 'low') {
+    for (const side of ['east', 'west'] as const) for (const s of on(side)) put(s, clear({ x: side === 'east' ? near : -near - s.w, y: -s.h / 2, w: s.w, h: s.h }, OUT[side]));
+  } else if (shape === 'tall') {
+    const top = lysica.y + lysica.h + GAP.zones;
+    const stack = (all: Sized[], x: (s: Sized) => number) => {
+      let y = top;
+      for (const s of all) { const b = clear({ x: x(s), y, w: s.w, h: s.h }, OUT.south); put(s, b); y = b.y + b.h + GAP.zones; }
+      return y;
+    };
+    const left = stack([...on('north'), ...on('west')], (s) => -GAP.columns / 2 - s.w);
+    const right = stack(on('east'), () => GAP.columns / 2);
+    for (const s of on('south')) put(s, clear({ x: -s.w / 2, y: Math.max(left, right), w: s.w, h: s.h }, OUT.south));
+  } else {
+    for (const side of ['east', 'west'] as const) {
+      const all = on(side);
+      let y = -(all.reduce((sum, s) => sum + s.h, 0) + (all.length - 1) * GAP.zones) / 2;
+      for (const s of all) { put(s, clear({ x: side === 'east' ? near : -near - s.w, y, w: s.w, h: s.h }, OUT[side])); y += s.h + GAP.zones; }
+    }
+    for (const s of on('north')) put(s, clear({ x: -s.w / 2, y: lysica.y - GAP.above - s.h, w: s.w, h: s.h }, OUT.north));
+    for (const s of on('south')) put(s, clear({ x: -s.w / 2, y: lysica.y + lysica.h + GAP.above, w: s.w, h: s.h }, OUT.south));
+  }
+
+  const out = sized.map(({ zone, kept }): PlacedZone => {
+    const box = at.get(zone.id)!;
+    return {
+      ...box, id: zone.id, side: zone.side,
+      cards: zone.cards.map((c) => {
+        const s = kept.slots.get(c.id)!;
+        // West of Lysica a zone grows to the left: its first column is the one beside her.
+        const col = zone.side === 'west' ? kept.cols - 1 - s.col : s.col;
+        return { id: c.id, x: FRAME.side + col * (CARD.w + CARD.gap), y: FRAME.top + s.row * (CARD.h + CARD.gap), w: CARD.w, h: height(s.rows) };
+      }),
+    };
+  });
+  return { lysica, zones: out, bounds: around([lysica, ...out]) };
+}
+
+export function around(boxes: Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+/** How near the owner is: `far` (zones as tiles), `mid` (names and states), `near` (everything). Each is left a little later than it is entered, so a slow pinch never flickers. */
+export type Distance = 'far' | 'mid' | 'near';
+export const READABLE = 0.46;
+export function distance(zoom: number, before: Distance): Distance {
+  if (before === 'near') return zoom < 0.4 ? 'far' : zoom < 0.74 ? 'mid' : 'near';
+  if (before === 'far') return zoom > 0.8 ? 'near' : zoom > 0.45 ? 'mid' : 'far';
+  return zoom < 0.4 ? 'far' : zoom > 0.8 ? 'near' : 'mid';
+}
+
+export interface Room { width: number; height: number; top: number; right: number; bottom: number; left: number }
+const roomIn = (room: Room) => ({ w: Math.max(1, room.width - room.left - room.right), h: Math.max(1, room.height - room.top - room.bottom) });
+/** How far away is far enough: everything in view as tiles, with a little around it. Farther there is nothing to see. */
+export function farthest(box: Box, room: Room): number {
+  const { w, h } = roomIn(room);
+  return Math.max(0.04, Math.min(0.34, 0.85 * Math.min(w / box.w, h / box.h)));
+}
+
+/**
+ * The view that shows `box` whole in the room the page's own controls leave. When it would be too small to read names,
+ * it stays readable and starts at the top, in the middle: the rest is one drag away.
+ */
+export function viewOf(box: Box, room: Room, o: { min?: number; max?: number } = {}): { x: number; y: number; zoom: number } {
+  const { w, h } = roomIn(room);
+  const zoom = Math.min(o.max ?? 1.1, Math.max(o.min ?? READABLE, Math.min(w / box.w, h / box.h)));
+  const spareX = w - box.w * zoom, spareY = h - box.h * zoom;
+  return { zoom, x: room.left + spareX / 2 - box.x * zoom, y: room.top + Math.max(0, spareY / 2) - box.y * zoom };
+}

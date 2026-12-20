@@ -1,11 +1,12 @@
 // The conversation with Lysica: the owner's words on the right, hers on the left with her portrait, what she did in
 // between as a trail of small chips (orders, workers started, pictures painted), pictures from her studio inline, and
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
-// elements: no HTML from a reply ever reaches the page.
+// elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
+// says the host it goes to unless its own words are that address.
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import type { LysicaManifest } from '../data/index.ts';
-import { clockTime } from '../kit/index.ts';
+import { AnswerButton, clockTime, Host, saysHost, useQuestion } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
@@ -18,7 +19,7 @@ function Inl({ parts }: { parts: Inline[] }) {
     if (p.t === 'b') return <b key={i}>{p.v}</b>;
     if (p.t === 'i') return <em key={i}>{p.v}</em>;
     if (p.t === 'code') return <code key={i}>{p.v}</code>;
-    if (p.t === 'link') return <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.v}</a>;
+    if (p.t === 'link') return <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.v}{!saysHost(p.v, p.href) && <Host href={p.href} />}</a>;
     return <Fragment key={i}>{p.v}</Fragment>;
   })}</>;
 }
@@ -53,11 +54,29 @@ function rows(items: ThreadItem[]): Row[] {
   return out;
 }
 
-export function Thread({ items, pending, session, history, manifest, onAnswer, onRetry }: {
+/**
+ * What she asks to use, whole, and the owner's answers. It stands under the conversation, not
+ * in it: what her helpers do meanwhile comes into the list and scrolls it, and would hold the answers for as long as they work.
+ */
+function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
+  return (
+    <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
+      <div><b>Lysica wants permission</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
+      {q.asked?.summary && <p className="asked-for" data-testid="lys-asked">{q.asked.summary}</p>}
+      <div className="row gap">
+        <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Allow</AnswerButton>
+        <AnswerButton className="btn btn-small" {...q.press(2)}>Allow and stop asking</AnswerButton>
+        <AnswerButton className="btn btn-danger btn-small" {...q.press(3)}>Deny</AnswerButton>
+      </div>
+    </div>
+  );
+}
+
+export function Thread({ items, pending, session, history, manifest, onRetry }: {
   /** `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). */
-  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onAnswer: (choice: number) => void; onRetry: () => void;
+  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void;
 }) {
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
   const list = useMemo(() => rows(items), [items]);
   // Stickers for her replies, decided once per thread from what each reply answers.
@@ -76,11 +95,15 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
   const busy = session.state === 'busy' || session.state === 'spawning';
   const isEmpty = list.length + pending.length === 0;
   const note = threadNote(history, isEmpty, session.state);
+  const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
   const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [items.length, pending.length, busy, session.state]);
+  useEffect(() => {
+    box.current!.scrollTo({ top: box.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }, [items.length, pending.length, busy, session.state, q?.key]);
 
   return (
-    <div className="lys-thread" data-testid="lys-thread" data-history={history}>
+    <>
+    <div ref={box} className="lys-thread" data-testid="lys-thread" data-history={history}>
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
@@ -117,23 +140,14 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
       {pending.map((p, i) => (
         <div key={`p${i}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p} manifest={manifest} /></div><time>sending…</time></div>
       ))}
-      {session.state === 'awaiting-permission' && (
-        <div className="lys-ask" data-testid="lys-permission">
-          <div><b>Lysica wants permission</b>{session.pendingPermission ? <> for <code>{session.pendingPermission.tool}</code> {session.pendingPermission.summary}</> : null}</div>
-          <div className="row gap">
-            <button className="btn btn-primary btn-small" onClick={() => onAnswer(1)} data-testid="lys-allow">Allow</button>
-            <button className="btn btn-small" onClick={() => onAnswer(2)}>Allow and stop asking for edits</button>
-            <button className="btn btn-danger btn-small" onClick={() => onAnswer(3)}>Deny</button>
-          </div>
-        </div>
-      )}
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">
           <Portrait manifest={manifest} size={26} mood="thinking" />
           <span>{lastAct?.kind === 'act' ? `${lastAct.label}…` : 'Lysica is thinking'}</span><i /><i /><i />
         </div>
       )}
-      <div ref={end} />
     </div>
+    {q && <Asks key={q.key} q={q} />}
+    </>
   );
 }

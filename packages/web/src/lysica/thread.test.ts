@@ -1,0 +1,49 @@
+// What Lysica asks in her panel, over time (UX.md rule 2): the panel keeps an answered question in its place, neither a double
+// tap nor a late second one answers anything twice, or something else, and what she does meanwhile never holds the answers.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import type { SessionInfo } from '@fleet/protocol';
+import { calls, draw, newPage, wait } from '../page.testkit.ts';
+import type { ThreadItem } from './chat.ts';
+import { Thread } from './Thread.tsx';
+
+const her = (summary: string | null, at = '') => ({ id: 'l', state: summary ? 'awaiting-permission' : 'busy', createdAt: '2026-01-01T00:00:00Z', pendingPermission: summary ? { tool: 'Bash', summary, at } : null }) as unknown as SessionInfo;
+const thread = (session: SessionInfo, items: ThreadItem[] = []) => createElement(Thread, { items, pending: [], session, history: 'loaded', manifest: null, onRetry: () => undefined });
+const sent = () => calls.map((c) => [c.path, c.body.choice, (c.body.asked as { summary: string }).summary]);
+beforeEach(newPage);
+
+test('she asks twice in a row: each tap answers the question it was meant for, once', async () => {
+  const p = await draw(thread(her('npm test', '1')));
+  await wait(500);
+  for (let i = 0; i < 2; i++) { await p.tap('lys-allow'); await wait(120); }
+  await p.show(thread(her(null)));
+  assert.equal(p.text('lys-asked'), 'npm test', 'answered, it stays a moment');
+  await wait(60);
+  await p.show(thread(her('rm -rf build', '2')));
+  await wait(500);
+  await p.tap('lys-allow');
+  const first = ['/api/sessions/l/answer', 1, 'npm test'];
+  assert.deepEqual(sent(), [first], 'a tap 800 ms after the first');
+  await wait(1000);
+  await p.tap('lys-allow');
+  assert.deepEqual(sent(), [first, ['/api/sessions/l/answer', 1, 'rm -rf build']]);
+  await p.close();
+});
+
+test('her helpers go on while she asks: the conversation grows and scrolls above her question, whose answers take an ordinary tap all the while', async () => {
+  const acts = (n: number) => Array.from({ length: n }, (_, id): ThreadItem => ({ kind: 'act', id, at: '', icon: 'read', label: 'Read', tool: 'Read', detail: '' }));
+  const asks = her('rm -rf build', '1');
+  const p = await draw(thread(asks, acts(1)));
+  await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 900, scrollTop: 500 });
+  await wait(500);
+  for (let n = 2; n < 8; n++) {
+    await p.show(thread(asks, acts(n)));
+    await p.lay('lys-thread', { scrollHeight: 900 + 20 * n, scrollTop: 500 + 20 * n });
+    assert.equal(p.props('lys-allow')['aria-disabled'], undefined, `act ${n}`);
+    await wait(150);
+  }
+  await p.tap('lys-allow');
+  assert.deepEqual(sent(), [['/api/sessions/l/answer', 1, 'rm -rf build']]);
+  await p.close();
+});

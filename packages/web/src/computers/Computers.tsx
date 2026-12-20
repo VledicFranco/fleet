@@ -4,14 +4,13 @@
 import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { Icon, relTime, shortPath } from '../kit/index.ts';
+import { nodeTone, relTime, shortPath, ToneBadge } from '../kit/index.ts';
 
 const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
 
 export function ComputersPanel({ nodes, hub }: { nodes: NodeInfo[]; hub: HubInfo | null }) {
   return (
-    <section className="card panel">
-      <div className="section-head"><h2><Icon name="computer" /> Computers <span className="count">{nodes.length}</span></h2></div>
+    <section data-testid="computers-panel">
       {nodes.map((n) => <NodeRow key={n.id} node={n} hubRelease={hub?.release ?? null} />)}
       {nodes.length === 0 && <p className="muted small">None connected.</p>}
       {hub && <ReleaseBar hub={hub} />}
@@ -25,13 +24,13 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
     <div className="node" data-testid={`node-card-${node.name}`} title={`${node.hostname} · ${node.roots.map(shortPath).join(', ')}`}>
       <div className="grow min0">
         <div className="row between gap">
-          <b className="ellipsis">{node.name}</b>
-          <span className={`badge ${node.online ? 'badge-ok' : 'badge-off'}`} data-testid="node-online"><i className="dot" />{node.online ? 'online' : 'offline'}</span>
+          <b className="name">{node.name}</b>
+          <ToneBadge tone={nodeTone(node.online)} data-testid="node-online">{node.online ? 'online' : 'offline'}</ToneBadge>
         </div>
         <div className="muted small">
           Claude Code {node.claudeVersion ?? '?'}
           {(node.keeper || node.release) && <> · <span data-testid="node-release">release <span className="mono">{short(node.release)}</span></span></>}
-          {behind && <> <span className="badge badge-warn">behind</span></>}
+          {behind && <> <ToneBadge tone="quiet">behind</ToneBadge></>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
       </div>
@@ -67,7 +66,7 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
           </button>
         )}
       </div>
-      {failed && <div className="row gap" data-testid="rollout-failed"><span className="badge badge-warn">stayed back</span> {failed.name}: {failed.detail}</div>}
+      {failed && <div className="row gap" data-testid="rollout-failed"><ToneBadge tone="broken">stayed back</ToneBadge> {failed.name}: {failed.detail}</div>}
       {hub.keeper && (
         <label className="switch-row switch-inline" title={`Lets Lysica put commits that are already on ${hub.branch} on every computer, with the same canary`}>
           <input type="checkbox" checked={allow} data-testid="release-supervisor" onChange={async (e) => {

@@ -1,0 +1,151 @@
+// The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read.
+import { beforeEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import { saved, wsManager } from '../data/index.ts';
+import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
+import { Dock } from './Dock.tsx';
+import { LysicaView } from './LysicaView.tsx';
+import { recorder, speaker } from './talk.ts';
+
+let socket: Socket;
+class Socket {
+  static OPEN = 1;
+  readyState = 1;
+  onopen = () => undefined as void;
+  onclose = (_: { code: number }) => undefined as void;
+  onmessage = (_: { data: string }) => undefined as void;
+  constructor() { socket = this; }
+  send() { /* nobody listens */ }
+  close() { /* closed */ }
+}
+put('WebSocket', Socket);
+microphone();
+
+const her = { id: 'l', name: 'Lysica', role: 'supervisor', nodeId: 'n', state: 'idle', createdAt: '2026-01-01T00:00:00Z' };
+const says = (msg: object) => act(async () => { socket.onmessage({ data: JSON.stringify(msg) }); });
+const fleet = (events: object[] = []) => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true }], accounts: [], sessions: [her], events, suggestions: [], hub: null });
+const stop = (id: number, lastMessage: string) => ({ id, at: '2026-01-01T00:00:00Z', kind: 'hook.Stop', sessionId: 'l', data: { lastMessage } });
+/** Her newest answer, as the hub's database has it. */
+const remembers = (id: number, text: string) => hub.set('/api/lysica', () => ({ session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id, at: '', text } }));
+const open = async () => { wsManager.start(); await act(async () => { socket.onopen(); }); await fleet(); return draw(createElement(Dock, { lost: false })); };
+beforeEach(() => { wsManager.stop(); recorder.cancel(); newPage(); });
+
+test('an answer long out of the recent events is still marked, on a page just opened and on one that comes back', async () => {
+  remembers(40, 'All green.');
+  const p = await open();
+  await wait(50);
+  assert.notEqual(p.text('lys-unread'), null);
+  assert.equal(p.props('lys-dock-open').title, 'All green.');
+  await p.tap('lys-dock-open');
+  await fleet();
+  assert.deepEqual([p.text('lys-unread'), saved('lysica.seen', 0)], [null, 40]);
+  // The phone slept through her next answer, and through all that happened since.
+  remembers(60, 'Merged.');
+  await act(async () => { socket.onclose({ code: 1006 }); });
+  await wait(1100);
+  await act(async () => { socket.onopen(); });
+  await fleet();
+  await wait(50);
+  assert.notEqual(p.text('lys-unread'), null);
+  await p.close();
+});
+
+test('an answer read over the dock and answered is seen, and stays known once the page has dropped its event', async () => {
+  remembers(40, 'All green.');
+  hub.set('/api/sessions/l/prompt', () => ({ accepted: true }));
+  const p = await open();
+  remembers(50, 'Two workers.');
+  await says({ t: 'event', event: stop(50, 'Two **workers**.') });
+  assert.deepEqual([p.text('lys-dock-last'), p.text('lys-unread')], ['Two workers.', null]);
+  await fleet();
+  await wait(50);
+  assert.deepEqual([p.props('lys-dock-open').title, p.text('lys-unread')], ['Two workers.', null]);
+  await p.fire('lys-input', 'onChange', { target: { value: 'go on' } });
+  await p.tap('lys-send');
+  assert.deepEqual([calls.at(-1)?.body.text, p.text('lys-dock-last'), p.text('lys-unread'), saved('lysica.seen', 0)], ['go on', null, null, 50]);
+  await p.close();
+});
+
+test('an answer that comes while the owner talks is shown and not read out', async () => {
+  const aloud = mock.method(speaker, 'say', async () => undefined);
+  remembers(40, 'All green.');
+  const p = await open();
+  await wait(50);
+  await says({ t: 'event', event: stop(50, 'One.') });
+  assert.equal(aloud.mock.callCount(), 1);
+  recorder.recording = true;
+  await says({ t: 'event', event: stop(51, 'Two.') });
+  assert.deepEqual([aloud.mock.callCount(), p.text('lys-dock-last')], [1, 'Two.']);
+  recorder.recording = false;
+  await p.close();
+  aloud.mock.restore();
+});
+
+test('an answer that comes while the owner talks is not marked read by those words: it stays until words begun after it', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'and check the docs' }));
+  hub.set('/api/sessions/l/prompt', () => ({ accepted: true }));
+  remembers(60, 'All green.');
+  const p = await open();
+  await wait(50);
+  const before = saved('lysica.seen', 0);
+  await p.tap('lys-mic');
+  await wait(500);
+  remembers(61, 'The build is broken: shall I roll back?');
+  await says({ t: 'event', event: stop(61, 'The build is broken: shall I roll back?') });
+  await wait(200);
+  await p.tap('lys-mic');
+  await wait(50);
+  assert.deepEqual([calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.text), p.text('lys-dock-last'), saved('lysica.seen', 0)], [['and check the docs'], 'The build is broken: shall I roll back?', before]);
+  await p.tap('lys-mic');
+  await wait(200);
+  await p.tap('lys-mic');
+  await wait(50);
+  assert.deepEqual([p.text('lys-dock-last'), saved('lysica.seen', 0)], [null, 61]);
+  await p.close();
+});
+
+test('words she did not take mark nothing read: her answer comes back for the next try', async () => {
+  let fate = (_: unknown) => undefined as void;
+  hub.set('/api/sessions/l/prompt', () => new Promise((_, no) => { fate = () => no(new Error('she is restarting')); }));
+  remembers(70, 'All green.');
+  const p = await open();
+  await wait(50);
+  const before = saved('lysica.seen', 0);
+  remembers(71, 'Merge it?');
+  await says({ t: 'event', event: stop(71, 'Merge it?') });
+  await wait(1000);
+  await p.fire('lys-input', 'onChange', { target: { value: 'yes' } });
+  await p.tap('lys-send');
+  assert.equal(p.text('lys-dock-last'), null, 'the words stand there while they are on their way');
+  fate(null);
+  await wait(50);
+  assert.deepEqual([p.text('lys-dock-last'), saved('lysica.seen', 0), p.props('lys-input').value], ['Merge it?', before, 'yes']);
+  // Sent, and not taken up either.
+  hub.set('/api/sessions/l/prompt', () => ({ accepted: false }));
+  await p.tap('lys-send');
+  assert.deepEqual([p.text('lys-dock-last'), saved('lysica.seen', 0), p.props('lys-input').value], ['Merge it?', before, 'yes']);
+  hub.set('/api/sessions/l/prompt', () => ({ accepted: true }));
+  await p.tap('lys-send');
+  assert.deepEqual([p.text('lys-dock-last'), saved('lysica.seen', 0)], [null, 71]);
+  await p.close();
+});
+
+for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {
+  test(`she comes to ask for her base camp: «Let her in» of her ${where} takes no tap until it stood there a moment`, async () => {
+    remembers(80, 'All green.');
+    hub.set('/api/sessions/l/events', () => ({ events: [] }));
+    await (await open()).close();
+    const p = await draw(createElement(view as typeof Dock, { lost: false }));
+    await wait(1000);
+    await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', cwd: '/w/base' } });
+    const trusted = () => calls.filter((c) => c.path.endsWith('/trust')).length;
+    await wait(100);
+    await p.tap(button);
+    assert.equal(trusted(), 0);
+    await wait(400);
+    await p.tap(button);
+    assert.equal(trusted(), 1);
+    await p.close();
+  });
+}
