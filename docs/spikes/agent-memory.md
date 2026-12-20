@@ -21,7 +21,7 @@ A hit counts only if it is the right record **and** its text holds the answer. T
 and `@fleet/embed` are both level 1, so `G-FCA` lets neither import the other.
 
 ```
-node --import tsx docs/spikes/agent-memory/recall.mjs --model <folder> [--filler 2000]
+node --import tsx docs/spikes/agent-memory/recall.mjs --model <folder> [--filler 2000]     # --model downloads about 320 MB, once
 
                                        first  in 5   answered with none  old 1st  other domain
 words only (today)                     16/48  21/48    5/12 (9 hits)     2/6     5/60

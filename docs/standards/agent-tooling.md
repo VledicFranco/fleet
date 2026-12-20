@@ -12,7 +12,7 @@ How Claude Code (and any agent) is set up in this repository. Decided by the own
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
 | `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build, read or change a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |
-| [`building-fast.md`](building-fast.md) | before a large goal, from `CLAUDE.md` | how to order, split, check and land work fast with no loss of quality, the evidence for it, and the dated learnings each run adds to |
+| [`building-fast.md`](building-fast.md) | before a large goal, from the README | how to order, split, check and land work fast with no loss of quality, the evidence for it, and the dated learnings each run adds to |
 | `.claude/agents/<name>.md` | when the main session consults the agent | who the agent is and its lane; it links to the rules, never restates them |
 | a hook (§3) | on its event, run by the harness | what must happen every time and a script can check |
 

@@ -15,7 +15,7 @@ recorded (faked) inputs, not what the site would do with others, and one guided 
 ## How it was measured
 ```
 node docs/spikes/site-replica/run.mjs <folder>            # the spike's own site, no network, about 2 min
-node docs/spikes/site-replica/public.mjs <folder> record  # one recorded visit to the public site, then offline
+node docs/spikes/site-replica/public.mjs <folder> record  # one recorded visit to the public site, then no network
 ```
 - **The spike's own site** (`site.mjs`): a login with a CSRF token that changes, a session cookie, a one-time code, a
   list that grows after a POST, a filing that takes 0.9 s and is polled, a timestamp, a 15-minute session that the page
@@ -84,7 +84,8 @@ that point is refused; that happened to the heartbeat in some runs, and the page
 
 ## The same on a public site
 [the-internet](https://the-internet.herokuapp.com/login), made for test automation: one recorded visit, with the demo
-login its page prints and nothing else typed. 163 requests, 47 to a statistics host, which the layer leaves out.
+login its page prints and nothing else typed. 163 requests, 47 to a statistics host. The layer does not stop the page from
+calling such a host, so every replay ran in a browser that resolves no name but the replica's.
 
 | Step | Real site | Recording alone | With the layer |
 |---|---|---|---|

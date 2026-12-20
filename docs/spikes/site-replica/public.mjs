@@ -1,5 +1,6 @@
 // The same measurement on a public site made for test automation (S-16): `node docs/spikes/site-replica/public.mjs
-// <folder> [record]`. `record` visits the site once, with the demo login its own page prints; the rest is offline.
+// <folder> [record]`. `record` visits the site once, with the demo login its own page prints. The rest is
+// offline: the replays run in a browser that resolves no name, because a replica rewrites only its own site's address.
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
@@ -8,10 +9,10 @@ import { networkStructure } from './structure.mjs';
 
 const dir = path.resolve(process.argv[2] ?? 'tmp/site-replica'), file = path.join(dir, 'public.har'), origin = 'https://the-internet.herokuapp.com';
 fs.mkdirSync(dir, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch(), walled = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] });
 
-async function pass(url, before) {
-  const context = await browser.newContext(), page = await context.newPage(), out = []; let cred = [];
+async function pass(url, before, by = walled) {
+  const context = await by.newContext(), page = await context.newPage(), out = []; let cred = [];
   await before?.(context);
   const opts = { timeout: 15000, waitUntil: 'domcontentloaded' };
   const step = async (name, fn) => { const t = performance.now(); let saw; try { saw = await fn(); } catch (e) { saw = `error: ${e.message.split('\n')[0].slice(0, 80)}`; } out.push({ name, saw, ms: Math.round(performance.now() - t) }); };
@@ -28,7 +29,7 @@ async function pass(url, before) {
 }
 let real;
 if (process.argv[3] === 'record') {
-  real = await pass(origin, (c) => c.routeFromHAR(file, { update: true, updateMode: 'full', updateContent: 'embed' }));
+  real = await pass(origin, (c) => c.routeFromHAR(file, { update: true, updateMode: 'full', updateContent: 'embed' }), browser);
   fs.writeFileSync(path.join(dir, 'public.json'), JSON.stringify(real));
 }
 real ??= JSON.parse(fs.readFileSync(path.join(dir, 'public.json'), 'utf8'));
@@ -45,4 +46,4 @@ for (const cookies of ['values', 'names']) {
 }
 const n = (h) => spellings(recorded.password).filter((s, i, a) => a.indexOf(s) === i).reduce((k, s) => k + JSON.stringify(h).split(s).length - 1, 0);
 console.log(`\nthe demo password in the recording: ${n(har)}; after the scrub: ${n(scrub(har, recorded, 'salt').har)}`);
-await browser.close();
+await browser.close(); await walled.close();

@@ -11,6 +11,9 @@ every system** and let the node measure and limit them (O-12): a container or a 
 starts slower, and needs a new credential and a new way to reach the hooks and the screen. The weak point today is the shared
 limit: as Kubernetes describes it, reaching it ends the node, its keeper and every session together.
 
+**What this leaves open:** a process can read every file its user can, so nothing here keeps one domain's session out of another's
+folders. A-15 (#271) must bring that wall, and its acceptance does not ask for it yet.
+
 ## How it is today (read in the code)
 | Question | Answer | Where |
 |---|---|---|
@@ -126,7 +129,7 @@ in again inside. So on a Mac the node itself must watch and act. Not tested: no 
    **Wrong if:** after a memory kill of the node's container, it comes back and is killed again.
 5. **Say when memory was the cause.** A killed session is only `exited` with code 137 today. `oom_kill` in `memory.events` tells them apart.
    **Wrong if:** the page shows a plain exit for a session the kernel killed.
-6. **Do not build cgroups per session now.** The Windows Job Object is the one worth its native helper, for the cleanup first and the limit second.
+6. **Do not build cgroups per session now.** The Windows Job Object is the one worth its native helper, for the cleanup first and the limit second, once the owner decides to support Windows (`docs/hosting.md`, an ADR).
    **Wrong if:** S-4 finds single sessions that grow past 2 GB in under 30 s.
 
 ### What O-13 (#319) should do
@@ -147,8 +150,8 @@ Anything on production is the owner's to grant, the first row (it only reads) in
 | Do | Expected effect | How to check | Wrong if |
 |---|---|---|---|
 | **Read the node's real peak first.** `npm run k8s -- kubectl -n fleet-prod exec deploy/node -- sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.oom.group'` | No saving; it replaces the 8 GiB guess. A peak near 8 GiB: raise the limit (Kubernetes 1.35 can do it without a restart; not tried here). `oom_kill` above 0: it already happened | the command itself | the container restarted recently (the peak starts again) |
-| **`singleProcessOOMKill: true`** in a [kubelet drop-in](https://docs.k3s.io/installation/configuration), placed by `cluster up` as it places the seccomp profile | One process dies at the limit, not the node and every session; no mass resume. Saves lost turns, not memory. It needs a cluster restart | `memory.oom.group` reads 0 in the node's pod | the kernel picks the daemon: it ends the biggest process, and the daemon is about 95 MB |
-| **Turn the databases off** (`stores.enabled: false`) until something uses them | About 150 MB needed and 410 MB of cache less, and 4 GiB less of limits. The data stays in its volumes | two pods fewer in `prod status` | the owner uses them through the hub. The code only asks for their health (`packages/hub/src/main.ts:131`), and the network policy lets nobody but the hub in (`policy.yaml:9`) |
+| **`singleProcessOOMKill: true`** in a [kubelet drop-in](https://docs.k3s.io/installation/configuration), placed by `cluster up` as it places the seccomp profile | One process dies at the limit, not the node and every session; no mass resume. Saves lost turns, not memory. It needs a cluster restart, and it changes every pod of the cluster, the databases too. Kubernetes keeps it for those who need the behaviour it had before | `memory.oom.group` reads 0 in the node's pod | the kernel picks the daemon: it ends the biggest process, and the daemon is about 95 MB |
+| **Turn the databases off** (`stores.enabled: false`) until something uses them | About 150 MB needed and 410 MB of cache less, and 4 GiB less of limits. The data stays in its volumes. It takes back a part of ADR-012, so it needs a decision | two pods fewer in `prod status` | the owner uses them through the hub. The code only asks for their health (`packages/hub/src/main.ts:131`), and the network policy lets nobody but the hub in (`policy.yaml:9`) |
 | **End test environments when done** (`env down`) | About 300 MB each, up to 8 h earlier (`docs/standards/kubernetes.md:34`) | `env ls` | none is running |
 | **Give Compose's node a limit** (`mem_limit`) | No saving; a node on another computer can no longer take all of it | `docker inspect -f '{{.HostConfig.Memory}}' <node>` is not 0 | that computer runs only Fleet |
 

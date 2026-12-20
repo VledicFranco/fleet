@@ -6,6 +6,7 @@ worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
+**Landed since:** O-10 (UC-25 now passes its check) and the spikes S-15, S-16 and S-18 ([`spikes/`](spikes/)).
 
 **How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20). The heading ends with the state: **works**,
 **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
@@ -138,7 +139,7 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 - «Book the trip in March, inside the budget, when we are both free.» → one priced card, then the booking.
 - **Today:** nothing. **Missing:** E-6, U-3, U-8, H-11. **Owner:** granting the calendars.
 - **Passes when** `[free]` with two made-up calendars that share one free week and a fake booking site, the card offers that
-  week under the budget, and nothing is booked before the tap.
+  week under the budget, and nothing is booked without proof from the owner's device.
 
 ## 5. Look after my money
 ### UC-18 · What I spent, what I owe, does it fit · nothing yet
@@ -157,8 +158,8 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 ### UC-20 · Many payments, one token · nothing yet
 - «Here is the code, do them all.» → one list, one code, and which ones went through.
 - **Today:** nothing. **Missing:** W-6, U-6, H-11. **Owner:** the code.
-- **Passes when** `[free]` on a replica five payments ask for one code, and when it expires after the third the report says
-  three done, two not, none twice.
+- **Passes when** `[free]` on a replica five payments ask for one code, none is made without proof from the owner's device, and
+  when the code expires after the third the report says three done, two not, none twice.
 
 ### UC-21 · My taxes · nothing yet
 - «How do I stand with my taxes?» → the status, and each return prepared with the rule behind every deduction.
@@ -173,7 +174,7 @@ opinion: nothing counts the owner's minutes until H-12 is built.
   never overwrite the owner's (`packages/hub/src/api/memory.test.ts:37`). **Missing:** A-14, A-16, A-19, A-20, U-7.
   **Owner:** telling her.
 - **Passes when** `[free]` a fact kept in one conversation is found from a cleared one with other words; `[tokens]` she
-  answers S-15's fifty questions better than at its first measurement.
+  answers S-15's sixty questions better than at its first measurement.
 
 ### UC-23 · Carry on after a reset · part
 - Her conversation is cleared or compacted → «carry on» is enough.
@@ -217,8 +218,9 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 ### UC-28 · My lives stay apart · part
 - «Nobody working for one job sees the other.» → refusals, logged.
 - **Today:** secrets and browser profiles are granted per session (`packages/hub/src/api/vault.test.ts:97`, `:202`), but a
-  session can read any file its computer's user can (`docs/spec.md`, «Session lifecycle»). **Missing:** A-14, A-15, H-16. No
-  check of A-15 stops a session's shell from reading another domain's folder; S-18 may.
+  session can read any file its computer's user can (`docs/spec.md`, «Session lifecycle»). **Missing:** A-14, A-15, H-16, and a
+  wall around a session's shell that nobody owns: no check of A-15 asks for it, and S-18 advises to keep sessions
+  processes, which gives none. A-15 needs one more acceptance line.
 - **Passes when** `[free]` a session of one made-up domain, its shell included, fails to read a file, a secret and an
   account of another.
 
