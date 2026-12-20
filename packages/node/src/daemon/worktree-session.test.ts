@@ -116,6 +116,14 @@ test('refused after git worked (the cap filled meanwhile, or claude would not st
   });
 });
 
+test('Claude Code became a version Fleet does not know while git worked (O-3): nothing starts, no session, no worktree, no branch', () => fixture(async ({ repo, d, started, spawn }) => {
+  const s = spawn({ worktree: true }).then(() => 'started', (e: Error) => e.message);
+  (d as unknown as { claude: { refusal: string | null } }).claude.refusal = 'Claude Code 3.0.0 is blocked';
+  assert.match(await s, /3\.0\.0 is blocked/);
+  assert.deepEqual([started.length, d.sessions.size, worktrees(repo)], [0, 0, 0]);
+  assert.equal(git(repo, 'branch', '--format=%(refname:short)'), 'main');
+}));
+
 test('a stop while git works: the spawn fails, its worktree is taken away before the node lets go, and no session ran', () => fixture(async ({ repo, d, started, spawn }) => {
   const s = spawn({ name: 'one', worktree: true, spawnId: 'sp-1' }).then(() => 'started', (e: Error) => e.message);
   assert.deepEqual([d.starting.names(), d.starting.spawnIds()], [['one'], ['sp-1']], 'what an update waits for and the inventory says');

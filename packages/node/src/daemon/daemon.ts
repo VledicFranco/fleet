@@ -310,7 +310,7 @@ export class Daemon implements RpcTarget {
     check();
     const folder = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
-    const tree = p.worktree ? await addWorktree({ roots: this.roots, cwd: folder, name: p.name, id, signal }) : null;
+    const tree = p.worktree ? await addWorktree({ roots: this.roots, cwd: folder, name: p.name, id, signal, ready: () => this.claude.ready() }) : null;
     const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: p.accountId, cwd: tree?.cwd ?? folder, name: `${path.basename(folder)}-${id.slice(0, 4)}`, at: now(), worktree: tree?.info });
     const extras = launchExtras(p, mcpCommand());
     const s = this.createSession(info, extras);

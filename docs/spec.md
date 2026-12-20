@@ -492,8 +492,8 @@ line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `r
   at most, so a longer outage is not counted, nor is a page that has no cookie or cannot reach the hub. A browser killed
   outright loses its last 30 s.
 - **Cards asked** (`cards`): one per question, counted by the hub, never by a page: a permission, a folder to trust, a
-  setup screen, an account out of usage, a suggestion of Lysica's, a task whose check is the owner (what the page draws as
-  decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
+  setup screen, an account out of usage, a suggestion of Lysica's, a task whose check is the owner, a
+  computer whose Claude Code is blocked (what the page draws as decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
   owner answers it sooner (on the page, or with a key that answers, in that session's terminal: a number, Enter, Esc,
   Shift+Tab or Ctrl+C); one that Lysica answers, or a rotation or Claude Code settles, before that was never the owner's,
   however long the command it allowed then runs. One she answered is hers even if her answer did not take, until
@@ -755,7 +755,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   (`packages/claude/fixtures/<version>/`; today 2, by 2.1.341). A new minor or patch starts as usual; the node's log says its screens are not recorded.
 - On any other major version the node stays online and starts no `claude`: `session.spawn`, `session.revive`,
   `session.handoff`, `account.login` and `account.probe` fail with `Claude Code <version> is blocked: …`, which says what
-  to do, before anything is stopped or made. Sessions already running go on. The page shows it under «Needs you», on the
+  to do, before anything is stopped or made (a version that changed while git made a spawn's worktree is refused too, and
+  the worktree taken away). Sessions already running go on. The page shows it under «Needs you», on the
   computer's row and on the map; the New session dialog says it before Start; `fleet_status` gives it to Lysica (`blocked`).
 - What needs that computer waits: Lysica starts on another one if it can take her (a new conversation), else she waits for
   it; a task there waits with its attempts kept (its deadline still counts).

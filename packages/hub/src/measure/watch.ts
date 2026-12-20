@@ -1,5 +1,5 @@
-// Counts the cards asked of the owner and the acts done without asking, from what the hub already knows: its sessions,
-// suggestions, tasks and events (docs/spec.md «The measure»). A card counts once, when it has waited GRACE_MS for the
+// Counts the cards asked of the owner and the acts done without asking, from what the hub already knows: its computers,
+// sessions, suggestions, tasks and events (docs/spec.md «The measure»). A card counts once, when it has waited GRACE_MS for the
 // owner, or at once when the owner answers it sooner; one that Lysica, a rotation or Claude Code settles before that was
 // never the owner's. The owner's answer is a record of it, or an answering key typed in that session's terminal: that a
 // session counts as the owner's for a while (humanIsActive) says nothing of this question.
@@ -41,6 +41,7 @@ const hash = (...parts: string[]): string => createHash('sha256').update(JSON.st
 const sessionKey = (sessionId: string, kind: string) => hash('session', sessionId, kind);
 const suggestionKey = (id: unknown) => hash('suggestion', String(id));
 const taskKey = (id: unknown) => hash('task', String(id));
+const computerKey = (nodeId: string) => hash('computer', nodeId);
 /** What the owner can answer by typing in the session (a limit passes by itself, a suggestion is not in the terminal). */
 const TYPEABLE = ['permission', 'trust', 'gate'];
 const isString = (v: unknown): string => { if (typeof v !== 'string') throw new Error('not a node id'); return v; };
@@ -172,6 +173,10 @@ export class MeasureWatch {
     }
     for (const t of this.hub.db.tasks.list({ active: true, limit: 200 })) {
       if (t.status === 'suspended' && this.hub.reported.has(t.nodeId)) open.set(taskKey(t.id), { nodeId: t.nodeId, sessionId: null, kind: 'task' });
+    }
+    // A computer whose Claude Code is blocked (O-3): no answer settles it here, only the owner at that computer.
+    for (const n of this.hub.nodes.values()) {
+      if (n.claudeBlocked && this.hub.reported.has(n.id)) open.set(computerKey(n.id), { nodeId: n.id, sessionId: null, kind: 'computer' });
     }
     return { open, pending };
   }

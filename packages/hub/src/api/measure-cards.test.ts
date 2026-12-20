@@ -366,6 +366,39 @@ test('suggestions and tasks: one card each, however the owner answers', async ()
   } finally { await w.done(); }
 });
 
+test('a computer whose Claude Code is blocked is one card while it is, also when its link drops; one let through in time is none', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('busy');
+    await sleep(50);
+    const c = watching(w);
+    const cards = () => c.m.book.weeks().reduce((sum, x) => sum + x.cards, 0); // the clock may pass into another week
+    const claude = async (on: typeof n, version: string, blocked: string | null) => { on.send({ t: 'node.claude', version, blocked }); await sleep(50); };
+    await claude(n, '3.0.0', 'Claude Code 3.0.0 is blocked');
+    c.later(20_000);
+    await claude(n, '2.1.341', null);
+    c.later(5_000);
+    c.later(60_000);
+    assert.equal(cards(), 0, 'settled before it waited 30 s');
+    await claude(n, '3.0.0', 'Claude Code 3.0.0 is blocked');
+    c.later(1_000);
+    c.later(31_000);
+    await claude(n, '3.0.1', 'Claude Code 3.0.1 is blocked');
+    c.later(86_400_000 * 2);
+    assert.equal(cards(), 1, 'the same question, however long it waits');
+    n.close();
+    await sleep(100);
+    c.later(60_000);
+    const back = await w.node('busy');
+    await claude(back, '3.0.1', 'Claude Code 3.0.1 is blocked');
+    c.later(1_000);
+    c.later(60_000);
+    assert.equal(w.db.state('measure.cards', (v) => v).all().size, 1);
+    assert.equal(cards(), 1, 'not asked again by a link that dropped');
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
 test('a release: the hub that does not serve counts no cards', async () => {
   const old = await world();
   const n = await old.node('busy');

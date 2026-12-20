@@ -71,8 +71,11 @@ function placeIn(main: string): string {
   return dir;
 }
 
-/** Makes the worktree. `cwd` is already resolved inside `roots` (resolveCwd); so must the repository's main checkout be. `signal`: the node stops. */
-export async function addWorktree(o: { roots: string[]; cwd: string; name?: string; id: string; signal?: AbortSignal; checkoutMs?: number }): Promise<MadeWorktree> {
+/**
+ * Makes the worktree. `cwd` is already resolved inside `roots` (resolveCwd); so must the repository's main checkout be. `signal`: the node stops.
+ * `ready`: asked once git is done, as it can take minutes; what it throws refuses the session, and the worktree is taken away.
+ */
+export async function addWorktree(o: { roots: string[]; cwd: string; name?: string; id: string; signal?: AbortSignal; checkoutMs?: number; ready?: () => void | Promise<void> }): Promise<MadeWorktree> {
   const { main, prefix } = await repositoryOf(o.cwd);
   if (!o.roots.some((r) => isWithin(main, r))) throw new Error(`no worktree for ${o.cwd}: its repository ${main} is outside the allowed roots`);
   const base = (await git(o.cwd, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).catch(() => '')).trim();
@@ -101,6 +104,7 @@ export async function addWorktree(o: { roots: string[]; cwd: string; name?: stri
   try {
     const cwd = resolveCwd(o.roots, path.join(dir, prefix));
     if (!isWithin(cwd, dir)) throw new Error(`${prefix} leads outside the worktree`);
+    await o.ready?.();
     return { cwd, info: { path: dir, branch, base, repo: main }, undo: (why) => undo(why) };
   } catch (e) {
     throw await undo(fs.existsSync(path.join(dir, prefix)) ? e : new Error(`no worktree for ${o.cwd}: ${prefix} is not in the repository's last commit`));
