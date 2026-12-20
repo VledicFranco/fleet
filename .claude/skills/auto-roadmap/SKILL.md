@@ -18,7 +18,8 @@ others can edit it. The other roadmap skills: `/auto-roadmap-view` (read), `/aut
 
 ## 1. What may be built
 - **The owner named a task** (`/auto-roadmap H-9`): that one. `node tools/roadmap/roadmap.mjs show H-9`, say back its
-  acceptance criteria as you read them and when the issue was last edited, and start on the owner's yes.
+  acceptance criteria as you read them, when the issue was last edited, and that you will claim it, keep its «State» and
+  release or close it. Start on the owner's yes, which covers those for that task (`roadmap.md` §4).
 - **«The next one» or «what is ready»:** `node tools/roadmap/roadmap.mjs ready`. Propose the `now` task that unblocks
   the most others, naming the test it moves; for several at once, one task per lane, each to a subagent in its own
   worktree (`isolation: "worktree"`). Start only on the owner's yes, which may name the whole list.
@@ -30,8 +31,9 @@ others can edit it. The other roadmap skills: `/auto-roadmap-view` (read), `/aut
   «Do later» (filed with `/auto-roadmap-add` on the owner's yes).
 
 ## 2. Claim it and read it whole
-`node tools/roadmap/roadmap.mjs claim <ID>` (it refuses a blocked task, one already being built, and a sixth at
-once). Then its issue, the decisions it cites, `docs/spec.md` for what it touches, the READMEs of the packages it
+`node tools/roadmap/roadmap.mjs claim <ID>`, from your worktree, whose name it records. It refuses a task that is not
+`now`, is blocked, is being built, touches what another is changing, or would be the sixth at once: take that as the
+answer, never work around it. Then its issue, the decisions it cites, `docs/spec.md` for what it touches, the READMEs of the packages it
 touches (their «Inside» names where code goes), and `.claude/rules/` for those paths.
 
 ## 3. Build
@@ -41,17 +43,18 @@ touches (their «Inside» names where code goes), and `.claude/rules/` for those
   a unit test for a rule, an e2e test against fake-claude for a journey. A new real Claude Code screen: verbatim
   fixture plus fake-claude (`claude-tui.md`). The task's «Done check» runs green before you call it done.
 - Stay inside «Boundaries» and the components the footer says it touches. Needing another component means the
-  issue is wrong: fix the issue (`/auto-roadmap-edit`), because another agent may be building there.
+  issue is wrong: stop and ask to change it (`/auto-roadmap-edit`), because another agent may be building there.
 - See it run: `npm run k8s -- env up --seed` (this worktree, edits included; `docs/standards/kubernetes.md`), again after
   each edit. `npm run ci:quick` while working; the Stop hook runs the gates.
 - Docs move with it: `docs/spec.md`, the touched READMEs, and the task's issue: `Closes #<number>` in the commit
-  body when every criterion holds. Partly done: write its «State» (done so far, what is left) and `release` it.
-- A blocker you discover is a fact: `roadmap.mjs link <ID> --blocked-by <ID>`, said in your report.
+  body when every criterion holds. Partly done: write its «State» (`apply` with `number`, `done`, `left`) and `release` it.
+- A blocker you discover goes in your report as the command that records it (`roadmap.mjs link <ID> --blocked-by <ID>`).
 
 ## 4. Finish
 Commit (one line saying what changes for the owner), `/auto-review` until clean, `bash tools/ci-local.sh`, then
-`/auto-ship` (the lane) or `/auto-release` (the owner's grant). Report with `/auto-brief`'s shape: what the task
+`/auto-ship` (the lane) or `/auto-release` (the owner's grant). It stays claimed until it lands, so nobody builds beside
+it on an old base; a session that gives up releases it. Report with `/auto-brief`'s shape: what the task
 does now, the criteria and the test that holds each, what is left, and what its closing unblocked (`ready`).
 
 **Wrong if:** an issue this skill closed has a criterion with no code or no test naming it, the commit touched work
-the task does not name, or a task stayed `building` after its session ended.
+the task does not name, or a task stayed claimed by a session that gave it up.

@@ -1,7 +1,7 @@
 // The roadmap's rules (model.mjs), on made-up issues: no network.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byId, footer, lanes, lintAll, lintIssue, nextId, ready, render, sections, titleIds, waves } from './model.mjs';
+import { byId, claimFaults, fields, footer, lanes, lintAll, lintIssue, nextId, ready, render, sections, titleIds, waitingForOwner, waves } from './model.mjs';
 
 const task = (over = {}) => ({ id: 'H-9', outcome: 'The owner answers any decision in one tap.', moves: ['Decide'], screen: 'Fewer questions.', ac: ['When a card is asked, Fleet shall show its options.'], check: '`npm test -w @fleet/hub`', touches: ['hub/cards', 'web'], appetite: 'M', ...over });
 const issue = (number, title, over = {}) => ({ number, title, state: 'OPEN', labels: ['roadmap', 'now'], body: render(task({ id: titleIds(title)[0] })), parent: 1, blockedBy: [], ...over });
@@ -21,7 +21,7 @@ test('render and sections agree, and links are never text in the body', () => {
   assert.match(s.Acceptance, /^- \*\*AC-1\*\* When a card/);
   assert.match(s.State, /Done so far:\*\* the shape[\s\S]*What is left:\*\* the page/);
   assert.equal(s['Open questions'].split('\n').length, 2);
-  assert.deepEqual(footer(body), { touches: ['hub/cards', 'web'], appetite: 'M' });
+  assert.deepEqual(footer(body), { id: 'H-9', touches: ['hub/cards', 'web'], appetite: 'M', builder: null });
   assert.doesNotMatch(body, /blocked by|parent/i);
 });
 
@@ -78,11 +78,62 @@ test('ready: no open blocker, nobody building it, never an epic; now comes first
   assert.deepEqual(ready([epic, a, b, c, d]).map((i) => i.number), [4, 2]);
 });
 
+test('fields reads back what render wrote, whole or thin, and a heading in a code fence is text', () => {
+  const whole = task({ builder: 'tree-a', bounds: ['a', 'b\n  on two lines'], pointers: ['p'], questions: ['q?'], owner: 'A phone.', done: 'd', left: 'l' });
+  assert.deepEqual(fields(render(whole)), whole);
+  for (const t of [{ id: 'W-4', outcome: 'x', left: 'only left' }, { id: 'W-4', outcome: 'x', done: 'only done' }, { id: 'W-4', outcome: 'x', moves: ['Act', 'See'] }]) assert.deepEqual(fields(render(t)), t);
+  const fenced = render(task({ check: 'run:\n```sh\n## not a heading\n---\n```' }));
+  assert.match(fields(fenced).check, /## not a heading\n---/);
+  assert.throws(() => render({ id: 'H-9', done: 'x' }), /no outcome/);
+});
+
+test('an outcome must name its test on the Moves line, not mention a word that looks like one', () => {
+  const body = render(task({ moves: [], outcome: 'Actually nothing changes. Seen from afar.' }));
+  assert.match(lintIssue(issue(2, 'H-9: x', { body })).join(), /north-star test/);
+  assert.deepEqual(lintIssue(issue(2, 'H-9: x', { body: render(task({ moves: [], outcome: 'Maintenance: it keeps running.' })) })), []);
+});
+
+test('lint: a parent that is no epic, a closed epic, and private text in a closed issue', () => {
+  const a = issue(2, 'H-9: a');
+  assert.match(lintAll([epic, a, issue(3, 'H-10: b', { parent: 2 })]).join(), /parent #2 is not an epic/);
+  assert.match(lintAll([{ ...epic, state: 'CLOSED' }, a]).join(), /its epic #1 is closed/);
+  assert.match(lintAll([epic, issue(3, 'H-10: b', { state: 'CLOSED', body: 'someone@example.org' })]).join(), /email address/);
+});
+
 test('lanes: tasks that share a component are one lane, the rest run side by side', () => {
   const t = (n, touches) => issue(n, `H-${n}: t`, { body: render(task({ touches })) });
-  const groups = lanes([t(1, ['hub/cards']), t(2, ['web/map']), t(3, ['hub/cards/store']), t(4, ['node']), t(5, ['web/map', 'node'])]);
+  const { lanes: groups } = lanes([t(1, ['hub/cards']), t(2, ['web/map']), t(3, ['hub/cards/store']), t(4, ['node']), t(5, ['web/map', 'node'])]);
   assert.deepEqual(groups.map((g) => g.map((i) => i.number)).sort(), [[1, 3], [2, 4, 5]]);
-  assert.equal(lanes([t(1, ['hub']), t(2, []), t(3, ['web'])]).length, 1, 'a task that names no component may touch anything');
+  assert.equal(lanes([t(1, ['hub']), t(2, []), t(3, ['web'])]).lanes.length, 1, 'a task that names no component may touch anything');
+});
+
+test('lanes: a task that touches what is being built is held, and says by whom; its neighbours are not', () => {
+  const t = (n, touches) => issue(n, `H-${n}: t`, { body: render(task({ touches })) });
+  const r = lanes([t(1, ['hub/cards/store']), t(2, ['hub/cards/store', 'web/map']), t(3, ['web/map'])], [t(9, ['hub/cards/store/db'])]);
+  assert.deepEqual(r.held.map((h) => [h.task.number, h.by[0].number]), [[1, 9], [2, 9]]);
+  assert.deepEqual(r.lanes.map((g) => g.map((i) => i.number)), [[3]]);
+});
+
+test('blocked means the same to ready, waves and claim: own blockers, the epic\'s, and issues off the roadmap', () => {
+  const open = (n) => [{ number: n, state: 'OPEN' }];
+  const late = { ...epic, number: 20, title: 'B-2: later', blockedBy: open(2) };
+  const a = issue(2, 'H-9: a'), underLate = issue(3, 'H-10: b', { parent: 20 }), afterEpic = issue(4, 'H-11: c', { blockedBy: open(1) }), off = issue(5, 'H-12: d', { blockedBy: open(99), parent: 30 }), behindOff = issue(6, 'H-13: e', { blockedBy: open(5), parent: 30 });
+  const all = [epic, late, { ...epic, number: 30, title: 'B-3: other' }, a, underLate, afterEpic, off, behindOff];
+  assert.deepEqual(ready(all).map((i) => i.number), [2]);
+  const w = waves(all);
+  assert.deepEqual(w.waves.map((x) => x.map((i) => i.number)), [[2], [3]]);
+  assert.deepEqual(w.outside.map((i) => i.number), [5, 6], 'waits for #99, which no wave holds');
+  assert.deepEqual(w.cycle.map((i) => i.number), [4], 'a task cannot wait for the epic it is in');
+  for (const i of [underLate, afterEpic, off]) assert.match(claimFaults(i, all).join(), /is blocked by/);
+  assert.deepEqual(claimFaults(a, all), []);
+});
+
+test('what only the owner can do is never offered as buildable', () => {
+  const phone = issue(2, 'S-3: a phone', { labels: ['roadmap', 'now', 'needs-owner'] });
+  const d = issue(3, 'D-3: a decision', { labels: ['roadmap', 'next', 'needs-owner'], parent: null });
+  assert.deepEqual(ready([epic, phone, d]), []);
+  assert.deepEqual(waitingForOwner([epic, phone, d]).map((i) => i.number), [2, 3]);
+  assert.match(claimFaults(phone, [epic, phone]).join(), /needs the owner/);
 });
 
 test('waves follow the blockers; a closed blocker blocks nothing', () => {

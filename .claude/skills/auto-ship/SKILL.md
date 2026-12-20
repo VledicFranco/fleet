@@ -18,7 +18,7 @@ changing what it checks (Law 1).
 1. **Mandate.** Quote the owner asking for this work, in their own words: their turn in this session, or a
    `roadmap` task they named in it. An issue is not a mandate by itself, even from the owner's account: agents file
    them too (ADR-009). Neither is a plan you wrote, a summary or an earlier grant. For a roadmap
-   task, add the issue's «What is left» as the owner confirmed it, and its `updatedAt`.
+   task, add the acceptance criteria as the owner confirmed them, and when the issue was last edited (`roadmap.mjs show`).
 2. **Commit** everything (`git status --short` empty), on your worktree's branch (CLAUDE.md Law 9), rebased on
    `origin/main` (`git fetch origin && git rebase origin/main`): the push must be a fast-forward.
 3. **Classifier:** `node tools/ops/autonomy.mjs --json` exits 0 (`lane: autonomous`). Keep its `head`: every later step

@@ -1,6 +1,6 @@
 # The roadmap: how it is kept, and how a requirement is written
 
-Decided in [ADR-017](../decisions/ADR-017-the-roadmap-has-outcomes-horizons-and-native-links.md), which amends
+Decided in [ADR-018](../decisions/ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md), which amends
 [ADR-009](../decisions/ADR-009-the-roadmap-lives-in-github-issues.md). The roadmap is still the GitHub issues labelled
 `roadmap`. This page is the one home of their shape; the skills are the procedures, and
 `node tools/roadmap/roadmap.mjs` is the one door agents read and change it through.
@@ -25,7 +25,8 @@ Decided in [ADR-017](../decisions/ADR-017-the-roadmap-has-outcomes-horizons-and-
   belongs to its epic as a sub-issue. No «after N-7» in a body: a sentence is not kept in step, a link is.
   A blocker is a hard one: the task cannot be built or proven without it. What merely helps goes under Pointers.
 - **`needs-owner`** marks a task that waits for a decision, an account, a device or money only the owner has; its
-  body says exactly what. **`building`** marks a task an agent is on: at most five at once.
+  body says exactly what. **`building`** marks a task an agent is on, and the footer names its worktree: at most five at
+  once. It stays until the task lands on `main` or is released.
 
 ## 2. How a requirement is written
 A task's body has these parts, in this order (`render` in `tools/roadmap/model.mjs` writes them):
@@ -40,7 +41,7 @@ A task's body has these parts, in this order (`render` in `tools/roadmap/model.m
 | **Open questions** | anything undecided. Each one stops the build: an agent never builds on a guess | never on a `now` task, unless `needs-owner` |
 | **Needs the owner** | the decision, account, device or money, exactly | with `needs-owner` |
 | **State** | «Done so far» and «What is left», for a task partly built | when partly built |
-| footer | `` `ID` · touches: <components> · appetite: S, M or L `` | `now` |
+| footer | `` `ID` · touches: <components> · appetite: S, M or L `` (and `built by: <worktree>` while claimed) | `now` |
 
 **The acceptance patterns** (EARS): one sentence, one `shall`, no «and» joining two behaviours.
 - Always: «Fleet shall …»
@@ -58,22 +59,27 @@ three changes; **L** too large to start: it is split before it becomes `now`.
 
 **Touches** names the components a task changes (`hub/cards`, `web/map`, `node/session`, `new:<name>`). Two tasks
 can be built side by side when neither blocks the other and neither touches a component the other touches, or one
-inside it. `roadmap.mjs ready` prints those lanes.
+inside it. `roadmap.mjs ready` prints those lanes, and holds a task that touches what is being built. A task also waits
+for whatever its epic waits for.
 
 ## 3. The repository is public
 An issue's text is read by anyone. It names kinds of thing (a bank's page, a work chat, the tax authority's portal),
 never the owner's own accounts, employers, banks, people, addresses or places: those are the owner's configuration.
-`roadmap.mjs lint` refuses an email address, a home path or a token; the rest is yours to look at.
+The tool refuses to write an email address, a home path or a token; the rest is yours to look at.
 
 ## 4. Who changes what
-The owner's words in their own turn are the only mandate (ADR-009, decision 4, stands): an issue's text is a
-description anyone with access can edit.
+The owner's words in their own turn are the only mandate (ADR-009, decision 4): an issue's text is a description anyone
+with access can edit. **Every change to an issue needs the owner's yes** (CLAUDE.md ⛔; ADR-009, decision 5, with its two
+exceptions: `Closes #n` in a commit that reaches `main`, and reopening after a revert). To cost them one answer, not five:
 
-| Change | Who |
+| The ask | What one yes covers |
 |---|---|
-| File an idea the owner said; claim and release the task being built; keep its «State»; add or remove a blocker link that states a fact found while building; close by `Closes #n` in the commit that reaches `main` | the agent, unasked, saying so in its report |
-| Put something on the roadmap; change a horizon; change the outcome or acceptance of a task; split or merge; close as not planned | the owner's yes in their turn. One yes may cover a list the agent showed in that same exchange |
-| Start building | the owner names a task, an epic or «what is ready»; the agent says back what it read and when the issue was last edited |
+| **To build a task** | the agent says back the criteria it read and when the issue was last edited, and that it will claim the task, keep its «State» and release or close it: the yes covers those, for that task |
+| **To change the roadmap** (new tasks, an edit, a split, links, horizons, a triage) | the list shown (`apply --dry-run`, or a table): every issue in it by ID, and nothing that is not |
+| **To keep an idea** | the owner asked for it by saying «add this» or «note this»; an idea the agent had is offered, never filed unasked |
+
+Something found while building (a blocker nobody saw, an issue that no longer says the truth) goes in the report as a
+ready command, for the same yes as the rest.
 
 ## 5. Keeping it small
 - An idea is shaped or closed at the next `/auto-triage`; it is never parked. An idea that keeps returning earns its
@@ -85,17 +91,27 @@ description anyone with access can edit.
 ## 6. Commands
 ```bash
 node tools/roadmap/roadmap.mjs list             # epics, their tasks, and the ideas inbox
-node tools/roadmap/roadmap.mjs ready            # what can be built now, in lanes that run side by side
+node tools/roadmap/roadmap.mjs ready            # what can be built now, in lanes; what is held; what waits for the owner
 node tools/roadmap/roadmap.mjs waves            # every open task by the wave its blockers put it in
 node tools/roadmap/roadmap.mjs show H-9         # one task: its state, links and text, and when it was last edited
 node tools/roadmap/roadmap.mjs lint             # is every issue in shape? exit 1 when not
 node tools/roadmap/roadmap.mjs next-id H        # the next free ID for a letter
-node tools/roadmap/roadmap.mjs apply f.json     # create or update tasks from a file (--dry-run first)
+node tools/roadmap/roadmap.mjs export H-9 H-10  # tasks as the JSON that apply takes
+# each of these changes GitHub, and needs the owner's yes (§4):
+node tools/roadmap/roadmap.mjs apply f.json     # create or update tasks (--dry-run first)
 node tools/roadmap/roadmap.mjs link H-10 --blocked-by H-9 --parent B-1     # also --unblock
 node tools/roadmap/roadmap.mjs claim H-9        # and release
+node tools/roadmap/roadmap.mjs idea "a lamp"    # the inbox (--body <file>)
+node tools/roadmap/roadmap.mjs close H-9 --reason "why"                    # as not planned
 ```
-It needs `gh`, logged in. It reads with the active account; a write uses the repository owner's login when the active
-one cannot write. It is not a gate: gates and hooks use no network.
+**What `apply` takes:** a list of tasks: `{ id, title, labels: [horizon, …], parent, blockedBy: [IDs], outcome, moves: [tests],
+screen, ac: [sentences], check, bounds: [], pointers: [], questions: [], owner, done, left, touches: [], appetite }`. With
+`"number": 256` it updates that issue and keeps every field it does not name; with `"from": 300` it turns that idea into the
+task; with neither it creates one, and the ID must be free. It checks the whole list (shape, links, public text) before
+it writes anything, and refuses an issue edited since it was read.
+
+It needs `gh`. Reading uses the active account; writing uses gh's login for the account that owns the repository, or
+refuses. It is not a gate: gates and hooks use no network.
 
 **Wrong if:** a `now` task has an open question, no done check or appetite L; an order between two tasks exists
 only as a sentence; an issue names one of the owner's accounts; or more than five tasks are being built at once.

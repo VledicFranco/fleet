@@ -14,9 +14,10 @@ The shape and the rules: [`roadmap.md`](../../../docs/standards/roadmap.md) (§2
 repository is public, §4 who changes what).
 
 ## 1. Capture or shape?
-- **The owner said it in passing, or it is not clear what «done» would be:** capture. An issue labelled `idea`,
-  titled in the owner's words, with what they said and why they want it. No ID, no horizon. This needs no yes: say
-  you filed it. An idea is never built from.
+- **The owner said «add this» or «note this», and it is not clear what «done» would be:** capture.
+  `node tools/roadmap/roadmap.mjs idea "<their words>"` (`--body <file>` for why they want it, in kinds: the repository
+  is public). Their words are the yes; say you filed it. An idea is never built from.
+- **They mentioned it in passing:** offer to keep it, in one line of your reply. Never file it unasked.
 - **The owner asked for it on the roadmap, or it came out of triage:** shape it (below).
 - **You found it yourself while building:** it goes under «Do later» in your report, and is filed on the owner's yes.
 
@@ -38,9 +39,8 @@ repository is public, §4 who changes what).
 9. **Public text:** kinds, never the owner's own accounts, employers, banks, people or places.
 
 ## 3. File it
-Write the tasks as a JSON file in the scratchpad (`[{ id, title, labels: [horizon, …], parent, blockedBy, outcome,
-moves, screen, ac, check, bounds, pointers, questions, owner, touches, appetite }]`, the ID from
-`roadmap.mjs next-id <letter>`), then:
+Write the tasks as a JSON file in the scratchpad (the fields are in `roadmap.md` §6; the ID from `roadmap.mjs next-id
+<letter>`; `"from": <number>` when an idea becomes the task, so no twin is left behind), then:
 ```bash
 node tools/roadmap/roadmap.mjs apply <file> --dry-run   # show this to the owner: titles, epics, blockers
 node tools/roadmap/roadmap.mjs apply <file>             # on their yes: one yes covers the list shown

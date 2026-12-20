@@ -38,9 +38,9 @@ are neither roadmap nor idea (a bug, a chore).
 
 ## 3. Output and what happens next
 One table: item → verdict → one-line reason, shortest first, with the changes it implies as a list the owner can
-approve in one answer. On that yes (`roadmap.md` §4): apply them (`roadmap.mjs apply`, `link`,
-`gh issue close <n> --reason "not planned" --comment "<the reason>"`), run `lint` until green, and report what
-changed. Removing a blocker link that is plainly stale needs no yes; say it.
+approve in one answer, stale blocker links included. On that yes (`roadmap.md` §4): `roadmap.mjs apply` (`"from"` turns an
+idea into a task), `link`, `close <ID or #n> --reason "<why>"`; then `lint` until green, and report what changed. An
+issue that is neither roadmap nor idea is closed with `gh issue close`, as the repository owner's account.
 
 **Wrong if:** an idea older than the last triage is still in the inbox, something was closed or moved without the
 owner's words, or `lint` was red when this skill reported done.

@@ -14,13 +14,10 @@ argument-hint: "[task ID] [the change]"
 The shape and the rules: [`roadmap.md`](../../../docs/standards/roadmap.md). Start from `node tools/roadmap/roadmap.mjs
 show <ID>`, read now: someone may have edited the issue since you last saw it.
 
-## What needs the owner's yes (`roadmap.md` §4)
-| Unasked, said in your report | On the owner's yes in their turn |
-|---|---|
-| «State» of the task you are building (done so far, what is left) | a horizon (`now`, `next`, `later`) |
-| a blocker link that states a fact you found (`link <ID> --blocked-by <ID>`, `--unblock`) | an outcome, or the acceptance of a task |
-| `claim` and `release` of the task you build | a split, a merge, an idea becoming a task |
-| | closing as not planned (that is `/auto-triage`) |
+## The owner's yes (`roadmap.md` §4)
+Every edit of an issue needs it, in their turn. Show the whole list once, by ID, with what changes in each and your
+recommendation; one yes covers that list and nothing beside it. The «State», claim and release of a task you are building
+came with the yes to build it.
 
 ## The edits
 - **Make a task ready for `now`.** Fill what `now` requires: numbered acceptance, a done check, boundaries, the
@@ -30,11 +27,12 @@ show <ID>`, read now: someone may have edited the issue since you last saw it.
 - **Split.** The first piece is the thinnest slice the owner could use end to end; the others widen it. Each piece
   gets its own ID (`next-id`), the same epic, and the blockers that are really its own. The original keeps its ID for
   the first piece, or is closed with a line naming its pieces.
-- **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID,…>`. Then `waves`: a task that
+- **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or #n,…>`. Then `waves`: a task that
   moved to a later wave than you expected has a blocker to question.
-- **Move a horizon.** Up: make it ready first, and check `ready` shows fewer than five being built. Down: say what
-  replaces it.
-- **Rewrite text.** Change the fields in a JSON file and `apply` it (`--dry-run` first), so the body keeps its shape.
+- **Move a horizon.** Up: make it ready first. Down: say what replaces it.
+- **Rewrite text.** `export <ID>` into a JSON file, change what must change (a file with only `number` and the changed
+  fields works too: the rest is kept), `apply --dry-run`, then `apply`. It refuses an issue somebody edited meanwhile:
+  read it again, never force it.
   Never rewrite an acceptance criterion to match what was built: that is the owner's call, with the reason.
 - **Partly built.** «Done so far» names what is on `main`; «What is left» is still checkable.
 

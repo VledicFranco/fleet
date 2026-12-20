@@ -16,7 +16,7 @@ never from memory of an earlier run: issues change under you.
 | The question | The command (`node tools/roadmap/roadmap.mjs …`) |
 |---|---|
 | Everything, by outcome | `list`: epics, their tasks, the ideas inbox |
-| What can be built now | `ready`: tasks with no open blocker and nobody on them, `now` first, in lanes. One lane is built one task at a time; different lanes run side by side |
+| What can be built now | `ready`: tasks with no open blocker and nobody on them, in lanes (one lane is built one task at a time; different lanes run side by side); which are held by a task being built; which wait only for the owner |
 | The whole order | `waves`: wave 1 waits for nothing, wave n only for earlier waves |
 | One task | `show <ID>`: its text, parent, blockers, what it blocks, and when it was last edited |
 | Is it in shape | `lint`: exit 1 and one line per fault |

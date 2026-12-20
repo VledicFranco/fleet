@@ -1,5 +1,5 @@
-// The roadmap's rules as pure functions (docs/standards/roadmap.md, ADR-017): what an issue's title, labels and body
-// must say, which tasks are ready, which can run side by side, and the next free ID. No network here: roadmap.mjs
+// The roadmap's rules as pure functions (docs/standards/roadmap.md, ADR-018): what an issue's title, labels and body
+// must say, which tasks are ready, which can run side by side, and the next free ID. No network here: github.mjs
 // reads the issues and hands them in as { number, title, state, labels[], body, parent, blockedBy[{number,state}] }.
 
 export const HORIZONS = ['now', 'next', 'later'];
@@ -29,28 +29,54 @@ export function titleIds(title) {
   return m ? m[1].split(', ') : [];
 }
 
-/** The body's `## Heading` sections as { heading: text }, plus the footer line's fields. */
+/** The body's `## Heading` sections as { heading: text }. A heading inside a code fence is text. */
 export function sections(body) {
   const out = {};
-  let key = null;
+  let key = null, fenced = false;
   for (const line of (body ?? '').replace(/\r/g, '').split('\n')) {
-    const h = /^## (.+?)\s*$/.exec(line);
-    if (h) { key = h[1]; out[key] = ''; } else if (line.trim() === '---') key = null;
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const h = fenced ? null : /^## (.+?)\s*$/.exec(line);
+    if (h) { key = h[1]; out[key] = ''; } else if (!fenced && line.trim() === '---') key = null;
     else if (key) out[key] += `${line}\n`;
   }
   for (const k of Object.keys(out)) out[k] = out[k].trim();
   return out;
 }
 
-/** The footer («`N-8` · touches: node/session, web · appetite: M») as { touches: [...], appetite }. */
+/** The footer («`N-8` · touches: node/session, web · appetite: M · built by: my-worktree») as its fields. */
 export function footer(body) {
-  const line = (body ?? '').replace(/\r/g, '').split('\n').reverse().find((l) => /touches:|appetite:/.test(l)) ?? '';
-  const touches = /touches:\s*([^·]+)/.exec(line)?.[1].split(',').map((s) => s.trim()).filter(Boolean) ?? [];
-  return { touches, appetite: /appetite:\s*([SML])\b/.exec(line)?.[1] ?? null };
+  const line = (body ?? '').replace(/\r/g, '').split('\n').reverse().find((l) => /^`[A-Z]-\d+`/.test(l)) ?? '';
+  const part = (name) => new RegExp(` · ${name}: ([^·]+)`).exec(line)?.[1].trim() ?? null;
+  const touches = part('touches')?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
+  return { id: /^`([A-Z]-\d+)`/.exec(line)?.[1] ?? null, touches, appetite: /^[SML]$/.test(part('appetite') ?? '') ? part('appetite') : null, builder: part('built by') };
+}
+
+/** The fields a body was rendered from: `render(fields(body))` is the body again unless somebody edited its shape by hand. */
+export function fields(body) {
+  const s = sections(body);
+  const list = (text, lead = /^- /) => {
+    const out = [];
+    for (const line of (text ?? '').split('\n')) if (lead.test(line)) out.push(line.replace(lead, '')); else if (out.length) out[out.length - 1] += `\n${line}`;
+    return out.map((x) => x.trimEnd());
+  };
+  const tests = TESTS.join('|');
+  const m = new RegExp(`^([\\s\\S]*?)\\n\\n\\*\\*Moves:\\*\\* ((?:${tests})(?:, (?:${tests}))*)\\.(?: ([\\s\\S]*))?$`).exec(s.Outcome ?? '');
+  const out = { ...footer(body), outcome: m ? m[1] : s.Outcome, moves: m ? m[2].split(', ') : [], screen: m?.[3] };
+  out.ac = list(s.Acceptance, /^- \*\*AC-\d+\*\* /);
+  out.check = s['Done check'];
+  out.bounds = list(s.Boundaries);
+  out.pointers = list(s.Pointers);
+  out.questions = list(s['Open questions']);
+  out.owner = s['Needs the owner'];
+  const st = /^(?:\*\*Done so far:\*\* ([\s\S]*?))?(?:(?:^|\n\n)\*\*What is left:\*\* ([\s\S]*))?$/.exec(s.State ?? '');
+  out.done = st?.[1]; out.left = st?.[2];
+  for (const k of Object.keys(out)) if (out[k] == null || out[k] === '' || (Array.isArray(out[k]) && !out[k].length)) delete out[k];
+  return out;
 }
 
 /** A task issue's body from its fields. Parent and blockers are GitHub's own links, never text here. */
 export function render(t) {
+  if (!t.outcome?.trim()) throw new Error(`${t.id}: no outcome, so there is no task to write`);
   const list = (xs) => xs.map((x) => `- ${x}`).join('\n');
   const parts = [`## Outcome\n${t.outcome}${t.moves?.length ? `\n\n**Moves:** ${t.moves.join(', ')}.${t.screen ? ` ${t.screen}` : ''}` : ''}`];
   if (t.ac?.length) parts.push(`## Acceptance\n${t.ac.map((a, i) => `- **AC-${i + 1}** ${a}`).join('\n')}`);
@@ -60,117 +86,173 @@ export function render(t) {
   if (t.questions?.length) parts.push(`## Open questions\nEach one stops the build until the owner answers it.\n${list(t.questions)}`);
   if (t.owner) parts.push(`## Needs the owner\n${t.owner}`);
   if (t.done || t.left) parts.push(`## State\n${[t.done && `**Done so far:** ${t.done}`, t.left && `**What is left:** ${t.left}`].filter(Boolean).join('\n\n')}`);
-  const foot = [`\`${t.id}\``, t.touches?.length && `touches: ${t.touches.join(', ')}`, t.appetite && `appetite: ${t.appetite}`].filter(Boolean).join(' · ');
+  const foot = [`\`${t.id}\``, t.touches?.length && `touches: ${t.touches.join(', ')}`, t.appetite && `appetite: ${t.appetite}`, t.builder && `built by: ${t.builder}`].filter(Boolean).join(' · ');
   return `${parts.join('\n\n')}\n\n---\n${foot}\n`;
 }
 
 const PRIVATE = [[/[\w.+-]+@[\w-]+\.[\w.-]+/, 'an email address'], [/(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[\w.-]+/, 'a home path'], [/\b(?:ghp|gho|github_pat|sk-ant|AIza)[\w-]{8,}/, 'a token']];
+
+/** What in a text must not be public. A closed issue is as public as an open one. */
+export function privateFaults(text) {
+  return PRIVATE.filter(([re]) => re.test(text)).map(([, what]) => `holds ${what}: the repository is public`);
+}
+
+const isDecision = (i) => titleIds(i.title).some((id) => RESERVED.includes(id[0]));
+const horizonsOf = (i) => HORIZONS.filter((h) => i.labels.includes(h));
 
 /**
  * What is wrong with one roadmap issue, as sentences. Every task: an ID, one horizon, an outcome, a parent epic.
  * A `now` task is ready to build: numbered acceptance, a done check, a size one agent finishes, no open question.
  */
 export function lintIssue(i) {
-  const errors = [];
   const has = (l) => i.labels.includes(l);
-  const text = `${i.title}\n${i.body ?? ''}`;
-  for (const [re, what] of PRIVATE) if (re.test(text)) errors.push(`holds ${what}: the repository is public`);
+  const errors = privateFaults(`${i.title}\n${i.body ?? ''}`);
   if (has('idea')) {
     if (has('roadmap')) errors.push('is both an idea and on the roadmap: promote it (drop `idea`) or take it off');
     return errors;
   }
   if (!has('roadmap')) return errors;
-  const ids = titleIds(i.title);
-  if (!ids.length) errors.push('its title does not start with a task ID («N-8: …»)');
-  if (ids.some((id) => RESERVED.includes(id[0])) && !has('needs-owner')) errors.push('a decision (D-n) waits for the owner: label it `needs-owner`');
-  const horizons = HORIZONS.filter(has);
+  if (!titleIds(i.title).length) errors.push('its title does not start with a task ID («N-8: …»)');
+  if (isDecision(i) && !has('needs-owner')) errors.push('a decision (D-n) waits for the owner: label it `needs-owner`');
+  const horizons = horizonsOf(i);
   if (horizons.length !== 1) errors.push(`has ${horizons.length} horizon labels; exactly one of ${HORIZONS.join(', ')}`);
   const s = sections(i.body);
+  const f = fields(i.body);
   if (!s.Outcome) errors.push('has no «## Outcome»');
-  else if (!TESTS.some((t) => s.Outcome.includes(t)) && !/maintenance/i.test(s.Outcome)) errors.push('its outcome names no north-star test it moves («**Moves:** …»), nor says it is maintenance');
+  else if (!f.moves && !/^maintenance\b/i.test(s.Outcome)) errors.push('its outcome names no north-star test it moves («**Moves:** …»), nor opens with «Maintenance»');
   if (has('epic')) {
     if (i.parent) errors.push('an epic has no parent: epics are one level');
-    if (!/AC-1\b/.test(s.Acceptance ?? '')) errors.push('an epic states how its outcome is proven («## Acceptance», AC-1…)');
+    if (has('building')) errors.push('an epic is never built: its tasks are');
+    if (!f.ac) errors.push('an epic states how its outcome is proven («## Acceptance», AC-1…)');
     return errors;
   }
-  if (!i.parent && !ids.some((id) => RESERVED.includes(id[0]))) errors.push('has no parent epic (a sub-issue of a B-n)');
+  if (!i.parent && !isDecision(i)) errors.push('has no parent epic (a sub-issue of a B-n)');
   if (has('building') && horizons[0] !== 'now') errors.push('is being built but is not `now`');
   if (horizons[0] !== 'now') return errors;
-  const acs = [...(s.Acceptance ?? '').matchAll(/\*\*AC-(\d+)\*\*/g)].map((m) => Number(m[1]));
+  const acs = [...(s.Acceptance ?? '').matchAll(/^- \*\*AC-(\d+)\*\*/gm)].map((m) => Number(m[1]));
   if (!acs.length) errors.push('`now` without numbered acceptance criteria (AC-1…)');
   else if (acs.some((n, k) => n !== k + 1)) errors.push('its acceptance criteria are not numbered AC-1, AC-2, … in order');
-  if (!s['Done check']) errors.push('`now` without a «## Done check»: the command or test that says pass or fail');
+  if (!f.check) errors.push('`now` without a «## Done check»: the command or test that says pass or fail');
   if (s['Open questions'] && !has('needs-owner')) errors.push('`now` with open questions: answer them, or label it `needs-owner`');
-  const { appetite, touches } = footer(i.body);
-  if (appetite === 'L') errors.push('`now` with appetite L: split it into tasks one agent finishes');
-  if (!appetite) errors.push('`now` without an appetite (S or M) in its footer');
-  if (!touches.length) errors.push('`now` without «touches:» in its footer, so nobody can tell what it may run beside');
+  if (f.appetite === 'L') errors.push('`now` with appetite L: split it into tasks one agent finishes');
+  if (!f.appetite) errors.push('`now` without an appetite (S or M) in its footer');
+  if (!f.touches) errors.push('`now` without «touches:» in its footer, so nobody can tell what it may run beside');
   return errors;
 }
 
-/** Errors across the whole roadmap: duplicate IDs, a blocker that is not on the roadmap, a cycle, too much in progress. */
+/** Errors across the whole roadmap: each issue's own, duplicate IDs, links that lead nowhere, a cycle, too much in progress. */
 export function lintAll(issues) {
   const errors = [];
   const road = issues.filter((i) => i.labels.includes('roadmap'));
+  const byNumber = new Map(road.map((i) => [i.number, i]));
+  const name = (i) => `#${i.number} ${titleIds(i.title).join(', ') || i.title}`;
   const seen = new Map();
   for (const i of road) for (const id of titleIds(i.title)) {
-    if (seen.has(id)) errors.push(`#${i.number}: ${id} is also #${seen.get(id)}`);
+    if (seen.has(id)) errors.push(`${name(i)}: ${id} is also #${seen.get(id)}`);
     else seen.set(id, i.number);
   }
+  for (const i of issues) for (const e of i.state === 'OPEN' ? lintIssue(i) : privateFaults(`${i.title}\n${i.body ?? ''}`)) errors.push(`${name(i)}: ${e}`);
   const open = road.filter((i) => i.state === 'OPEN');
-  const numbers = new Set(road.map((i) => i.number));
-  for (const i of open) for (const b of i.blockedBy) if (!numbers.has(b.number)) errors.push(`#${i.number}: blocked by #${b.number}, which is not on the roadmap`);
-  for (const i of issues) for (const e of lintIssue(i)) if (i.state === 'OPEN') errors.push(`#${i.number} ${titleIds(i.title).join(', ') || i.title}: ${e}`);
-  if (waves(open).cycle.length) errors.push(`a dependency cycle among ${waves(open).cycle.map((i) => `#${i.number}`).join(', ')}`);
+  for (const i of open) {
+    for (const b of i.blockedBy) if (!byNumber.has(b.number)) errors.push(`${name(i)}: blocked by #${b.number}, which is not on the roadmap`);
+    if (i.parent && !i.labels.includes('epic')) {
+      const p = byNumber.get(i.parent);
+      if (!p?.labels.includes('epic')) errors.push(`${name(i)}: its parent #${i.parent} is not an epic`);
+      else if (p.state !== 'OPEN') errors.push(`${name(i)}: its epic #${i.parent} is closed`);
+    }
+  }
+  const { cycle } = waves(issues);
+  if (cycle.length) errors.push(`a dependency cycle holds ${cycle.map((i) => `#${i.number}`).join(', ')}`);
   const building = open.filter((i) => i.labels.includes('building'));
   if (building.length > WIP_LIMIT) errors.push(`${building.length} tasks are being built; the limit is ${WIP_LIMIT}: finish one before starting another`);
   return errors;
 }
 
 const isTask = (i) => i.state === 'OPEN' && i.labels.includes('roadmap') && !i.labels.includes('epic');
-const horizonOf = (i) => HORIZONS.find((h) => i.labels.includes(h)) ?? 'later';
 
-/** Open tasks with no open blocker and nobody building them, `now` first. Epics are never built: their tasks are. */
-export function ready(issues) {
-  return issues.filter((i) => isTask(i) && !i.labels.includes('building') && i.blockedBy.every((b) => b.state !== 'OPEN'))
-    .sort((a, b) => HORIZONS.indexOf(horizonOf(a)) - HORIZONS.indexOf(horizonOf(b)) || a.number - b.number);
+/** The numbers of the open issues a task waits for: its own blockers and its epic's. The one test of «blocked». */
+export function openBlockers(i, issues) {
+  const epic = i.parent ? issues.find((x) => x.number === i.parent) : null;
+  return [...new Set([...i.blockedBy, ...(epic?.blockedBy ?? [])].filter((b) => b.state === 'OPEN').map((b) => b.number))];
+}
+
+const unblocked = (issues) => issues.filter((i) => isTask(i) && !i.labels.includes('building') && !openBlockers(i, issues).length)
+  .sort((a, b) => HORIZONS.indexOf(horizonsOf(a)[0] ?? 'later') - HORIZONS.indexOf(horizonsOf(b)[0] ?? 'later') || a.number - b.number);
+const ownersOnly = (i) => i.labels.includes('needs-owner') || isDecision(i);
+
+/** Open tasks an agent could build: nothing open before them, nobody on them, nothing only the owner has. `now` first. */
+export function ready(issues) { return unblocked(issues).filter((i) => !ownersOnly(i)); }
+/** Open tasks that wait for nothing but the owner. */
+export function waitingForOwner(issues) { return unblocked(issues).filter(ownersOnly); }
+
+/** Why a task may not be claimed now, as sentences; none when it may. */
+export function claimFaults(i, issues) {
+  if (i.state !== 'OPEN') return ['is closed'];
+  if (i.labels.includes('epic')) return ['is an epic: claim one of its tasks'];
+  const errors = [];
+  if (i.labels.includes('building')) errors.push(`is being built by ${footer(i.body).builder ?? 'somebody'}`);
+  if (horizonsOf(i)[0] !== 'now') errors.push('is not `now`: shape it and move it up first (/auto-roadmap-edit)');
+  if (ownersOnly(i)) errors.push('needs the owner');
+  const open = openBlockers(i, issues);
+  if (open.length) errors.push(`is blocked by ${open.map((n) => `#${n}`).join(', ')}`);
+  errors.push(...lintIssue(i));
+  const building = issues.filter((x) => isTask(x) && x.labels.includes('building'));
+  if (building.length >= WIP_LIMIT) errors.push(`would be one too many: ${building.length} tasks are being built, the limit`);
+  for (const b of building) if (b.number !== i.number && collide(b, i)) errors.push(`touches what #${b.number} is changing`);
+  return errors;
 }
 
 /** Two tasks touch the same component when one's path is the other's or sits inside it («hub» and «hub/cards»). */
 export function overlap(a, b) {
   return a.some((x) => b.some((y) => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
 }
+/** A task that names no component may touch anything. */
+const collide = (a, b) => { const x = footer(a.body).touches, y = footer(b.body).touches; return !x.length || !y.length || overlap(x, y); };
 
 /**
- * Lanes: tasks in one lane share a component (directly or through another task) and are built one after another;
- * different lanes can be built side by side. A task that names no component gets a lane with everything: unknown.
+ * Ready tasks beside the ones being built: `held` touch a component somebody is changing now, with who; the rest are
+ * lanes: tasks in one lane share a component (directly or through another) and go one after another, and different
+ * lanes can be built side by side.
  */
-export function lanes(tasks) {
-  const groups = [];
+export function lanes(tasks, building = []) {
+  const held = [];
+  let groups = [];
   for (const t of tasks) {
-    const touches = footer(t.body).touches;
-    const hit = groups.filter((g) => !touches.length || !g.touches.length || overlap(g.touches, touches));
-    const merged = { tasks: [...hit.flatMap((g) => g.tasks), t], touches: touches.length && hit.every((g) => g.touches.length) ? [...new Set([...hit.flatMap((g) => g.touches), ...touches])] : [] };
-    for (const g of hit) groups.splice(groups.indexOf(g), 1);
-    groups.push(merged);
+    const by = building.filter((b) => collide(b, t));
+    if (by.length) { held.push({ task: t, by }); continue; }
+    const hit = groups.filter((g) => g.some((x) => collide(x, t)));
+    groups = [...groups.filter((g) => !hit.includes(g)), [...hit.flat(), t]];
   }
-  return groups.map((g) => g.tasks);
+  return { lanes: groups, held };
 }
 
-/** Open tasks in waves: wave 1 has no open blocker, wave n waits only for earlier waves. What is left is a cycle. */
+/**
+ * Open tasks in waves: wave 1 waits for nothing, wave n only for earlier waves. Waiting for an epic is waiting for its
+ * open tasks. `outside` waits, itself or through another, for an open issue no wave can hold; `cycle` for itself.
+ */
 export function waves(issues) {
-  const open = issues.filter(isTask);
-  const placed = new Map();
-  const out = [];
-  let rest = open;
-  while (rest.length) {
-    const wave = rest.filter((i) => i.blockedBy.every((b) => b.state !== 'OPEN' || placed.has(b.number) || !open.some((o) => o.number === b.number)));
-    if (!wave.length) return { waves: out, cycle: rest };
-    for (const i of wave) placed.set(i.number, out.length + 1);
-    out.push(wave);
-    rest = rest.filter((i) => !placed.has(i.number));
+  const tasks = issues.filter(isTask);
+  const numbers = new Set(tasks.map((t) => t.number));
+  const deps = new Map(tasks.map((t) => [t.number, openBlockers(t, issues).flatMap((n) => {
+    const children = tasks.filter((c) => c.parent === n).map((c) => c.number);
+    return children.length ? children : [n];
+  })]));
+  const stuck = new Set();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const t of tasks) if (!stuck.has(t.number) && deps.get(t.number).some((n) => !numbers.has(n) || stuck.has(n))) { stuck.add(t.number); grew = true; }
   }
-  return { waves: out, cycle: [] };
+  const placed = new Set();
+  const out = [];
+  let rest = tasks.filter((t) => !stuck.has(t.number));
+  while (rest.length) {
+    const wave = rest.filter((t) => deps.get(t.number).every((n) => placed.has(n)));
+    if (!wave.length) break;
+    for (const t of wave) placed.add(t.number);
+    out.push(wave);
+    rest = rest.filter((t) => !placed.has(t.number));
+  }
+  return { waves: out, cycle: rest, outside: tasks.filter((t) => stuck.has(t.number)) };
 }
 
 /** The next free number for a letter: above every one it ever had, in any issue, open or closed, and its floor. */

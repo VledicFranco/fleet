@@ -104,7 +104,7 @@ the share of writes it holds, or hybrid search over the owner's real history fin
 ### Its tasks
 By their stable IDs. Built: A-0 (the harness library), A-1 (memory and the gate in shadow mode), A-4 (task
 records with a done-check, a lease and one writer per folder), A-6 (the local embedder). Open; each is a `roadmap`
-issue since 2026-12-20 (ADR-017), which is where its current text is:
+issue since 2026-12-20 (ADR-018), which is where its current text is:
 - **A-2** Enforce the gate: a held supervisor write becomes a suggestion (a prompt) or a pending action card (the
   rest). The owner's decision, after a week of `gate.shadow` counts. This is the root of the vision's decision cards ([`docs/vision.md`](../vision.md)).
 - **A-3** Status tools return states only; worker text comes through a fenced, labelled read, so the gate's hold rate

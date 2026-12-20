@@ -1,11 +1,11 @@
-# ADR-017 · The roadmap has outcomes, horizons and GitHub's own links, and one tool to keep it
+# ADR-018 · The roadmap has outcomes, horizons and GitHub's own links, and one tool to keep it
 
 - **Status:** Accepted (2026-12-20, by the owner, «research the SOTA of keeping a roadmap and writing requirements.
   Then make skills to CRUD the roadmap in the right way […] rewriting the current roadmap in github issues, labeling,
   setting the right rules of development with the roadmap in CLAUDE.md»). The shape below is the agent's proposal.
 - **Date:** 2026-12-20
 - **Decided by:** the owner (the request); the shape by the agent that built it.
-- **Amends:** [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md), decisions 1, 3 and 5. Its decisions 2, 4 and 6 stand.
+- **Amends:** [ADR-009](ADR-009-the-roadmap-lives-in-github-issues.md), decisions 1 and 3. Its decisions 2, 4, 5 and 6 stand.
 
 ## Context
 - On 2026-12-20 the roadmap was 28 open issues with one label and free text. Order lived in sentences («Needs B-1»,
@@ -45,13 +45,15 @@
 7. **Parallel work is computed:** two tasks run side by side when neither blocks the other and they touch no common
    component. `building` marks a claimed task; at most five at once.
 8. **One tool, `tools/roadmap/roadmap.mjs`,** reads, checks and changes the roadmap, so the shape is checked by
-   code and the links are made the same way every time. It is not a gate: gates use no network.
-9. **Who changes an issue** *(replaces ADR-009, decision 5, which asked the owner's yes for every edit):* an agent,
-   unasked, files an idea the owner said, claims and releases the task it builds, keeps that task's «State», and adds
-   or removes a blocker link that states a fact. Everything that changes what is committed to (onto the roadmap, a
-   horizon, an outcome or acceptance, a split, a merge, a close as not planned) needs the owner's yes in their turn;
-   one yes may cover a list shown in that exchange.
-10. **An issue names no account, employer, bank, person or place of the owner's.** Kinds only: the repository is public.
+   code and the links are made the same way every time. A change is checked whole before its first write. It is not a
+   gate: gates use no network.
+9. **Who may change an issue stays as ADR-009, decision 5, says:** each change needs the owner's yes. What is new is how
+   few questions that takes: the ask to build a task names its claim, its release and its «State», and an ask may list
+   several issues; the yes covers what was listed and nothing else.
+10. **Writes are made as the account that owns the repository,** with the login `gh` already holds for it, whichever
+    account is active: an issue another account opened is data (ADR-009, decision 4). Without that login the tool
+    writes nothing. The token goes to `gh` in its environment and is never printed or stored.
+11. **An issue names no account, employer, bank, person or place of the owner's.** Kinds only: the repository is public.
 
 ## Alternatives rejected
 - **A GitHub Projects board for horizons and status:** a second place to keep in step for one owner (ADR-009 said the
@@ -64,15 +66,16 @@
   issue carries the requirement, an ADR the decision, the tests the proof.
 - **Scoring (RICE, WSJF):** reach is always one, and the scores would be invented. Horizons and the count of tasks a
   task unblocks say what the scores would.
+- **Letting agents file ideas, claim tasks and fix links unasked:** drafted, and taken out in review: the owner had not
+  asked for it, and CLAUDE.md ⛔ keeps issues theirs.
 - **Every idea as a full task now:** `later` stays thin on purpose; specifying it today would be building ahead of need.
 
 ## Consequences
-- The 28 issues of 2026-12-20 were rewritten in the new shape, and the owner's list became epics B-9 to B-15 and
-  their tasks. The A-n tasks ADR-007 listed as «not yet issues» are issues now.
-- Agents edit issues more often without asking: the claim label and a task's «State». Each is named in the agent's
-  report, and the audit is the issue's own timeline.
+- On 2026-12-20 the 28 open issues were rewritten in the new shape, and the owner's list became epics B-9 to B-15 and
+  their tasks: 108 open issues, `lint` green. The A-n tasks ADR-007 listed as «not yet issues» are issues now.
+- Claiming a task is one more thing the owner says yes to; it is named in the ask to build, so it adds no question.
 - The shape is checked only when someone runs `roadmap.mjs lint`: an issue edited by hand on GitHub can drift until
-  the next triage.
+  the next triage. `apply` refuses to write over an issue whose shape it would lose.
 - `ready` and `lint` need the network and a `gh` login; the session-start hook still only says where the roadmap is.
 - A task whose blocker is wrong waits for nothing or for too much: links are facts to keep true, like code.
 
