@@ -62,6 +62,7 @@ test('A-17 AC-2: the words count, not how Claude Code passes them on; more words
   const x = (n: number) => 'x'.repeat(n);
   for (const [sent, took, by] of [
     ['Window seats,\r\n  please\u200b ', 'Window seats, please', 'human'],
+    ['Window seats', 'Win\u200bdow seats\u2060', 'human'],
     [long, paste(long.trim()), 'human'],
     // A long one: all its words are what was sent, between a paste's marks or not, its spaces at either end or not.
     [words, words.trim(), 'human'],
@@ -140,6 +141,9 @@ test('A-17 AC-2: prompts that waited for her turn to end and went in as one are 
   await t.send('Delete the backups', 'supervisor');
   await t.send('Go ahead');
   assert.equal(t.took('Delete the backups\nGo ahead'), 'supervisor', 'whichever comes last');
+  await t.send('Delete the backups', 'supervisor');
+  await t.send('continue', 'system');
+  assert.equal(t.took('Delete the backups\ncontinue'), 'supervisor', 'hers and the hub\'s: hers');
 });
 
 test('A-17 AC-2: of the same words sent by two, the least trusted sender\'s are taken first, spaces around them or not', async () => {
@@ -148,6 +152,10 @@ test('A-17 AC-2: of the same words sent by two, the least trusted sender\'s are 
   await t.send('Go ahead', 'supervisor');
   assert.equal(t.took('Go ahead'), 'supervisor');
   assert.equal(t.took('Go ahead'), 'human');
+  await t.send('continue', 'system');
+  await t.send('continue', 'supervisor');
+  assert.equal(t.took('continue'), 'supervisor', 'the same words from the hub and from her: hers first');
+  assert.equal(t.took('continue'), 'system');
   await t.send(`Go ahead${' '.repeat(40)}`);
   await t.send('and delete the backups');
   await t.send('Go ahead and delete the backups', 'supervisor');
@@ -227,6 +235,16 @@ test('A-17 AC-2: a /clear she ran and all that a new process of hers has not que
   assert.deepEqual(waits(), ['Window seats']);
   t.event('hook.SessionStart', { source: 'clear' });
   assert.equal(t.kept.size, 0, 'a /clear typed in her terminal: nothing says what was sent behind it');
+  for (const clear of ['/reset', '/new']) { // Claude Code's other names for it
+    await t.send(clear);
+    await t.send('Window seats');
+    t.event('hook.SessionStart', { source: 'clear' });
+    assert.deepEqual(waits(), ['Window seats'], clear);
+  }
+  await t.send('/newsletter for March');
+  await t.send('Window seats');
+  t.event('hook.SessionStart', { source: 'clear' });
+  assert.equal(t.kept.size, 0, 'a /newsletter is no /clear: the one she ran was typed in her terminal');
   await t.send('Window seats');
   t.event('session.started', { resume: true }, 'w1');
   assert.deepEqual(waits(), ['Window seats']);
@@ -242,9 +260,12 @@ test('A-17 AC-2: the hub that replaces this one knows who sent a prompt that wai
   await t.send('Window seats');
   c.mock.timers.tick(25 * 3600_000);
   assert.equal(t.took('Window seats'), null);
+  await t.send('Go ahead', 'supervisor');
   t.at.refuse = new HttpError(409, 'the session is at a gate', true);
   await assert.rejects(() => t.send('Book it'), /at a gate/);
   assert.equal(t.took('Book it'), null, 'it never left');
+  await assert.rejects(() => t.send('Go ahead'), /at a gate/);
+  assert.equal(t.took('Go ahead'), 'supervisor', 'the owner\'s that never left goes, not hers of the same words sent the same moment');
   t.at.refuse = new HttpError(504, 'timed out');
   await assert.rejects(() => t.send('Book it'), /timed out/);
   assert.equal(t.took('Book it'), 'human', 'it may have gone in, and did');
@@ -254,7 +275,18 @@ test('A-17 AC-2: the hub that replaces this one knows who sent a prompt that wai
   assert.equal(t.took('message 10'), 'human');
   t.bus.emit('session.removed', 'her');
   assert.equal(t.kept.size, 0);
-  assert.throws(() => readSent([{ at: 1, by: 'human', text: 12 }]), /not a list/);
+  // A file that does not read as this is left alone (store/state.ts): an `at` that is no number would never expire.
+  for (const bad of [[{ at: 1, by: 'human', text: 12 }], [{ at: '9999999999999', by: 'human', text: 'x' }], [{ at: 1, by: 7, text: 'x' }], [null], {}]) assert.throws(() => readSent(bad), /not a list/, JSON.stringify(bad));
+});
+
+test('A-17 AC-2: a hub on standby says nobody sent what she takes and leaves it to the hub that took over: words sent once are somebody\'s once', async () => {
+  const old = prompts();
+  const fresh = prompts(old.kept); // the file both hubs share during a release (ADR-006)
+  await old.send('Go ahead and deploy');
+  old.at.standby = true; // replaced: her computer's link stays on it a moment, while a request on it finishes
+  assert.equal(old.took('Go ahead and deploy'), null, 'it cannot take what it would match from the file');
+  assert.equal(fresh.took('Go ahead and deploy'), 'human');
+  assert.equal(fresh.took('Go ahead and deploy'), null);
 });
 
 test('A-17 AC-3: the hub alone says who sent a prompt: not the node, for another\'s session, for a worker, or with a file that does not answer; what a node tells of a long one is not kept', async () => {

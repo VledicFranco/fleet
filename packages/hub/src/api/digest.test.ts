@@ -258,6 +258,7 @@ test('A-17 AC-1, AC-3: her Fleet tools need no looking up, and what she writes w
       ['/workstreams', { objective: 'early objective', done: 'it ends' }], ['/workstreams/1', { next: 'early step' }], ['/workstreams/1/entries', { kind: 'decision', text: 'early decision' }],
       ['/tasks', { objective: 'early task', output: 'x', nodeId: 'n1', cwd: '/steered', done: { kind: 'owner' } }],
     ] as const) assert.equal((await f.call('lysica', p, body)).status, 200, p);
+    assert.equal(((await f.call('lysica', '/workstreams/1')).body.workstream as { integrity?: string }).integrity, 'model', 'her words, from a conversation nothing steered: never the owner\'s');
     assert.equal((await f.call('lysica', '/sessions/s-n1/prompt', { text: 'early prompt' })).status, 202);
     const text = (await f.start('clear')) ?? '';
     for (const word of ['objective', 'step', 'decision', 'task', 'prompt']) assert.match(text, new RegExp(`«early ${word}»`));
@@ -329,13 +330,30 @@ test('A-17 AC-3: once her computer has been away long enough that Fleet started 
   }
 });
 
-test('A-17 AC-3: a read of what Fleet keeps is refused while the hub can vouch for no session of hers but one the keeper replaced', async () => {
+test('A-17 AC-3: a read of what Fleet keeps counts on every running session of hers, one the keeper replaced too, and is refused while the hub can vouch for none of the others', async () => {
   const w = await world(undefined, null, undefined, {}, { digest: true });
   try {
     const f = await another(w, { read: false, away: false, replaced: 'retired' });
     assert.equal((await f.call('lysica', '/lysica/digest')).status, 200);
+    const reads = () => ['l1', 'l-old'].map((id) => w.db.sessionEvents(id).filter((e) => e.kind === 'memory.read').length);
+    assert.deepEqual(reads(), [1, 1], 'the replaced one runs until the keeper has stopped it, and may be the one that asked');
     await f.unlinked();
-    assert.equal((await f.call('lysica', '/lysica/digest')).status, 503, 'her own computer is away: the read would be counted on the retired one alone');
+    assert.equal((await f.call('lysica', '/lysica/digest')).status, 503, 'her own computer is away: a /clear it holds would land after the read and hide it');
+    assert.deepEqual(reads(), [1, 1]);
+  } finally { await w.done(); }
+});
+
+test('A-17 AC-3: a supervisor session that has exited vouches for no read: while her computer is away, what Fleet keeps is refused', async () => {
+  const w = await world(undefined, null, undefined, {}, { digest: true });
+  try {
+    const f = await fleet(w);
+    const n2 = await w.node('idle', { nodeId: 'n2' });
+    n2.session('exited', { id: 'other', name: 'Planner', role: 'supervisor' });
+    await until('the hub to know the exited one', () => w.hub.sessions.get('other')?.state === 'exited');
+    assert.equal((await f.call('lysica', '/lysica/digest')).status, 200);
+    await f.unlinked();
+    assert.equal((await f.call('lysica', '/lysica/digest')).status, 503, 'only hers could have asked, and her computer is away');
+    assert.equal(w.db.sessionEvents('other').filter((e) => e.kind === 'memory.read').length, 0);
   } finally { await w.done(); }
 });
 

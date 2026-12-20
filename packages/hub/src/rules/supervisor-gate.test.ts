@@ -48,6 +48,7 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'resume' })]), 'untrusted', 'a resume keeps the context');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'compact' })]), 'untrusted', 'so does a compaction');
   assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), prompt('human')]), 'principal', '/clear empties it');
+  assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), start('clear'), start('compact')]), 'principal', 'a compaction after it is no restart');
   const served = (floor: string) => ev('memory.read', { floor });
   assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
   assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');

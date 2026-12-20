@@ -58,11 +58,13 @@ const runningSupervisors = (hub: Hub): SessionInfo[] => [...hub.sessions.values(
 const liveSupervisors = (hub: Hub): SessionInfo[] => { const gone = replacedSessions(hub); return runningSupervisors(hub).filter((x) => !gone.has(x.id)); };
 
 /**
- * Whether the hub can vouch for this session's hooks: its computer is online and has reported its inventory, so every
- * hook the session sent before now has arrived. While its link is down a node queues them, and her MCP server still
- * reaches the hub over HTTP: what she reads then is told only later.
+ * Whether the hub can vouch for this session's hooks: its computer has reported its inventory on the link it is on now
+ * (`hub.reported` forgets a computer whose link closes), and the hooks it queued come right after it. While its link is
+ * down a node queues them, and her MCP server still reaches the hub over HTTP: what she reads then is told only later. A
+ * `/clear` among the queued hooks can still land after a read served while they are handed over (ADR-007, «A queued
+ * /clear can hide a read»).
  */
-const vouched = (hub: Hub, x: SessionInfo): boolean => Boolean(hub.nodes.get(x.nodeId)?.online && hub.reported.has(x.nodeId));
+const vouched = (hub: Hub, x: SessionInfo): boolean => hub.reported.has(x.nodeId);
 
 /**
  * How far the supervisor's conversation can be trusted now (RFC 002 §2): the hub cannot tell supervisors apart (one API
@@ -96,15 +98,16 @@ export const supervisorsWords = (hub: Hub, c: Pick<Ctx, 'actor'>): Integrity | u
 /**
  * Before kept facts are served to the supervisor: refuses (503) when the hub cannot vouch for a session that may be her
  * to count the read on (`liveSupervisors`, `vouched`), so a read is never served uncounted (after a hub restart, or while
- * her node's link is down); one the keeper replaced is no such session.
+ * her node's link is down); one the keeper replaced, or one that has exited, is no such session.
  */
 export function mustCountReads(hub: Hub): void {
   if (!liveSupervisors(hub).some((x) => vouched(hub, x))) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
 }
 
 /**
- * Records, on every running supervisor session (the hub cannot tell which one asked), that kept facts this trusted were
- * served to the supervisor; refuses first unless at least one of them is a session the hub vouches for.
+ * Records, on every running supervisor session (the hub cannot tell which one asked), one the keeper replaced included
+ * (it runs until the keeper has stopped it, and may be the one that asked), that kept facts this trusted were served to the
+ * supervisor; refuses first unless at least one that may be her is a session the hub vouches for.
  */
 export function recordMemoryRead(hub: Hub, floor: Integrity): void {
   mustCountReads(hub);

@@ -4,8 +4,10 @@
 // the hub keeps each prompt it was given to type, with who asked by their credential, until her session takes a prompt of
 // those very words; any other has no sender, what was typed in her terminal included: keys say neither what they leave in
 // her box nor which screen they answer, and the hub keeps none of them (P-3). What the routes were given waits on the hub's
-// file (ADR-016), for a release may replace the hub before her turn ends. What was given while her session stood at a gate
-// (a login screen) is kept nowhere: it may be a login code.
+// file (ADR-016), for a release may replace the hub before her turn ends; a hub on standby, replaced, neither reads nor
+// changes that file (ADR-006): a prompt she takes while her computer is still linked to it has no sender, and stays for
+// the hub that took over. What was given while her session stood at a gate (a login screen) is kept nowhere: it may be a
+// login code.
 import type { EventEmitter } from 'node:events';
 import { visible } from '@fleet/memory';
 import type { Actor, FleetEvent, NewFleetEvent, SessionInfo } from '@fleet/protocol';
@@ -13,7 +15,7 @@ import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
 export const SENT = 'prompts.sent';
-/** A prompt on its way: when it was sent (ms), by whom, and its words as Claude Code writes them. */
+/** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`plain`). */
 export interface Sent { at: number; by: Actor; text: string }
 export const readSent = (v: unknown): Sent[] => {
   const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string';
@@ -41,8 +43,6 @@ const coming = (s: Sent): boolean => Date.now() < s.at + KEEP_MS;
  * other tag is words: what it holds was read too.
  */
 const MARK = /<\/?pasted_content id="[0-9a-f]{4}">/g;
-/** A message as Claude Code writes it into a prompt: line ends as new lines, nothing that prints as nothing, no spaces at either end. */
-const body = (text: string): string => visible(text).replace(/\r\n?/g, '\n').trim();
 /** The words alone, one space between each: Claude Code drops what prints as nothing, and marks a long paste. */
 const plain = (raw: string): string => visible(raw.replace(MARK, ' ')).split(/\s+/).filter(Boolean).join(' ');
 /** The whole prompt she took, as the node passed it on; null when only its beginning is known. */
@@ -51,10 +51,12 @@ function all(prompt: string, whole: unknown): string | null {
   return typeof whole === 'string' && whole.startsWith(prompt) ? whole : null;
 }
 
+type File = Pick<FeatureState<Sent[]>, 'get' | 'set' | 'delete' | 'all'>;
+
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly state: Pick<FeatureState<Sent[]>, 'get' | 'set' | 'delete' | 'all'>, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
+  constructor(private readonly state: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
     bus.on('session.removed', (id: string) => this.guarded(() => this.keep(id, [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
@@ -84,6 +86,7 @@ export class SentPrompts {
     return { ...data, sentBy: prompt !== null && e.sessionId && this.hers(e.sessionId, nodeId) ? this.taken(e.sessionId, prompt) : null };
   }
 
+  /** Her session, on the computer it is on. A worker's events and prompts never reach the file, not even to find nothing there. */
   private hers(id: string, nodeId: string | null | undefined): boolean {
     const s = this.h.session(id);
     return s?.role === 'supervisor' && s.nodeId === nodeId;
@@ -93,23 +96,20 @@ export class SentPrompts {
   private heard(id: string, e: FleetEvent): void {
     if (e.kind === 'session.started') this.keep(id, []);
     if (e.kind !== 'hook.SessionStart' || e.data.source !== 'clear') return;
-    const all = this.waiting(id).sort((a, b) => a.at - b.at);
-    const ran = all.findIndex((s) => /^\/(?:clear|reset|new)\b/.test(plain(s.text)));
+    const all = this.waiting(id);
+    const ran = all.findIndex((s) => /^\/(?:clear|reset|new)\b/.test(s.text));
     this.keep(id, ran < 0 ? [] : all.slice(ran + 1)); // what was sent behind it still waits for its turn
   }
 
-  /**
-   * Keeps that `by` sends these words to her. Call what this returns if they never left. Standing by, the file is the new
-   * hub's; at a gate, nothing is kept.
-   */
+  /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
   private sent(s: SessionInfo, text: string, by: Actor): () => void {
-    const words = body(text);
-    if (s.role !== 'supervisor' || s.state === 'gate' || !plain(words) || this.h.standingBy()) return () => {};
+    const words = plain(text);
+    if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
     const sent: Sent = { at: Date.now(), by, text: words };
     this.guarded(() => this.keep(s.id, [...this.waiting(s.id), sent]));
     return () => this.guarded(() => {
       const left = this.waiting(s.id);
-      const i = left.findIndex((x) => x.at === sent.at && x.by === by && x.text === sent.text);
+      const i = left.findIndex((x) => x.at === sent.at && x.by === sent.by && x.text === sent.text);
       if (i >= 0) this.keep(s.id, left.toSpliced(i, 1));
     });
   }
@@ -118,34 +118,40 @@ export class SentPrompts {
   private taken(id: string, prompt: string): Actor | null {
     return this.guarded(() => {
       const seen = plain(prompt);
-      const sent = new Map(this.waiting(id).map((s) => [s, plain(s.text)]));
+      const all = this.waiting(id);
       // The longest words first, so that one prompt is not taken for two shorter ones; of the same words, the least trusted sender's.
-      const left = [...sent.keys()].sort((a, b) => sent.get(b)!.length - sent.get(a)!.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
+      const left = all.toSorted((a, b) => b.text.length - a.text.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
       const took: Sent[] = [];
       // Prompts that waited for her turn to end may go in as one, one per line.
       for (let o = 0; o < seen.length;) {
         const rest = `${seen.slice(o)} `;
-        const s = left.find((s) => rest.startsWith(`${sent.get(s)} `));
+        const s = left.find((x) => rest.startsWith(`${x.text} `));
         if (!s) return null;
         left.splice(left.indexOf(s), 1);
         took.push(s);
-        o += sent.get(s)!.length + 1;
+        o += s.text.length + 1;
       }
-      this.keep(id, left);
+      this.keep(id, all.filter((s) => !took.includes(s)));
       return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
     }) ?? null;
   }
 
-  private waiting(id: string): Sent[] { return (this.state.get(id) ?? []).filter(coming); }
+  /**
+   * The hub's file, or null while this hub stands by: the file is then the hub's that replaced it (ADR-006), and this one
+   * neither reads it (what it would match there, it could not take) nor changes it.
+   */
+  private get file(): File | null { return this.h.standingBy() ? null : this.state; }
+
+  /** What waits for her, in the order it was sent. */
+  private waiting(id: string): Sent[] { return (this.file?.get(id) ?? []).filter(coming); }
 
   private keep(id: string, all: readonly Sent[]): void {
-    if (this.h.standingBy()) return;
-    if (all.length) this.state.set(id, latest(all)); else this.state.delete(id);
+    if (all.length) this.file?.set(id, all.slice(-MOST)); else this.file?.delete(id);
   }
 
   /** The words are the owner's: past their time they are deleted, not only passed over. */
   private sweep(): void {
-    if (!this.h.standingBy()) this.guarded(() => { for (const [id, given] of this.state.all()) if (!given.every(coming)) this.keep(id, this.waiting(id)); });
+    this.guarded(() => { for (const [id, given] of this.file?.all() ?? []) if (!given.every(coming)) this.keep(id, given.filter(coming)); });
   }
 
   /** A file that cannot be read or written loses nobody's prompt: it goes in, with no sender. */
@@ -153,5 +159,3 @@ export class SentPrompts {
     try { return f(); } catch (e) { console.error('[fleet-hub] could not keep who sent a prompt:', e instanceof Error ? e.message : e); return undefined; }
   }
 }
-
-const latest = (xs: readonly Sent[]): Sent[] => [...xs].sort((a, b) => a.at - b.at).slice(-MOST);

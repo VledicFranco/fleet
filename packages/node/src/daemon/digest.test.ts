@@ -60,10 +60,20 @@ test('she starts at once without a hub that answers: none yet, an older one (a r
   assert.equal(await open, null, 'the link broke before the answer');
 });
 
-test('a hub that is slow does not hold her up: after a moment she starts without it, and its late answer goes nowhere', async () => {
-  const { d, asked } = desk(1);
+test('a hub that is slow does not hold her up: after a moment she starts without it, and its late answer goes nowhere', async (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const { d, asked } = desk(DIGEST_WAIT_MS);
   d.heard(welcome(true));
-  assert.equal(await d.forStart('l1', start()), null);
+  let started: unknown = 'held';
+  void d.forStart('l1', start()).then((x) => { started = x; });
+  /** Everything the clock let happen has happened. */
+  const settled = () => new Promise((r) => setImmediate(r));
+  c.mock.timers.tick(DIGEST_WAIT_MS - 1);
+  await settled();
+  assert.equal(started, 'held', 'while the hub may still answer');
+  c.mock.timers.tick(1);
+  await settled();
+  assert.equal(started, null, 'and not a moment longer');
   const error = console.error;
   const said: string[] = [];
   console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
