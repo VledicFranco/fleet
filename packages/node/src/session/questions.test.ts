@@ -218,17 +218,17 @@ test('after a yes a look of nothing but the question, though the terminal kept i
   assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 7100)], ['npm test', null]);
 });
 
-test('while the one that was answered may still stand there, drawn anew in another size, the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
-  for (const yes of [true, false]) {
+test('while the one that was answered may still stand there, drawn anew, in another size or not, the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
+  for (const yes of [true, false]) for (const sized of [true, false]) {
     const a = asked();
     a.hook(0, 'PermissionRequest', bash('npm run e2e'));
     a.hook(50, 'PermissionRequest', bash('npm test'));
     a.see(100, runs('npm run e2e'));
     a.q.answer(yes, T + 200);
-    a.q.resized(T + 250);
+    if (sized) a.q.resized(T + 250);
     for (const ms of [300, 6000, 600_000]) {
       a.see(ms, tall(runs('npm test'), 8));
-      assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${ms}`);
+      assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${sized} ${ms}`);
     }
     // Answered in the terminal, and the next dialog is one that no hook has told of yet.
     a.see(600_100, BOX);

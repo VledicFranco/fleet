@@ -124,13 +124,13 @@ test('a question whose dialog was seen without its top takes no yes to the next 
 
 test('a question seen without its top and answered in the terminal is not the card again, and is not in the way of the next one of its tool', async (t) => {
   const note = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, long = note(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join('\n'));
-  for (const [next, screen] of [['npm install', runs('npm install', 'Installs')], ['git commit -m "two"', runs('git commit -m "two"', 'Commits it')]] as const) {
+  for (const [next, about] of [['npm install', 'Installs'], ['git commit -m "two"', 'Commits it']] as const) {
     const w = typed(t), cards: Array<string | null> = [];
-    w.hook('PermissionRequest', bash(long));
+    w.hook('PermissionRequest', bash(long, 'Commits all of it'));
     w.draw(tall(runs(long, 'Commits all of it'), 12));
     await menu(w);
-    w.hook('PermissionRequest', bash(next));
-    w.draw(screen);
+    w.hook('PermissionRequest', bash(next, about));
+    w.draw(runs(next, about));
     await asks(w, next);
     await answer(w, 1);
     for (let i = 0; i < 60; i++) { cards.push(card(w)[1]); await sleep(20); }

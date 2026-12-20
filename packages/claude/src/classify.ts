@@ -44,8 +44,8 @@ const ASKS = /.*((?:Do you want to (create|make this edit to|edit|overwrite|proc
 /** The titles of the dialogs that only one tool has. */
 const TITLES: ReadonlyArray<readonly [RegExp, string]> = [[/^Bash command\b/, 'Bash'], [/^PowerShell command\b/, 'PowerShell'], [/^(?:Create|Overwrite) file\b/, 'Write'], [/^Edit (?:file|notebook)\b/, 'Edit'], [/^Fetch\b/, 'WebFetch'], [/^(?:Ready to code|Exit plan mode)\b/, 'ExitPlanMode'], [/^Run a dynamic workflow\b/, 'Workflow']];
 
-/** Without spaces and frames: the same words on a screen of any width. */
-const close = (s: string): string => s.replace(/[\s│─━╌]+/g, '');
+/** Without spaces, frames and what prints as nothing: the same words on a screen of any width. */
+const close = (s: string): string => s.replace(/[\s│─━╌\p{Cc}\p{Cf}]+/gu, '');
 
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
@@ -148,6 +148,13 @@ export function sameDialog(a: Dialog, b: Dialog): boolean {
   return !short.text && short.end.length > short.asks.length && long.end.endsWith(short.end);
 }
 
+/** Whether two looks, both with their top, show calls written out under other titles: one call's dialog keeps its title, however it is drawn. */
+export function retitled(a: Dialog, b: Dialog): boolean {
+  const head = (d: Dialog) => { const s = d.said.join(' '), i = s.search(/\(\s*M\s*C\s*P\s*\)\s*\(/); return i < 0 ? null : letters(s.slice(0, i)); };
+  const x = a.text && head(a), y = b.text && head(b);
+  return !!x && !!y && x !== y;
+}
+
 /** The tools that have a dialog of their own (TITLES); those that work on files; those that run a command. */
 const OWN_DIALOG = /^(?:Bash|PowerShell|Write|WebFetch|ExitPlanMode)$|Edit$/, ON_FILES = /^Write$|Edit$/, SHELL = /^(?:Bash|PowerShell)$/;
 /** Enough of a text's start to know it by where the rest of it is cut. */
@@ -169,7 +176,7 @@ function draws(own: string[], command: string): number | null {
     let n = 0;
     while (n < words.length && words[n] === drawn[n]) n++;
     if (n === words.length) return [];
-    if (n >= START && (words[n] === '…' || drawn[n] === '…')) return [n];
+    if (words[n] === '…' || drawn[n] === '…') return [n >= START ? n : 0]; // (so short a start tells nothing, and nothing against it)
     let line = 0, read = 0;
     for (const l of lines) if ((read += l.length) <= n) line = read;
     return n >= Math.min(ENOUGH, message + START) || (n > message && drawn[n] === '"') ? [line] : [];
@@ -183,6 +190,13 @@ const endsOf = (path: string): string[] => path.split(/(?<=[\\/])/).map((_, i, a
 export interface Given { values?: readonly string[]; args?: ReadonlyArray<readonly [string, string]> }
 /** A call that is asked about. */
 export interface AskedCall extends Given { tool: string; summary: string }
+/** A value it was given, as it was given; undefined: none, or one that the hook cut. */
+const valueOf = (call: AskedCall, key: string): string | undefined => {
+  const v = call.args?.find(([k]) => k === key)?.[1];
+  try { const x: unknown = v === undefined ? undefined : JSON.parse(v); return typeof x === 'string' ? x : undefined; } catch { return undefined; }
+};
+/** What the call is about as it was given: the card's summary writes out what prints as nothing, and stops after 4,000 characters. */
+const subject = (call: AskedCall): string => ['file_path', 'command', 'url', 'path', 'pattern'].map((k) => valueOf(call, k)).find((v) => v !== undefined) ?? call.summary;
 
 /** What the sandbox asks by itself, for no call: by its title, or by as much of its question as there is. */
 const forNoCall = ({ text, asks }: Dialog): boolean => text.startsWith('Networkrequestoutsideofsandbox') || /connection\?$/.test(asks) && 'Doyouwanttoallowthisconnection?'.endsWith(asks);
@@ -195,7 +209,7 @@ const forNoCall = ({ text, asks }: Dialog): boolean => text.startsWith('Networkr
  * know stands any other tool's call, or no call at all: such a dialog is never a command's only because nothing says whose it is.
  */
 export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number | null {
-  const { tool, own, said, file, end, asks } = c.dialog, words = close(call.summary);
+  const { tool, own, said, file, end, asks } = c.dialog, it = subject(call), words = close(it);
   // (A sign under it that it is cut says that there is more to it.)
   const ends = (s: string) => { let read = ''; return s === '' ? -1 : own.findIndex((l, i) => ((read += close(l)) === s || read === `$${s}`) && !own[i + 1]?.startsWith('…')); };
   const stand = (s: string) => ends(s) >= 0;
@@ -214,26 +228,28 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
     const end = endsOf(words).find((e) => stand(e) || path(e) === named);
     return end ? ALL + end.length : 1;
   }
-  const whole = written(call.summary).find(stand);
+  const whole = written(it).find(stand);
   if (whole) {
-    // Right under it stands its description, where it was given one, or as much of its start as is not cut: anything else there is a longer command's.
-    const about = plain(call.args?.find(([key]) => key === 'description')?.[1] ?? '').slice(0, START), next = plain(own.slice(ends(whole) + 1).join(''));
-    if (about && next && !next.startsWith(about)) return null;
+    // Right under it stands its description, where it was given one, or as much of its start as is not cut; where it was given none, nothing: anything
+    // else there is a longer command's. (Where what it was given is not known, nothing tells. An explanation stands after a blank line.)
+    const rest = own.slice(ends(whole) + 1), blank = rest.findIndex((l) => !close(l)), next = plain(rest.slice(0, blank < 0 ? rest.length : blank).join(''));
+    const about = plain(valueOf(call, 'description') ?? '').slice(0, START), cut = next.indexOf('…'), told = cut >= 0 ? next.slice(0, cut) : next;
+    if (call.args && next && !(about && (told.startsWith(about) || about.startsWith(told)))) return null;
     return ALL + whole.length; // of another tool too, where that one runs a command
   }
   if (tool !== call.tool) return null;
   if (tool === 'ExitPlanMode') { const plan = planIn(end.slice(0, end.length - asks.length), call.args); return plan ? ALL + plan.length : 1; }
   if (!(SHELL.test(tool) ? own.some((l) => l) : tool === 'WebFetch' && own.some((l) => l.includes('://')))) return 1;
-  const n = draws(own, call.summary);
+  const n = draws(own, it);
   return n === null ? null : 1 + n;
 }
 const ALL = 1.5, WRITTEN = 1_000_000;
-/** All of the plan it was given, set close, where that stands in what is drawn of the dialog above its question; else ''. Of one longer than a screen the hook keeps only a start. */
+/** All of the plan it was given, set close, where its letters stand in what is drawn of the dialog above its question; else ''. Of one longer than a screen the hook keeps only a start. */
 function planIn(drawn: string, args: AskedCall['args']): string {
   const given = args?.find(([key]) => key === 'plan')?.[1];
   let plan = '';
   try { plan = given ? close(String(JSON.parse(given))) : ''; } catch { /* cut: it cannot stand there whole */ }
-  return plan && drawn.includes(plan) ? plan : '';
+  return letters(plan) && letters(drawn).includes(letters(plan)) ? plan : ''; // (as markdown draws it: with no signs)
 }
 export const hasAll = (fits: number): boolean => fits > 1 && !Number.isInteger(fits);
 
@@ -273,8 +289,8 @@ const CALL = /\(MCP\)\(|[\p{L}\p{N}_]\((?!s\))/u;
  * not know. Only where it says so: the command, the file, the address, the server or the tool's own name stands there as a whole, and not as a part of a
  * word («ls» in «Pays the bills»). And never where it speaks for something else: another tool's title, what no call asks, a call written out.
  */
-export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: AskedCall): boolean {
-  const { said } = c.dialog, words = close(summary), [server, name] = parts(tool);
+export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): boolean {
+  const { tool } = call, summary = subject(call), { said } = c.dialog, words = close(summary), [server, name] = parts(tool);
   // (A command can look like a call itself.)
   const lines = said.map(close), others = SHELL.test(tool) ? said.filter((_, i) => !words.includes(lines[i].replace(/^\$/, ''))) : said;
   if ((c.dialog.tool && c.dialog.tool !== tool) || forNoCall(c.dialog) || CALL.test(others.join('\n'))) return false;
@@ -314,9 +330,14 @@ function writtenOut(said: string[], tool: string, args: NonNullable<AskedCall['a
 }
 /** Whether the title is the tool's name, after its server's or with it: never only its end («Remove customer» is not `customer`). */
 function titled(title: string, server: string, name: string): boolean {
-  const words = title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), from = (k: number) => words.slice(k).join(''), s = letters(server), n = letters(name);
-  for (let k = 0; k < words.length; k++) for (let i = k + 1; i <= words.length; i++) if (words.slice(k, i).join('') === s && (from(i) === n || from(k) === n)) return true;
-  return false;
+  const words = title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), s = letters(server), n = letters(name);
+  // The words that end it and are its name; then its server's, right before those or as their start.
+  let at = words.length, tail = '', head = '', lead = '';
+  while (at > 0 && tail.length < n.length) tail = words[--at] + tail;
+  if (!s || !n || tail !== n) return false;
+  for (let k = at; k > 0 && head.length < s.length;) head = words[--k] + head;
+  for (let i = at; i < words.length && lead.length < s.length;) lead += words[i++];
+  return head === s || lead === s;
 }
 
 /**

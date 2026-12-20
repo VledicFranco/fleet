@@ -252,6 +252,8 @@ export class ManagedSession {
   async answerPermission(choice: number, asked?: Asked): Promise<void> {
     await this.classify();
     await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
+    const settle = this.questions.settlesIn(Date.now());
+    if (settle > 0) { await sleep(settle); await this.classify(); }
     const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
     const key = answerKey(choice, this.lastClass?.options ?? []);
@@ -374,6 +376,11 @@ export class ManagedSession {
     const card = state === 'busy' || state === 'idle' || state === 'awaiting-permission' ? this.questions.card : null;
     if (card) return this.info.state === 'awaiting-permission' && was === card ? rest : { ...rest, state: 'awaiting-permission', pendingPermission: card };
     return { ...patch, ...(state === 'awaiting-permission' ? { state: this.questions.next } : {}), ...(was ? { pendingPermission: null } : {}) };
+  }
+
+  hookLost(): void {
+    this.questions.lost(Date.now());
+    this.host.event(this, 'hook.lost', {});
   }
 
   handleStatusline(j: Record<string, unknown>): void {

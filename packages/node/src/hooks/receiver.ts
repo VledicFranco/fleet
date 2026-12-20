@@ -1,11 +1,13 @@
 // The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session> and
 // /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It answers at once and
-// hands the JSON to the session; malformed bodies are dropped.
+// hands the JSON to the session; malformed bodies are dropped, and a hook cut off on its way is reported lost.
 import http from 'node:http';
 
 export interface HookTarget {
   readonly secret: string;
   handleHook(p: Record<string, unknown>): void;
+  /** A hook was cut off on its way (Claude Code or the relay gave up on it): Claude Code can draw a dialog that no hook told of. */
+  hookLost(): void;
   handleStatusline(j: Record<string, unknown>): void;
 }
 
@@ -20,6 +22,7 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     if (!m || !s || auth !== `Bearer ${s.secret}`) { res.writeHead(404).end(); return; }
     let body = '';
     req.on('data', (c) => (body += c));
+    req.on('close', () => { if (!req.complete && m[1] === 'hook') s.hookLost(); });
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       try {

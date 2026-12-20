@@ -15,9 +15,10 @@ package builds its command line, environment and per-session settings, and reads
   proof that nothing is asked), whether it works, whether a menu stands open in the box's place, its options, the words that tell
   it from another one, what it asks to be allowed if its words are known, limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
-  as the hook gave them (`Given`: every value, and each name with its value): a command under the title with its description right under it, a
-  plan by all of it, an MCP call written out by just its names and values, else every value; never by what a plan or a file in it quotes. Null
+  as the hook gave them (`Given`: every value, and each name with its value): a command under the title with its description right under it (nothing
+  there when it was given none; what prints as nothing is nothing), a plan by all of its letters, an MCP call written out by just its names and values, else every value; never by what a plan or a file in it quotes. Null
   speaks against the call; any other number only says it can be its, and `hasAll` that all of it stands there;
+  `retitled(a, b)`: two looks of MCP dialogs whose titles differ;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.

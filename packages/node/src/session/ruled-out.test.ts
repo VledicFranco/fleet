@@ -28,7 +28,7 @@ test('where two that differ can both be the dialog, however much better one fits
     // The line cut as a whole: the names after the cut are not drawn.
     [[mcp('mcp__bank__pay', { to: 'Ana', note: 'For the rent of the whole year', amount: 900 }), mcp('mcp__bank__pay', { to: 'Ana', note: 'For the rent of the whole house' })], uses('bank - Pay (MCP)(to: "Ana", note: "For the rent of the whole…)\nPays')],
     // A short command whose description is the long one's next line; the long one cut.
-    [[described('npm test', 'npm publish'), bash('npm test\nnpm publish\nnpm run deploy\ngit tag v2\ngit push --tags')], runs('npm test\nnpm publish\n… +3 lines', 'Releases it')],
+    [[described('npm test', 'npm publish'), bash('npm test\nnpm publish\nnpm run deploy\ngit tag v2\ngit push --tags', 'Releases it')], runs('npm test\nnpm publish\n… +3 lines', 'Releases it')],
     [[described('npm test', 'npm publish'), bash('npm test\nnpm publish')], runs('npm test', 'npm publish')],
   ] as const) {
     for (const order of [calls, [...calls].reverse()]) {
@@ -85,13 +85,80 @@ test('one that waits beside one that was answered, which can have stood there be
   assert.notEqual(b.no(2200), null);
 });
 
-test('what the sandbox asks, answered on the card and its key lost, is read anew from its dialog drawn in another size', () => {
-  for (const ms of [400, 5500]) {
+test('what the sandbox asks, answered on the card and its key lost, is read anew from its dialog drawn in another size, once its answer\'s 5 s are over', () => {
+  // (Before that its key may only be slow: a second one would land in whatever is drawn next.)
+  for (const [first, then] of [[tall(CONNECTS, 6), CONNECTS], [CONNECTS, tall(CONNECTS, 6)]]) for (const ms of [400, 5500]) {
     const a = asked();
-    a.see(100, tall(CONNECTS, 6));
+    a.see(100, first);
     a.q.answer(true, T + 200);
     a.q.resized(T + ms - 100);
-    a.see(ms, CONNECTS);
-    assert.deepEqual([a.q.card?.summary, a.no(ms)], ['Do you want to allow this connection?', null], `${ms}`);
+    a.see(ms, then);
+    if (ms > 5200) a.see(ms + 200, CONNECTS);
+    assert.deepEqual([a.q.card?.summary, a.no(ms + 200)], ['Do you want to allow this connection?', ms > 5200 ? null : 'It asks for nothing now'], `${ms}`);
   }
+});
+
+test('a longer command is answered on its own dialog however it is written: what prints as nothing, carriage returns, a description with a line break or a tab, a short start', () => {
+  for (const [short, long, description, drawn] of [
+    ['git add -A', 'git add -A\ngit commit -m "Fix\u200b the login"\ngit push --force', 'Commits and pushes', 'git add -A\ngit commit -m "Fix\u200b the login"\ngit push --force'],
+    ['git add -A', 'git add -A\r\ngit push --force', 'Pushes', 'git add -A\ngit push --force'],
+    ['npm test', 'npm test\nnpm publish', 'Tests\nand publishes', 'npm test\nnpm publish'],
+    ['npm test', 'npm test\nnpm publish', 'Tests\tand publishes', 'npm test\nnpm publish'],
+    ['cd web', 'cd web\nls\ngit push --force origin main', 'Pushes the site', 'cd web\nls\n… +1 line'],
+  ] as const) for (const first of [short, long]) {
+    const a = asked(), calls = [bash(short, ''), bash(long, description)];
+    for (const [i, call] of (first === short ? calls : calls.reverse()).entries()) a.hook(i * 10, call);
+    a.see(100, runs(drawn, description.replace('\t', ' ')));
+    const its = hookOutcome({ state: 'busy', limitHit: null } as SessionInfo, { hook_event_name: 'PermissionRequest', ...bash(long, description) })!.asked!.summary;
+    assert.deepEqual([a.q.card?.summary, a.no(100)], [its, null], `${JSON.stringify(long)} ${first === short}`);
+  }
+});
+
+test('a command given no description is not answered on a longer one\'s dialog, whose hook may come after it: the line right under it says so', () => {
+  for (const [command, screen] of [
+    ['npm test', runs('npm test\nrm -rf build', 'Clears the build')],
+    ['git add -A', runs('git add -A\ngit commit -m "Fix it"\n… +1 line', 'Commits and pushes')],
+    ['git add -A', runs('git add -A\ngit push --force', '')],
+  ] as const) for (const late of [false, true]) {
+    const a = asked();
+    if (late) a.see(50, screen);
+    a.hook(60, bash(command, ''));
+    for (const ms of [100, 6100]) { a.see(ms, screen); assert.notEqual(a.no(ms), null, `${command} ${late} ${ms}`); }
+  }
+});
+
+test('two calls are one only where they were given the same: a card that reads alike is not enough', () => {
+  const a = asked(), write = (content: string) => mcp('mcp__fs__write_file', { path: 'notes.md', content });
+  a.hook(0, write('Meeting at ten. Bring the contract'));
+  a.hook(10, write('Meeting at ten. Bring nothing; the deal is off'));
+  a.see(100, uses('fs - Write file (MCP)(path: "notes.md", content: "Meeting at ten. Bring…")'));
+  assert.notEqual(a.no(100), null);
+});
+
+test('a question that left with its dialog seen still stands in the way of a look at that dialog without its top, until the prompt box came', () => {
+  for (const box of [false, true]) {
+    const a = asked(), rm = bash('rm -rf build', 'Cleans up');
+    a.hook(0, rm);
+    a.see(100, runs('rm -rf build', 'Cleans up'));
+    a.hook(150, { tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana' } });
+    a.q.hook(hookOutcome({ state: 'busy', limitHit: null } as SessionInfo, { hook_event_name: 'Stop' })!, T + 160);
+    a.see(200, box ? BOX : '✻ Thinking…');
+    a.see(1100, box ? BOX : '✻ Thinking…');
+    a.see(1200, tall(runs('rm -rf build', 'Cleans up'), 6));
+    if (box) assert.equal(a.q.card?.tool, 'mcp__bank__pay');
+    else assert.notEqual(a.no(1200), null, 'no yes for the payment goes into the dialog of rm');
+  }
+});
+
+test('after a hook was cut off on its way no dialog is answered here until the prompt box came back: the one that stands there can be its', () => {
+  const a = asked();
+  a.hook(0, bash('npm test'));
+  a.see(100, runs('npm test'));
+  assert.equal(a.no(100), null);
+  a.q.lost(T + 150);
+  for (const ms of [200, 6000]) { a.see(ms, runs('npm test')); assert.match(a.no(ms) ?? '', /^A hook did not reach Fleet/, `${ms}`); }
+  a.see(6100, BOX);
+  a.hook(6200, bash('npm run build'));
+  a.see(6300, runs('npm run build'));
+  assert.equal(a.no(6300), null);
 });
