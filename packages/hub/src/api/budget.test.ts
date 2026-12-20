@@ -13,7 +13,7 @@ import { loadSecrets } from '../auth/index.ts';
 import { MediaStore } from '../lysica/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
 import type { Db } from '../store/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, sleep, world } from './world.testkit.ts';
 
 const t = new Date().toISOString();
 const worker = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -94,8 +94,7 @@ test('a spawn in flight holds its place (two at once, one place: one refused); a
     const node = await x.node('exited', { accounts, hold: ['session.spawn'] });
     await sleep(100);
     const pending = spawn(x, 'supervisor');
-    await sleep(100);
-    const spawnId = node.calls.find((c) => c.method === 'session.spawn')!.params.spawnId as string;
+    const spawnId = (await arrived(node, 'session.spawn')).params.spawnId as string;
     node.close();
     assert.notEqual((await pending).status, 200);
     assert.equal(x.hub.budget.usage().workers.used, 1, 'held while the node may still start it');
@@ -284,7 +283,7 @@ test('a handoff of hers the node did not answer may have started the session: it
     const node = await w.node('exited', { accounts, hold: ['session.handoff'] });
     await sleep(100);
     const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
-    await sleep(100);
+    await arrived(node, 'session.handoff');
     node.close();
     assert.notEqual((await pending).status, 200);
     assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [1, 1], 'the node may have started it');
@@ -324,7 +323,7 @@ test('a handoff the node fails after it started the session again on its own acc
     const node = await w.node('exited', { accounts, hold: ['session.handoff'], results: { 'session.spawn': worker('s-new') } });
     await sleep(100);
     const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
-    await sleep(100);
+    await arrived(node, 'session.handoff');
     // As the node does when it cannot copy the conversation: the session runs again, then the error.
     const id = node.held.find((c) => c.method === 'session.handoff')!;
     node.session('busy');

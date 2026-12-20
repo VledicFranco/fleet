@@ -9,7 +9,7 @@ import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
-import { owner, sleep, soon, world } from './world.testkit.ts';
+import { owner, sleep, soon, until, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -290,8 +290,8 @@ test('a message the owner left half written in a terminal is known to the hub of
     const { base, cookie } = await owner(old);
     const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
     await new Promise((r) => ws.once('open', r));
-    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); for (let i = 0; i < 40 && n1.calls.length === before; i++) await sleep(25); };
-    const event = async (kind: string) => { n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await sleep(50); };
+    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); await until('the keys to reach the node', () => n1.calls.length > before); };
+    const event = async (kind: string) => { const heard = new Promise<void>((r) => old.hub.bus.on('event', (e: { kind: string }) => { if (e.kind === kind) r(); })); n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await heard; };
     await keys('\u001b[A\r');
     assert.equal(old.hub.drafts.has('s-n1'), false, 'an arrow and Enter write nothing');
     await keys('tell the build ses');
@@ -302,7 +302,7 @@ test('a message the owner left half written in a terminal is known to the hub of
     await event('hook.SessionStart');
     assert.equal(next.hub.drafts.has('s-n1'), false, 'started again: its box is empty');
     n1.session('gate');
-    await sleep(50);
+    await until('the question', () => old.hub.sessions.get('s-n1')?.state === 'gate');
     await keys('1');
     assert.equal(next.hub.drafts.has('s-n1'), false, 'the answer to a question is no message');
     ws.close();
