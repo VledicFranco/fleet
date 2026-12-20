@@ -47,7 +47,8 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
   `FLEET_KEEPER_WATCH_MS`: it must stay alive and then have every node the old hub had (`hubVerdict`; nodes get 10 s
   more, since the old hub first finishes the calls in flight on their links). Then it commits the
   release (the new hub starts the node rollout) and stops the old hub. Otherwise the old hub takes the port back, and the
-  new one stands by 7 s before it is stopped, so a request on its way to it is answered.
+  new one stands by 7 s before it is stopped, so a request on its way to it is answered; another release may be asked for
+  meanwhile.
   With the commit it tells the new hub what the release changes against the one it replaced (`Releases.changes`: commit
   subjects and counts, read with git during the watch; null never holds a release up).
 - **Node** (`run/node-keeper.ts`). The daemon asks the keeper to build the release. Once its sessions are quiet, it
@@ -74,7 +75,7 @@ throwaway git repository, what one changes against another, a moved local `origi
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
-during a canary, a dying hub whose connections go to the one it replaced, a rolled-back hub that still answers on its connections before it is stopped, a committed hub that keeps dying and the one
+during a canary, a dying hub whose connections go to the one it replaced, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
 before told so (`run/run.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that

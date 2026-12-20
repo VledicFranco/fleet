@@ -1,9 +1,9 @@
 // The hub's end of the keeper channel (ADR-006), when fleet-keeper runs it. Connections the keeper accepted on the
 // public port are served here. `standby` hands every peer over to the hub that replaced this one: sockets close with
-// 1012, every response closes its connection and long polls end; a silent connection is left to its keep-alive timeout.
-// `active` takes them back. `health?` answers with the nodes linked here that answer a ping, and those restarting into a
-// release of their own. Release requests go up to the keeper, and the steps it
-// reports come back as events. If the keeper goes away, this hub stops (main.ts).
+// 1012, every response closes its connection and long polls end; a silent connection is left to its keep-alive timeout,
+// and an API request that still comes on one is sent on with a 307. `active` takes them back. `health?` answers with the
+// nodes linked here that answer a ping, and those restarting into a release of their own. Release requests go up to the
+// keeper, and the steps it reports come back as events. If the keeper goes away, this hub stops (main.ts).
 import type http from 'node:http';
 import type net from 'node:net';
 import { FromKeeper, RELEASE_ANSWER_MS, type ToKeeper } from '@fleet/protocol';
@@ -20,6 +20,11 @@ export interface KeeperProcess {
 const ANSWER_MS = RELEASE_ANSWER_MS;
 /** A node counts as linked for the canary if it answers a ping this fast (the keeper waits 5 s for the whole answer). */
 const PING_MS = 2000;
+/**
+ * Never sent on: a session reads its secret here with curl, which follows no redirect and would take the 307 for an
+ * empty secret. This hub's own answer, the value or a 503, it can tell apart.
+ */
+const SECRET_READ = '/api/vault/session';
 
 export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
   let standby = false;
@@ -27,11 +32,31 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
   const pending = new Map<number, { resolve: (v: { release: string; current: boolean }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   const send = (m: ToKeeper) => { try { proc.send?.(m); } catch { /* the keeper is gone: its 'disconnect' stops this hub */ } };
 
+  /** Responses not finished yet: those open at a standby must still say that their connection closes. */
+  const open = new Set<http.ServerResponse>();
+  /** Connections this hub got while it had the port. */
+  const whileActive = new WeakSet<net.Socket>();
+
   // In standby each response closes its connection, so the client's next request reaches the active hub. A silent
   // connection is never cut here: to Node one is idle also while a request is on its way to it, or the end of a response
   // is still being sent, and closeIdleConnections() destroys both. Node itself closes it a second after the keep-alive
   // time it told the client (5 s), and one that never sent a whole request at its headers timeout (a minute).
-  server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => { if (standby) res.setHeader('connection', 'close'); });
+  // What still comes on one is the active hub's to answer: this hub has handed its nodes over, so it would call them
+  // offline and hold a wait that no node can end. A 307 has the caller (a fetch, in the page and the MCP tools) ask the
+  // same again, on a new connection. Not the page's own files: a service worker may not be given a redirected one.
+  server.prependListener('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
+    open.add(res);
+    res.on('close', () => open.delete(res));
+    if (!standby) return;
+    res.setHeader('connection', 'close');
+    const url = req.url ?? '';
+    if (!whileActive.has(req.socket) || !url.startsWith('/api/') || url.startsWith(SECRET_READ)) return;
+    // Relative, as a proxy may serve this hub under a path of its own. The API leaves the request alone from here.
+    const location = `./${url.slice(url.split('?', 1)[0].lastIndexOf('/') + 1)}`;
+    res.writeHead(307, { location, 'cache-control': 'no-store', 'content-length': 0 });
+    // Sent once the request is read whole: closed before, the connection would be reset under a caller still sending.
+    req.on('end', () => res.end()).resume();
+  });
 
   const port: KeeperPort = {
     release: (ref, actor) => new Promise((resolve, reject) => {
@@ -52,7 +77,9 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         // On standby too: the keeper routes one here only while the hub that replaced this one is gone (its rollback is
         // under way). Served as any late peer: the response closes its connection, a WebSocket upgrade gets 1012.
         const socket = handle as net.Socket | undefined;
-        if (socket) server.emit('connection', socket);
+        if (!socket) break;
+        if (!standby) whileActive.add(socket);
+        server.emit('connection', socket);
         break;
       }
       case 'active':
@@ -61,6 +88,7 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         break;
       case 'standby':
         standby = true;
+        for (const res of open) if (!res.headersSent) res.setHeader('connection', 'close');
         hub.standby();
         break;
       case 'health?':

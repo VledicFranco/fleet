@@ -267,10 +267,8 @@ export class HubKeeper {
           if (next.alive) next.send({ t: 'standby' });
         }
         tell('rolled-back', { reason: verdict.reason, to: old.release });
-        // Stopped in the same breath, it would cut the requests on their way to it. (A hub a release replaced stood by
-        // through the whole watch.)
-        await Promise.race([next.exited, new Promise((r) => setTimeout(r, this.cfg.letGoMs ?? LET_GO_MS).unref())]);
-        await next.stop(10_000);
+        // Not waited for: the release is over, and the fix for it may be asked for at once.
+        this.letGo(next).catch((e) => this.cfg.log(`${next.name} could not be stopped: ${msg(e)}`));
         return;
       }
       this.state.save({ current: release, previous: old.release });
@@ -282,6 +280,15 @@ export class HubKeeper {
       this.replacing = null;
     }
     this.releases.gc(this.state.inUse()).catch((e) => this.cfg.log(`release cleanup failed: ${msg(e)}`));
+  }
+
+  /**
+   * Stops a hub whose release was rolled back once it had its time on standby: stopped in the same breath, it would cut
+   * the requests on their way to it. (A hub that a release replaced stood by through the whole watch.)
+   */
+  private async letGo(hub: Child): Promise<void> {
+    await Promise.race([hub.exited, new Promise((r) => setTimeout(r, this.cfg.letGoMs ?? LET_GO_MS).unref())]);
+    await hub.stop(10_000);
   }
 
   /**

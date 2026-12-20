@@ -131,7 +131,7 @@ POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
-POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby waits as usual; `session` is the session as it is then, or, once removed, as it was when the wait began)
+POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
 POST   /api/sessions/:id/handoff {accountId?}  -> SessionInfo (same node; picks the best other account if omitted; 409 one already under way; the supervisor: 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 POST   /api/sessions/:id/grant {grant:'observe'|'drive'}     (human only) -> SessionInfo
 POST   /api/sessions/:id/auto-rotate {autoRotate:boolean}    (human only) -> SessionInfo
@@ -548,10 +548,14 @@ folder without its marker).
      is not waited for); if it does not, there is no switch.
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
-     connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
+     connection after its response (those open at the switch too), ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
      hand-over). A silent connection stays open until the keep-alive timeout the client was told (5 s, closed a second
-     later), since closing it sooner could cut a request on its way: the first request on one kept open from before the
-     switch is still answered by the old hub, to which a node already handed over is offline (503).
+     later), since closing it sooner could cut a request on its way; one that never sent a request (a browser's spare
+     one) stays with the old hub until that is stopped at the commit (or for Node's headers timeout, 60 to 90 s). An API request that still comes on either is answered
+     `307` with `connection: close` and its own address as `Location` (relative), so the caller (a `fetch`, in the page and the MCP
+     tools) asks the same again on a new connection, of the new hub: to the old one every node handed over is offline.
+     The old hub itself still answers for the page's files (a service worker may not be given a redirected one) and for
+     `/api/vault/session/…` (read with `curl`, which would take the 307 for an empty secret).
      Nodes and pages redial at once and land on the new hub. A hub on standby leaves Lysica (her keeper, ADR-008) and
      the tasks to the hub that has the port: they share the database, and two hubs acting at once could each start her.
      Supervisor writes in the first `FLEET_HUMAN_ACTIVE_MS`
@@ -560,7 +564,7 @@ folder without its marker).
   3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had (they
      get 10 s more to reconnect, 150 s if each one missing told either hub it is restarting into a release of its
      own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
-     on standby (each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
+     on standby, itself (no 307; each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
      is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
      once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no
@@ -568,7 +572,7 @@ folder without its marker).
      meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
      once), so a session the other hub rotated is not rotated again.
   4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped
-     after 7 s on standby, so a request on its way to it is answered.
+     after 7 s on standby, so a request on its way to it is answered. Another release may be asked for meanwhile.
      A hub stopping ends its long polls at once (timedOut) and lets responses being sent finish (5 s at most,
      answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.

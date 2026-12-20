@@ -2,36 +2,12 @@
 // after it takes the port it treats every session as typed in, since it cannot know whether the owner was typing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
-import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
 import { owner, sleep, soon, until, world } from './world.testkit.ts';
-
-/** `w`'s hub run by a keeper: `tell` is the channel, `port` the public port, whose connections are handed to the hub. */
-async function kept(w: Awaited<ReturnType<typeof world>>) {
-  const proc = Object.assign(new EventEmitter(), { send: () => true });
-  attachKeeper(w.hub, w.server, proc);
-  const tell = (t: 'standby' | 'active') => { proc.emit('message', { t }); };
-  // The keeper's public port, as a plain listener that hands every connection to the hub over the "channel".
-  // (Over a real channel the hub gets a fresh socket for the handle; here it is the accepted one itself.)
-  const front = net.createServer((socket) => { proc.emit('message', { t: 'conn' }, socket); front.emit('handed'); });
-  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
-  return { tell, front, port: (front.address() as AddressInfo).port, close: () => new Promise((r) => front.close(r)) };
-}
-
-/** A client's connection, byte by byte: what it received, and whether it was closed. */
-function dialRaw(port: number) {
-  const socket = net.connect(port, '127.0.0.1');
-  const c = { socket, got: '', closed: false, ask: () => socket.write('GET /api/me HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n'), answers: () => c.got.split('HTTP/1.1 ').slice(1) };
-  socket.on('data', (d) => { c.got += d; });
-  socket.on('error', () => undefined); // a cut connection: `closed` with no answer
-  socket.on('close', () => { c.closed = true; });
-  return c;
-}
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
   const w = await world();
@@ -97,87 +73,6 @@ test('a session a hub before this one is rotating is not rotated again; a rotati
     assert.equal(tried(), true, 'an entry past its time does not stop the next rotation (here: no spare account)');
     n1.close();
   } finally { await w.done(); }
-});
-
-test('a hub on standby serves a connection its keeper routes to it (a rollback under way), then closes it', async () => {
-  const w = await world();
-  const k = await kept(w);
-  const get = () => new Promise<string>((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: k.port, path: '/api/me', agent: false, timeout: 3000 }, (res) => { res.resume(); resolve(`${res.statusCode} ${res.headers.connection}`); });
-    req.on('error', (e) => resolve(`error: ${e.message}`));
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-  });
-  try {
-    k.tell('standby');
-    assert.equal(await get(), '401 close', 'served, and its connection closed after the response');
-    k.tell('active');
-    assert.match(await get(), /^401 /);
-  } finally { await k.close(); await w.done(); }
-});
-
-test('a request on its way as the hub is told to stand by is answered, and its connection then closed', async () => {
-  const w = await world();
-  const k = await kept(w);
-  try {
-    // On a connection kept open since an earlier answer. Hub and client share this thread, so the hub cannot have read
-    // what is sent in the same breath as the word to stand by.
-    const open = dialRaw(k.port);
-    open.ask();
-    await until('the first answer', () => open.got.includes('not logged in'));
-    assert.match(open.got, /connection: keep-alive/i);
-    open.ask();
-    k.tell('standby');
-    await until('the kept connection to close', () => open.closed);
-    assert.match(open.answers()[1] ?? 'cut without an answer', /^401 [^]*connection: close[^]*not logged in/i);
-
-    // On a connection handed over just before: nothing of it was read yet. (Node 26 counts that as idle, 24 does not.)
-    k.tell('active');
-    k.front.once('handed', () => k.tell('standby'));
-    const fresh = dialRaw(k.port);
-    fresh.ask();
-    await until('the fresh connection to close', () => fresh.closed);
-    assert.match(fresh.answers()[0] ?? 'cut without an answer', /^401 [^]*connection: close/i);
-  } finally { await k.close(); await w.done(); }
-});
-
-test('a hub on standby lets go of a silent connection, and not before the time it told the client', async () => {
-  const w = await world();
-  w.server.keepAliveTimeout = 1000;
-  const k = await kept(w);
-  try {
-    const silent = dialRaw(k.port);
-    const asked = Date.now();
-    silent.ask();
-    await until('the answer', () => silent.got.includes('not logged in'));
-    assert.match(silent.got, /keep-alive: timeout=1\r\n/i);
-    k.tell('standby');
-    await until('the silent connection to close', () => silent.closed);
-    // A lower bound only: a slow computer makes it longer.
-    assert.ok(Date.now() - asked >= 1000, `closed ${Date.now() - asked} ms after its request: the client may still have used it`);
-    assert.equal(silent.answers().length, 1);
-  } finally { await k.close(); await w.done(); }
-});
-
-test('an answer still being sent as the hub is told to stand by arrives whole', async () => {
-  const w = await world();
-  const proc = Object.assign(new EventEmitter(), { send: () => true });
-  // Far more than the system buffers for a client that does not read: the hub has ended its answer, not yet sent it.
-  const size = 30 << 20;
-  const server = http.createServer((_req, res) => { res.end(Buffer.alloc(size)); });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  attachKeeper(w.hub, server, proc);
-  try {
-    const got = await new Promise<string>((resolve) => {
-      http.get({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, agent: false }, (res) => {
-        proc.emit('message', { t: 'standby' });
-        let bytes = 0;
-        res.on('data', (d: Buffer) => { bytes += d.length; });
-        res.on('error', () => undefined);
-        res.on('close', () => resolve(`${bytes} bytes, ${res.complete ? 'complete' : 'cut'}`));
-      });
-    });
-    assert.equal(got, `${size} bytes, complete`);
-  } finally { await new Promise((r) => server.close(r)); await w.done(); }
 });
 
 test('a node that went to sleep is linked but silent: the canary does not count it among the nodes to get back', async () => {

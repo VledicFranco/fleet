@@ -61,6 +61,7 @@ export function createServer(
   const router = apiRouter(hub, lysica, memory, tasks, vault, datastores);
 
   const server = http.createServer(async (req, res) => {
+    if (res.headersSent) return; // sent on to the hub that replaced this one (keeper/channel.ts)
     const url = new URL(req.url ?? '/', 'http://localhost');
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
