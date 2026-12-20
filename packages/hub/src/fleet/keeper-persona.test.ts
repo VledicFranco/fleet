@@ -47,24 +47,27 @@ test('an edited persona reaches her between turns, in the same conversation; a n
   assert.equal(t.hub.submitRefusal(t.hub.sessions.get('old')!), null, 'she is back with it');
 });
 
-test('an edit that lands while she is being revived or moved still reaches her afterwards', async () => {
-  for (const move of [false, true]) {
+test('an edit that lands while she is being started, revived or moved still reaches her afterwards', async () => {
+  for (const how of ['session.spawn', 'session.revive', 'move'] as const) {
     let persona: Persona = {};
     const t = stub({ persona: () => persona });
-    t.hub.sessions.set('old', exitedLysica());
+    if (how !== 'session.spawn') t.hub.sessions.set('old', exitedLysica());
     const edit = () => { persona = { name: 'Nova' }; };
-    if (move) {
+    if (how === 'move') {
       t.hub.accounts.set('a1', { ...t.hub.accounts.get('a1')!, status: 'depleted', depletedUntil: '2999-01-01T00:00:00Z' } as AccountInfo);
       t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready' } as AccountInfo);
       const relaunched = t.hub.relaunched;
-      t.hub.relaunched = (s) => { edit(); relaunched(s); t.hub.sessions.set('old', { ...s, accountId: 'a2', state: 'idle' }); };
+      t.hub.relaunched = (s, launch) => { edit(); relaunched(s, launch); t.hub.sessions.set('old', { ...s, accountId: 'a2', state: 'idle' }); };
     } else {
       const rpc = t.hub.rpc;
-      t.hub.rpc = async (n, m, p) => { const r = await rpc(n, m, p); if (m === 'session.revive') edit(); return r; };
+      t.hub.rpc = async (n, m, p) => { const r = await rpc(n, m, p); if (m === how) edit(); return r; };
     }
     await t.keeper.wakeNow();
-    assert.doesNotMatch(move ? String(t.handoffs[0][2].appendSystemPrompt) : charter(t.calls[0]), /Nova/);
+    if (how !== 'move') assert.equal(t.calls[0].method, how);
+    assert.doesNotMatch(how === 'move' ? String(t.handoffs[0][2].appendSystemPrompt) : charter(t.calls[0]), /Nova/);
+    // A new session stands at the folder question first: the owner lets her in, and she is idle.
+    for (const s of t.hub.sessions.values()) if (s.state === 'gate') t.hub.sessions.set(s.id, { ...s, state: 'idle' });
     for (let i = 0; i < 3; i++) await t.keeper.settle();
-    assert.match(charter(t.calls.findLast((c) => c.method === 'session.revive')), /You are Nova,/, move ? 'moved' : 'revived');
+    assert.match(charter(t.calls.findLast((c) => c.method === 'session.revive')), /You are Nova,/, how);
   }
 });

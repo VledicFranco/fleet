@@ -3,6 +3,7 @@
 // can tell them apart. Her built-in character comes from the persona the owner wrote for Lysica (pv-lysica persona.yaml):
 // warm, curious, direct, kind first, honest over eloquent. The owner's persona file (persona-file.ts, V-10) may give
 // another name, identity, style and voice, checked here; the layers that keep her safe are never configurable. Pure.
+import { VOICES } from '@fleet/gemini';
 import type { Persona } from '@fleet/protocol';
 
 /** Her session's name, and hers unless the persona gives another. The hub finds her session by it (keep.ts isLysica), so
@@ -45,13 +46,17 @@ You serve one person, the owner, on their own computers and their own Claude acc
 /** What stands for each field the owner's persona leaves out (`voice`: the hub's FLEET_LYSICA_VOICE). */
 export const builtInPersona = (name: string, voice: string): Required<Persona> => ({ name: LYSICA_NAME, identity: builtInIdentity(name), style: TEXT.style, voice });
 
+/** Told to a renamed commander: fleet_status shows her own session under its own name, which she would take for another agent. */
+const OWN_SESSION = `Fleet lists your own session as "${LYSICA_NAME}": that one is you, not another agent.`;
+
 /** The text of one layer. The owner's identity says who she is; her name and what she is for are said for them. */
 function textOf(l: Layer, p: Persona): string {
   const name = p.name ?? LYSICA_NAME;
   if (l === 'style') return p.style ?? TEXT.style;
   if (l !== 'identity') return TEXT[l];
-  if (p.identity === undefined) return builtInIdentity(name);
-  return `You are ${name}, the owner's commander: you lead their fleet of Claude Code agents and talk with the owner through Fleet's web page, by text and by voice.\n${p.identity}`;
+  const own = name === LYSICA_NAME ? '' : `\n${OWN_SESSION}`;
+  if (p.identity === undefined) return builtInIdentity(name) + own;
+  return `You are ${name}, the owner's commander: you lead their fleet of Claude Code agents and talk with the owner through Fleet's web page, by text and by voice.${own}\n${p.identity}`;
 }
 
 /** One layer, tagged. */
@@ -73,6 +78,8 @@ const FIELDS = Object.keys(LIMITS) as Array<keyof Persona>;
 const FIXED = LAYERS.filter((l) => !Object.hasOwn(LIMITS, l));
 /** The tag of any layer, so no text closes its own layer and writes another. */
 const LAYER_TAG = new RegExp(`<\\s*/?\\s*(${LAYERS.join('|')})\\b`, 'i');
+/** Characters nobody sees (a zero-width space, a soft hyphen): looked past when a text is judged, kept in it (emoji use them). */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Why a persona is refused, in words for the owner. */
 export class PersonaRefused extends Error {}
@@ -84,14 +91,28 @@ export function parsePersona(v: unknown): { persona: Persona; unknown: string[] 
   if (fixed) throw new PersonaRefused(`"${fixed}" cannot be configured: it is one of the layers that keep her safe (${FIXED.join(', ')}). A persona sets ${FIELDS.join(', ')}`);
   const persona: Persona = {};
   for (const key of FIELDS) if (Object.hasOwn(v, key)) persona[key] = fieldText(key, (v as Record<string, unknown>)[key]);
-  return { persona, unknown: Object.keys(v).filter((k) => !Object.hasOwn(LIMITS, k)) };
+  return { persona, unknown: Object.keys(foreignKeys(v)) };
+}
+
+/** What a persona file holds that this release does not know (a newer one may have written it), never a layer that is not
+ *  configurable: a change made here leaves it in the file. */
+export function foreignKeys(v: unknown): Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !Object.hasOwn(LIMITS, k) && !(FIXED as string[]).includes(k)));
+}
+
+/** A voice Fleet does not know, in words for the owner, or null. Never a refusal: Gemini has voices beyond the prebuilt ones. */
+export function voiceDoubt(p: Persona): string | null {
+  if (p.voice === undefined || VOICES.some((v) => v.toLowerCase() === p.voice!.toLowerCase())) return null;
+  return `asks for the voice "${p.voice}", which is not a prebuilt one Fleet knows (such as Leda or Kore): if Gemini has no such voice, her spoken replies fail`;
 }
 
 function fieldText(key: keyof Persona, raw: unknown): string {
   const text = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n').trim() : null;
-  const tag = LAYER_TAG.exec(text ?? '');
+  const seen = (text ?? '').replace(INVISIBLE, '').trim();
+  const tag = LAYER_TAG.exec(seen);
   const why = text === null ? 'is not text'
-    : !text ? 'is empty: leave it out for the built-in one'
+    : !seen ? 'is empty: leave it out for the built-in one'
     : text.length > LIMITS[key] ? `is longer than ${LIMITS[key]} characters`
     : /(?![\n\t])[\p{Cc}\p{Cs}]/u.test(text) ? 'has a control character'
     : tag ? `has the tag of a layer (<${tag[1]}>): a persona cannot open or close one`

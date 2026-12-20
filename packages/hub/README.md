@@ -73,8 +73,8 @@ channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts
 (`fleet/fleet.test.ts`), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
-her persona: the built-in one byte for byte without a file, the safety layers out of its reach, a broken file, a rename that
-keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`),
+her persona: the built-in one byte for byte without a file, the safety layers out of its reach, a broken file (across a
+restart too), an edit by hand audited, a newer release's keys kept, a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`),
 the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
@@ -95,7 +95,7 @@ shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.
 ## Observability
 Every event nodes report and every audited write is in SQLite (`/api/audit`, `/api/sessions/:id/events`) and streamed to
 browsers; the vault's are `audit.vault.*` by name; a release's steps are `release.*` events and the owner's or supervisor's request is `audit.release`. The
-process logs to stderr with a `[fleet-hub]` prefix: where the vault key lives (never the key), what is wrong with the persona file (once), a datastore going up or down (never its URL), socket errors, dropped peers, failed requests (a 500
+process logs to stderr with a `[fleet-hub]` prefix: where the vault key lives (never the key), what is wrong with the persona file (once; also the event `lysica.persona.failed`), a datastore going up or down (never its URL), socket errors, dropped peers, failed requests (a 500
 is a hub bug and is logged with its stack).
 
 ## Documentation

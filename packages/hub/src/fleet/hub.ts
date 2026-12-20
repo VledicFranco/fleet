@@ -43,6 +43,8 @@ const HAND_OVER_MS = 5000;
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
+/** What a handoff may relaunch a session with, beyond where it goes. */
+export type Relaunch = Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'>;
 
 export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
@@ -59,11 +61,11 @@ export class Hub {
    * keeper sets it for Lysica, so a rotation, the owner's handoff and the keeper's move all bring her current charter,
    * MCP server and model.
    */
-  relaunchFor: (s: SessionInfo) => Omit<RpcParams<'session.handoff'>, 'sessionId' | 'toAccountId'> = () => ({});
+  relaunchFor: (s: SessionInfo) => Relaunch = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
-  /** A handoff of this session succeeded with relaunchFor's values (the keeper records what Lysica now runs with). */
-  relaunched: (s: SessionInfo) => void = () => {};
+  /** A handoff of this session succeeded with `launch`, relaunchFor's answer for that very handoff (the keeper records what Lysica now runs with). */
+  relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
   /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
@@ -412,8 +414,9 @@ export class Hub {
     const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
     if (full) throw new HttpError(full.status, full.message, true);
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
-    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
-    this.relaunched(moved);
+    const launch = this.relaunchFor(s);
+    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...launch }, 60_000);
+    this.relaunched(moved, launch);
     return moved;
   }
 

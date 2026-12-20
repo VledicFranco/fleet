@@ -61,7 +61,7 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const browserHosts = allowedHosts(env, publicUrl);
 for (const e of browserHosts.unreadable) console.warn(`[fleet-hub] FLEET_HUB_ALLOWED_HOSTS: "${e}" names no host; ignored`);
 const auth = new Auth(secrets, browserHosts.hosts);
-const persona = new PersonaFile(path.resolve(env.FLEET_LYSICA_PERSONA || path.join(dataDir, 'persona.json')));
+const persona = new PersonaFile(path.resolve(env.FLEET_LYSICA_PERSONA || path.join(dataDir, 'persona.json')), hub);
 const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
 const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona };
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */

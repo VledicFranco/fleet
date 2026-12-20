@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import type { Persona, SessionInfo } from '@fleet/protocol';
 import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
-import type { Hub } from './hub.ts';
+import type { Hub, Relaunch } from './hub.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
 export const LYSICA_TRUSTED = 'lysica.trusted';
@@ -54,7 +54,7 @@ export interface KeeperStatus {
 }
 
 /** What she is started, revived or handed off with. */
-interface Launch { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null }
+interface Launch extends Relaunch { appendSystemPrompt: string; mcp: { hubUrl: string; apiToken: string }; model: string | null }
 
 /** How long she must stay up before the keeper forgets earlier failures and starts. */
 const STABLE_MS = 60_000;
@@ -87,22 +87,15 @@ export class LysicaKeeper {
   private staleSince: { id: string; at: number } | null = null;
   /** Her session being restarted for the current launch: prompts to it are refused (409) until she is back. */
   private refreshing: { id: string; at: number } | null = null;
-  /** What a handoff under way gives her, by session: recorded once it succeeded (her persona may change meanwhile). */
-  private readonly given = new Map<string, Launch>();
   private readonly onChange = () => this.poke();
   /** Her remembered session was removed from the list: nothing to wait for any more. */
   private readonly onRemoved = (id: string) => { if (this.current()?.id === id) this.hub.db.setSetting(LYSICA_CURRENT, 'null'); };
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
-    hub.relaunchFor = (s) => {
-      if (!isLysica(s)) return {};
-      const launch = this.launch();
-      this.given.set(s.id, launch);
-      return launch;
-    };
-    // ...recorded as what she runs with once the handoff succeeded (a refused one leaves her as she was).
-    hub.relaunched = (s) => { const launch = this.given.get(s.id); if (launch) this.recordLaunch(s.id, launch); };
+    hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
+    // ...recorded as what she runs with once that handoff succeeded (a refused one leaves her as she was).
+    hub.relaunched = (s, launch) => { if (isLysica(s)) this.recordLaunch(s.id, launch); };
     // A prompt to her while she restarts for her charter would be lost: the owner is told to send it again.
     // Read live, not at the keeper's next step: once she is idle with the current launch she takes prompts again.
     hub.submitRefusal = (s) => {
@@ -396,12 +389,12 @@ export class LysicaKeeper {
   private name(): string { return this.o.persona?.().name ?? LYSICA_NAME; }
 
   /** A hash of launch(): changes with her charter, this hub's URL or API token, or her model. */
-  private fingerprint(launch = this.launch()): string {
+  private fingerprint(launch: Relaunch = this.launch()): string {
     return createHash('sha256').update(JSON.stringify(launch)).digest('hex').slice(0, 32);
   }
 
   /** `launch` is what she was given, not what she would be given now: an edit meanwhile must still reach her. */
-  private recordLaunch(id: string, launch: Launch): void {
+  private recordLaunch(id: string, launch: Relaunch): void {
     this.hub.db.setSetting(LYSICA_LAUNCHED, JSON.stringify({ id, fp: this.fingerprint(launch) }));
   }
 

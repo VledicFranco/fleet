@@ -162,7 +162,7 @@ GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
 GET    /api/lysica/persona              -> PersonaInfo: {persona: {name?, identity?, style?, voice?}, builtIn: {name, identity, style, voice}, problem: string|null}
-PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; 400 names what does not fit and nothing changes; 503 while a new release takes the hub over)
+PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; keys this release does not know stay in the file; 400 names what does not fit and nothing changes; 503 while a new release takes the hub over)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
@@ -390,17 +390,25 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
   out is the built-in persona's, and without a file her charter is the built-in one unchanged.
   - **Never configurable:** the layers `scope`, `tools`, `truth`, `never` and `final_check`. A persona naming one, or
-    holding any layer's tag in a text, is refused with the key; when the owner wrote a layer, the charter opens by saying
+    holding any layer's tag in a text (characters nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner wrote a layer, the charter opens by saying
     that the other layers outrank it. The supervisor may read the persona and never write it (403): a page she read could
-    otherwise rewrite who she is for good. Every change is audited (`lysica.persona`) with what it replaced.
+    otherwise rewrite who she is for good.
+  - **Every change is audited** (`lysica.persona`) with what it replaced: a `PUT` as the owner's, an edit of the file as
+    `system` when the hub first reads it (so an edit nobody asked for shows, also one made while no hub ran). The last
+    persona read is kept in the hub's state (`lysica.persona`, ADR-016).
   - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
-    her session and her conversation. `GET /api/lysica` gives the persona's `name` and `voice`; the page's own
+    her session and her conversation; under another name her charter tells her that session is her own. `GET /api/lysica` gives the persona's `name` and `voice`; the page's own
     texts and the names of its switches still say Lysica.
+  - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
+    she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.
   - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
     at the next spoken reply, without a restart.
-  - **A file that cannot be used** (broken JSON, a key refused, over 64 KiB) stops nothing: she keeps the last persona that
-    could be read, or after a hub restart the built-in one, and why is logged once and in `problem`. A key this release does
-    not know is ignored and named there (a newer release may have written it); in a `PUT` it is refused.
+  - **A file that cannot be used** (broken JSON, not UTF-8, a key refused, over 64 KiB) stops nothing: she keeps the last
+    persona that could be read, across hub restarts and releases too, and the owner is told once (event
+    `lysica.persona.failed`), in the log and in `problem`. A `PUT` mends it. A key this release does not know is ignored and
+    named in `problem` (a newer release may have written it), and a `PUT` leaves it in the file; asked for in a `PUT` it is
+    refused. A `voice` that is not one of Gemini's prebuilt ones is used and named there too: if it is a typing mistake,
+    her spoken replies fail.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of

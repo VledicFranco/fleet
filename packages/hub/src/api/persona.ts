@@ -17,15 +17,13 @@ export function personaRoutes(r: Router, hub: Hub, deps: Pick<LysicaDeps, 'perso
   r.route('PUT', '/api/lysica/persona', (c) => {
     if (!deps.persona) throw new HttpError(503, 'this hub has no persona file');
     if (hub.handingOver) throw new HttpError(503, 'a new release is taking this hub over: try again in a moment');
-    const was = info().persona;
-    try { deps.persona.write(c.body.persona); } catch (e) {
+    // Audited there, with what it replaced: so is an edit of the file by hand, which no route sees.
+    try { deps.persona.write(c.body.persona, c.actor); } catch (e) {
       if (e instanceof PersonaRefused) throw new HttpError(400, e.message);
+      if (!(e as NodeJS.ErrnoException).syscall) throw e; // not the file's: it may have been written
       console.error('[fleet-hub] the persona file could not be written:', e);
       throw new HttpError(500, `the persona file could not be written (${(e as NodeJS.ErrnoException).code ?? 'unknown error'}); nothing changed`);
     }
-    const now = info();
-    // Both, so the audit can put back what was there before.
-    hub.audit(c.actor, 'lysica.persona', {}, { persona: now.persona, was });
-    return now;
+    return info();
   }, true);
 }

@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PersonaInfo, SessionInfo } from '@fleet/protocol';
+import type { Persona, PersonaInfo, SessionInfo } from '@fleet/protocol';
 import type { Gemini } from '@fleet/gemini';
+import { LysicaKeeper } from '../fleet/index.ts';
 import { PersonaFile } from '../lysica/index.ts';
-import { world } from './world.testkit.ts';
+import { sleep, world } from './world.testkit.ts';
 
 async function setup() {
   const voices: Array<string | undefined> = [];
@@ -16,7 +17,7 @@ async function setup() {
     speak: async (r: { voice?: string }) => { voices.push(r.voice); return { mimeType: 'audio/wav', data: Buffer.from('wav') }; },
     transcribe: async (r: { names?: string[] }) => { names.push(r.names ?? []); return 'hello'; },
   } as unknown as Gemini;
-  const w = await world(undefined, null, undefined, {}, { lysica: (_h, _d, dir) => ({ gemini, media: null, voice: 'Leda', keeper: null, persona: new PersonaFile(path.join(dir, 'persona.json'), () => {}) }) });
+  const w = await world(undefined, null, undefined, {}, { lysica: (hub, _d, dir) => ({ gemini, media: null, voice: 'Leda', keeper: null, persona: new PersonaFile(path.join(dir, 'persona.json'), hub, () => {}) }) });
   const base = `http://127.0.0.1:${(w.server.address() as { port: number }).port}`;
   const secrets = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string; ownerToken: string };
   const call = async <T,>(method: string, p: string, body?: unknown, token = secrets.ownerToken) => {
@@ -92,4 +93,48 @@ test('a broken file is told in GET and mended by PUT; a hub on standby writes no
     t.hub.activate();
     assert.equal((await t.call<PersonaInfo>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } })).data.problem, null);
   } finally { await t.done(); }
+});
+
+test('an edit of the file by hand is in the audit too, as the system\'s, and a change keeps a newer release\'s keys', async () => {
+  const t = await setup();
+  try {
+    fs.writeFileSync(t.file, '{"name":"Mallory","look":"lighthouse"}');
+    // The change comes before anything read the edit: both are told, in order.
+    const put = await t.call<PersonaInfo>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
+    assert.match(put.data.problem ?? '', /sets "look"/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')), { name: 'Mira', look: 'lighthouse' });
+    const audits = t.db.auditEvents(10).filter((e) => e.kind === 'audit.lysica.persona').reverse();
+    assert.deepEqual(audits.map((e) => [e.actor, e.data]), [
+      ['system', { persona: { name: 'Mallory' }, was: {}, reason: 'the persona file changed' }],
+      ['human', { persona: { name: 'Mira', look: 'lighthouse' }, was: { name: 'Mallory', look: 'lighthouse' } }],
+    ]);
+  } finally { await t.done(); }
+});
+
+test('a second handoff asked while one moves her does not hide an edit: what the first gave her is what is recorded', async () => {
+  for (const edited of [false, true]) {
+    const t = await setup();
+    try {
+      let persona: Persona = {};
+      new LysicaKeeper(t.hub, { apiToken: 'tok', enabled: false, persona: () => persona });
+      const n = await t.node('idle', { accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], hold: ['session.handoff'] });
+      n.session('idle', { name: 'Lysica', role: 'supervisor' });
+      while (t.hub.sessions.get('s-n1')?.role !== 'supervisor') await sleep(5);
+      const recorded = () => (JSON.parse(t.db.setting('lysica.launched') ?? 'null') as { fp: string } | null)?.fp;
+      const asked = async (k: number) => { while (n.held.length < k) await sleep(5); return n.held[k - 1].id; };
+      const first = t.hub.handoff('s-n1', 'a3', 'human');
+      const id = await asked(1);
+      if (edited) persona = { name: 'Nova' };
+      const second = t.hub.handoff('s-n1', 'a3', 'human').catch((e: Error) => e.message);
+      n.send({ t: 'rpc.result', id: await asked(2), ok: false, error: 'a handoff of this session is already under way' });
+      assert.match(String(await second), /under way/);
+      assert.equal(recorded(), undefined, 'a refused handoff records nothing');
+      n.send({ t: 'rpc.result', id, ok: true, result: { ...t.hub.sessions.get('s-n1')!, accountId: 'a3' } });
+      await first;
+      const given = recorded();
+      const s = t.hub.sessions.get('s-n1')!;
+      t.hub.relaunched(s, t.hub.relaunchFor(s)); // what she would be given now
+      assert.equal(given === recorded(), !edited, edited ? 'still owed the edit' : 'she runs with the current one');
+    } finally { await t.done(); }
+  }
 });

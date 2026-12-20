@@ -10,7 +10,7 @@ wraps one outside thing, Gemini's REST API, and imports no other package. Ported
 - `@fleet/gemini` (`src/index.ts`): `createGemini({ apiKey, fetch?, models?, baseUrl?, timeoutMs? })` returns a
   `Gemini` with `image`, `edit`, `look`, `ask`, `speak` and `transcribe`; `GeminiError` (with the HTTP status the hub
   answers with); `DEFAULT_MODELS` (`gemini-3-pro-image`, `gemini-3.8-flash`, `gemini-3.8-flash-tts`),
-  `DEFAULT_VOICE` (`Leda`), `ASPECT_RATIOS`; the prompt recipes `editPrompt` and `transcribePrompt`; `pcmToWav` and
+  `DEFAULT_VOICE` (`Leda`), `VOICES` (the prebuilt voices), `ASPECT_RATIOS`; the prompt recipes `editPrompt` and `transcribePrompt`; `pcmToWav` and
   `asWav`.
 
 ## Boundary

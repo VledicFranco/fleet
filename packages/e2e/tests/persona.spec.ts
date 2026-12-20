@@ -75,18 +75,23 @@ test('the owner renames her and gives her another character and voice: the same 
   expect(JSON.stringify(gem.to('tts').at(-1)!.body)).toContain('"voiceName":"Kore"');
 });
 
-test('a hub restart keeps her, renamed; a file broken by hand stops nothing and changes nothing', async () => {
+test('a hub restart keeps her, renamed; a file broken by hand stops nothing and changes nothing, after a restart either', async () => {
   const before = (await her()).session!;
   const refreshes = async () => (await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=200')).events.filter((e) => e.kind === 'audit.lysica.refresh').length;
   const n = await refreshes();
-  await fleet.stopHub();
-  await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.some((x) => x.name === 'alpha' && x.online), 20_000, 'alpha back online');
-  await expect.poll(async () => (await her()).session?.id, { timeout: 20_000 }).toBe(before.id);
-  expect((await her()).name).toBe('Nova');
+  const restart = async () => {
+    await fleet.stopHub();
+    await fleet.startHub();
+    await fleet.waitFor((s) => s.nodes.some((x) => x.name === 'alpha' && x.online), 20_000, 'alpha back online');
+    await expect.poll(async () => (await her()).session?.id, { timeout: 20_000 }).toBe(before.id);
+    expect(await her()).toMatchObject({ name: 'Nova', voice: 'Kore' });
+  };
+  await restart();
 
   fs.writeFileSync(file, '{"name": "Nov');
   expect((await persona()).problem).toContain('is not used');
+  await restart();
+  await idle();
   await says('still there');
   // Longer than the typing window and the keeper's 5 s step: an unwanted refresh would have come by now.
   await new Promise((r) => setTimeout(r, 8000));

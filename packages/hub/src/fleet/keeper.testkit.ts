@@ -26,7 +26,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     humanIsActive: (_id: string) => false,
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     handoffRefusal: (_s: SessionInfo): string | null => null,
-    relaunched: (_s: SessionInfo): void => {},
+    relaunched: (_s: SessionInfo, _launch: Record<string, unknown>): void => {},
     submitRefusal: (_s: SessionInfo): string | null => null,
     pendingResume: new Set<string>(),
     hasPendingResume: (id: string) => hub.pendingResume.has(id),
@@ -39,8 +39,9 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     event: (e: { kind: string }) => { events.push(e.kind); },
     handoff: async (id: string, to: string) => {
       if (opts.failHandoff) throw new Error(opts.failHandoff);
-      handoffs.push([id, to, hub.relaunchFor(hub.sessions.get(id)!)]);
-      hub.relaunched(hub.sessions.get(id)!);
+      const launch = hub.relaunchFor(hub.sessions.get(id)!);
+      handoffs.push([id, to, launch]);
+      hub.relaunched(hub.sessions.get(id)!, launch);
       return hub.sessions.get(id)!;
     },
     rpc: async (_n: string, method: string, params: Record<string, unknown>) => {
