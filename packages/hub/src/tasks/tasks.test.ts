@@ -147,9 +147,14 @@ test('an owner check waits for the owner; cancel stops tracking; refusals: one t
 test('a stale step never revives a final task: a task solved while the tick waited on another spawn stays solved', async () => {
   let release!: () => void;
   const w = world({ check: () => found, slowSpawn: new Promise<void>((r) => { release = r; }) });
-  const b = (await w.runner.create({ ...brief, cwd: '/w/b' }, 'owner')).task;
-  await w.runner.tick(); // B gets w1
+  w.reported.delete('n1'); // nothing is claimed until both are filed, and A's folder is taken for now
   const a = (await w.runner.create({ ...brief, cwd: '/w/a' }, 'owner')).task; // A's spawn will hang
+  const b = (await w.runner.create({ ...brief, cwd: '/w/b' }, 'owner')).task;
+  w.sessions.set('hand', { id: 'hand', nodeId: 'n1', cwd: '/w/a', role: 'worker', state: 'idle' } as SessionInfo);
+  w.reported.add('n1');
+  for (let i = 0; i < 2; i++) await w.runner.tick(); // B gets w1 (the first may join the pass that filing began)
+  assert.deepEqual([w.store.get(a.id)!.status, w.store.get(b.id)!.sessionId], ['queued', 'w1']);
+  w.sessions.delete('hand');
   w.sessions.get('w1')!.state = 'exited';
   w.advance(3 * 60_000); // B's lease has run out, as the tick will see it
   const tick = w.runner.tick(); // claims A first (hangs), B's step waits behind it

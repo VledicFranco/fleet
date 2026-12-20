@@ -447,12 +447,12 @@ in `store/tasks.ts` (the hub's SQLite file).
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
   task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
-  `.`, `..` and a trailing slash), 429 more
-  than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
+  `.`, `..` and a trailing slash), 429 past 8 active on all computers together, those that wait included (the answer says how many
+  run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
-- **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
+- **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer
   was lost) is adopted instead. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a session gone
@@ -482,9 +482,10 @@ in `store/tasks.ts` (the hub's SQLite file).
   not asked while its last reading says why it would refuse a worker (`refuses`; see «What sessions take») and every session in that reading
   still runs; else a tick asks it, and once it answers that it has no room, not again for the other tasks of that tick.
 - **A spawn that fails** is charged as an attempt, and tried again while attempts remain (`spawn_failed`). Not charged: one whose computer
-  was offline or shutting down, so that nothing started, and one whose link was lost mid-call while the task had been waiting for room (the
-  worker, if it did start, is adopted once the computer is back). Lost again right after, it is charged: a start that brings its
-  computer down is not repeated until the deadline.
+  was offline or shutting down, so that nothing started; and, once per task (`startLost`), one that got no answer because the link was
+  lost while the task had been waiting for room, or because the hub died as it asked, which the next hub sees when the lease ends (the
+  worker, if it did start, is adopted once the computer is back). Every later one without an answer is charged, whatever the computer
+  said in between: a start that brings its computer down is not repeated until the deadline.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
@@ -731,7 +732,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
   short commands per reading (`ps`, `vm_stat`), not measured. The regular readings take a twentieth of the time at most: a slow one
   moves the next one away, by 100 s at most. Those that starts ask for under a limit (below) keep to a twentieth of their own, so it is
-  a tenth at most, however many starts are asked for. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
+  a tenth at most, however many starts are asked for. One that fails or takes over 5 s, whatever part of it stalls, is logged once and not
+  sent, and holds nothing up: its late answer is dropped, and no other is asked until the system lets go of it. A read that the Linux
+  kernel never answers also keeps the stopping node from exiting by itself: Docker, Kubernetes or the keeper end it after their grace.
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
   after 2 minutes without another.
 - Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
@@ -743,14 +746,14 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   a worker that is not running.
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
-  (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused. What a restart resumes comes back
+  (it takes what it took, and keeps its place while it has no claude), a login or a usage check. Nothing that runs is stopped or paused. What a restart resumes comes back
   all at once, also after the system killed the node's container for its memory: idle, without what it had started. That
   this then fits is not measured.
 - A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most), or on the
   last one while that is younger than twenty times what it took (0.1 s for one of 6 ms, 7 s for one of 350 ms); a revive on the last one.
 - **What just started holds a place.** A claude takes a few MB as it starts and hundreds later, so until a reading taken a minute after its
   start a session counts as what the older ones take on average, 700 MB at least, or as what it takes where that is more. Several starts
-  asked for at once then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory
+  asked for at once, by a spawn, a revive or a handoff, then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory
   cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as
   7000 MB for now. Ask again in a minute`. It is an estimate: the sessions can still pass the limit, the last one let in by what it grows to,
   and any that grows more or later than that; nothing is stopped for it.

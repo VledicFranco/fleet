@@ -21,11 +21,11 @@ export interface NewTask {
   createdBy: string;
 }
 
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId'>>;
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'>>;
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
-  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id',
+  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];
@@ -37,12 +37,12 @@ export class TaskStore {
         output TEXT NOT NULL, done TEXT NOT NULL, node_id TEXT NOT NULL, cwd TEXT NOT NULL, account_id TEXT, model TEXT,
         session_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
         lease_until TEXT, deadline_at TEXT NOT NULL, reason TEXT, verified INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER);
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER);
       CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, id);
     `);
-    // A table made before these columns existed gets them (the branch's early hubs).
+    // A table made before these columns existed gets them.
     const have = new Set((db.prepare('PRAGMA table_info(tasks)').all() as Row[]).map((c) => String(c.name)));
-    for (const [c, type] of [['started_at', 'TEXT'], ['checked_at', 'TEXT'], ['suggestion_id', 'INTEGER']]) if (!have.has(c)) db.exec(`ALTER TABLE tasks ADD COLUMN ${c} ${type}`);
+    for (const [c, type] of [['started_at', 'TEXT'], ['checked_at', 'TEXT'], ['suggestion_id', 'INTEGER'], ['start_lost', 'INTEGER']]) if (!have.has(c)) db.exec(`ALTER TABLE tasks ADD COLUMN ${c} ${type}`);
   }
 
   /** Files a task, or returns the one already filed under its key (`existing`). */
@@ -104,6 +104,6 @@ function toTask(r: Row): TaskInfo {
     leaseUntil: (r.lease_until as string) ?? null, deadlineAt: String(r.deadline_at), reason: (r.reason as string) ?? null, verified: Boolean(r.verified),
     createdBy: String(r.created_by), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     startedAt: (r.started_at as string) ?? null, checkedAt: (r.checked_at as string) ?? null,
-    suggestionId: r.suggestion_id === null || r.suggestion_id === undefined ? null : Number(r.suggestion_id), finishedAt: (r.finished_at as string) ?? null,
+    suggestionId: r.suggestion_id === null || r.suggestion_id === undefined ? null : Number(r.suggestion_id), startLost: Boolean(r.start_lost), finishedAt: (r.finished_at as string) ?? null,
   };
 }

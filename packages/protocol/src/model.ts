@@ -213,6 +213,8 @@ export const TaskInfo = z.object({
   checkedAt: z.string().nullable(),
   /** The suggestion holding the task's retry while the owner decides (a retry Lysica may not send to an observed worker). */
   suggestionId: z.number().nullable(),
+  /** A start of it once got no answer and cost no attempt: the next one that gets none costs one. */
+  startLost: z.boolean().optional(),
   finishedAt: z.string().nullable(),
 });
 export type TaskInfo = z.infer<typeof TaskInfo>;

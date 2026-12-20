@@ -5,7 +5,7 @@
 // asked for, reading stays a small part of the time, and what just started holds a place until it has grown (rules.ts).
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
 import { now } from '../util.ts';
-import type { MachineUse, ProcUse, ResourceReader } from './port.ts';
+import { QUERY_MS, type MachineUse, type ProcUse, type ResourceReader } from './port.ts';
 import { cpuPct, firstSentence, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
@@ -15,7 +15,7 @@ const WAIT_MS = 3000;
 const STALE_MS = 120_000;
 
 export interface ResourceHost {
-  /** The sessions whose claude runs now, with its pid and when it started (performance.now). */
+  /** The sessions whose claude runs now or is being replaced, with its pid (-1: none yet) and when it started (performance.now). */
   running(): Array<{ id: string; name: string; pid: number; startedAt: number }>;
   send(reading: ResourceReading): void;
 }
@@ -30,6 +30,8 @@ export class ResourceWatch {
   /** The one last sent to the hub: CPU is what was used since then. */
   private sent: Taken | null = null;
   private reading: Promise<boolean> | null = null;
+  /** The question the system has not answered yet, one given up included. */
+  private asked: Promise<Taken> | null = null;
   /** Before this a start is judged on the last reading: another would take more than its share of the time (rules.ts). */
   private restUntil = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -91,7 +93,7 @@ export class ResourceWatch {
   private read(): Promise<boolean> {
     if (this.reading) return this.reading;
     const from = performance.now();
-    this.reading = this.take().then(() => { this.failure = null; return !this.stopped; }, (e: unknown) => {
+    this.reading = this.answer().then((t) => { this.last = t; this.readAt = t.at; this.failure = null; return !this.stopped; }, (e: unknown) => {
       const why = e instanceof Error ? e.message : String(e);
       if (this.failure === null && !this.stopped) console.error(`[fleet-node] cannot read what the sessions take: ${why}`);
       this.failure = why;
@@ -104,7 +106,21 @@ export class ResourceWatch {
     return this.reading;
   }
 
-  private async take(): Promise<void> {
+  /**
+   * What the system says, or a failure once QUERY_MS have gone, whatever part of the reading stalls. One given up cannot be
+   * called back, and may hold one of the few threads Node reads files with: until it ends no other is asked, and its answer
+   * is dropped.
+   */
+  private async answer(): Promise<Taken> {
+    const late = () => new Error(`no answer in ${QUERY_MS / 1000} s`);
+    if (this.asked) throw late();
+    this.asked = this.take().finally(() => { this.asked = null; });
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(late()), QUERY_MS); });
+    try { return await Promise.race([this.asked, deadline]); } finally { clearTimeout(timer); }
+  }
+
+  private async take(): Promise<Taken> {
     const from = performance.now();
     const sessions = this.host.running();
     if (!sessions.length) this.reader.rest();
@@ -112,8 +128,7 @@ export class ResourceWatch {
     const at = performance.now();
     const procs = sessionProcs(table, sessions, this.last?.procs ?? new Map());
     await this.reader.weigh?.([...procs.values()].flat());
-    this.readAt = at;
-    this.last = { at, tookMs: performance.now() - from, procs, machine };
+    return { at, tookMs: performance.now() - from, procs, machine };
   }
 
   private report(t: Taken): void {

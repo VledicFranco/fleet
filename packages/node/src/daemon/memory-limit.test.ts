@@ -140,6 +140,50 @@ test('room for one lets one in, however many ask at once: what just started hold
   } finally { f.cleanup(); }
 });
 
+test('room for one brings one exited worker back, however many are asked for at once, by a handoff or a revive', async (t) => {
+  const f = fixture(t, '4000');
+  try {
+    const d = f.ready(f.daemon());
+    const gone: string[] = [];
+    for (let i = 0; i < 5; i++) { const { id } = await f.start(d, `w${i}`); d.session(id).pty!.kill(); gone.push(id); }
+    await f.start(d, 'build');
+    f.pc.grow(3000);
+    f.later(60_000);
+    f.pc.startWith(5);
+    const back = () => gone.filter((id) => d.session(id).pty);
+    const held = /^Error: node memory cap held: its sessions take 3000 MB and may take 4000 MB together .* but 1 just started/;
+    const refused = (answers: PromiseSettledResult<unknown>[]) => answers.flatMap((a) => (a.status === 'rejected' ? [String(a.reason)] : []));
+    const handed = refused(await Promise.allSettled(gone.map((sessionId) => d.handoff({ sessionId, toAccountId: 'acc_2' }))));
+    assert.equal(back().length, 1);
+    assert.equal(handed.length, 4);
+    for (const why of handed) assert.match(why, held);
+    assert.deepEqual(gone.filter((id) => d.session(id).info.accountId === 'acc_1').length, 4, 'the refused ones are as they were');
+    d.session(back()[0]).pty!.kill();
+    const revived = refused(await Promise.allSettled(gone.map(async (sessionId) => d.revive({ sessionId }))));
+    assert.equal(back().length, 1);
+    assert.equal(revived.length, 4);
+    for (const why of revived) assert.match(why, held);
+  } finally { f.cleanup(); }
+});
+
+test('a running worker that changes account keeps its place while its claude is between two', async (t) => {
+  const f = fixture(t, '1500');
+  try {
+    const d = f.ready(f.daemon());
+    const other = await f.start(d, 'other');
+    d.session(other.id).pty!.kill();
+    const w = await f.start(d, 'w');
+    f.pc.grow(1600);
+    f.later(60_000);
+    await assert.rejects(f.start(d, 'more'), /cap reached: its sessions take 1600 MB/);
+    let asked = '';
+    d.session(w.id).pty!.onExit(() => { try { d.revive({ sessionId: other.id }); asked = 'started'; } catch (e) { asked = String(e); } });
+    await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' });
+    assert.match(asked, /cap reached: its sessions take 1600 MB/);
+    assert.deepEqual([...d.sessions.values()].filter((s) => s.pty).map((s) => s.info.name), ['w']);
+  } finally { f.cleanup(); }
+});
+
 test('a start that waited for its reading when the node began to stop starts nothing', async (t) => {
   const f = fixture(t, '4000');
   try {

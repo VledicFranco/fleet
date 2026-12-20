@@ -59,22 +59,20 @@ test('a computer that answers it has no room is not asked again for the other ta
   for (const t of all.filter((x) => x.status === 'queued')) assert.deepEqual([t.reason, t.attempts], [held, 0]);
 });
 
-test('a link lost while a task that waited for room was asking charges nothing, and the worker that did start is adopted; lost twice in a row it does', async () => {
+test('a link lost while a task that waited for room was asking charges nothing, and the worker that did start is adopted', async () => {
   const gone = () => new HttpError(503, 'node disconnected');
   let lost: HttpError | null = null;
   let refusal: string | null = 'node session cap reached (8)';
   const w = world({ refuses: () => refusal, lost: () => lost });
   const { task } = await w.runner.create({ ...brief, maxAttempts: 1 }, 'owner');
   const state = () => { const t = w.store.get(task.id)!; return [t.status, t.reason, t.attempts]; };
-  for (let i = 0; i < 3; i++) {
-    refusal = 'node session cap reached (8)';
-    await w.runner.tick();
-    assert.deepEqual(state(), ['queued', 'node session cap reached (8)', 0]);
-    refusal = null;
-    lost = gone();
-    await w.runner.tick();
-    assert.deepEqual(state(), ['queued', 'spawn_failed', 0]);
-  }
+  await w.runner.tick();
+  assert.deepEqual(state(), ['queued', 'node session cap reached (8)', 0]);
+  refusal = null;
+  lost = gone();
+  await w.runner.tick();
+  assert.deepEqual(state(), ['queued', 'spawn_failed', 0]);
+  assert.equal(w.store.get(task.id)!.accountId, null, 'free to run on any account, as it was filed');
   w.sessions.set('back', { id: 'back', name: `task-${task.id}`, nodeId: 'n1', cwd: '/w/app', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
   await w.runner.tick();
   assert.deepEqual([...state(), w.store.get(task.id)!.sessionId], ['working', null, 1, 'back'], 'its worker had started: its first attempt');
@@ -83,6 +81,72 @@ test('a link lost while a task that waited for room was asking charges nothing, 
   const other = (await w.runner.create({ ...brief, cwd: '/w/other', maxAttempts: 1 }, 'owner')).task;
   await w.runner.tick();
   assert.deepEqual([w.store.get(other.id)!.status, w.store.get(other.id)!.reason], ['residual', 'spawn_failed'], 'it waited for nothing: a start that takes its computer down is not tried for hours');
+});
+
+test('only the first start that gets no answer is free, whatever the computer says before the next one', async () => {
+  const held = 'node memory cap held: its sessions take 40 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 7 just started and will grow, so they count as 4900 MB for now';
+  let says: string | null = held;
+  const w = world({ refuses: () => says, lost: () => new HttpError(503, 'node disconnected') });
+  const { task } = await w.runner.create({ ...brief, maxAttempts: 2 }, 'owner');
+  const states = [];
+  for (let restart = 0; restart < 3; restart++) {
+    for (says of [held, null]) { await w.runner.tick(); const t = w.store.get(task.id)!; states.push([t.status, t.reason, t.attempts]); }
+  }
+  assert.deepEqual(states, [
+    ['queued', held, 0], ['queued', 'spawn_failed', 0],
+    ['queued', held, 0], ['queued', 'spawn_failed', 1],
+    ['queued', held, 1], ['residual', 'spawn_failed', 2],
+  ]);
+});
+
+test('a hub that died as it asked for a worker charges nothing the first time; a worker that did start is adopted', async () => {
+  const w = world();
+  const real = w.hub.rpc;
+  (w.hub as { rpc: unknown }).rpc = (...a: Parameters<typeof real>) => (a[1] === 'session.spawn' ? new Promise(() => undefined) : real(...a));
+  const state = (id: number) => { const t = w.store.get(id)!; return [t.status, t.reason, t.attempts]; };
+  const dies = async (runner: typeof w.runner) => { void runner.tick(); await new Promise((r) => setImmediate(r)); w.advance(3 * 60_000); return w.nextHub(runner); };
+  const lost = (await w.runner.create({ ...brief, maxAttempts: 1 }, 'owner')).task.id;
+  let runner = await dies(w.runner);
+  assert.deepEqual(state(lost), ['working', null, 1]);
+  await runner.tick();
+  assert.deepEqual(state(lost), ['queued', 'spawn_failed', 0]);
+  runner = await dies(runner);
+  await runner.tick();
+  assert.deepEqual(state(lost), ['residual', 'spawn_failed', 1]);
+
+  const ran = (await runner.create({ ...brief, maxAttempts: 1 }, 'owner')).task.id;
+  runner = await dies(runner);
+  w.sessions.set('back', { id: 'back', name: `task-${ran}`, nodeId: 'n1', cwd: '/w/app', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
+  for (let i = 0; i < 2; i++) await runner.tick();
+  assert.deepEqual([...state(ran), w.store.get(ran)!.sessionId], ['working', null, 1, 'back']);
+});
+
+test('the task that has waited longest gets the first place, though newer ones keep coming', async () => {
+  let room = 0;
+  const w = world({ refuses: () => (room-- > 0 ? null : 'node session cap reached (8)') });
+  const file = async (i: number) => (await w.runner.create({ ...brief, cwd: `/w/${i}` }, 'owner')).task.id;
+  const ids = [await file(0), await file(1)];
+  await w.runner.tick();
+  for (let i = 2; i < 7; i++) {
+    ids.push(await file(i));
+    room = 1;
+    await w.runner.tick();
+    assert.deepEqual(ids.filter((id) => w.store.get(id)!.status === 'working'), ids.slice(0, i - 1));
+  }
+});
+
+test('a task refused because eight are active is told which only wait for room, and where', async () => {
+  let says: string | null = null;
+  const w = world({ says: () => says });
+  w.nodes.set('n2', { id: 'n2', name: 'desk', online: true });
+  const file = (i: number, nodeId = 'n1') => w.runner.create({ ...brief, cwd: `/w/${i}`, nodeId, done: { kind: 'owner' } }, 'owner');
+  for (let i = 0; i < 2; i++) await file(i);
+  await w.runner.tick();
+  await w.stop('w1');
+  says = 'node session cap reached (8)';
+  for (let i = 2; i < 8; i++) await file(i);
+  for (let pass = 0; pass < 3; pass++) await w.runner.tick();
+  await assert.rejects(file(8, 'n2'), { status: 429, message: '8 tasks are active, the most there may be: 1 running, 6 waiting for room on laptop, 1 waiting for the owner. One must end or be canceled first' });
 });
 
 test('a computer gone before it was asked charges nothing', async () => {

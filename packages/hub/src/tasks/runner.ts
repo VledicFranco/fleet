@@ -22,6 +22,16 @@ export interface TaskRunnerOptions { tickMs?: number; now?: () => number; log?: 
 
 const RUNNING: readonly TaskStatus[] = ['working', 'verifying'];
 
+/** How many of the active tasks run, and what the others wait for: those count towards the limit too. */
+function activity(active: TaskInfo[], nodeName: (id: string) => string): string {
+  const n = new Map<string, number>();
+  for (const t of active) {
+    const does = RUNNING.includes(t.status) ? 'running' : t.status === 'suspended' ? 'waiting for the owner' : saysNoRoom(t.reason) ? `waiting for room on ${nodeName(t.nodeId)}` : 'waiting to start';
+    n.set(does, (n.get(does) ?? 0) + 1);
+  }
+  return [...n].sort(([a], [b]) => a.localeCompare(b)).map(([does, count]) => `${count} ${does}`).join(', ');
+}
+
 const text = (v: unknown, name: string, max: number): string => {
   if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} is required`);
   if (v.length > max) throw new HttpError(400, `${name} is longer than ${max} characters`);
@@ -93,7 +103,7 @@ export class TaskRunner {
     const accountId = input.accountId ? text(input.accountId, 'accountId', 200) : null;
     if (accountId && this.hub.accounts.get(accountId)?.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
     const active = this.store.list({ active: true, limit: 200 });
-    if (active.length >= TASK_LIMITS.maxActive) throw new HttpError(429, `${TASK_LIMITS.maxActive} tasks are already running`);
+    if (active.length >= TASK_LIMITS.maxActive) throw new HttpError(429, `${active.length} tasks are active, the most there may be: ${activity(active, (id) => this.hub.nodes.get(id)?.name ?? id)}. One must end or be canceled first`);
     const dayAgo = new Date(this.now() - 86_400_000).toISOString();
     if (this.store.countSince(dayAgo) >= TASK_LIMITS.perDay) throw new HttpError(429, `at most ${TASK_LIMITS.perDay} tasks a day`);
     const busy = this.folderBusy(nodeId, cwd, null);
@@ -167,7 +177,8 @@ export class TaskRunner {
         do {
           this.again = false;
           this.full.clear();
-          for (const { id } of this.store.list({ active: true, limit: 200 })) {
+          // The oldest first: where there is room for one, the task that has waited longest gets it.
+          for (const { id } of this.store.list({ active: true, limit: 200 }).reverse()) {
             try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
           }
         } while (this.again && ++passes < 3); // no waiter starves
@@ -195,7 +206,8 @@ export class TaskRunner {
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
       case 'recheck': await this.verify(t); return;
       case 'wait': return;
-      case 'lapse': this.move(t, afterLapse(t), true); return;
+      // No session yet: the hub that asked for its worker died before the answer.
+      case 'lapse': if (t.sessionId === null) this.startFailed(t, true); else this.move(t, afterLapse(t), true); return;
     }
   }
 
@@ -244,24 +256,34 @@ export class TaskRunner {
       // The node may have started it (a timeout, a lost link): her worker's place is held until it reports (V-4).
       if (spawnId) { if (e instanceof HttpError && e.unsent) this.hub.budget.notStarted(spawnId); else this.hub.budget.unsure(spawnId, t.nodeId); }
       // No room there now (its session cap, its memory limit; O-12): the task is as before this pass, no attempt charged,
-      // and waits for some until its deadline. The same when the computer was gone before it was asked, or went while a task
-      // that had waited for room was asking; a worker that did start is adopted by its name once it is back. Lost twice in a
-      // row it is charged: a start that brings its computer down must not be tried again and again until the deadline.
+      // and waits for some until its deadline. The same when the computer was gone before it was asked.
       const room = noRoom(e) ? roomReason(why) : null;
       if (room) this.full.set(t.nodeId, room);
-      if (room || (e instanceof HttpError && e.status === 503 && (e.unsent || saysNoRoom(t.reason)))) {
+      const gone = e instanceof HttpError && e.status === 503;
+      if (room || (gone && e.unsent)) {
         this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', attempts: t.attempts, accountId: t.accountId, leaseUntil: null, reason: room ?? 'spawn_failed' }, this.iso());
         return;
       }
       this.log(`task ${t.id}: spawn failed (${why})`);
-      if (attempts >= t.maxAttempts) this.finish(claimed, 'residual', { reason: 'spawn_failed' });
-      else this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed' }, this.iso());
+      this.startFailed(claimed, gone && saysNoRoom(t.reason), t.accountId);
       return;
     }
     if (spawnId) this.hub.budget.started(s);
     // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
     const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
     if (working) this.announce(working, 'task.started');
+  }
+
+  /**
+   * A start with no worker to show for it costs an attempt, and is tried again while some remain. `unanswered`: the hub
+   * died as it asked, or the link was lost while a task that had waited for room was asking. The first such start is free
+   * (a worker that did start is adopted by its name), and recorded, so that the next one is not, whatever the computer said
+   * in between and whichever hub asks: a start that brings its computer down must not be repeated until the deadline.
+   */
+  private startFailed(t: TaskInfo, unanswered: boolean, accountId = t.accountId): void {
+    const free = unanswered && !t.startLost;
+    if (!free && t.attempts >= t.maxAttempts) { this.finish(t, 'residual', { reason: 'spawn_failed' }); return; }
+    this.store.update(t.id, { attempts: t.attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed', ...(free ? { attempts: t.attempts - 1, accountId, startLost: true } : {}) }, this.iso());
   }
 
   /** A session stopped (Claude Code's Stop hook): if it holds a working task, its claim is checked now. */

@@ -121,6 +121,40 @@ test('a question with no answer holds no start up, is not asked twice at once, a
   assert.equal(sent.length, 0);
 });
 
+test('a reading that stalls anywhere fails after 5 s and is said once; its late answer is dropped, and until it comes no other is asked', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const error = t.mock.method(console, 'error', () => undefined);
+  const real = performance.now.bind(performance);
+  let gone = 0;
+  t.mock.method(performance, 'now', () => real() + gone);
+  const later = async (ms: number) => { gone += ms; t.mock.timers.tick(ms); await new Promise((r) => setImmediate(r)); };
+  const f = fake(two);
+  let answer = () => undefined as void;
+  f.reader.weigh = () => new Promise((r) => { answer = () => r(); });
+  const { h, sent } = host();
+  const w = new ResourceWatch(f.reader, h, { mb: 1000, problem: null });
+  try {
+    w.start();
+    await later(4900);
+    assert.equal(error.mock.callCount(), 0);
+    await later(200);
+    assert.deepEqual(error.mock.calls.map((c) => c.arguments[0]), ['[fleet-node] cannot read what the sessions take: no answer in 5 s']);
+    for (let i = 0; i < 13; i++) await later(10_000);
+    assert.equal(f.asked.processes, 1, 'the one given up still runs');
+    assert.match(w.refusal('worker')!, /^node memory cap not measurable: .* The system said: no answer in 5 s\./);
+    const late = answer;
+    f.reader.weigh = async () => undefined;
+    late();
+    await later(0);
+    assert.match(w.refusal('worker')!, /not measurable/, 'what it says is 2 minutes old');
+    assert.equal(sent.length, 0);
+    await later(100_000);
+    assert.deepEqual([f.asked.processes, sent.length], [2, 1]);
+    assert.equal(w.refusal('worker'), null);
+    assert.equal(error.mock.callCount(), 1);
+  } finally { w.stop(); }
+});
+
 test('starts asked for one after another share a reading while it is younger than twenty times what it took, a failed one too', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const real = performance.now.bind(performance);

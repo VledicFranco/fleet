@@ -91,7 +91,7 @@ export class Daemon implements RpcTarget {
       event: (kind, data) => this.emit(null, kind, data),
     });
     this.resources = new ResourceWatch(reader, {
-      running: () => [...this.sessions.values()].flatMap((s) => (s.pty ? [{ id: s.id, name: s.info.name, pid: s.pty.pid, startedAt: s.startedAt }] : [])),
+      running: () => [...this.sessions.values()].flatMap((s) => s.place ?? []),
       send: (reading) => this.send({ t: 'resources', reading }),
     }, cfg.memoryLimit);
   }
@@ -409,8 +409,9 @@ export class Daemon implements RpcTarget {
     const holder = profileHolder(s.info.browser?.profile, this.liveSessions(), s.id);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     const wasRunning = s.pty !== null;
-    if (!wasRunning) this.mayTakeMemory(s.info.role); // a running one is replaced: it takes what it took
     await s.stop({ replacing: true });
+    // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
+    if (!wasRunning) this.mayTakeMemory(s.info.role); // a running one is replaced: it takes what it took
     // Someone stopped the session while we waited, or the node is going down: do not bring it back.
     // (A session that had already exited may still be handed off: that resumes it on the new account.)
     if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');

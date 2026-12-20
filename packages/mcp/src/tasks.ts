@@ -37,7 +37,7 @@ export function registerTaskTools(server: McpServer, c: FleetClient): void {
   });
 
   tool('fleet_tasks', 'List tasks, newest first: id, status (queued, working, verifying, suspended, solved, residual, canceled), attempts and reason.', {
-    active: z.boolean().optional().describe('only tasks still running'),
+    active: z.boolean().optional().describe('only tasks that have not ended, those that wait included'),
   }, async (a) => ({ tasks: (await c.call<{ tasks: TaskInfo[] }>('GET', `/api/tasks${a.active ? '?active=1' : ''}`)).data.tasks.map(summary) }));
 
   tool('fleet_task', 'One task\'s record: status, attempts, its worker session, whether the outcome was verified, and why it ended.', {

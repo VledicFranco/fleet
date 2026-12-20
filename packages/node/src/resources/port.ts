@@ -32,7 +32,7 @@ export interface ResourceReader {
   rest(): void;
 }
 
-/** No answer in this long is a failed query. */
+/** No answer in this long is a failed query, and a reading that took longer a failed one (watch.ts). */
 export const QUERY_MS = 5000;
 
 /** The computer's CPU and memory as Node itself reports them, without a query. */
