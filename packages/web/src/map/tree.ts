@@ -9,7 +9,7 @@ import { accountFlow, computerFlow, sessionFlow, taskFlow, worst, type Flow } fr
 /** `place`: its account and computer in words (a fold has it too). The eye reads them along the edges; a screen reader has only this. */
 export interface SessionItem { kind: 'session'; id: string; session: SessionInfo; task: TaskInfo | null; place: string; suggestions: number; flow: Flow }
 export interface TaskItem { kind: 'task'; id: string; task: TaskInfo; flow: Flow }
-/** `queued`: how many of its tasks have had no worker yet. The others are between two, or their result is being checked. */
+/** `queued`: how many of its tasks wait for a worker. The others are getting theirs, or their result is being checked. */
 export interface FoldItem { kind: 'fold'; id: string; group: string; open: boolean; place: string; busy: number; idle: number; tasks: number; queued: number; flow: Flow }
 export type Item = SessionItem | TaskItem | FoldItem;
 /** An account and what runs on it; `account` is null for what hangs straight from the computer (tasks without a worker). */
@@ -80,17 +80,18 @@ export function atDensity(tree: Branch[], density: Density, open: ReadonlySet<st
 export interface UsageWords { text: string; pct: number | null; level: 'none' | 'ok' | 'high' | 'out' | 'login' }
 
 /**
- * Until when an account is out, then which limit it spent: where the node is narrow, the limit is what gets cut. With both
- * spent the week is the one that keeps it out. Fleet's own guess of an hour (a limit whose end nobody told it) names no
- * limit, and gives way to the words Claude Code's /usage screen had for it.
+ * When an account is back, then which limit it spent: where the node is narrow, the limit is what gets cut. With both
+ * spent the week is the one that keeps it out. The limit's own reset time comes first, then the words Claude Code's /usage
+ * screen had for it (the day alone when they hold a date: there is no room for both). `depletedUntil` may be Fleet's guess
+ * of an hour, which stays when the real time arrives later, so it comes last and names no limit.
  */
 function outWords({ usage: u, depletedUntil: until }: AccountInfo): string {
   const limit = (u?.weekPct ?? 0) >= 100 ? { name: 'week', at: u!.weekResetsAt, text: u!.weekResetsText }
     : (u?.sessionPct ?? 0) >= 100 ? { name: '5 h', at: u!.sessionResetsAt, text: u!.sessionResetsText } : null;
-  const ahead = !!until && Date.parse(until) > Date.now();
-  if (ahead && limit?.at) return `back ${relTime(until)} · ${limit.name}`;
-  if (limit?.text) return `out until ${limit.text.replace(/\s*\(.*\)$/, '')} · ${limit.name}`;
-  return ahead ? `out, back ${relTime(until)}` : 'out of usage';
+  const ahead = (at: string | null | undefined): at is string => !!at && Date.parse(at) > Date.now();
+  if (ahead(limit?.at)) return `back ${relTime(limit.at)} · ${limit.name}`;
+  if (limit?.text) return `back ${limit.text.replace(/\s*\(.*\)$/, '').replace(/ at .*/, '')} · ${limit.name}`;
+  return ahead(until) ? `out, back ${relTime(until)}` : 'out of usage';
 }
 
 export function accountUsage(a: AccountInfo): UsageWords {

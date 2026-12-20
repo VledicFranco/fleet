@@ -205,7 +205,7 @@ test('the live map shows what each account has left, and each task once: on its 
   await fleet.ok('POST', `/api/accounts/${seed.id}/probe`);
   await expect(account).toHaveAttribute('data-status', 'depleted');
   await expect(account).toHaveAttribute('data-flow', 'limited');
-  await expect(account.getByTestId('map-account-usage')).toHaveText(/^(out until|back in) .+ · week$/);
+  await expect(account.getByTestId('map-account-usage')).toHaveText(/^back .+ · week$/);
   const other = path.join(fleet.root('alpha'), 'apps');
   const queued = (await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { nodeId: await fleet.nodeId('alpha'), cwd: other, objective: 'sort the apps', output: 'a list', done: { kind: 'owner' } })).task;
   await expect(map.getByTestId(`map-task-${queued.id}`)).toContainText('waiting for a worker');

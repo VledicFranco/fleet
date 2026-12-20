@@ -15,6 +15,9 @@ const account = (name: string, nodeId: string, weekPct: number, status: AccountI
 const accounts = [account('home', 'attic', 38), account('work', 'desk', 91), account('spare', 'desk', 100, 'depleted'), account('lab', 'server', 8)];
 accounts[2] = { ...accounts[2], depletedUntil: new Date(Date.now() + 2 * 3600_000 + 60_000).toISOString() };
 accounts[2].usage!.weekResetsAt = accounts[2].depletedUntil;
+/** Its reset only in the words of Claude Code's /usage screen. */
+accounts.push(account('tool', 'studio', 100, 'depleted'));
+accounts[4].usage!.weekResetsText = 'Dec 16 at 10pm (Etc/UTC)';
 /** 25 sessions, three of them waiting for the owner, and 10 tasks: five with a worker, one to confirm, four queued. */
 const sessions = Array.from({ length: 25 }, (_, i): SessionInfo => {
   const on = accounts[i % 4];
@@ -74,6 +77,7 @@ test('what the panels leave to the map can be read there: to a screen reader it 
   expect(await map.locator('.react-flow__node[aria-describedby]').count(), 'no word about selecting or deleting nodes').toBe(0);
   await expect(map.getByRole('button', { name: /^4 tasks queued on laptop/ })).toHaveCount(1);
   await expect(map.getByTestId('map-account-spare')).toContainText('back in 2h · week');
+  await expect(map.getByTestId('map-account-tool')).toContainText('back Dec 16 · week');
   await expect(map.getByTestId('session-card-s3')).toContainText('on lab, server');
   expect(await map.getByRole('img', { name: /^Edge/ }).count(), 'the lines are not read out').toBe(0);
 });

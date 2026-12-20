@@ -95,7 +95,11 @@ test('map accounts: the node says both limits, the fuller first, colours by it, 
   assert.equal(out({ weekPct: 100, weekResetsAt: back.depletedUntil }), 'back in 2h · week', 'which limit ran out');
   assert.equal(out({ sessionPct: 100, sessionResetsAt: back.depletedUntil }), 'back in 2h · 5 h');
   assert.equal(out({ weekPct: 100, sessionPct: 100, weekResetsAt: back.depletedUntil }), 'back in 2h · week');
-  assert.equal(out({ weekPct: 100, weekResetsText: 'Dec 16 at 10pm (Some/Zone)' }), 'out until Dec 16 at 10pm · week', "what Claude Code said, not Fleet's guess of an hour");
+  assert.equal(out({ weekPct: 100, weekResetsText: 'Dec 16 at 10pm (Some/Zone)' }), 'back Dec 16 · week', "what Claude Code said, not Fleet's guess of an hour");
+  assert.equal(out({ sessionPct: 100, sessionResetsText: '3:30pm (Some/Zone)' }), 'back 3:30pm · 5 h');
+  const days = new Date(Date.now() + 5 * 86400_000 + 5000).toISOString();
+  assert.equal(out({ weekPct: 100, weekResetsAt: days }), 'back in 5d · week', 'the guess stays on the account after the real time arrives');
+  assert.equal(out({ weekPct: 100, weekResetsAt: '2020-01-01T00:00:00Z', weekResetsText: 'Dec 24 at 10pm' }), 'back Dec 24 · week', 'nor is last week\'s reset this one');
   assert.equal(out({ weekPct: 100 }), 'out, back in 2h', 'a guess names no limit');
   assert.equal(out({ weekPct: 100, weekResetsAt: '2020-01-01T00:00:00Z' }, '2020-01-01T00:00:00Z'), 'out of usage');
   assert.equal(accountUsage({ ...back, depletedUntil: '2020-01-01T00:00:00Z' }).text, 'out of usage', 'a time that passed is not promised');
