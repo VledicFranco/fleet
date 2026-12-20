@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { FleetEvent, Workstream, WorkstreamEntry } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
+import { FINAL } from '../rules/index.ts';
 import { followTasks } from '../workstreams/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
 interface Answer { status: number; body: Workstream & { error?: string; workstreams: Workstream[]; total: number; workstream: Workstream; entries: WorkstreamEntry[]; entry: WorkstreamEntry } }
@@ -19,6 +20,8 @@ async function call(w: World, as: 'owner' | 'lysica', p: string, body?: Record<s
   const r = await fetch(`http://${base}/api/workstreams${p}`, body ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers });
   return { status: r.status, body: await r.json() as Answer['body'] };
 }
+/** The stand-in computer's inventory reached the hub: it is listed, with its accounts. */
+const listed = (w: World) => until('the computer to be listed', () => w.hub.sessions.has('s-n1'));
 const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.kind.startsWith('audit.workstream.')).reverse();
 
 test('a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
@@ -153,7 +156,7 @@ test('a task the runner ends is on its workstream\'s timeline', async () => {
   try {
     followTasks(w.hub);
     await w.node('idle', { results: { 'workdirs.resolve': { cwd: '/movers' } } });
-    await sleep(50);
+    await listed(w);
     const { task } = await w.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd: '/movers', done: { kind: 'owner' } }, 'supervisor');
     await call(w, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
     await call(w, 'lysica', '/1/entries', { kind: 'task_started', text: 'A worker compares movers', task: task.id });
@@ -174,7 +177,7 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
     const at = new Date().toISOString();
     const worker = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/movers', role: 'worker', state: 'busy', createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' };
     const node = await old.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], hold: ['session.check'], refuse: { 'workdirs.resolve': 'unknown method workdirs.resolve' }, results: { 'session.spawn': worker } });
-    await sleep(50);
+    await listed(old);
     await call(old, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
     const file = async (cwd: string, done: unknown) => (await old.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd, done }, 'human')).task.id;
     const checked = await file('/movers', { kind: 'file', path: 'list.md' });
@@ -183,7 +186,7 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
     await link(checked);
     // The worker stops, and the answer to its check is still on its way when the port goes to the new hub.
     old.hub.event({ kind: 'hook.Stop', actor: 'system', sessionId: 's-n1', nodeId: 'n1', data: {} });
-    await sleep(50);
+    await arrived(node, 'session.check');
     assert.deepEqual(node.held.map((h) => h.method), ['session.check']);
     const canceled = await file('/lawyers', { kind: 'owner' });
     await link(canceled);
@@ -191,8 +194,9 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
     next.hub.activate();
     node.send({ t: 'rpc.result', id: node.held[0].id, ok: true, result: { exists: true, bytes: 40, contains: null, refused: null } });
     old.tasks!.cancel(canceled); // a request the replaced hub still served
-    await sleep(50);
-    assert.deepEqual([checked, canceled].map((t) => next.db.tasks.get(t)?.status), ['solved', 'canceled']);
+    const statuses = () => [checked, canceled].map((t) => next.db.tasks.get(t)!.status);
+    await until('both tasks to end', () => statuses().every((s) => FINAL.includes(s)));
+    assert.deepEqual(statuses(), ['solved', 'canceled']);
     for (const _ of [1, 2]) await next.tasks!.tick();
     const { entries } = (await call(next, 'owner', '/1')).body;
     assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [
