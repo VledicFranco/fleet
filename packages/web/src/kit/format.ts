@@ -1,5 +1,5 @@
 // Plain-words formatting the views share: relative and clock times, short paths, names. Pure functions.
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -29,6 +29,11 @@ export function baseName(p: string): string {
 /** The folder a session's row shows: its repository when it runs in a worktree of its own (N-7), whose folder repeats the name. */
 export function sessionFolder(s: Pick<SessionInfo, 'cwd' | 'worktree'>): string {
   return baseName(s.worktree?.repo ?? s.cwd);
+}
+
+/** Why New session cannot start with its worktree switch on, or null: it says so rather than use the shared folder (N-7). */
+export function worktreeProblem(on: boolean, node: Pick<NodeInfo, 'name' | 'worktrees'> | undefined): string | null {
+  return on && node && !node.worktrees ? `The Fleet on ${node.name} is too old to make a separate copy of the repository. Update it, or switch that off.` : null;
 }
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {

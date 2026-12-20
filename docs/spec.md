@@ -39,7 +39,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
-  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it. Each node's `FLEET_MAX_SESSIONS` still applies.
+  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 3 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
@@ -228,7 +228,7 @@ GET    /api/datastores                  (human only) -> {mongo: {configured, ok,
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
   that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
   chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
-  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  on, 180 s more when it makes a worktree, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
   never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
   row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
@@ -321,7 +321,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
-  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
+  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory (one it lists in `starting`: 3 minutes more, `WORKTREE_SPAWN_MS`), or for
   2 minutes while the node stays linked (a task's worker too); once that node's link then closes, it is let go. A handoff of an exited session works the same way: its
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
@@ -486,7 +486,7 @@ in `store/tasks.ts` (the hub's SQLite file).
 
 ## Node <-> hub `/ws/node`
 
-1. The node sends `hello`, then `inventory`.
+1. The node sends `hello`, then `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none).
 2. The hub replies `welcome {hubVersion, release}` (`release`: what it runs, null from a checkout), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
@@ -661,16 +661,21 @@ folder without its marker).
   that checkout. A `.gitignore` there keeps the worktrees out of the shared folder's `git status`.
 - Refused, with nothing started and never the shared folder instead: `cwd` in no repository (or in a bare one, or in
   `.git`), no commit yet, a subfolder the last commit does not have, the branch taken, git missing, or git past its time
-  limit (90 s for the checkout). The hub waits 3 minutes for such a spawn (`WORKTREE_SPAWN_MS`), 30 s for any other.
-- Git runs without a shell, on a fixed argument list, without the repository's hooks (a `post-checkout` that installs
-  dependencies does not run) and without `GIT_*`, `FLEET_*` or Claude variables. Submodules are not checked out.
+  limit (90 s for the checkout), git older than 2.31. The hub waits 3 minutes for such a spawn (`WORKTREE_SPAWN_MS`), 30 s for any other.
+- Git runs without a shell, on a fixed argument list, without the repository's hook scripts (a `post-checkout` that installs
+  dependencies does not run; a hook the owner defined in git's configuration does) and without `GIT_*`, `FLEET_*` or
+  Claude variables. Submodules are not checked out.
+- While git works the spawn is under way: a node update waits for it. A git past its limit, or under way when the node
+  stops, is ended with every process it started, and what it had half made is taken away before anything else happens.
+  Every such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles.
 - **Fleet never deletes a worktree a session ran in**, nor merges its branch: not when the session ends, is forgotten,
   moves to another account or the node restarts; a resume, a revive and a handoff run in the same worktree. Once the
   session is forgotten, the audit log (`audit.forget`) says where it is. Deleting it is the owner's:
   `git worktree remove <path>`, then `git branch -d <branch>`, which refuse while work is uncommitted or unmerged. A
   session whose worktree was deleted does not start again (`working directory no longer exists`).
 - If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
-  because something in it changed, they stay and the error says where. A node stopped in the middle can leave an unused one.
+  because something in it changed, or git would not end, they stay and the error says where. A node that is killed or
+  crashes in the middle can leave an unused one.
 - Older processes: the hub asks only a node whose `hello` has `worktrees` (409 otherwise: an older one would drop the
   field and use the shared folder), and `fleet_spawn` refuses when `GET /api/fleet` does not show it (an older hub).
 

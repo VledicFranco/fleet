@@ -12,7 +12,8 @@ import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
 
-/** How long a browser profile stays held, and its spawn's chooser pending, after a spawn the node did not answer: past a node's redial and inventory. */
+/** How long a browser profile stays held, and its spawn's chooser pending, after a spawn the node did not answer: past a
+ *  node's redial and inventory (one that makes a worktree may take WORKTREE_SPAWN_MS more). */
 const UNSURE_SPAWN_MS = 120_000;
 
 export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): void {
@@ -62,6 +63,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // keeps), taken back if the node refuses; one the node may still start holds a worker's place until its node reports
     // (or, while it stays linked, 2 minutes), across a restart of the hub.
     const spent = hub.budget.start(c.actor, 'spawn');
+    const unsureMs = UNSURE_SPAWN_MS + (worktree ? WORKTREE_SPAWN_MS : 0);
     let unsure = false;
     let started: SessionInfo | undefined;
     try {
@@ -69,9 +71,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       const by = c.actor === 'human' ? 'human' : 'supervisor';
       // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
       // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
-      // is taken, so a write that fails holds nothing.
-      const spawnId = spent?.spawnId ?? (profile === null ? undefined : crypto.randomUUID());
-      if (spawnId && profile !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + UNSURE_SPAWN_MS);
+      // is taken, so a write that fails holds nothing. A worktree's spawn has one too: it can be long under way (caps.ts).
+      const spawnId = spent?.spawnId ?? (profile === null && !worktree ? undefined : crypto.randomUUID());
+      if (spawnId && profile !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + unsureMs);
       if (lock) starting.add(lock);
       let s;
       try {
@@ -92,7 +94,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
           if (spawnId && profile !== null) hub.db.profiles.settled(spawnId);
         } else {
           unsure = true;
-          if (lock) setTimeout(() => starting.delete(lock), UNSURE_SPAWN_MS).unref();
+          if (lock) setTimeout(() => starting.delete(lock), unsureMs).unref();
         }
         throw e;
       }

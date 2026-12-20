@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, type BrowserChoice } from '../kit/index.ts';
+import { baseName, browserProblem, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -108,7 +108,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
   const selected = items.find((d) => d.path === cwd.trim());
   const sessionName = (id: string) => sessions.find((s) => s.id === id)?.name ?? id.slice(0, 8);
   const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : ready.length === 0 ? 'no-account' : !cwd.trim() ? 'Choose a folder.'
-    : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName);
+    : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -121,7 +121,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
       const m = isCustom ? customModel.trim() : model;
       if (m) body.model = m;
       if (prompt.trim()) body.prompt = prompt;
-      if (worktree && node?.worktrees) body.worktree = true;
+      if (worktree) body.worktree = true;
       Object.assign(body, vaultSpawnFields(secrets, browser));
       const s = await post<SessionInfo>('/api/sessions', body);
       rememberCwd(nodeId, cwd.trim());
@@ -214,7 +214,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
         <VaultFields nodeId={nodeId} nodeName={node?.name ?? 'that computer'} available={vaultChoices.secrets} profiles={vaultChoices.profiles}
           secrets={secrets} setSecrets={setSecrets} browser={browser} setBrowser={setBrowser} />
 
-        {node?.worktrees && (
+        {(node?.worktrees || worktree) && (
           <label className="switch-row">
             <input type="checkbox" className="switch" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} data-testid="ns-worktree" />
             <span>

@@ -116,6 +116,16 @@ test('refused after git worked (the cap filled meanwhile, or claude would not st
   });
 });
 
+test('a stop while git works: the spawn fails, its worktree is taken away before the node lets go, and no session ran', () => fixture(async ({ repo, d, started, spawn }) => {
+  const s = spawn({ name: 'one', worktree: true, spawnId: 'sp-1' }).then(() => 'started', (e: Error) => e.message);
+  assert.deepEqual([d.starting.names(), d.starting.spawnIds()], [['one'], ['sp-1']], 'what an update waits for and the inventory says');
+  await d.shutdown();
+  assert.equal(worktrees(repo), 0);
+  assert.equal(git(repo, 'branch', '--format=%(refname:short)'), 'main');
+  assert.match(await s, /node is shutting down/);
+  assert.equal(started.length, 0);
+}));
+
 test('not a repository: the spawn fails and nothing starts in the shared folder', () => fixture(async ({ repo, started, spawn }) => {
   await assert.rejects(spawn({ cwd: path.dirname(repo), worktree: true }), /it needs a folder in a git repository/);
   assert.equal(started.length, 0);

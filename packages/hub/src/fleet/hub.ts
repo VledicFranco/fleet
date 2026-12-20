@@ -266,7 +266,7 @@ export class Hub {
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
         const prevs = m.sessions.map((s) => this.heard(s.id));
         // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
-        if (!this.standingBy) this.budget.inventory(nodeId);
+        if (!this.standingBy) this.budget.inventory(nodeId, m.starting);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));

@@ -36,12 +36,12 @@ may be stopped for an update now), an account's status
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
 
 ## Inside
-Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/` (`workdirs.ts` the picker's list; `cwd.ts` the roots check; `worktree.ts` a git worktree for one session), `store/`, `hooks/`, `link/`,
+Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/` (`workdirs.ts` the picker's list; `cwd.ts` the roots check; `worktree.ts` a git worktree for one session, `git.ts` the git it runs), `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts; `probe.ts` the `/usage`
 reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the guards of a spawn and a revive; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
-task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
+task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `starting.ts` the spawns under way; `saved.ts` which sessions
 `state.json` keeps, and as what; `update.ts` updating to a release; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
 end of the keeper channel) ← `main.ts`.
 
@@ -54,7 +54,7 @@ an event, a revive and a restart keep them, one live session per profile, forget
 (`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), and a session's own worktree against real temporary repositories: where it lands,
-what is refused, what is never deleted (`workdirs/worktree.test.ts`, and through the daemon `daemon/worktree-session.test.ts`). The e2e suite runs real nodes against
+what is refused, what is never deleted (`workdirs/worktree.test.ts`, and through the daemon `daemon/worktree-session.test.ts`), and spawns under way (`daemon/starting.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 

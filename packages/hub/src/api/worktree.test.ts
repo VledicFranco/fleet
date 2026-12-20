@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { owner, world } from './world.testkit.ts';
+import { loadSecrets } from '../auth/index.ts';
+import { owner, sleep, world } from './world.testkit.ts';
 
 const tree = { path: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1', base: 'a'.repeat(40), repo: '/w' };
 
@@ -29,9 +30,10 @@ test('asked for, the node is told; not asked for, the message is as before; anyt
     const r = await t.post('/api/sessions', { ...ask, worktree: true });
     assert.deepEqual([r.status, r.body.worktree], [200, tree]);
     assert.equal(t.spawns()[0].worktree, true);
+    assert.match(String(t.spawns()[0].spawnId), /^[0-9a-f-]{36}$/, 'the id the hub knows it by while git works');
     await t.post('/api/sessions', ask);
     await t.post('/api/sessions', { ...ask, worktree: false });
-    for (const p of t.spawns().slice(1)) assert.equal('worktree' in p, false);
+    for (const p of t.spawns().slice(1)) assert.deepEqual(['worktree' in p, 'spawnId' in p], [false, false]);
     for (const bad of ['true', 1, {}]) assert.equal((await t.post('/api/sessions', { ...ask, worktree: bad })).status, 400);
     assert.equal(t.spawns().length, 3, 'a refused one reached no node');
     await t.post('/api/sessions/s-new/forget', {});
@@ -62,4 +64,30 @@ test("beside a task: its folder is refused to a second writer, a worktree of the
     assert.equal((await t.post('/api/sessions', { ...ask, worktree: true })).status, 200);
     assert.deepEqual(t.spawns().map((p) => [p.name, p.worktree]), [['task-1', undefined], ['x', true]]);
   } finally { await t.done(); }
+});
+
+test("a link lost while git works: the supervisor's start keeps its place past the node's next inventory, which names it", async () => {
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } });
+  const o = { hello: { worktrees: true }, accounts: [{ id: 'a2', status: 'ready' }], hold: ['session.spawn'] };
+  const accounts = [{ id: 'a2', nodeId: 'n1', name: 'a2', configDir: '/c/a2', status: 'ready' }];
+  try {
+    const node = await w.node('exited', o);
+    const { base } = await owner(w);
+    const { apiToken } = loadSecrets(w.dir, {}).secrets;
+    const spawn = (body: unknown) => fetch(`http://${base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` }, body: JSON.stringify(body) }).then((r) => r.status);
+    const lost = spawn({ ...ask, worktree: true });
+    while (!node.calls.some((c) => c.method === 'session.spawn')) await sleep(20);
+    const { spawnId } = node.calls.find((c) => c.method === 'session.spawn')!.params;
+    node.close();
+    assert.equal(await lost, 503);
+    const again = await w.node('exited', o);
+    await sleep(100);
+    again.send({ t: 'inventory', accounts, sessions: [], starting: [spawnId] });
+    await sleep(100);
+    assert.equal(w.hub.budget.workers().unsure, 1);
+    assert.equal(await spawn(ask), 429, 'her one place is held');
+    again.send({ t: 'inventory', accounts, sessions: [] });
+    await sleep(100);
+    assert.equal(w.hub.budget.workers().unsure, 0, 'an inventory that does not name it: it ended without a session');
+  } finally { await w.done(); }
 });

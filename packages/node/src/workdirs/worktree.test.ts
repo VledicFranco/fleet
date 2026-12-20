@@ -1,6 +1,7 @@
 // A session's own git worktree (N-7) against real repositories in a temp folder: where it lands, its branch and base,
 // what is refused (never a silent use of the shared folder), that nothing leaves the repository or the roots, that names
-// and hooks of the repository run nothing, and that taking it back never loses a change.
+// and hooks of the repository run nothing, that taking it back never loses a change, and that a checkout past its time or
+// cut by the node's stop is ended with everything it started before its half-made folder is taken away.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveCwd } from './cwd.ts';
-import { addWorktree, gitEnv, worktreeName } from './worktree.ts';
+import { gitEnv } from './git.ts';
+import { addWorktree, worktreeName } from './worktree.ts';
 
 const ID = '1a2b3c4d-0000-4000-8000-000000000000';
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: gitEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -143,4 +145,44 @@ test('a branch already there is refused and left as it is; a `fleet` branch that
   git(repo, 'branch', 'fleet');
   await assert.rejects(add(), /could not make a worktree in .*fatal: .*fleet/);
   assert.deepEqual(branches(repo), ['fleet', 'main']);
+}));
+
+/** Makes every checkout of `repo` run a filter that marks its start, then each 100 ms that it still runs. */
+function slowCheckout(repo: string, beat: string): void {
+  const script = path.join(path.dirname(beat), 'slow.mjs');
+  fs.writeFileSync(script, `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 20_000);\n`);
+  fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
+  git(repo, 'add', '.gitattributes');
+  git(repo, 'commit', '-qm', 'filter');
+  git(repo, 'config', 'filter.slow.smudge', `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"`);
+}
+const started = async (beat: string) => { for (let i = 0; i < 200 && !fs.existsSync(beat); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(fs.existsSync(beat), 'the filter runs'); };
+/** The filter is dead and nothing of the worktree is left. */
+async function gone(repo: string, beat: string): Promise<void> {
+  const at = fs.readFileSync(beat, 'utf8');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(fs.readFileSync(beat, 'utf8'), at, 'what git started has ended');
+  assert.deepEqual(fs.readdirSync(path.join(repo, '.claude', 'worktrees')), ['.gitignore']);
+  assert.deepEqual(branches(repo), ['main']);
+  assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length, 1);
+}
+
+test('a checkout past its time: git and its filter are ended, and the half-made worktree goes with its branch', () => inRoot(async ({ root, repo }) => {
+  const beat = path.join(root, 'beat');
+  slowCheckout(repo, beat);
+  // Long enough for git to start its filter on a busy machine; the filter alone would take 20 s.
+  await assert.rejects(addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, checkoutMs: 3000 }), /could not make a worktree in .*: git took longer than 3 s$/);
+  assert.ok(fs.existsSync(beat), 'the filter had started');
+  await gone(repo, beat);
+}));
+
+test('the node stops during a checkout: the same, at once', () => inRoot(async ({ root, repo }) => {
+  const beat = path.join(root, 'beat');
+  slowCheckout(repo, beat);
+  const stop = new AbortController();
+  const made = addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, signal: stop.signal }).then(() => 'made', (e: Error) => e.message);
+  await started(beat);
+  stop.abort();
+  assert.match(await made, /node is shutting down$/);
+  await gone(repo, beat);
 }));

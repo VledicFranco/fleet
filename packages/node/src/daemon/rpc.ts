@@ -4,10 +4,12 @@ import type { AccountInfo, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnPa
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { checkFile } from './check.ts';
+import type { Starting } from './starting.ts';
 
 export interface RpcTarget {
   session(id: string): ManagedSession;
-  spawn(p: SpawnParams): Promise<SessionInfo>;
+  readonly starting: Starting;
+  spawn(p: SpawnParams, signal: AbortSignal): Promise<SessionInfo>;
   forget(id: string): { ok: true };
   handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo>;
   revive(p: RpcParams<'session.revive'>): SessionInfo;
@@ -57,7 +59,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
   if (!schema) throw new Error(`unknown method ${method}`);
   const p = schema.parse(raw) as Record<string, unknown> & { sessionId: string; accountId: string };
   switch (method) {
-    case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
+    case 'session.spawn': return d.starting.run(p as unknown as SpawnParams, (signal) => d.spawn(p as unknown as SpawnParams, signal));
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
     case 'session.forget': return d.forget(p.sessionId);
     case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }

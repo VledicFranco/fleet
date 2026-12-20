@@ -22,6 +22,7 @@ import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
+import { Starting } from './starting.ts';
 import { Updater, type KeeperPort } from './update.ts';
 
 export interface DaemonConfig {
@@ -69,6 +70,7 @@ export class Daemon implements RpcTarget {
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
+  readonly starting = new Starting();
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
   /**
@@ -106,6 +108,7 @@ export class Daemon implements RpcTarget {
       keeper: cfg.keeper ?? null,
       release: cfg.release ?? null,
       sessions: () => [...this.sessions.values()],
+      starting: () => this.starting.names(),
       shuttingDown: () => this.shuttingDown,
       event: (kind, data) => this.emit(null, kind, data),
     });
@@ -168,7 +171,7 @@ export class Daemon implements RpcTarget {
       this.procs.stop();
       this.safely('persist', () => this.flushPersist());
       this.link?.close();
-      await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
+      await Promise.allSettled([this.starting.end(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
       this.safely('persist', () => this.flushPersist());
@@ -186,6 +189,7 @@ export class Daemon implements RpcTarget {
    */
   forceKill(): void {
     this.shuttingDown = true;
+    void this.starting.end();
     for (const s of this.sessions.values()) {
       const p = s.pty;
       if (!p) continue;
@@ -203,7 +207,7 @@ export class Daemon implements RpcTarget {
   // ================================================================== hub link
   private onHubOpen(): void {
     this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper) }));
-    this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info) });
+    this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info), starting: this.starting.spawnIds() });
     this.outbox.flush();
   }
 
@@ -241,9 +245,7 @@ export class Daemon implements RpcTarget {
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
-  resolveFolder(cwd: string): string {
-    return resolveCwd(this.roots, cwd);
-  }
+  resolveFolder(cwd: string): string { return resolveCwd(this.roots, cwd); }
 
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs, humanActiveMs); }
 
@@ -309,15 +311,13 @@ export class Daemon implements RpcTarget {
 
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
-  async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+  async spawn(p: SpawnParams & { cwdTrusted?: string }, signal?: AbortSignal): Promise<SessionInfo> {
     const check = () => checkSpawn(p, { account: this.accounts.must(p.accountId), shuttingDown: this.shuttingDown, running: this.running(), maxSessions: this.cfg.maxSessions, live: this.liveSessions() });
     check();
     const folder = p.cwdTrusted ?? resolveCwd(this.roots, p.cwd);
     const id = crypto.randomUUID();
-    const tree = p.worktree ? await addWorktree({ roots: this.roots, cwd: folder, name: p.name, id }) : null;
-    const info = newSessionInfo(p, {
-      id, nodeId: this.nodeId, accountId: p.accountId, cwd: tree?.cwd ?? folder, name: `${path.basename(folder)}-${id.slice(0, 4)}`, at: now(), worktree: tree?.info,
-    });
+    const tree = p.worktree ? await addWorktree({ roots: this.roots, cwd: folder, name: p.name, id, signal }) : null;
+    const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: p.accountId, cwd: tree?.cwd ?? folder, name: `${path.basename(folder)}-${id.slice(0, 4)}`, at: now(), worktree: tree?.info });
     const extras = launchExtras(p, mcpCommand());
     const s = this.createSession(info, extras);
     try {
@@ -340,8 +340,8 @@ export class Daemon implements RpcTarget {
     if (s.pty) throw new Error('session is still running; kill it first');
     this.termSubs.get(id)?.();
     this.termSubs.delete(id);
-    const pending = this.sendTimers.get(id);
-    if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
+    clearTimeout(this.sendTimers.get(id));
+    this.sendTimers.delete(id);
     this.lastScannedState.delete(id);
     s.dispose();
     this.sessions.delete(id);

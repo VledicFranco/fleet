@@ -7,7 +7,7 @@
 // and starts the node did not answer (until it reports, or 2 minutes while it is linked). Only the supervisor spends;
 // the owner never does.
 import crypto from 'node:crypto';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+import { WORKTREE_SPAWN_MS, type SessionInfo, type TaskInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { budgetRefusal, DAY_MS, HOUR_MS, type BudgetSpend, type BudgetUsage, type SupervisorLimits } from '../rules/index.ts';
 import { BUDGET_KEEP_MS, type Db } from '../store/index.ts';
@@ -51,8 +51,15 @@ export class SupervisorBudget {
    */
   serving(linked: readonly string[] = []): void { this.db.budget.hubStarted(new Date(this.now()), linked); }
 
-  /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
-  inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
+  /**
+   * A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). A start it is
+   * still making a worktree for (`starting`, by spawn id) is settled by neither: it keeps its place for as long as a
+   * worktree may take, dated ahead so that UNSURE_START_MS ends then.
+   */
+  inventory(nodeId: string, starting: readonly string[] = []): void {
+    this.db.budget.nodeReported(nodeId);
+    this.db.budget.stillStarting(starting.map((id) => `spawn:${id}`), nodeId, new Date(this.now() + WORKTREE_SPAWN_MS - UNSURE_START_MS));
+  }
 
   /** A node's link closed: her workers there count as last seen. */
   offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now()), UNSURE_START_MS); }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { attention } from './attention.ts';
 import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
-import { baseName, compactData, relTime, sessionFolder, shortPath } from './format.ts';
+import { baseName, compactData, relTime, sessionFolder, shortPath, worktreeProblem } from './format.ts';
 
 const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
 const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at: '2026-01-01T00:00:00.000Z', kind, data, nodeId: null, sessionId: null, accountId: null, actor: 'system' }) as FleetEvent;
@@ -76,4 +76,10 @@ test('a rotation the session cap blocked is toasted as the cap, not as usage', (
 test('a row names the repository of a session in its own worktree, and the folder of any other', () => {
   assert.equal(sessionFolder({ cwd: '/w/repo/.claude/worktrees/fix-1a2b3c4d/sub', worktree: { path: '', branch: 'fleet/fix-1a2b3c4d', base: '', repo: '/w/repo' } }), 'repo');
   assert.equal(sessionFolder({ cwd: '/w/repo' }), 'repo');
+});
+
+test('New session: a worktree asked for on a computer that cannot make one stops the start; it never means the shared folder', () => {
+  assert.match(worktreeProblem(true, { name: 'mini' }) ?? '', /^The Fleet on mini is too old/);
+  assert.equal(worktreeProblem(true, { name: 'mini', worktrees: true }), null);
+  assert.equal(worktreeProblem(false, { name: 'mini' }), null);
 });

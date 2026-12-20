@@ -22,7 +22,9 @@ export const NodeHello = z.object({
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
-  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo) }),
+  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo),
+    /** N-7: the `spawnId`s of spawns still under way (git is making their worktree): in no session yet, not failed either. */
+    starting: z.array(SpawnId).optional() }),
   z.object({ t: z.literal('account'), account: AccountInfo }),
   z.object({ t: z.literal('account.removed'), accountId: z.string() }),
   z.object({ t: z.literal('session'), session: SessionInfo }),
