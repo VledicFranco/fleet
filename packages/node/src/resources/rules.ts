@@ -18,7 +18,10 @@ export function sessionProcs(table: Map<number, ProcUse>, sessions: Array<{ id: 
   return treesOf(table, sessions.filter((s) => table.has(s.pid)).map((s) => ({ id: s.id, roots: [s.pid, ...known(s.id)] })));
 }
 
-/** A reading takes a twentieth of the time at most: where one takes a second, the next comes 20 s later. */
+/**
+ * A reading takes a twentieth of the time at most: where one takes a second, the next comes 20 s later. The regular ones
+ * and those that starts ask for keep to it apart (watch.ts), so it is a tenth at most while work keeps being asked for.
+ */
 const SHARE = 20;
 /**
  * The longest wait for the next reading: what one that is given up after 5 s gives. The computer may have slept through
@@ -64,12 +67,34 @@ export function memoryLimitOf(raw: string | undefined): MemoryLimit {
 
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').trim().slice(0, max);
 
-/** Why no new work may start, or null: the sessions together take more than the limit. */
-export function overLimit(limitMb: number, sessions: Array<{ name: string; memBytes: number }>): string | null {
+/** The part of a refusal that is Fleet's own words and figures, with no session's name. */
+export const firstSentence = (refusal: string) => refusal.split('. ', 1)[0];
+
+/** A session is young until a reading taken this long after its claude started: before that, what it takes says little. */
+const YOUNG_MS = 60_000;
+export const isYoung = (startedAt: number, readAt: number) => readAt - startedAt < YOUNG_MS;
+/**
+ * The least a young session counts as. A claude holds a few MB as it starts and some 430 MB at work (one measured, on
+ * Windows), and what it runs comes on top.
+ */
+const YOUNG_MB = 700;
+
+/**
+ * Why no new work may start, or null: the sessions together take more than the limit, or will once the young ones have
+ * grown. A young one holds a place: it counts as what the others take on average, YOUNG_MB at least. Else every start
+ * asked for within seconds would pass, each before the one before it had grown.
+ */
+export function overLimit(limitMb: number, sessions: Array<{ name: string; memBytes: number; young: boolean }>): string | null {
   const used = sum(sessions.map((s) => s.memBytes));
-  if (used <= limitMb * MB) return null;
-  const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).slice(0, 3).map((s) => `${oneLine(s.name, 60)} ${mb(s.memBytes)} MB`);
-  return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). The most: ${most.join(', ')}. Stop one to start another`;
+  if (used > limitMb * MB) {
+    const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).slice(0, 3).map((s) => `${oneLine(s.name, 60)} ${mb(s.memBytes)} MB`);
+    return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). The most: ${most.join(', ')}. Stop one to start another`;
+  }
+  const grown = sessions.filter((s) => !s.young).map((s) => s.memBytes);
+  const place = Math.max(YOUNG_MB * MB, grown.length ? sum(grown) / grown.length : 0);
+  const counted = sum(sessions.map((s) => (s.young ? Math.max(place, s.memBytes) : s.memBytes)));
+  if (counted <= limitMb * MB) return null;
+  return `node memory cap held: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), but ${sessions.length - grown.length} just started and will grow, so they count as ${mb(counted)} MB for now. Ask again in a minute`;
 }
 
 /** Why no new work may start under a limit that cannot be held: what the sessions take was not read for `unreadMs`. */

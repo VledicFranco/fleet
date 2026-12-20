@@ -86,6 +86,7 @@ test('a node\'s refusal maps to the status the API answers with', () => {
 test('a node without room for new work is a 409 to wait for, whatever the session names in its words say', () => {
   const reached = (name: string) => `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ${name} 2100 MB. Stop one to start another`;
   const full = ['node session cap reached (8)', reached('fix node shutting down twice'), reached('no session abc'),
+    'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute',
     'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: shutting down',
     'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed'];
   for (const m of full) { const e = nodeError(m); assert.deepEqual([e.status, e.unsent, noRoom(e)], [409, true, true], m); }

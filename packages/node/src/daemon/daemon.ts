@@ -91,7 +91,7 @@ export class Daemon implements RpcTarget {
       event: (kind, data) => this.emit(null, kind, data),
     });
     this.resources = new ResourceWatch(reader, {
-      running: () => [...this.sessions.values()].flatMap((s) => (s.pty ? [{ id: s.id, name: s.info.name, pid: s.pty.pid }] : [])),
+      running: () => [...this.sessions.values()].flatMap((s) => (s.pty ? [{ id: s.id, name: s.info.name, pid: s.pty.pid, startedAt: s.startedAt }] : [])),
       send: (reading) => this.send({ t: 'resources', reading }),
     }, cfg.memoryLimit);
   }

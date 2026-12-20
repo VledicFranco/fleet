@@ -1,79 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { DatabaseSync } from 'node:sqlite';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { HttpError, nodeError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
-import { TaskStore } from '../store/index.ts';
-import { TaskRunner } from './index.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import { brief, world } from './tasks.testkit.ts';
 
-type Call = { method: string; params: Record<string, unknown> };
-
-/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one. */
-function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
-  let clock = Date.UTC(2026, 11, 14, 10, 0);
-  const calls: Call[] = [];
-  const events: FleetEvent[] = [];
-  const sessions = new Map<string, SessionInfo>();
-  const reported = new Set(['n1']);
-  const nodes = new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]);
-  let spawned = 0;
-  let checks = 0;
-  const humans = new Set<string>();
-  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string }> = [];
-  const bus = new EventEmitter();
-  const hub = {
-    bus, sessions, nodes, reported,
-    humanIsActive: (id: string) => humans.has(id),
-    db: {
-      setting: () => null,
-      addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
-      suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
-      withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
-      resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
-    },
-    suggestionChanged: () => {},
-    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }], ['a2', { id: 'a2', nodeId: 'n1', status: 'ready' }]]),
-    pickAccount: () => (o.pick === null ? null : { id: o.pick ?? 'a1' }),
-    fullAccounts: () => new Set(o.full ?? []),
-    // The supervisor's budget (V-4): `full` refuses her tasks' workers; each one let through is recorded by spawn id.
-    budget: { taskWorker: (t: { createdBy: string }) => {
-      if (!o.budget || t.createdBy !== 'supervisor') return null;
-      if (o.budget.full) throw new HttpError(429, 'the supervisor\'s budget is spent');
-      const spawnId = `sp-${o.budget.holds.length + 1}`;
-      o.budget.holds.push(spawnId);
-      return spawnId;
-    }, started: (s: { id: string }) => o.budget?.holds.push(`started ${s.id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`), notStarted: (id: string) => o.budget?.holds.push(`not ${id}`) },
-    event: (e: FleetEvent) => { events.push(e); return e; },
-    rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params });
-      if (method === 'session.spawn') {
-        if (o.spawnFails) throw new Error('node said no');
-        const refused = o.refuses?.();
-        if (refused) throw nodeError(refused);
-        if (o.slowSpawn && spawned >= 1) await o.slowSpawn;
-        const s = { id: `w${++spawned}`, nodeId: 'n1', cwd: params.cwd, role: 'worker', state: 'busy' } as SessionInfo;
-        sessions.set(s.id, s);
-        return s;
-      }
-      if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
-      if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
-      return { accepted: true };
-    },
-  } as unknown as Hub;
-  const store = new TaskStore(new DatabaseSync(':memory:'));
-  const runner = new TaskRunner(hub, store, { now: () => clock, log: () => {}, tickMs: 3_600_000 });
-  runner.start(); // listens for Stop hooks; its own timer is an hour away (ticks are driven by hand)
-  const stop = async (sessionId: string) => { bus.emit('event', { kind: 'hook.Stop', sessionId } as FleetEvent); await new Promise((r) => setTimeout(r, 0)); };
-  return {
-    hub, store, runner, calls, events, sessions, reported, nodes, stop, humans, suggestions,
-    advance: (ms: number) => { clock += ms; },
-    kinds: () => events.map((e) => e.kind),
-  };
-}
-
-const brief = { objective: 'Write the release notes', output: 'NOTES.md', nodeId: 'n1', cwd: '/w/app', done: { kind: 'file', path: 'NOTES.md', contains: 'v1.2' } };
 const found = { exists: true, bytes: 40, contains: true, refused: null };
 const missing = { exists: false, bytes: null, contains: null, refused: null };
 
@@ -128,36 +57,6 @@ test("a task Lysica filed waits, uncharged, while her budget has no place for it
   assert.deepEqual(budget.holds, ['sp-1', 'started w2'], 'recorded by its session id too: an older node drops the spawn id');
   assert.equal(w.calls.filter((c) => c.method === 'session.spawn').at(-1)!.params.spawnId, 'sp-1');
   assert.equal(w.calls.filter((c) => c.method === 'session.spawn')[0].params.spawnId, undefined, "the owner's worker carries none");
-});
-
-test('a task waits, uncharged, while its computer has no room for a worker, says why, and runs once there is some', async () => {
-  const figures = 'node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)';
-  let refusal: string | null = `${figures}. The most: build 2100 MB. Stop one to start another`;
-  const budget = { full: false, holds: [] as string[] };
-  const w = world({ refuses: () => refusal, pick: 'a2', budget });
-  const { task } = await w.runner.create({ ...brief, maxAttempts: 2 }, 'supervisor');
-  const state = () => { const t = w.store.get(task.id)!; return [t.status, t.reason, t.attempts, t.accountId, t.leaseUntil]; };
-  for (let pass = 0; pass < 12; pass++) { await w.runner.tick(); w.advance(5000); } // a minute over the limit
-  assert.ok(w.calls.filter((c) => c.method === 'session.spawn').length >= 12, 'asked again on every pass');
-  assert.deepEqual(state(), ['queued', figures, 0, null, null], 'as it was filed, with the figures and no session name');
-  assert.deepEqual(budget.holds.slice(0, 4), ['sp-1', 'not sp-1', 'sp-3', 'not sp-3'], 'no worker of hers is kept for a refused start');
-  refusal = 'node session cap reached (8)';
-  await w.runner.tick();
-  assert.deepEqual(state().slice(0, 3), ['queued', 'node session cap reached (8)', 0]);
-  refusal = null;
-  await w.runner.tick();
-  assert.deepEqual(state().slice(0, 4), ['working', null, 1, 'a2']);
-  assert.ok(!w.kinds().includes('task.residual'));
-});
-
-test('a task whose computer never has room ends at its deadline, not before', async () => {
-  const w = world({ refuses: () => 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts' });
-  const { task } = await w.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner');
-  for (let pass = 0; pass < 4; pass++) { await w.runner.tick(); w.advance(60_000); }
-  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.attempts], ['queued', 0]);
-  w.advance(2 * 60_000);
-  await w.runner.tick();
-  assert.deepEqual([w.store.get(task.id)!.status, w.store.get(task.id)!.reason], ['residual', 'deadline']);
 });
 
 test("a spawn of her task's worker the node did not answer holds its place until the node reports", async () => {

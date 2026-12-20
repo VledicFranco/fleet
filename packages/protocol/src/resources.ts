@@ -24,6 +24,11 @@ export const NodeUse = z.object({
   /** All its sessions together, and the most the owner lets them take (FLEET_MAX_MEMORY_MB); null: no limit. */
   sessionsMb: z.number(),
   limitMb: z.number().nullable(),
+  /**
+   * Why it would refuse a new worker now, in its own words, or null: past that limit, what just started keeps the rest of
+   * it, or the limit the owner wrote cannot be read (`limitMb` is null then too). No session's name is in it.
+   */
+  refuses: z.string().nullable().optional(),
 });
 export type NodeUse = z.infer<typeof NodeUse>;
 

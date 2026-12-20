@@ -1,10 +1,11 @@
-// The watch: what it sends the hub, that one question answers for every session, and that a slow or failing one holds
-// nothing up: no start waits long, no reading is invented, and the limit holds on the last one for 2 minutes, then
-// refuses new work until it can be measured again.
+// The watch: what it sends the hub, that one question answers for every session and for every start asked for meanwhile,
+// and that a slow or failing one holds nothing up: no start waits long, no reading is invented, and the limit holds on the
+// last one for 2 minutes, then refuses new work until it can be measured again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceReading } from '@fleet/protocol';
 import type { MachineUse, ProcUse, ResourceReader } from './port.ts';
+import { memoryLimitOf, type MemoryLimit } from './rules.ts';
 import { ResourceWatch, type ResourceHost } from './watch.ts';
 
 const MB = 1024 * 1024;
@@ -23,7 +24,9 @@ function fake(answer: () => Promise<Map<number, ProcUse>>) {
   return { reader, asked, machine };
 }
 const two = async () => new Map([proc(100, 1, 300), proc(101, 100, 200), proc(200, 1, 400)].map((p) => [p.pid, p]));
-function host(sessions = [{ id: 'a', name: 'build', pid: 100 }, { id: 'b', name: 'web', pid: 200 }]) {
+/** Started an hour ago, unless a test says otherwise: what they take is what they count as. */
+const grown = () => performance.now() - 3_600_000;
+function host(sessions = [{ id: 'a', name: 'build', pid: 100, startedAt: grown() }, { id: 'b', name: 'web', pid: 200, startedAt: grown() }]) {
   const sent: ResourceReading[] = [];
   const h: ResourceHost = { running: () => sessions, send: (r) => { sent.push(r); } };
   return { h, sent, sessions };
@@ -40,7 +43,7 @@ test('one question answers for every session; with none running nothing is asked
     assert.equal(sent.length, 1);
     assert.deepEqual(ResourceReading.parse(JSON.parse(JSON.stringify(sent[0]))), sent[0], 'what the protocol says');
     assert.deepEqual(sent[0].sessions, [{ sessionId: 'a', memMb: 500, cpuPct: null, procs: 2 }, { sessionId: 'b', memMb: 400, cpuPct: null, procs: 1 }]);
-    assert.deepEqual(sent[0].node, { memMb: 9000, totalMb: 16_000, cpuPct: null, cores: 8, sessionsMb: 900, limitMb: null });
+    assert.deepEqual(sent[0].node, { memMb: 9000, totalMb: 16_000, cpuPct: null, cores: 8, sessionsMb: 900, limitMb: null, refuses: null });
   } finally { w.stop(); }
   sessions.length = 0;
   const idle = new ResourceWatch(f.reader, h);
@@ -57,7 +60,7 @@ test('one question answers for every session; with none running nothing is asked
 test('the second reading has the CPU since the first, for a session and for the node', async () => {
   let cpuMs = 1000;
   const f = fake(async () => new Map([[100, { ...proc(100, 1, 300), cpuMs }]]));
-  const { h, sent } = host([{ id: 'a', name: 'build', pid: 100 }]);
+  const { h, sent } = host([{ id: 'a', name: 'build', pid: 100, startedAt: grown() }]);
   const w = new ResourceWatch(f.reader, h, undefined, 1000);
   try {
     w.start();
@@ -108,13 +111,60 @@ test('without a limit a start asks nothing', async () => {
 test('a question with no answer holds no start up, is not asked twice at once, and refuses nothing at first', { timeout: 20_000 }, async () => {
   const f = fake(() => new Promise(() => undefined));
   const { h, sent } = host();
-  const w = new ResourceWatch(f.reader, h, { mb: 1, problem: null });
+  const w = new ResourceWatch(f.reader, h, { mb: 1400, problem: null });
   const from = performance.now();
   await Promise.all([w.fresh(), w.fresh()]);
   assert.ok(performance.now() - from < 5000);
   assert.equal(f.asked.processes, 1);
-  assert.equal(w.refusal('worker'), null);
+  assert.equal(w.refusal('worker'), null, 'two that were never read hold a place each, 1400 MB');
+  assert.match(new ResourceWatch(f.reader, h, { mb: 1399, problem: null }).refusal('worker')!, /^node memory cap held: /);
   assert.equal(sent.length, 0);
+});
+
+test('starts asked for one after another share a reading while it is younger than twenty times what it took, a failed one too', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const real = performance.now.bind(performance);
+  let later = 0;
+  t.mock.method(performance, 'now', () => real() + later);
+  let broken = false;
+  const f = fake(async () => { later += 1000; if (broken) throw new Error('no ps here'); return two(); });
+  const w = new ResourceWatch(f.reader, host().h, { mb: 800, problem: null });
+  for (let i = 0; i < 8; i++) { await w.fresh(); assert.match(w.refusal('worker')!, /^node memory cap reached: /); }
+  assert.equal(f.asked.processes, 1, 'it took a second: one answer for 20 s');
+  later += 19_000;
+  await w.fresh();
+  assert.equal(f.asked.processes, 1);
+  later += 2000;
+  broken = true;
+  for (let i = 0; i < 8; i++) await w.fresh();
+  assert.equal(f.asked.processes, 2);
+});
+
+test('after a slow reading the next one is asked for later, not at the usual pace', async () => {
+  const f = fake(async () => { await sleep(60); return two(); });
+  const { h, sent } = host();
+  const w = new ResourceWatch(f.reader, h, undefined, 10);
+  try {
+    w.start();
+    await sleep(700); // its pace would be 10 ms, and is 1.2 s
+    assert.deepEqual([f.asked.processes, sent.length], [1, 1]);
+  } finally { w.stop(); }
+});
+
+test('each reading says why a new worker would be refused now, without naming a session', async () => {
+  const says = async (limit: MemoryLimit, sessions = host().sessions) => {
+    const { h, sent } = host(sessions);
+    const w = new ResourceWatch(fake(two).reader, h, limit);
+    w.start();
+    await sleep(20);
+    w.stop();
+    return [sent[0].node.limitMb, sent[0].node.refuses];
+  };
+  assert.deepEqual(await says({ mb: 1000, problem: null }), [1000, null]);
+  assert.deepEqual(await says({ mb: 800, problem: null }), [800, 'node memory cap reached: its sessions take 900 MB and may take 800 MB together (FLEET_MAX_MEMORY_MB)']);
+  const young = host().sessions.map((s) => ({ ...s, startedAt: performance.now() }));
+  assert.deepEqual(await says({ mb: 1000, problem: null }, young), [1000, 'node memory cap held: its sessions take 900 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB), but 2 just started and will grow, so they count as 1400 MB for now']);
+  assert.deepEqual(await says(memoryLimitOf('6GB')), [null, 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more'], 'no limit it can hold, and yet it starts nothing');
 });
 
 test('a limit is not lifted by readings that fail: the last one holds for 2 minutes, then new work is refused until there is another', async (t) => {
@@ -141,6 +191,7 @@ test('a limit is not lifted by readings that fail: the last one holds for 2 minu
   assert.equal(w.refusal('worker'), null, 'nothing runs: nothing to measure');
   sessions.push(...kept);
   broken = false;
+  later = 130_000;
   await w.fresh();
   assert.equal(w.refusal('worker'), null, 'it can be read again');
 });

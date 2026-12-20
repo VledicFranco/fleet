@@ -17,8 +17,28 @@ export class LatestResources {
 
   /** Each linked node's latest reading, with the sessions of its own that still run. */
   latest(): NodeResources[] {
-    const runs = (nodeId: string, id: string) => { const s = this.sessions.get(id); return s?.nodeId === nodeId && s.state !== 'exited'; };
-    return [...this.nodes].filter(([, n]) => performance.now() - n.heard < STALE_MS)
-      .map(([nodeId, { reading }]) => ({ nodeId, ...reading, sessions: reading.sessions.filter((s) => runs(nodeId, s.sessionId)) }));
+    return [...this.nodes.keys()].flatMap((nodeId) => {
+      const reading = this.reading(nodeId);
+      return reading ? [{ nodeId, ...reading, sessions: reading.sessions.filter((s) => this.runs(nodeId, s.sessionId)) }] : [];
+    });
+  }
+
+  /**
+   * Why the node would refuse a new worker, by its last reading, or null: it would not, or only asking it tells (there is
+   * no reading, or a session in it has stopped since and left room).
+   */
+  refuses(nodeId: string): string | null {
+    const reading = this.reading(nodeId);
+    return reading?.sessions.every((s) => this.runs(nodeId, s.sessionId)) ? reading.node.refuses ?? null : null;
+  }
+
+  private reading(nodeId: string): ResourceReading | null {
+    const n = this.nodes.get(nodeId);
+    return n && performance.now() - n.heard < STALE_MS ? n.reading : null;
+  }
+
+  private runs(nodeId: string, id: string): boolean {
+    const s = this.sessions.get(id);
+    return s?.nodeId === nodeId && s.state !== 'exited';
   }
 }

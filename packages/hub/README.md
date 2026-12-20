@@ -81,12 +81,12 @@ what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.t
 on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
 alone, `fleet/caps.test.ts`); the supervisor's budget on spawns, task filings, handoffs that restart and studio calls, in
 flight, a spawn answered late, a canceled task's worker, across a restart, a node not reported yet (503), Gemini failures billed or not, never the owner's (`api/budget.test.ts`; its state alone, `fleet/budget.test.ts`; a filed task's worker
-waiting for a place, `tasks/tasks.test.ts`); the vault's routes, grants at
+waiting for a place, `tasks/tasks.test.ts`, or for room on its computer, `tasks/room.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
-What sessions take, each node's last reading in memory only (`api/resources.test.ts`).
+What sessions take, each node's last reading in memory only, and how long it holds (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).

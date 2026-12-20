@@ -1,11 +1,12 @@
 // Reads what the sessions take every 10 s while the node runs (O-12), one question to the operating system for all of them,
 // sends it to the hub, and answers whether new work may start under the owner's limit. A question that is slow or fails
 // never holds the daemon: readings come one at a time and none is sent for a failed one. A limit is never lifted by one:
-// the last reading holds for 2 minutes, and after that new work is refused until there is another.
+// the last reading holds for 2 minutes, and after that new work is refused until there is another. However much work is
+// asked for, reading stays a small part of the time, and what just started holds a place until it has grown (rules.ts).
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
 import { now } from '../util.ts';
 import type { MachineUse, ProcUse, ResourceReader } from './port.ts';
-import { cpuPct, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
+import { cpuPct, firstSentence, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
 /** How long a start under a limit waits for its own reading, at most. */
@@ -14,8 +15,8 @@ const WAIT_MS = 3000;
 const STALE_MS = 120_000;
 
 export interface ResourceHost {
-  /** The sessions whose claude runs now, with its pid. */
-  running(): Array<{ id: string; name: string; pid: number }>;
+  /** The sessions whose claude runs now, with its pid and when it started (performance.now). */
+  running(): Array<{ id: string; name: string; pid: number; startedAt: number }>;
   send(reading: ResourceReading): void;
 }
 
@@ -29,6 +30,8 @@ export class ResourceWatch {
   /** The one last sent to the hub: CPU is what was used since then. */
   private sent: Taken | null = null;
   private reading: Promise<boolean> | null = null;
+  /** Before this a start is judged on the last reading: another would take more than its share of the time (rules.ts). */
+  private restUntil = 0;
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
   /** What the last reading failed with; null once one works. */
@@ -45,11 +48,12 @@ export class ResourceWatch {
   }
 
   /**
-   * Before a start: a reading of now, when there is a limit to hold (a session grows fast in its first seconds, and a
-   * reading costs far less than a start). Never rejects, and gives up after WAIT_MS.
+   * Before a start, when there is a limit to hold: a reading of now (it costs far less than a start), or the last one
+   * while that is younger than twenty times what it took, so that many starts asked for in a row, refused or not, do not
+   * keep the computer reading. Never rejects, and gives up after WAIT_MS.
    */
   async fresh(): Promise<void> {
-    if (this.limit.mb === null) return;
+    if (this.limit.mb === null || performance.now() < this.restUntil) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.read(), new Promise<void>((r) => { timer = setTimeout(r, WAIT_MS); })]);
     clearTimeout(timer);
@@ -58,8 +62,9 @@ export class ResourceWatch {
   /**
    * Why a session with this role may not start now, or null. Only new work is refused: never the supervisor (the owner
    * reaches the fleet through her, and frees memory by asking her), nor a login or a usage check (short, and what makes an
-   * account usable). A session counts as what it took in the last reading, so one that just started counts as little.
-   * Where nothing runs there is nothing to measure, and nothing is refused.
+   * account usable). A session counts as what it took in the last reading, and one that started less than a minute before
+   * that, or since, holds a place (rules.ts overLimit). Where nothing runs there is nothing to measure, and nothing is
+   * refused.
    */
   refusal(role: SessionRole): string | null {
     if (role !== 'worker') return null;
@@ -67,7 +72,11 @@ export class ResourceWatch {
     const running = this.host.running();
     const unread = performance.now() - this.readAt;
     if (running.length && unread > STALE_MS) return unmeasured(this.limit.mb, unread, this.failure);
-    return overLimit(this.limit.mb, running.map((s) => ({ name: s.name, memBytes: memoryOf(this.last?.procs.get(s.id) ?? []) })));
+    const last = this.last;
+    return overLimit(this.limit.mb, running.map((s) => {
+      const own = last?.procs.get(s.id);
+      return { name: s.name, memBytes: memoryOf(own ?? []), young: !last || !own || isYoung(s.startedAt, last.at) };
+    }));
   }
 
   private async tick(): Promise<void> {
@@ -80,12 +89,18 @@ export class ResourceWatch {
 
   /** One reading at a time: whoever asks while one is under way gets that one. False: it failed, and `last` is as it was. */
   private read(): Promise<boolean> {
-    this.reading ??= this.take().then(() => { this.failure = null; return !this.stopped; }, (e: unknown) => {
+    if (this.reading) return this.reading;
+    const from = performance.now();
+    this.reading = this.take().then(() => { this.failure = null; return !this.stopped; }, (e: unknown) => {
       const why = e instanceof Error ? e.message : String(e);
       if (this.failure === null && !this.stopped) console.error(`[fleet-node] cannot read what the sessions take: ${why}`);
       this.failure = why;
       return false;
-    }).finally(() => { this.reading = null; });
+    }).finally(() => {
+      this.reading = null;
+      const end = performance.now();
+      this.restUntil = end + nextReadingIn(end - from, 0);
+    });
     return this.reading;
   }
 
@@ -105,6 +120,7 @@ export class ResourceWatch {
     const before = this.sent;
     this.sent = t;
     const elapsed = t.at - (before?.at ?? 0);
+    const refused = this.refusal('worker');
     this.host.send({
       at: now(),
       tookMs: Math.round(t.tookMs),
@@ -112,6 +128,7 @@ export class ResourceWatch {
         memMb: mb(t.machine.memBytes), totalMb: mb(t.machine.totalBytes), cores: t.machine.cores,
         cpuPct: before && Math.max(0, Math.round(((t.machine.cpuMs - before.machine.cpuMs) / elapsed) * 100)),
         sessionsMb: mb([...t.procs.values()].reduce((n, p) => n + memoryOf(p), 0)), limitMb: this.limit.mb,
+        refuses: refused && firstSentence(refused),
       },
       sessions: [...t.procs].map(([sessionId, own]) => {
         const was = before?.procs.get(sessionId);

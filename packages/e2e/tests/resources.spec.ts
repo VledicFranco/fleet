@@ -63,6 +63,8 @@ test('past the owner\'s limit a new worker is refused with the figures, and what
   const spare = await fleet.account('spare');
   expect((await fleet.ok<SessionInfo>('POST', `/api/sessions/${worker.id}/handoff`, { accountId: spare.id })).accountId).toBe(spare.id);
   await expect.poll(async () => (await resources())[0]?.node.limitMb, { timeout: 20_000 }).toBe(1);
+  // The hub is told so with every reading: it does not ask for each task that waits there.
+  expect((await resources())[0].node.refuses).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
 });
 
 test('past the limit a task waits, uncharged, and says why; it runs once a session stops', async () => {

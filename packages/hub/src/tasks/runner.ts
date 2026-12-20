@@ -5,7 +5,7 @@
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
 // later tick; nothing here throws into the hub.
 import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus } from '@fleet/protocol';
-import { HttpError, noRoom } from '../errors.ts';
+import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
@@ -39,6 +39,8 @@ export class TaskRunner {
   private pass: Promise<void> | null = null;
   private again = false;
   private readonly checking = new Set<number>();
+  /** The computers that had no room for a worker when asked in this pass, and why: one answer for every task waiting there. */
+  private readonly full = new Map<string, string>();
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly onEvent = (ev: FleetEvent) => { if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
@@ -164,6 +166,7 @@ export class TaskRunner {
       try {
         do {
           this.again = false;
+          this.full.clear();
           for (const { id } of this.store.list({ active: true, limit: 200 })) {
             try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
           }
@@ -205,7 +208,7 @@ export class TaskRunner {
     const os = this.hub.nodes.get(t.nodeId)?.os;
     const adopted = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === name && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && sameFolder(s.cwd, t.cwd, os));
     if (adopted) {
-      const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', sessionId: adopted.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? adopted.createdAt ?? null }, this.iso());
+      const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts: Math.max(1, t.attempts), sessionId: adopted.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? adopted.createdAt ?? null }, this.iso());
       if (back) this.announce(back, 'task.started');
       return;
     }
@@ -215,6 +218,9 @@ export class TaskRunner {
     const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
     const accountId = own ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
+    // A computer that says it has no room (its last reading, or its answer to another task in this pass; O-12) is not asked.
+    const full = this.full.get(t.nodeId) ?? this.hub.resources.refuses(t.nodeId);
+    if (full) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: roomReason(full) }, this.iso()); return; }
     // A task the supervisor filed starts its worker only while its budget has a place (V-4); it waits queued till then.
     // Its worker is recorded as the supervisor's by the spawn id the node keeps, whatever becomes of the task.
     let spawnId: string | null;
@@ -238,9 +244,13 @@ export class TaskRunner {
       // The node may have started it (a timeout, a lost link): her worker's place is held until it reports (V-4).
       if (spawnId) { if (e instanceof HttpError && e.unsent) this.hub.budget.notStarted(spawnId); else this.hub.budget.unsure(spawnId, t.nodeId); }
       // No room there now (its session cap, its memory limit; O-12): the task is as before this pass, no attempt charged,
-      // and asks again on the next one, until its deadline.
-      if (noRoom(e)) {
-        this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', attempts: t.attempts, accountId: t.accountId, leaseUntil: null, reason: roomReason(why) }, this.iso());
+      // and waits for some until its deadline. The same when the computer was gone before it was asked, or went while a task
+      // that had waited for room was asking; a worker that did start is adopted by its name once it is back. Lost twice in a
+      // row it is charged: a start that brings its computer down must not be tried again and again until the deadline.
+      const room = noRoom(e) ? roomReason(why) : null;
+      if (room) this.full.set(t.nodeId, room);
+      if (room || (e instanceof HttpError && e.status === 503 && (e.unsent || saysNoRoom(t.reason)))) {
+        this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', attempts: t.attempts, accountId: t.accountId, leaseUntil: null, reason: room ?? 'spawn_failed' }, this.iso());
         return;
       }
       this.log(`task ${t.id}: spawn failed (${why})`);

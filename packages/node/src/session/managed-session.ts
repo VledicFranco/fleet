@@ -57,6 +57,8 @@ export class ManagedSession {
   readonly mirror: TerminalMirror;
   readonly secret = secret();
   pty: PtyProcess | null = null;
+  /** When its claude last started, on the clock that never jumps (performance.now). */
+  startedAt = 0;
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
   private lastPreviewAt = 0;
@@ -149,6 +151,7 @@ export class ManagedSession {
       throw new Error(`could not start ${claudeFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.pty = p;
+    this.startedAt = performance.now();
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {

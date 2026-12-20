@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProcUse } from './port.ts';
-import { cpuPct, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
+import { cpuPct, firstSentence, isYoung, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
 
 const MB = 1024 * 1024;
 const proc = (pid: number, ppid: number, over: Partial<ProcUse> = {}): ProcUse => ({ pid, ppid, pgid: pid, started: pid, memBytes: 10 * MB, cpuMs: 0, endedCpuMs: 0, ...over });
@@ -73,11 +73,33 @@ test('the limit: unset is none, and one that cannot be read starts no new work i
 });
 
 test('past the limit, the refusal says the limit, what is used and which sessions use most', () => {
-  const s = (name: string, mb: number) => ({ name, memBytes: mb * MB });
+  const s = (name: string, mb: number) => ({ name, memBytes: mb * MB, young: false });
   const all = [s('docs', 200), s('build', 2100), s('web', 1400), s('api', 900)];
   assert.equal(overLimit(4600, all), null, 'at the limit is not past it');
   assert.equal(overLimit(4000, all), 'node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build 2100 MB, web 1400 MB, api 900 MB. Stop one to start another');
   assert.match(overLimit(1, [s(`a\n${'x'.repeat(5000)}`, 2)])!, /The most: a x{58} 2 MB\. Stop/, 'a name is free text: one line, and not all of it');
+});
+
+test('a session that just started holds a place: what the others take on average, 700 MB at least, or what it takes where that is more', () => {
+  const s = (memMb: number, young = false) => ({ name: 'build', memBytes: memMb * MB, young });
+  assert.equal(overLimit(4000, [s(3500), s(5)]), null, 'at 3505 MB, and neither is young');
+  assert.equal(overLimit(4000, [s(3500), s(5, true)]), 'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute');
+  assert.equal(overLimit(2000, [s(300), s(300), s(5, true), s(0, true)]), null, '300 + 300 + 700 + 700');
+  assert.match(overLimit(1999, [s(300), s(300), s(5, true), s(0, true)])!, /^node memory cap held: .* but 2 just started .* count as 2000 MB/);
+  assert.match(overLimit(1300, [s(5, true), s(5, true)])!, /count as 1400 MB/, 'none to go by: 700 MB each');
+  assert.equal(overLimit(1200, [s(1100, true)]), null, 'one that has grown already counts as what it takes');
+  assert.match(overLimit(1000, [s(1100, true)])!, /^node memory cap reached: /);
+  assert.equal(isYoung(1000, 60_999), true);
+  assert.equal(isYoung(1000, 61_000), false);
+  assert.equal(isYoung(1000, 500), true, 'it started after the reading');
+});
+
+test('the first sentence of every refusal has the figures and no session\'s name', () => {
+  const build = { name: 'secret plan', memBytes: 900 * MB, young: false };
+  for (const refusal of [overLimit(800, [build])!, overLimit(1000, [build, { ...build, young: true, memBytes: 0 }])!, unmeasured(800, 150_000, 'secret plan'), memoryLimitOf('6GB').problem!]) {
+    assert.match(firstSentence(refusal), /^node memory cap .*\d/);
+    assert.doesNotMatch(firstSentence(refusal), /secret plan|\. /);
+  }
 });
 
 test('a limit that cannot be measured: the refusal says so, since when, and what the system said, after its first sentence', () => {

@@ -477,8 +477,14 @@ in `store/tasks.ts` (the hub's SQLite file).
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
   or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
-  sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued`, no attempt is charged, and each
-  tick asks again until its deadline. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what.
+  sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
+  its deadline. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what. The computer is
+  not asked while its last reading says why it would refuse a worker (`refuses`; see «What sessions take») and every session in that reading
+  still runs; else a tick asks it, and once it answers that it has no room, not again for the other tasks of that tick.
+- **A spawn that fails** is charged as an attempt, and tried again while attempts remain (`spawn_failed`). Not charged: one whose computer
+  was offline or shutting down, so that nothing started, and one whose link was lost mid-call while the task had been waiting for room (the
+  worker, if it did start, is adopted once the computer is back). Lost again right after, it is charged: a start that brings its
+  computer down is not repeated until the deadline.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
@@ -723,10 +729,14 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started), and 1 to 9 ms more, off the node's
   own thread, for each process of a session; Windows 10 to 40 ms with
   650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
-  short commands per reading (`ps`, `vm_stat`), not measured. A reading takes a twentieth of the time at most: a slow one
-  moves the next one away, by 100 s at most. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
+  short commands per reading (`ps`, `vm_stat`), not measured. The regular readings take a twentieth of the time at most: a slow one
+  moves the next one away, by 100 s at most. Those that starts ask for under a limit (below) keep to a twentieth of their own, so it is
+  a tenth at most, however many starts are asked for. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
   after 2 minutes without another.
+- Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
+  session's name is in it), or null. A limit that cannot be read is told this way, with `limitMb` null; one that cannot be measured is
+  not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`.
 - **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
@@ -736,9 +746,14 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused. What a restart resumes comes back
   all at once, also after the system killed the node's container for its memory: idle, without what it had started. That
   this then fits is not measured.
-- A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most); a
-  revive on the last one. A session counts as what it takes now, so several started within seconds can pass it together;
-  `FLEET_MAX_SESSIONS` still bounds them.
+- A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most), or on the
+  last one while that is younger than twenty times what it took (0.1 s for one of 6 ms, 7 s for one of 350 ms); a revive on the last one.
+- **What just started holds a place.** A claude takes a few MB as it starts and hundreds later, so until a reading taken a minute after its
+  start a session counts as what the older ones take on average, 700 MB at least, or as what it takes where that is more. Several starts
+  asked for at once then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory
+  cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as
+  7000 MB for now. Ask again in a minute`. It is an estimate: the sessions can still pass the limit, the last one let in by what it grows to,
+  and any that grows more or later than that; nothing is stopped for it.
 - **A limit that cannot be measured is not lifted.** While readings fail the last one holds for 2 minutes (counted from the
   node's start if none ever worked); after that new work is refused with 409 `node memory cap not measurable: …`, which says
   what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
