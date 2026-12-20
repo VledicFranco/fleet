@@ -1,26 +1,35 @@
-// A node stopped while it is still starting keeps what the last run saved (ADR-016): its accounts are refreshed, and
-// saved, before its sessions are read back.
+// A node stopped while it is still starting keeps what the last run saved (ADR-016): its sessions, and the processes it
+// has yet to clean up. Its accounts are refreshed, and saved, before either is read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { loadState, saveState } from '../store/index.ts';
+import { loadState, readProcs, saveState, writeProcs } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 
-test('a node stopped while it starts does not save an empty list over its sessions', async () => {
+test('a node stopped while it starts keeps its saved sessions and the list of leftover processes', async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-startup-')));
   const file = path.join(dir, 'state.json');
   const info = { id: 's1', nodeId: 'node_t', accountId: 'acc_1', name: 'w', role: 'worker', state: 'busy' } as SessionInfo;
   const acc = { id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc'), status: 'ready' as const };
+  const left = { s1: [{ pid: 2 ** 30, ppid: 1, pgid: 1, command: 'a dev server' }] };
+  writeProcs(path.join(dir, 'procs.json'), left);
+  fs.writeFileSync(path.join(dir, 'outbox.json.123.tmp'), '[');
   saveState(file, { nodeId: 'node_t', accounts: [acc], sessions: [{ info }] });
   const d = new Daemon({ name: 't', dataDir: dir, hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [dir], claudeBin: path.join(dir, 'none'), maxSessions: 8, version: '0' });
   try {
-    // As start() is when it has the data dir and waits for `claude auth status`: no session is back yet.
-    await (d as unknown as { lock: { acquire(): Promise<void> } }).lock.acquire();
-    d.accounts.load([acc]);
-    await d.shutdown();
+    const starting = d.start();
+    const { lock } = d as unknown as { lock: { held: boolean } };
+    while (!lock.held) await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await d.shutdown(); // start() is still asking `claude` for its version
+    assert.equal(d.sessions.size, 0);
+    assert.deepEqual(readProcs(path.join(dir, 'procs.json')), left);
     assert.deepEqual(loadState(file).sessions.map((s) => s.info.id), ['s1']);
+    await starting; // ends without timers or a link
+    assert.deepEqual(loadState(file).sessions.map((s) => s.info.id), ['s1']);
+    assert.equal(fs.existsSync(path.join(dir, 'outbox.json.123.tmp')), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

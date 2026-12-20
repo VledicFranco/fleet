@@ -15,6 +15,8 @@ const SAVE_MS = 100;
 export class Outbox {
   private pending: NodeToHub[] = [];
   private timer: NodeJS.Timeout | null = null;
+  /** Something was queued since the file was written: the node's state is saved far more often than that. */
+  private dirty = false;
 
   /** `mayWrite`: this daemon holds the data dir (one that lost the race for it writes nothing there). */
   constructor(private readonly link: () => Pick<HubLink, 'connected' | 'send'> | null, private readonly file: string, private readonly mayWrite: () => boolean) {}
@@ -41,8 +43,8 @@ export class Outbox {
   save(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    if (!this.pending.length || !this.mayWrite()) return;
-    try { writeJsonAtomic(this.file, this.pending, 0o600); } catch (e) { console.error(`[fleet-node] could not write ${this.file}: ${e instanceof Error ? e.message : e}`); }
+    if (!this.dirty || !this.pending.length || !this.mayWrite()) return;
+    try { writeJsonAtomic(this.file, this.pending, 0o600); this.dirty = false; } catch (e) { console.error(`[fleet-node] could not write ${this.file}: ${e instanceof Error ? e.message : e}`); }
   }
 
   send(m: NodeToHub): void {
@@ -50,6 +52,7 @@ export class Outbox {
     if (l?.connected) { l.send(m); return; }
     if (m.t !== 'event') return;
     this.pending.push(m);
+    this.dirty = true;
     if (this.pending.length > MAX_QUEUED) this.pending.shift();
     if (!this.timer) { this.timer = setTimeout(() => this.save(), SAVE_MS); this.timer.unref(); }
   }

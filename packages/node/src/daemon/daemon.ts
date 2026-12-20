@@ -16,7 +16,7 @@ import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefus
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { now } from '../util.ts';
+import { dropTemps, now } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
@@ -119,6 +119,7 @@ export class Daemon implements RpcTarget {
   async start(): Promise<void> {
     fs.mkdirSync(this.cfg.dataDir, { recursive: true });
     await this.lock.acquire();
+    dropTemps(this.cfg.dataDir);
     const st = loadState(this.stateFile);
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
@@ -148,6 +149,7 @@ export class Daemon implements RpcTarget {
       }
     }
     this.recovered = true;
+    if (this.shuttingDown) { this.hooks.close(); return; } // stopped meanwhile: no timers, no link
     this.persist();
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
@@ -176,7 +178,8 @@ export class Daemon implements RpcTarget {
       this.sendTimers.clear();
       this.safely('persist', () => this.flushPersist());
       // Every tree was ended by stop(); a session that would not stop stays listed for the next start.
-      this.safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
+      // Before the last run's leftovers were ended (start), procs.json still says what they are: it stays.
+      if (this.recovered) this.safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
       this.hooks?.close();
       this.lock.release();
     })();

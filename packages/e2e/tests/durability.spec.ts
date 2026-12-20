@@ -70,6 +70,7 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   await expect(page.getByTestId('composer')).toHaveValue('');
 });
 
+// The whole path. That an event alone, with no session change, reaches the disk is link.test.ts's.
 test('hub down and node killed outright (every Windows stop): a turn that ended meanwhile is on the timeline', async () => {
   const s = await fleet.session('survivor');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 3000' });
