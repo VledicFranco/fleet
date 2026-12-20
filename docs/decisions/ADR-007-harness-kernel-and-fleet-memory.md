@@ -86,8 +86,10 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   (<https://code.claude.com/docs/en/mcp>, «Scale with MCP tool search», read 2026-12-20). Their full definitions come only through
   `ToolSearch`, which counts (A-17). `--strict-mcp-config` would close most of it, at the cost of those servers for her.
 - **A queued `/clear` can hide a read.** A node sends its inventory before its queued events, so a `/clear` queued
-  while the link was down can land after a read served in between (narrow: the request must fall inside the flush).
-  Flushing before the inventory closes it: a node↔hub change, to make with its e2e test.
+  while the link was down can land after a read served in between, and what she writes while they are handed over is
+  labelled without the reads among them (narrow: the request must fall inside the flush; while the link is down, reads
+  are refused and what she writes counts as `untrusted`). Flushing before the inventory closes both: a node↔hub change,
+  to make with its e2e test.
 - **Two supervisor sessions after a hub restart:** a read by the one whose computer has not reported yet is counted
   only on the other. Refusing while any computer that hosted a supervisor has not reported closes it.
 - **Out of scope:** the gate defends against text that steers Lysica, not against a hostile process on the same

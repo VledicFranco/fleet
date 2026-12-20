@@ -64,7 +64,7 @@ test('A-17 AC-1: a resume with her context whole tells her nothing twice; one af
 });
 
 test('A-17 AC-1, AC-2: after a /clear she knows what waits, the open work and what the owner last said, within its size; a worker is told nothing', async () => {
-  // Longer than her computer passes on: it is the owner's by its beginning, its length and its end (A-17, «Who sent a prompt»).
+  // Longer than her computer records of a prompt: it is the owner's by all its words, which it hands the hub (A-17, «Who sent a prompt»).
   const list = 'A line of the list for the trip.\n'.repeat(80);
   await says(lysica, list);
   await says(lysica, 'Book the window seats, please');

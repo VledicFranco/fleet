@@ -52,13 +52,24 @@ export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', ac
   return a.verdict;
 }
 
+/** The supervisor sessions that are running, on whatever computer. */
+const runningSupervisors = (hub: Hub): SessionInfo[] => [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited');
+
+/**
+ * Whether the hub can vouch for this session's hooks: its computer is online and has reported its inventory, so every
+ * hook the session sent before now has arrived. While its link is down a node queues them, and her MCP server still
+ * reaches the hub over HTTP: what she reads then is told only later.
+ */
+const vouched = (hub: Hub, x: SessionInfo): boolean => Boolean(hub.nodes.get(x.nodeId)?.online && hub.reported.has(x.nodeId));
+
 /**
  * How far the supervisor's conversation can be trusted now (RFC 002 §2): the hub cannot tell supervisors apart (one API
- * token), so it is the least trusted of every running supervisor session's; with none running, `untrusted`.
+ * token), so it is the least trusted of every running supervisor session's; with none running, or one whose hooks may
+ * not all have arrived (`vouched`), `untrusted`.
  */
 export function supervisorTaint(hub: Hub): Integrity {
-  const supervisors = [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited');
-  if (!supervisors.length) return 'untrusted';
+  const supervisors = runningSupervisors(hub);
+  if (!supervisors.length || !supervisors.every((x) => vouched(hub, x))) return 'untrusted';
   return lowest(supervisors.map((x) => conversationTaint(hub.db.sessionEvents(x.id, GATE_WINDOW))));
 }
 
@@ -79,19 +90,11 @@ export function safeSupervisorTaint(hub: Hub): Integrity {
 export const supervisorsWords = (hub: Hub, c: Pick<Ctx, 'actor'>): Integrity | undefined => (c.actor === 'supervisor' ? lowest(['model', safeSupervisorTaint(hub)]) : undefined);
 
 /**
- * The running supervisor sessions the hub can vouch for: on a node that is online and has reported its inventory, so
- * every hook that session sent before now has arrived (a node queues hooks while its link is down).
- */
-function knownSupervisors(hub: Hub): SessionInfo[] {
-  return [...hub.sessions.values()].filter((x) => x.role === 'supervisor' && x.state !== 'exited' && hub.nodes.get(x.nodeId)?.online && hub.reported.has(x.nodeId));
-}
-
-/**
  * Before kept facts are served to the supervisor: refuses (503) when the hub cannot vouch for a supervisor session to
- * count the read on, so a read is never served uncounted (after a hub restart, or while her node's link is down).
+ * count the read on (`vouched`), so a read is never served uncounted (after a hub restart, or while her node's link is down).
  */
 export function mustCountReads(hub: Hub): void {
-  if (!knownSupervisors(hub).length) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
+  if (!runningSupervisors(hub).some((x) => vouched(hub, x))) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
 }
 
 /**
@@ -100,7 +103,7 @@ export function mustCountReads(hub: Hub): void {
  */
 export function recordMemoryRead(hub: Hub, floor: Integrity): void {
   mustCountReads(hub);
-  for (const x of hub.sessions.values()) if (x.role === 'supervisor' && x.state !== 'exited') hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
+  for (const x of runningSupervisors(hub)) hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
 }
 
 /** How many of a supervisor session's latest events the gate reads to find where its conversation started. */

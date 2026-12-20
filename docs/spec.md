@@ -309,7 +309,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `fleet_probe_usage` included): nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
   other tool, another MCP server's or an unknown one: `untrusted`, `ToolSearch` and `WaitForMcpServers` included: they answer with other servers'
   definitions and errors, and her Fleet tools never need them, for they load with her conversation: «Spawning `claude`»). It reads the session's last 1,000
-  events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If
+  events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. While any running supervisor
+  session's computer is offline or has not reported in, it is `untrusted`: that computer holds her hooks until it is back, while her tools
+  reach the hub over HTTP. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
   accepts them); a failure inside the gate is logged and
@@ -326,15 +328,11 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   - **The words count, not how Claude Code passes them on:** spaces, characters that print as nothing and the lines it puts around a long paste
     (`<pasted_content id="3f9a">`: four hexadecimal digits and nothing else) do not; several sent prompts taken as one (one per line) are the least
     trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
-  - **A long prompt:** the node passes on a prompt's first 2,000 characters, and of one of 2,000 or more `whole: {length, end}`, its length and its
-    last 200 characters (the hub uses them for this alone, and records neither). Such a prompt is someone's only if the sent one that the cut falls in,
-    or that ends just before it, ends the prompt: the prompt is exactly as long as up to the end of its words (written at their shortest: line ends as
-    new lines, nothing that prints as nothing, no spaces at either end), with only spaces and a paste's closing mark after them, and its end is
-    theirs. A word more anywhere, a message Claude Code wrote longer than it was sent (a tab as spaces), a queued one that begins after the cut, or a
-    node without `whole` makes it nobody's. The hub never sees a long prompt's middle: one with the same beginning, length and end as what the owner
-    sent is taken as theirs.
-  - **What waits** is on the hub's file (state `prompts.sent`, the latest 20: of each, the first 2,000 characters of its words, their length and
-    their last 200; `audit.prompt` has its words too). It is deleted once she takes it, after 24 h, when a process of hers starts
+  - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of one of 2,000 or more passes on the whole of it as
+    `whole`, which the hub uses for this alone and does not record (the session's `lastPrompt` carries it anyway). Its words are matched as a
+    short one's. Without `whole` (an older node), or with one that does not begin with `prompt`, such a prompt is nobody's.
+  - **What waits** is on the hub's file (state `prompts.sent`, the latest 20, each with all its words; `audit.prompt` has their first 2,000
+    characters). It is deleted once she takes it, after 24 h, when a process of hers starts
     (`session.started`), and at a `/clear` up to that `/clear` (all of it after a `/clear` typed in her terminal).
   - **At a gate** (`state: gate`, a login screen, where the page tells the owner to paste the code), a prompt is typed and nothing of its words is
     kept (P-3): it never waits in `prompts.sent`, and `audit.prompt` is `{gate, reason, accepted}`, without `text`. That goes for every session.
