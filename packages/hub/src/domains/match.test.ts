@@ -42,6 +42,16 @@ test('what the file names and Fleet does not have is warned of; secrets only whe
   assert.deepEqual(nameWarnings(domains, { ...known, secrets: new Set(['shop']) }).filter((w) => !said.includes(w)), ['bakery has the secret till, and the vault has none of that name']);
 });
 
+test('a secret kept for a plugin is warned of, in the vault or not: no session of the domain would be given it', () => {
+  const { domains: shop } = DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', secrets: ['shop', 'plugin.mail.password', 'Plugin-Key.mail'] }] });
+  const known = { nodes: new Set<string>(), accounts: new Set<string>() };
+  assert.deepEqual(nameWarnings(shop, known), [], 'a vault that is not open: no secret was checked');
+  assert.deepEqual(nameWarnings(shop, { ...known, secrets: new Set(['shop', 'plugin.mail.password']) }), [
+    'bakery has the secret plugin.mail.password, a name kept for a plugin: no session is ever given it',
+    'bakery has the secret Plugin-Key.mail, a name kept for a plugin: no session is ever given it',
+  ]);
+});
+
 test('a folder is asked of the connected computers: a link names the folder to write, a missing one is said once', async () => {
   const computer = (name: string, os = 'linux x64', online = true) => ({ id: `id-${name}`, name, os, online, roots: ['/code', 'C:\\code'] }) as NodeInfo;
   const asked: string[] = [];

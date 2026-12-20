@@ -265,6 +265,8 @@ test('a release: a hub on standby writes no domain, and the one that serves read
     n.send({ t: 'session.removed', sessionId: 's-new' });
     await listed(old, 's-new', false);
     assert.deepEqual(records(old), [['s-n1', 'bakery'], ['s-new', 'bakery']], 'nor deleted');
+    const rows = next.db.state('registry.sessions', (v) => v as SessionInfo); // as an older hub writes them, without the domain
+    for (const [id, s] of rows.all()) { delete s.domain; rows.set(id, s); }
     next.hub.activate();
     assert.deepEqual([domainOf(next), domainOf(next, 's-new')], ['bakery', 'bakery'], 'decided by the hub that had them first');
     next.hub.standby();

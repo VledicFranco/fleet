@@ -1,6 +1,7 @@
 # ADR-021 · A domain is described in one JSON file the hub reads when it starts, and a session belongs to the domain of its folder
 
-- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept; the owner has not read it yet)
+- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, «you are authorized to run full autonomous
+  […] merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
 - **Date:** 2026-12-20
 - **Decided by:** an agent, for task A-14 (#270)
 
@@ -39,7 +40,8 @@
    again, at most 30 s apart, until the file is right, and never goes back to an older one. A key Fleet does not know, a key
    written twice, a `\` of a path not written `\\`, a folder that starts with `//` and a `FLEET_DOMAINS` that names no file
    are mistakes. No file at the default path is not.
-4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a folder that its computer, asked when it
+4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a secret whose name
+   is kept for a plugin (`isPluginSecret`), which no session is ever given; and a folder that its computer, asked when it
    is connected, does not have or resolves to another path, one written as no computer Fleet knows writes paths (`/c/code`
    when all run Windows; nobody is asked), and a session on record in another domain than the file gives its folder now.
    A folder around a root of its computer (`/home/me`, with `FLEET_ROOTS=~/code`) is right and not asked about: asked, the
@@ -101,7 +103,7 @@
 | Task | It reads | It adds, as optional keys or fields |
 |---|---|---|
 | A-15, the walls | the session's domain and that domain's lists; the role first, since Lysica has none; a worker without one is in `default`, and an id the file no longer has has nothing; a domain in doubt is `default` (below) | the code host's identity and the browser profiles of a domain; on `SpawnParams`, the folders a node holds a session to |
-| H-16, the map | `domains` and `domain` from the fleet; a domain's accounts from `GET /api/domains`; an empty list is today's map; an unknown id is shown as it is | nothing |
+| H-16, the map | `domains` and `domain` from the fleet; a domain's accounts from `GET /api/domains`; an empty list is today's map; an unknown id is shown as it is | nothing for sessions and accounts. Workstreams can be grouped only once their `domain` is an id of the file, which it is not (the last row): H-13, H-16 and V-13 need that change first |
 | E-5, connections | the id, checked against the list when one is added | the id on the connection's own record, its one home; `tools` and `channels` in the file are for what has no record in Fleet |
 | A-18, knowledge; A-19, contacts; A-21, workstreams | the id, copied from the session when a note is written: the session's own record goes with the session | the id on their records; «general» is a mark of its own, never a domain. A workstream has a `domain` already, which is a label in free words (up to 40 characters, checked against nothing): one that should be an id of the file is a change of its own |
 

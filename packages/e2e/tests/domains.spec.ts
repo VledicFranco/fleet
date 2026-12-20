@@ -38,8 +38,9 @@ test('A-14 AC-2: without a domains file the hub has no domains, and a worker is 
 });
 
 test('A-14 AC-3 (the API, not the page): with two domains, every worker carries the one its folder is in', async () => {
+  await fleet.ok('PUT', '/api/vault/SHOP_KEY', { value: 'e2e-domains-shop' });
   await restartWith([
-    { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'] },
+    { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'], secrets: ['SHOP_KEY', 'TILL_KEY'] },
     { id: 'band', name: 'The band', folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
   ]);
   await fleet.readyWorker('alpha', 'band', { accountId: mine.id });
@@ -48,7 +49,10 @@ test('A-14 AC-3 (the API, not the page): with two domains, every worker carries 
   expect((await fleet.state()).domains).toEqual([{ id: 'bakery', name: 'The bakery' }, { id: 'band', name: 'The band' }]);
   const report = await fleet.ok<DomainsReport>('GET', '/api/domains');
   expect(report.file).toBe(file());
-  expect(report.warnings).toEqual(['band has the account nobody, and Fleet has none of that name']);
+  expect(report.warnings, 'not of the secret the vault has').toEqual([
+    'bakery has the secret TILL_KEY, and the vault has none of that name',
+    'band has the account nobody, and Fleet has none of that name',
+  ]);
   expect((await fleet.api('GET', '/api/domains', undefined, 'supervisor')).status).toBe(403);
 });
 

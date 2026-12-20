@@ -338,7 +338,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   or when only one of them names the computer). The hub says every problem on stderr as `<file>:<line>: <what>` (a mistake
   of JSON hides what comes after it), opens neither its port nor its database, and exits with code 2
   (`HUB_EXIT_REFUSED`; what its keeper does: «Releases»).
-- **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a folder that a
+- **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a secret whose name is
+  kept for a plugin (`plugin.…`, `plugin-key.…`), which no session is ever given; a folder that a
   connected computer runs no session in (one with a root of that computer inside it is right: its sessions are below the root), or that has another path there (a link, a Windows short name such as
   `BAKERY~1`, or other capitals on a computer that reports Linux: the file names the real one); a folder written as no
   computer of Fleet writes one, connected or not (`/c/code` when all run Windows); a folder a computer is still looking for
