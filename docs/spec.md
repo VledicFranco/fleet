@@ -666,7 +666,7 @@ folder without its marker).
   dependencies does not run; a hook the owner defined in git's configuration does) and without `GIT_*`, `FLEET_*` or
   Claude variables. Submodules are not checked out.
 - While git works the spawn is under way: a node update waits for it. A git past its limit, or under way when the node
-  stops, is ended with every process it started, and what it had half made is then taken away (60 s at most).
+  stops, is ended with every process it started, and what it had half made is then taken away (60 s at most; 20 s when the node stops, and what is left then stays).
   Every such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced
   by a new release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
 - **Fleet never deletes a worktree a session ran in**, nor merges its branch: not when the session ends, is forgotten,
@@ -677,7 +677,8 @@ folder without its marker).
 - If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
   because something in it changed, or git would not end or could not delete it in time, they stay and the error says
   where. A node that is killed or crashes in the middle can leave one too. One git never finished is locked by git itself:
-  `git worktree remove --force --force <path>` deletes it, for a worktree no session ran in.
+  `git worktree remove --force --force <path>` deletes it, for a worktree no session ran in (if git says its `.git` does
+  not exist, delete the folder first and run it again), then `git branch -d <branch>`.
 - Older processes: the hub asks only a node whose `hello` has `worktrees` (409 otherwise: an older one would drop the
   field and use the shared folder), and `fleet_spawn` refuses when `GET /api/fleet` does not show it (an older hub).
 

@@ -54,7 +54,7 @@ an event, a revive and a restart keep them, one live session per profile, forget
 (`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), and a session's own worktree against real temporary repositories: where it lands,
-what is refused, what is never deleted (`workdirs/worktree.test.ts`, and through the daemon `daemon/worktree-session.test.ts`), and spawns under way (`daemon/starting.test.ts`). The e2e suite runs real nodes against
+what is refused, what is never deleted (`workdirs/worktree.test.ts`, `workdirs/git.test.ts`, and through the daemon `daemon/worktree-session.test.ts`), and spawns under way (`daemon/starting.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 

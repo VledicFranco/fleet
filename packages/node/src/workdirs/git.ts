@@ -2,14 +2,14 @@
 // names no other repository and holds no secret, and for a limited time. Git starts processes of its own (a checkout, a
 // filter such as Git LFS), so past its limit, or when the node stops, all of them are ended, by the pid this file
 // started, and the caller hears only once they are gone: what it does next never races a git still writing. A git that
-// ended by itself is believed, even when a helper it left in the background (a credential cache) lives on.
+// ended well is believed, even when a helper it left in the background (a credential cache) lives on.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 
 export const QUICK_MS = 15_000;
 /** How long ending git may take before the caller is told it may still run. */
 const END_MS = 5000;
-/** How long a git that ended may still have output on its way, before a helper it left holding its output is ignored. */
+/** How long a git that ended well may still have output on its way, before a helper it left holding its output is ignored. */
 const DRAIN_MS = 1500;
 
 export class GitError extends Error {
@@ -55,7 +55,7 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
     let ended: string | null = null;
     let stuck: NodeJS.Timeout | undefined;
     const end = (why: string) => {
-      if (ended || over(child)) return;
+      if (ended) return;
       ended = why;
       stuck = setTimeout(() => settle(() => reject(Object.assign(new GitError(why), { running: true }))), END_MS);
       endTree(child);
@@ -78,12 +78,14 @@ export function git(dir: string, args: string[], o: { timeout?: number; signal?:
       const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
       reject(new GitError(lines.find((l) => l.startsWith('fatal:')) ?? lines.at(-1) ?? `git ended with code ${code}`));
     });
-    // `close` waits for everything that holds git's output, the processes git started included: for one that was ended,
-    // the sign that all are gone.
+    // `close` waits for everything that holds git's output, the processes git started included: for one that was ended or
+    // failed (killed from outside, its checkout may work on), the sign that all are gone.
     child.on('close', finish);
     child.on('exit', (code) => {
+      if (ended || code !== 0) return;
       clearTimeout(limit);
-      if (!ended) stuck = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(code); }, DRAIN_MS);
+      o.signal?.removeEventListener('abort', onAbort);
+      stuck = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(code); }, DRAIN_MS);
     });
   });
 }
