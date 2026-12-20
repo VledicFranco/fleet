@@ -3,10 +3,11 @@
 // hub. The keeper probes it and routes the port to it; the old hub goes to standby and hands its peers over. Then the
 // keeper watches the new hub: if it dies or loses a node during the watch, the old hub takes the port back. Only after
 // the watch is the release committed and the old hub stopped. A hub that dies outside a release is restarted; one that
-// keeps dying goes back to the release before it.
+// keeps dying goes back to the release before it. One that refuses its configuration (ADR-021) is no broken release: the
+// same one is started again until it takes it.
 import http from 'node:http';
 import net from 'node:net';
-import type { Actor, FromKeeper, ToKeeper } from '@fleet/protocol';
+import { HUB_EXIT_REFUSED, type Actor, type FromKeeper, type ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
 import { afterCrashLoop, crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
 import { Child, describeExit } from './child.ts';
@@ -31,6 +32,8 @@ const RECONNECT_MS = 10_000;
 const RESTARTING_MS = 150_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The hub started and refused its configuration (HUB_EXIT_REFUSED): no release would do better. */
+class ConfigRefused extends Error {}
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
 
 export class HubKeeper {
@@ -61,6 +64,7 @@ export class HubKeeper {
       } catch (e) {
         if (this.stopping) return;
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
+        if (e instanceof ConfigRefused) return this.restart(release);
       }
     }
     throw new Error('no release of the hub would start');
@@ -124,8 +128,8 @@ export class HubKeeper {
       await probe(ready.port);
       return child;
     } catch (e) {
-      await child.stop(5000);
-      throw e;
+      const exit = await child.stop(5000);
+      throw exit.code === HUB_EXIT_REFUSED ? new ConfigRefused('it refuses its configuration; the hub\'s log says where the mistake is') : e;
     }
   }
 
@@ -165,7 +169,7 @@ export class HubKeeper {
         return;
       } catch (e) {
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
-        this.exits.push(Date.now());
+        if (!(e instanceof ConfigRefused)) this.exits.push(Date.now());
       }
     }
   }

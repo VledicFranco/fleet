@@ -38,7 +38,9 @@ session becomes a suggestion for the owner (`suggested: true`); a refusal (403 g
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
 current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
-`secrets` grants a worker only those; the hub audits each by name (ADR-010).
+`secrets` grants a worker only those; the hub audits each by name (ADR-010). Once the owner has domains (ADR-021),
+`fleet_status` lists them and every answer about a worker has its `domain`; which folders, accounts and secrets a domain
+has is the owner's to read.
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors),

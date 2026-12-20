@@ -92,6 +92,9 @@ export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineA
 export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskMove =>
   t.attempts < t.maxAttempts ? { to: 'retry', reason: 'the worker went away' } : { to: 'residual', reason: 'worker_exited' };
 
+/** Whether a computer's usual file system takes `App` and `app` for one folder, by the system it reports (`win32 x64`). */
+export const ignoresCase = (nodeOs?: string): boolean => /^(win32|darwin)/.test(nodeOs ?? '');
+
 /**
  * Whether two folders on one computer are the same. Both should come from the node (`workdirs.resolve`, a session's
  * folder), which resolves symlinks; here separators, `.`, `..` and a trailing slash do not matter, and case does not on
@@ -100,7 +103,7 @@ export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskM
 export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
   const norm = (p: string) => {
     const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
-    return /^(win32|darwin)/.test(nodeOs ?? '') ? n.toLowerCase() : n;
+    return ignoresCase(nodeOs) ? n.toLowerCase() : n;
   };
   return norm(a) === norm(b);
 }

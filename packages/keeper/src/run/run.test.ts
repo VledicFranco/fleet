@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
+import { HUB_EXIT_REFUSED, NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import type { Releases } from '../releases/index.ts';
 import { StateFile } from '../releases/index.ts';
 import { HubKeeper } from './hub-keeper.ts';
@@ -25,7 +25,9 @@ process.on('disconnect', () => process.exit(0));
 `;
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
-count(b.name + '-starts');
+// refuses: the starts at which it refuses its configuration, as the real hub does a domains file with a mistake in it.
+const nth = count(b.name + '-starts');
+if (b.refuses?.includes(nth)) process.exit(${HUB_EXIT_REFUSED});
 const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
 setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
@@ -206,6 +208,44 @@ test('hub: a keeper stopped while its first hub loads starts no other one after 
     assert.equal(await starting, 'returned');
     await sleep(500);
     assert.equal(w.started('S'), false, 'nothing started after the stop');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a hub that refuses its configuration is started again until it takes it; no other release runs meanwhile', async () => {
+  // Three refusals at the start, as many as a crash loop takes to send a release back.
+  const w = world('hub', { [A]: { refuses: [1, 2, 3] }, [B]: {}, none: { name: 'S' } });
+  w.state.save({ current: A, previous: B });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    assert.equal(await get(k.port), 'HTTP 401');
+    assert.deepEqual([w.started('B'), w.started('S')], [false, false], 'neither the release before nor the checkout');
+    assert.deepEqual(w.state.load(), { current: A, previous: B });
+    assert.equal(w.logs.filter((l) => /did not start: it refuses its configuration/.test(l)).length, 3);
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: one that crashed and then refuses its configuration is not a release that keeps dying', async () => {
+  const w = world('hub', { [A]: { dieOnActive: 1, refuses: [2, 3] }, [B]: {} });
+  w.state.save({ current: A, previous: B });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('A serves again', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2, 20_000);
+    assert.equal(w.started('B'), false);
+    assert.deepEqual(w.state.load(), { current: A, previous: B });
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a new release that refuses the configuration is not switched to', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true }, [B]: { refuses: [1] } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B refused it', () => w.logs.some((l) => /release bbbbbbbbbbbb did not start: it refuses its configuration/.test(l)));
+    assert.equal(await get(k.port), 'HTTP 401');
+    assert.ok(!w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
   } finally { await k.stop(); w.done(); }
 });
 

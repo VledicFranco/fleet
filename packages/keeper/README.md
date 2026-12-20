@@ -53,6 +53,8 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
   resumes the same sessions and is told why once it is up, however many starts that takes.
 - **Always:** a process that dies is restarted (`restartDelay`). A committed release that dies three times in two
   minutes (`crashLoop`) goes back once (`afterCrashLoop`): to the one before if it is built here, else the checkout.
+  A hub that exits 2 (`HUB_EXIT_REFUSED`: a mistake in the domains file, ADR-021) is no broken release: the same one is
+  started again until the file is right, and it counts as no crash.
   A node that exits 2 (bad configuration, or another node on its data dir) is not restarted; one that exits 3 (its
   data dir held by a node a keeper killed hard left, still stopping) is started again for a minute
   (`startAgainAfterRefusal`), never counted as a crash.
@@ -70,7 +72,8 @@ throwaway git repository, a moved local `origin/main` and a branch named like it
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
-during a canary, a dying hub whose connections go to the one it replaced (`run/run.test.ts`).
+during a canary, a dying hub whose connections go to the one it replaced, a hub that refuses its configuration at a
+start, after a crash and in a canary (`run/run.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
 does not start and a node whose resumed session dies are each rolled back (that session resumed on the release

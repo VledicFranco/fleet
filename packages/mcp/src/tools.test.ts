@@ -62,6 +62,20 @@ test('status hides probe sessions', async () => {
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
 });
 
+test('once the owner has domains, the status lists them and every answer about a worker says which it works for', async () => {
+  const { tools, server } = fakeServer();
+  const st = state([session({ domain: 'bakery' }), session({ id: 's2', name: 'loose', domain: 'default' }), session({ id: 's3', name: 'old', domain: 'sold' }), session({ id: 's4', name: 'Lysica', role: 'supervisor' })]);
+  const client = { ...stubClient([], () => ({ status: 200, data: st.sessions[0] })), fleet: async () => st } as unknown as FleetClient;
+  registerFleetTools(server as never, client);
+  const ask = async (tool: string, args: Record<string, unknown> = {}) => JSON.parse((await tools.get(tool)!(args)).content[0].text);
+  const each = async () => Object.fromEntries((await ask('fleet_list_sessions')).map((s: { name: string; domain?: unknown }) => [s.name, s.domain]));
+  assert.deepEqual([await each(), (await ask('fleet_status')).domains], [{ builder: undefined, loose: undefined, old: undefined, Lysica: undefined }, undefined], 'without domains, as before');
+  st.domains = [{ id: 'bakery', name: 'The bakery' }];
+  assert.deepEqual(await each(), { builder: { id: 'bakery', name: 'The bakery' }, loose: { id: 'default' }, old: { id: 'sold' }, Lysica: undefined });
+  assert.deepEqual((await ask('fleet_status')).domains, st.domains);
+  assert.deepEqual((await ask('fleet_spawn', { node: 'alpha', cwd: '/w' })).domain, { id: 'bakery', name: 'The bakery' });
+});
+
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {
   let auth = '';
   const srv = http.createServer((req, res) => { auth = req.headers.authorization ?? ''; res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'human is typing in this session' })); });

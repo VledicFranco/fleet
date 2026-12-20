@@ -36,6 +36,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 
 - **Hub**
   - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
+  - `FLEET_DOMAINS` (default `<FLEET_HUB_DATA>/domains.json`, which may be missing): the file that describes the owner's domains (see «Domains»). Set, the file must be there. A mistake in it stops the start.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
@@ -111,7 +112,9 @@ a handoff); 503 node offline, disconnected mid-call or shutting down; 504 node d
 ```
 POST   /api/login {}                    -> {ok:true} + cookie       (no password: ADR-013; 403 for a browser request refused, see «Auth»)
 GET    /api/me                          -> {actor}                  (401 if not logged in)
-GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
+GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending), domains: {id, name}[]}
+GET    /api/domains                     (human only) -> DomainsReport {file: path|null, domains: Domain[], warnings: string[]}  (what the hub took from
+                                            the domains file, and what it names that this Fleet does not have now; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
@@ -272,6 +275,36 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   percent-encoded, 3 characters or more) by `<redacted>`.
 - **Tests** against real servers run when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` point at throwaway ones
   (`pgvector/pgvector:pg17`, `mongo:8`), and are skipped, saying so, otherwise.
+
+### Domains (A-14, ADR-021)
+
+- **What:** a domain is one of the owner's lives (a job, a side business, the home). The owner describes them in one JSON
+  file, `FLEET_DOMAINS`; [`packages/hub/domains.example.json`](../packages/hub/domains.example.json) is one with made-up domains. Nothing in
+  Fleet writes it and no request changes it. The hub reads it once, when it starts: a change takes effect at the next start.
+- **The file:** `{"domains": [{id, name, folders?, accounts?, secrets?, tools?, channels?}]}`. `id`: lowercase letters,
+  digits and `-`, starting with a letter, at most 32 long, never `default`; everything refers to a domain by it, so it
+  stays when the `name` changes, and is never given to another life. `folders`: `{path, node?}`, a full path without `~`,
+  `..` or `*`, on the computer named `node` (its `FLEET_NODE_NAME`) or, without it, on every computer that has the path.
+  `accounts`: names of Claude accounts. `secrets`: names of vault secrets. `tools` and `channels`: names, kept and not
+  checked yet. A list left out is empty: what a domain does not list it does not have. Only a folder belongs to one domain.
+- **Refused:** text that is not JSON (no comments, no trailing commas, UTF-8, a `\` inside quotes written `\\`), a key
+  written twice or not listed above, two domains with one id, and one folder in two domains (also written in another case,
+  or when only one of them names the computer). The hub says every problem on stderr as `<file>:<line>: <what>` (a mistake
+  of JSON hides what comes after it), opens neither its port nor its database, and exits with code 2
+  (`HUB_EXIT_REFUSED`; what its keeper does: «Releases»).
+- **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have, and a folder that
+  a connected computer runs no session in or that is a link there (the file names the folder the link leads to).
+  `GET /api/domains` has them all as of now; the log has the computers and accounts when the hub starts to serve.
+- **A session's domain** (`SessionInfo.domain`, an id): the hub's word, written over whatever a computer reports; no
+  request can name one. It is the domain with the deepest folder around the session's, links followed, letter case ignored
+  on Windows and macOS. In no domain's folder it is `default`, which is in no list of domains; without a file every worker
+  is there. Only a worker has one: Lysica works for every domain, and login and probe sessions for none.
+- **It stays:** the first time a session is in a domain of the file, the hub records it (`session.domain {domain}`, once)
+  and keeps it for as long as the session is listed, whatever the file says later: through a handoff, a revive, a restart
+  of its computer or of the hub, and a release. One in `default` joins a domain when the file first lists its folder. A
+  session keeps the id of a domain the file no longer has. A new session, a task's next worker included, follows the file.
+- **Shown:** `domains` and each session's `domain` in `GET /api/fleet` and `/ws`; to Lysica, in `fleet_status` and
+  `fleet_list_sessions`, once there are domains. **Not enforced yet:** a domain is a label until the walls (A-15).
 
 ### Arbitration
 
@@ -591,7 +624,9 @@ folder without its marker).
 - **Crashes:** a hub or node that dies is restarted (1 s doubling to 30 s). A committed release that dies 3 times in
   2 minutes goes back once: to the release before it if it is built here, else the checkout, and never to the broken
   one again. At start the keeper tries the committed release, then the one before, then the checkout it runs from. A
-  node that exits with code 2 (bad configuration, or another node, run by a live keeper or none, on its data dir) is
+  hub that exits with code 2 refused its configuration (a mistake in the domains file, «Domains»), which is no release's
+  fault: the same release is started again, at most 30 s apart, until it takes it, and never another; a new release that
+  refuses it is not switched to. A node that exits with code 2 (bad configuration, or another node, run by a live keeper or none, on its data dir) is
   not restarted. One that exits with code 3 (its data dir held by a node a keeper killed hard left behind, still
   stopping) is started again every 2 s for a minute from the first such exit, not counted as a crash; held still, the
   keeper stops.

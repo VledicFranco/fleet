@@ -6,7 +6,7 @@ the event and audit log, moves a session to another account when its own runs ou
 the fleet's only supervisor, awake, with her studio and voice on the owner's Gemini key (ADR-005, ADR-008). Under
 `fleet-keeper` it serves the connections the keeper hands it, takes part in canary releases and rolls them out to the
 nodes (ADR-006). It keeps the owner's vault of non-Claude secrets and the grants that let a session read some of them
-(ADR-010), and reports the health of the master's MongoDB and Postgres with pgvector when configured (ADR-012). Level 2
+(ADR-010), knows the owner's domains and which of them each worker is in (ADR-021), and reports the health of the master's MongoDB and Postgres with pgvector when configured (ADR-012). Level 2
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`, `@fleet/gemini`, `@fleet/vault`, `@fleet/datastores` and
 `@fleet/web` (to find the built UI), never `@fleet/node`.
 
@@ -32,7 +32,7 @@ through the messages of `@fleet/protocol`, over the links nodes dial in.
 SQLite through `node:sqlite` (`store/`), the WebSocket links (`ws`), the filesystem for the web UI's `dist/` and
 Lysica's pictures (`<data>/lysica/media/`), the vault through `@fleet/vault` (`<data>/vault.db`, its key in the OS keychain
 or `<data>/vault.key`; unopenable: its routes answer 503 with why), MongoDB and Postgres through `@fleet/datastores` (`FLEET_MONGO_URL`, `FLEET_PG_URL`; opened lazily, a store down only makes `GET /api/datastores` say so), Gemini through `@fleet/gemini` (null without a key: those routes answer
-503), and the clock. Configuration comes in as `HubConfig`, built from the environment in `main.ts` only.
+503), the owner's domains file (`domains/`, read once at the start) and the clock. Configuration comes in as `HubConfig`, built from the environment in `main.ts` only.
 
 A feature that must remember something takes `db.state('<feature>', parse)` (`store/state.ts`, ADR-016): JSON by key, kept
 across restarts and releases. Its shape grows by optional fields only, since two releases share the file.
@@ -50,11 +50,15 @@ a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervis
 ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the supervisor only those open to agents; one
 live session per browser profile per node). The credential decides the actor (`auth/`): the cookie and owner token are
 the owner, the API token is always the supervisor; a session's vault token (`vault/`) opens `GET /api/vault/session/:name`
-and nothing else.
+and nothing else. Which of the owner's domains a folder is in (`domains/match.ts`: the deepest one around it) and that a
+session stays in it whatever the file says later (`domains/sessions.ts`).
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/` (with `grants.ts`, sessions' vault
-grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/` ← `lysica/` (her
+grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/`, `domains/` (the owner's
+domains, ADR-021: `json.ts` a JSON text with the line of everything in it, `file.ts` the file read or refused, `match.ts`
+a folder's domain, `sessions.ts` each session's, recorded once, `warnings.ts` what the file names that Fleet does not
+have) ← `lysica/` (her
 charter, finding her session, what keeps her awake, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
 per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
@@ -65,7 +69,7 @@ events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3)
 to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors redacted; ADR-012) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `datastores.ts`, `state.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
+`lysica.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
@@ -86,13 +90,16 @@ spawn, the session token on its one route (dead while its session is exited; a s
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
+The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`); a folder's domain and the
+warnings (`domains/match.test.ts`); a session's domain through handoffs, restarts, an edited file and a release, and who
+may read the file's contents (`api/domains.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
-shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).
+shutdown (`hygiene.spec.ts`), canary releases under `fleet-keeper` (`release.spec.ts`) and the domains (`domains.spec.ts`).
 
 ## Observability
 Every event nodes report and every audited write is in SQLite (`/api/audit`, `/api/sessions/:id/events`) and streamed to
-browsers; the vault's are `audit.vault.*` by name; a release's steps are `release.*` events and the owner's or supervisor's request is `audit.release`. The
+browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`; a release's steps are `release.*` events and the owner's or supervisor's request is `audit.release`. The
 process logs to stderr with a `[fleet-hub]` prefix: where the vault key lives (never the key), a datastore going up or down (never its URL), socket errors, dropped peers, failed requests (a 500
 is a hub bug and is logged with its stack).
 

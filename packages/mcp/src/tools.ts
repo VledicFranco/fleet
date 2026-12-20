@@ -11,15 +11,17 @@ import { registrar } from './register.ts';
  * permission question), so the provenance gate may count the tool as steering nothing (RFC 002 §2).
  */
 function handle(s: SessionInfo, st?: FleetState) {
-  const { id, name, node, account, role, state, grant, cwd } = brief(s, st);
-  return { id, name, node, account, role, state, grant, cwd };
+  const { id, name, node, account, role, state, grant, cwd, domain } = brief(s, st);
+  return { id, name, node, account, role, state, grant, cwd, domain };
 }
 
 function brief(s: SessionInfo, st?: FleetState) {
   const acc = st?.accounts.find((a) => a.id === s.accountId);
   const node = st?.nodes.find((n) => n.id === s.nodeId);
+  // Only once the owner has described domains: without any, every worker is in the one built in (ADR-021).
+  const domain = s.domain && st?.domains?.length ? { id: s.domain, name: st.domains.find((d) => d.id === s.domain)?.name } : undefined;
   return {
-    id: s.id, name: s.name, node: node?.name ?? s.nodeId, account: acc?.name ?? s.accountId, role: s.role, state: s.state, gate: s.gate ?? undefined,
+    id: s.id, name: s.name, node: node?.name ?? s.nodeId, account: acc?.name ?? s.accountId, role: s.role, domain, state: s.state, gate: s.gate ?? undefined,
     grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
     pendingPermission: s.pendingPermission ?? undefined, limitHit: s.limitHit ?? undefined,
   };
@@ -43,18 +45,19 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), the owner\'s domains (their jobs, businesses, home) and sessions (state, last message, domain).', {}, async () => {
     const st = await c.fleet();
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
+      domains: st.domains?.length ? st.domains : undefined,
       pendingSuggestions: st.suggestions.length,
     };
   });
 
-  tool('fleet_list_sessions', 'List sessions with their state, grant and last message.', { includeExited: z.boolean().optional() }, async (a) => {
+  tool('fleet_list_sessions', 'List sessions with their state, grant, last message and domain (which of the owner\'s lives a worker works for, by its folder; default: none of them).', { includeExited: z.boolean().optional() }, async (a) => {
     const st = await c.fleet();
     return st.sessions.filter((s) => s.role !== 'probe' && (a.includeExited || s.state !== 'exited')).map((s) => brief(s, st));
   });

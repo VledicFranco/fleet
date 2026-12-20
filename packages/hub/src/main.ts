@@ -9,6 +9,7 @@ import { webBuildId, webDistDir } from '@fleet/web';
 import { createGemini, DEFAULT_VOICE } from '@fleet/gemini';
 import { allowedHosts, loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
+import { domainsOrExit } from './domains/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
@@ -32,11 +33,13 @@ if (underKeeper) delete env.TSX_TSCONFIG_PATH; // Fleet's own tsconfig, read by 
 const port = Number(env.FLEET_HUB_PORT ?? 7300);
 const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
 const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
+const domains = domainsOrExit(env.FLEET_DOMAINS, dataDir); // the owner's lives (A-14); before anything is opened
 const { secrets, created, file } = loadSecrets(dataDir, env);
 const db = new Db(dataDir);
 const publicUrl = env.FLEET_HUB_PUBLIC_URL || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 const hub = new Hub(db, {
   publicUrl,
+  domains,
   allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
   // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
   maxSessionsPerAccount: numberEnv('FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),

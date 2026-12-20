@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
+import { SessionDomains, type DomainsConfig } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
@@ -34,6 +35,8 @@ export interface HubConfig {
   releaseBranch?: string;
   /** The id of the web UI build the hub serves, read each time it tells a page (`webBuildId` from `@fleet/web`). */
   webBuild?: () => string | null;
+  /** The owner's domains, from their file (A-14, ADR-021); none: every worker is in the one built in. */
+  domains?: DomainsConfig;
 }
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -85,11 +88,15 @@ export class Hub {
   private readonly rotation: Rotation;
   /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
   private readonly recall: Recall;
+  /** Which of the owner's domains each worker is in (A-14, domains/). */
+  readonly domains: SessionDomains;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.recall = new Recall(db, this, () => !this.standingBy);
     this.recall.load();
+    this.domains = new SessionDomains(cfg.domains, db, this);
+    this.domains.load();
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
@@ -144,6 +151,7 @@ export class Hub {
       sessions: [...this.sessions.values()],
       events: this.db.recentEvents(200),
       suggestions: this.db.pendingSuggestions(),
+      domains: this.domains.brief(),
       hub: this.releases.info(),
     };
   }
@@ -211,6 +219,7 @@ export class Hub {
     this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
     this.recall.load();
+    this.domains.load();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
@@ -218,8 +227,8 @@ export class Hub {
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
   }
 
-  /** Sends the resume prompts of rotations a hub before this one started (rotation.ts). */
-  resumePending(): void { this.rotation.resumePending(); }
+  /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions it recalled. */
+  resumePending(): void { this.rotation.resumePending(); this.domains.serving(); }
 
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
@@ -272,8 +281,9 @@ export class Hub {
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
         this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
-        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
+        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do, and domains.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
+        this.domains.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);
         this.placeFreed(nodeId); // it may have dropped sessions that held places under the cap
         this.changed();
@@ -323,15 +333,17 @@ export class Hub {
   }
 
   /**
-   * A removed session's browser-profile chooser goes with it, but not on standby: the database is shared with the hub
+   * A removed session's browser-profile chooser and domain go with it, but not on standby: the database is shared with the hub
    * that replaced this one, which may know the session still (as SessionGrants does for grants).
    */
   private forgetChoice(sessionId: string): void {
     if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
+    this.domains.forget(sessionId);
   }
 
   private setSession(s: SessionInfo, react = true): void {
     const prev = this.heard(s.id);
+    this.domains.mark(s); // on the object itself: an RPC's answer, given on to whoever asked, carries it too
     this.sessions.set(s.id, s);
     this.recall.session(prev, s);
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
@@ -339,6 +351,7 @@ export class Hub {
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
     if (!this.standingBy) this.budget.seen(s);
     this.broadcast({ t: 'session', session: s });
+    this.domains.keep(s);
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
     if (react) this.sessionChanged(prev, s);
