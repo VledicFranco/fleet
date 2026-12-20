@@ -1,5 +1,5 @@
 // What happens between screens: onboarding, login and trust lead to the main screen; a prompt runs a turn (echo,
-// a file write behind a permission dialog, a limit notice when usage is spent), and exit fires SessionEnd.
+// a file write behind a permission dialog, a plan behind its own, a limit notice when usage is spent), and exit fires SessionEnd.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -41,6 +41,28 @@ function busyWait(ms) {
   });
 }
 
+/** Opens a question in the place of the prompt box; resolves with 'allow' or 'deny'. `modes`: what an option switches to. */
+async function ask(question, tool_name, tool_input) {
+  S.busy = false;
+  const pending = new Promise((resolve) => { S.permission = { ...question, sel: 0, resolve }; });
+  render();
+  await fireHook('PermissionRequest', { tool_name, tool_input });
+  const decision = await pending;
+  S.permission = null;
+  S.busy = true;
+  render();
+  return decision;
+}
+
+/** How plan mode ends: the plan, and whether to go on. Null where the owner said no, which ends the turn with no hook at all. */
+async function doPlan(plan) {
+  const call = { tool_name: 'ExitPlanMode', tool_input: { plan } };
+  await fireHook('PreToolUse', call);
+  if (await ask({ plan, modes: ['auto', 'default'] }, call.tool_name, call.tool_input) === 'deny') return null;
+  await fireHook('PostToolUse', call);
+  return 'Plan approved';
+}
+
 async function doCreate(file) {
   const abs = path.resolve(cwd, file);
   const toolInput = { file_path: abs, content: 'ok\n' };
@@ -50,16 +72,7 @@ async function doCreate(file) {
   let decision;
   if (S.mode === 'dontAsk') decision = 'deny';
   else if (['acceptEdits', 'auto', 'bypassPermissions'].includes(S.mode)) decision = 'allow';
-  else {
-    S.busy = false;
-    const pending = new Promise((resolve) => { S.permission = { file, sel: 0, resolve }; });
-    render();
-    await fireHook('PermissionRequest', { tool_name: 'Write', tool_input: toolInput });
-    decision = await pending;
-    S.permission = null;
-    S.busy = true;
-    render();
-  }
+  else decision = await ask({ file, modes: [null, 'acceptEdits'] }, 'Write', toolInput);
   if (decision === 'deny') return `Permission denied for ${file}`;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, 'ok\n');
@@ -67,10 +80,21 @@ async function doCreate(file) {
   return `Created ${file}`;
 }
 
+/**
+ * Without tools it can only answer, as a model told to answer in a shape would: one item for each numbered note of the
+ * prompt, with the note's own last words, or the prompt's first JSON example when it has no notes. Null: no shape asked.
+ */
+function inShape(text) {
+  const example = /```json\n([\s\S]*?)\n```/.exec(text)?.[1] ?? null;
+  const notes = [...text.matchAll(/^(\d+): (".*")$/gm)];
+  if (example === null || !notes.length) return example;
+  return JSON.stringify({ items: notes.map(([, n, s]) => ({ notes: [Number(n)], gist: `In short: ${JSON.parse(s).split(': ').at(-1).split(' ').slice(0, 10).join(' ')}` })) });
+}
+
 async function runTurn(text) {
   const u = readUsage();
   if (u.weekPct >= 100 || u.sessionPct >= 100) {
-    S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ ${LIMIT_MSG}`, COLOR.red));
+    S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ \u00a0${LIMIT_MSG}`, COLOR.red));
     render();
     await fireHook('StopFailure', { error: 'rate_limit', error_message: LIMIT_MSG });
     processQueue();
@@ -85,17 +109,22 @@ async function runTurn(text) {
   render();
   await fireHook('UserPromptSubmit', { prompt: text });
   appendTranscript('user', text);
-  const create = /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
+  const example = opts.sealed ? inShape(text) : null;
+  const create = opts.sealed ? null : /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
+  const plan = opts.sealed ? null : /^plan (.+)/i.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
   let answer;
   if (r === 'interrupted') answer = '[interrupted]';
+  else if (example !== null) answer = example;
+  else if (plan) answer = await doPlan(plan[1]);
   else if (create) answer = await doCreate(create[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else answer = `Echo: ${text}`;
   S.busy = false;
+  if (answer === null) { S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
   S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));
   appendTranscript('assistant', answer);
   const nu = readUsage();
@@ -123,7 +152,7 @@ function submit() {
     const cmd = text.split(/\s+/)[0];
     if (cmd === '/usage') { S.usagePanel = true; render(); return; }
     if (cmd === '/exit') { exit(0, 'prompt_input_exit'); return; }
-    S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ Unknown command: ${cmd}`, COLOR.gray));
+    S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ \u00a0Unknown command: ${cmd}`, COLOR.gray));
     render();
     return;
   }

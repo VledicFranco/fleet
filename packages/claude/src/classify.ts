@@ -1,13 +1,26 @@
 // Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3). It recognizes states that come
 // before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
-// panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures).
-import type { GateKind } from '@fleet/protocol';
+// panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
+// dialogs are read out of the program (2.1.353).
+import { KEYS, type GateKind } from '@fleet/protocol';
 
 export interface ScreenClass {
   gate: GateKind | null;
-  /** Prompt box visible and nothing modal on screen. */
-  idlePrompt: boolean;
+  /** The prompt box is drawn, also while it works: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
+  box: boolean;
+  /** The spinner above the box, or the line under it, says that it works. The same words in the conversation say nothing. */
   busy: boolean;
+  /** A menu stands open in the place of the box: an option that is marked and numbered, as Claude Code draws every question, whatever its words. */
+  menu: boolean;
+  /** The menu's options without their numbers, the first one first, each with the lines set in under it: a narrow screen breaks it into some. */
+  options: string[];
+  /**
+   * Which dialog this is. «text»: all above the options, set close, where its top is seen. «tool»: whose it is, where its question or its title is
+   * one of a tool's own. «own»: the lines under its title, above what it frames (a plan, a file's content: somebody's words) and above its question;
+   * «said»: the title, those and the question. «file»: the one its question names.
+   */
+  dialog: { text: string; tool: string | null; own: string[]; said: string[]; file: string };
+  /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which. */
   permission: { tool: string; summary: string } | null;
   limit: string | null;
   usagePanel: boolean;
@@ -16,47 +29,226 @@ export interface ScreenClass {
 }
 
 const RULE = /^\s*[─━]{10,}/;
+/** The rule above the prompt box: the session's name stands in it, which on a phone leaves little of the rule. */
+const TOP = /^\s*[─━]/;
+const MARK = /^[\s│]*❯/;
+const OPTION = /^[\s│❯]*(\d+)\.\s+(.*)/;
+const MARKED = /^[\s│]*❯\s*\d+\.\s/;
+const INTERRUPT = /esc\s+to\s+interrupt/i;
+const column = (l: string): number => l.search(/\S/);
+const ASKS = /.*((?:Do you want to (create|make this edit to|edit|overwrite|proceed|run|allow Claude to fetch|allow|fetch)|Would you like to proceed)\b.*\?)/;
+
+/** The titles of the dialogs that only one tool has. */
+const TITLES: ReadonlyArray<readonly [RegExp, string]> = [[/^Bash command\b/, 'Bash'], [/^PowerShell command\b/, 'PowerShell'], [/^(?:Create|Overwrite) file\b/, 'Write'], [/^Edit (?:file|notebook)\b/, 'Edit'], [/^Fetch\b/, 'WebFetch'], [/^(?:Ready to code|Exit plan mode)\b/, 'ExitPlanMode'], [/^Run a dynamic workflow\b/, 'Workflow']];
+
+/** Without spaces and frames: the same words on a screen of any width. */
+const close = (s: string): string => s.replace(/[\s│─━╌]+/g, '');
+
+/** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
+const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
 
 export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
-  const usagePanel = /Current week \(all models\)/.test(text) && /esc to close|to switch/.test(text);
-  let gate: GateKind | null = null;
-  if (/Quick safety check|Yes, I trust this folder|Do you trust the files in this folder/.test(text)) gate = 'trust';
-  else if (/Select login method:|Paste code here if prompted|Browse to the following URL to sign in|Login successful\. Press Enter/.test(text)) gate = 'login';
-  else if (/Choose the text style that looks best with your terminal|Let's get started\./.test(text)) gate = 'onboarding';
+  // The prompt box: «❯» under a rule, and what is typed, set in, down to the rule that closes it, the last one on the screen. Any other
+  // line between the two, or a mark or an option below the last one: then that rule is a dialog's, and the box is one that the conversation quotes.
+  const end = lines.findLastIndex((l) => RULE.test(l)), below = lines.slice(end + 1), edge = column(lines[end] ?? '');
+  const start = lines.findLastIndex((l, i) => i < end && l.trim() !== '' && column(l) <= edge), prompt = MARK.test(lines[start] ?? '');
+  // What is typed can be taller than the screen. Then all above the closing rule is typed, and the footer under it tells it from a dialog's text.
+  const footer = below.filter((l) => l.trim());
+  const cut = (start < 0 ? lines.slice(0, end).some((l) => l.trim()) : prompt && start === 0) && footer.length > 0 && footer.every((l) => column(l) > edge + 1);
+  const drawn = end >= 0 && !below.some((l) => MARK.test(l) || OPTION.test(l)) && (cut || (prompt && TOP.test(lines[start - 1] ?? '')));
+  // Claude Code asks in the place of the box, never beside it: while the box is drawn, the words of a question are somebody's, in
+  // the conversation or being typed. Where it is not, the last «❯» is the mark, and the rule above it is where the dialog begins.
+  const mark = drawn ? -1 : lines.findLastIndex((l) => MARK.test(l));
+  // (A rule at the screen's very edge: one that is set in is part of what is asked, and what stands under it would pass for a title.)
+  const from = drawn ? end + 1 : lines.slice(0, Math.max(mark, 0)).findLastIndex((l) => /^[─━]{10,}/.test(l)) + 1;
+  const place = lines.slice(from), asks = place.join('\n');
+  const usagePanel = /Current week \(all models\)/.test(asks) && /esc to close|to switch/.test(asks);
 
-  let permission: ScreenClass['permission'] = null;
-  const pm = text.match(/Do you want to (create|make this edit to|edit|overwrite|proceed|run|allow|fetch)\s*([^\n]*?)\?/);
-  if (pm && /1\.\s*Yes/.test(text)) {
-    const verb = pm[1];
-    const tool = verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb === 'fetch' ? 'WebFetch' : 'Bash';
-    permission = { tool, summary: pm[0].trim() };
+  // Where the conversation goes on below the mark, it is the conversation's: a prompt that was a numbered list, above a box that is not recognised.
+  const marked = mark - from;
+  const menu = MARKED.test(place[marked] ?? '') && !place.slice(marked).some((l) => /^[⏺●✻]/.test(l));
+  const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
+  const options: string[] = [];
+  let under = Infinity; // where the number of the option above stands: what is set in less, or follows an empty line, is not its
+  for (const l of first < 0 ? [] : place.slice(first)) {
+    const o = OPTION.exec(l);
+    if (Number(o?.[1]) === options.length + 1) { options.push(o![2].trim()); under = l.search(/\d/); }
+    else if (!o && column(l) >= under) options.push(`${options.pop()} ${l.trim()}`);
+    else under = Infinity;
+  }
+
+  // The question of a menu is the paragraph right above its first option, the lines a narrow screen broke it into joined. Never the first
+  // sentence on the screen that reads like one: that can be somebody's, and the owner would be shown one thing and allow another.
+  const head = place.slice(0, Math.max(first, 0)).map((l) => l.replace(/│/g, ' ').trim());
+  while (head.at(-1) === '') head.pop();
+  const asked = head.findLastIndex((l) => !l || /^[─━╌]/.test(l)) + 1, title = from ? head.findIndex((l) => l) : -1;
+  const framed = head.findIndex((l) => l.startsWith('╌')), own = title < 0 ? [] : head.slice(title + 1, framed < 0 ? asked : Math.min(framed, asked));
+  const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
+
+  let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(head[title] ?? ''))?.[1] ?? null;
+  const pm = /^Yes\b/.test(options[0] ?? '') ? head.slice(asked).join(' ').match(ASKS) : null;
+  if (pm) {
+    const verb = pm[2] ?? 'plan';
+    tool = verb === 'plan' ? 'ExitPlanMode' : verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb.endsWith('fetch') ? 'WebFetch' : tool;
+    permission = { tool: tool ?? 'tool', summary: pm[1] };
+    file = /(?:create|overwrite|edit(?: to)?) (.+)\?$/.exec(pm[1])?.[1] ?? '';
+  }
+
+  // Above a permission dialog the words of a gate are quoted: the two never stand together. (Onboarding is not known by its
+  // «Let's get started.», which anybody says, and its other line is longer than a phone is wide.)
+  let gate: GateKind | null = null;
+  if (!permission) {
+    if (TRUST.filter((r) => r.test(asks)).length > 1) gate = 'trust';
+    else if (/Select login method:|Paste code here if prompted|Browse to the following URL to sign in|Login successful\. Press Enter/.test(asks)) gate = 'login';
+    else if (/Choose the text style/.test(asks)) gate = 'onboarding';
   }
 
   let limit: string | null = null;
   if (!usagePanel) {
-    const lm = text.match(/(You've hit your [\w-]+ limit[^\n]*|(?:Claude )?(?:usage|session|weekly|5-hour) limit reached[^\n]*)/i);
-    if (lm) limit = lm[1].replace(/^[⎿\s]+/, '').trim();
+    // A line of its own, as Claude Code draws it (after «⎿», a space and a no-break space): the same words in somebody's sentence,
+    // wrapped to a line's start or not, are no notice.
+    const lm = text.match(/^(?:[^\S\n]|⎿)*((?:You've hit your (?:[\w.-]+ ){1,4}limit|(?:(?:Claude|Fable|Opus|Sonnet|Haiku)(?: [\d.]+)? )?(?:usage|session|weekly|5-hour) limit reached)(?:[^\S\n]*[·∙|.][^\n]*)?)[^\S\n]*$/im);
+    if (lm) limit = lm[1].trim();
   }
 
-  const busy = /esc to interrupt/i.test(text);
-  let idlePrompt = false;
-  for (let i = 1; i < lines.length - 1; i++) {
-    if (/^\s*❯/.test(lines[i]) && RULE.test(lines[i - 1]) && lines.slice(i + 1, i + 4).some((l) => RULE.test(l))) { idlePrompt = true; break; }
-  }
-  if (gate || permission || usagePanel) idlePrompt = false;
+  // The last line that is not set in, a prompt that waits its turn left out: the spinner, as far as it goes on a narrow screen. At an answer's
+  // own line, or at the one that says how long a turn took, it does not work.
+  const above = drawn ? lines.slice(0, Math.max(start - 1, 0)) : lines;
+  const spinner = above.slice(above.findLastIndex((l) => /^[^\s❯─━]/.test(l))).join('\n').split(/\n\s*(?:[⎿❯─━]|\n)/)[0];
+  const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
+  const box = drawn && !gate && !menu && !usagePanel;
 
   const url = text.replace(/\n/g, '').match(/(https:\/\/[^\s]*oauth[^\s]*)/);
   return {
     gate,
-    idlePrompt,
+    box,
     busy,
+    menu,
+    options,
+    dialog: { text: from ? close(head.join('')) : '', tool, own, said, file },
     permission,
     limit,
     usagePanel,
     loginUrl: url ? url[1] : null,
     loginSuccess: /Login successful/.test(text),
   };
+}
+
+/** The tools that have a dialog of their own (TITLES); those that work on files; those that run a command. */
+const OWN_DIALOG = /^(?:Bash|PowerShell|Write|WebFetch|ExitPlanMode)$|Edit$/, ON_FILES = /^Write$|Edit$/, SHELL = /^(?:Bash|PowerShell)$/;
+/** Enough of a command's start to know it by where the dialog draws the rest of it otherwise. */
+const START = 12;
+/** What a dialog shows of a path: all of it, or only its end. */
+const endsOf = (path: string): string[] => path.split(/(?<=[\\/])/).map((_, i, all) => all.slice(i).join(''));
+
+/** A call that is asked about. «values»: every text and number it was given. */
+export interface AskedCall { tool: string; summary: string; values?: readonly string[] }
+
+/**
+ * How well the open dialog says that it asks for this call. Null: it speaks against that. 0: it cannot tell, because its top is off the screen, say.
+ * Above 0: the call's own words stand there, the more of them the better; from 1 on it is a dialog of its own tool, or has all of them. In the dialog
+ * of a tool that has its own, the words count as a whole and right under the title alone: below stand a description and, in a frame, a file or a plan,
+ * which can quote any command. Under a title that Fleet does not know stands any other tool's call, or no call at all (the sandbox asks for a
+ * connection): such a dialog is never a command's only because nothing says whose it is.
+ */
+export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number | null {
+  const { tool, own, said, file } = c.dialog, words = close(call.summary);
+  const stand = (s: string) => { let read = ''; return s !== '' && own.some((l) => (read += close(l)) === s); };
+  if (!tool && !said.length) return 0;
+  if (!tool && !OWN_DIALOG.test(call.tool)) return byWords(said, call);
+  if (tool && ON_FILES.test(tool)) {
+    const path = (s: string) => s.replace(/\\+/g, '/'), named = path(close(file));
+    if (!path(words).includes(named.split('/').at(-1)!)) return null;
+    // A command that edits a file (sed -i) is shown as that edit. Of a file's path the dialog has the end, long or short.
+    if (!ON_FILES.test(call.tool)) return tool === 'Edit' && call.tool === 'Bash' && named ? 0 : null;
+    return 1 + (endsOf(words).find((e) => stand(e) || path(e) === named)?.length ?? 0);
+  }
+  if (stand(words)) return 1 + words.length; // of another tool too, where that one runs a command
+  return tool !== call.tool || (SHELL.test(tool) && own.some((l) => l) && !close(own.join('')).includes(words.slice(0, START))) ? null : 1;
+}
+
+/** Letters and digits alone, with one sign for all that stands between two of them: a value is the same quoted, escaped or not. */
+const bare = (s: string): string => close(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('|');
+const letters = (s: string): string => bare(s).replaceAll('|', '');
+
+/** Finds what stands in the lines as a whole, between two signs or line ends, on one line or on the several that a narrow screen broke it into. */
+function finder(lines: string[]): (bared: string) => boolean {
+  let text = '|';
+  const ends = new Set<number>();
+  for (const l of lines) {
+    ends.add(text.length);
+    const b = close(l).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '|');
+    text += text.endsWith('|') && b.startsWith('|') ? b.slice(1) : b;
+  }
+  text += '|';
+  return (s) => {
+    for (let i = s ? text.indexOf(s) : -1; i >= 0; i = text.indexOf(s, i + 1)) {
+      if ((ends.has(i) || text[i - 1] === '|') && (ends.has(i + s.length) || text[i + s.length] === '|')) return true;
+    }
+    return false;
+  };
+}
+const PATH = /^(?:~|\.{0,2}[\\/]|[A-Za-z]:[\\/]).{0,1000}$/;
+
+/** The server and the name of an MCP tool; of any other its name. */
+const parts = (tool: string): string[] => /^mcp__(.+?)__(.+)$/.exec(tool)?.slice(1) ?? ['', tool];
+/** Whether the dialog names this server. Of a server's own name Claude Code keeps in the tool's name only what is a letter or a digit in English. */
+const hosts = (all: string, server: string): boolean => { const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, ''); return server !== '' && plain(all).includes(plain(server)); };
+/** What the sandbox asks by itself, for no call. */
+const NO_CALL = /^Networkrequestoutsideofsandbox|allowthisconnection\?/;
+
+/**
+ * Whether a dialog that `asksFor` finds nothing in can still be this call's, where no other one is asked: Claude Code may draw it in a way that Fleet does
+ * not know. No, where it speaks for something else: another tool's title, what no call asks, an MCP tool or a call written out with other values. And a
+ * command, a file or an address is always on its own dialog.
+ */
+export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: AskedCall): boolean {
+  const all = close(c.dialog.said.join('')), words = close(summary), [server, name] = parts(tool);
+  if ((c.dialog.tool && c.dialog.tool !== tool) || NO_CALL.test(all)) return false;
+  if (OWN_DIALOG.test(tool)) return all.includes(ON_FILES.test(tool) ? endsOf(words).at(-1)! : words.slice(0, START));
+  return server ? hosts(all, server) && !all.includes('(MCP)(') : !all.includes('(MCP)') && !all.includes(`${name}(`);
+}
+
+/**
+ * The same for a tool whose dialog Fleet knows only by the words in it: `server - tool (MCP)(key: "value")`, `Web Search("query")`. Every value that
+ * stands there speaks for the call, and so does its name beside one; with none there it is another call's, of the same tool or not, and so it is where
+ * the dialog of an MCP tool does not name its server.
+ */
+function byWords(said: string[], { tool, values = [] }: AskedCall): number | null {
+  const all = close(said.join('')), has = finder(said), size = (v: string) => letters(v).length;
+  const stands = (v: string) => has(bare(v)) || has(bare(JSON.stringify(v)));
+  /** Only its start is drawn, up to the sign that says so. */
+  const cut = (v: string) => all.split('…').slice(0, -1).some((s) => { const i = s.lastIndexOf(v.slice(0, START)); return i >= 0 && v.startsWith(s.slice(i)); });
+  const [server, name] = parts(tool), given = [...new Set(values)].filter(size);
+  const named = has(bare(name)) || has(letters(name)), hosted = hosts(all, server);
+  // The sign of an MCP tool, which a value in quotes can have in it too.
+  const signed = given.reduce((s, v) => s.replaceAll(close(JSON.stringify(v)), ''), all).includes('(MCP)');
+  if (!hosted && (signed || (server && !named))) return null;
+  let there = 0, whole = true;
+  for (const v of given) {
+    const end = (PATH.test(v) ? endsOf(v) : [v]).find(stands);
+    if (end !== v) whole = false;
+    there += end ? size(end) : cut(close(JSON.stringify(v).slice(1, -1))) ? START : 0;
+  }
+  // Without a value nothing but its name can tell, and that can be drawn as a title of the server's own.
+  if (!there && (given.length || !named)) return !given.length && hosted ? 0 : null;
+  if (named) there += size(name);
+  else if (server) whole = false;
+  return whole ? 1 + there : there / (there + 1);
+}
+
+/** The yes that allows this call and no more, and the one that allows what comes after it too, by the words of the program's options (2.1.353). */
+const YES = /^Yes(?:$|, (?:manually approve|enter plan mode|run it)\b)/;
+const YES_AND_MORE = /^Yes\b(?!, clear context).*(?:don['’]t ask again|\ballow\b|accept edits|auto mode)/;
+
+/**
+ * The key that gives an answer to the open menu, by the words of its options and never by their place: a plan's first yes turns auto mode on.
+ * 1: yes, to this and no more. 2: yes, and to more. 3: no, or Esc where the menu has none. Null: it has no such yes.
+ */
+export function answerKey(choice: number, options: readonly string[]): string | null {
+  const says = [YES, YES_AND_MORE, /^No\b/][choice - 1], at = options.findIndex((o) => says?.test(o));
+  return at >= 0 ? String(at + 1) : choice === 3 ? KEYS.esc : null;
 }
 
 export interface ParsedUsage { sessionPct: number | null; sessionResetsText: string | null; weekPct: number | null; weekResetsText: string | null }

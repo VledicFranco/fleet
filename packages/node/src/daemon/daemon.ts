@@ -221,9 +221,9 @@ export class Daemon implements RpcTarget {
         (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
       this.send(answer);
     } else if (m.t === 'term.sub') {
-      const s = this.sessions.get(m.sessionId);
-      if (!s || this.termSubs.has(m.sessionId)) return;
-      this.termSubs.set(m.sessionId, s.mirror.onChunk((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data }))));
+      if (this.termSubs.has(m.sessionId)) return;
+      const off = this.sessions.get(m.sessionId)?.watch((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data })));
+      if (off) this.termSubs.set(m.sessionId, off);
     } else if (m.t === 'term.unsub') {
       this.termSubs.get(m.sessionId)?.();
       this.termSubs.delete(m.sessionId);
@@ -242,6 +242,7 @@ export class Daemon implements RpcTarget {
   refreshAccount(id: string): Promise<AccountInfo> { return this.accounts.refresh(id); }
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
+  readWith(id: string, text: string, model?: string): Promise<{ answer: string }> { return this.accounts.read(id, text, model); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
   resolveFolder(cwd: string): string {
@@ -312,7 +313,7 @@ export class Daemon implements RpcTarget {
 
   private running(): number { return [...this.sessions.values()].filter((s) => s.pty && s.info.role !== 'probe').length; }
 
-  async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+  async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
     if (this.shuttingDown) throw new Error('node is shutting down');
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {
