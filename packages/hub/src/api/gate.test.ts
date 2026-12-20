@@ -31,7 +31,7 @@ function gateHub(events: FleetEvent[], over: { gate?: 'shadow' | 'off'; failEven
     rpc: async (_n: string, method: string) => (method === 'session.spawn' ? { ...worker, id: 'w2' } : { ok: true, accepted: true }),
     pickAccount: () => ({ id: 'a1' }),
     budget: { start: () => null },
-    bus: { on() {}, off() {} },
+    bus: { on() {}, off() {}, emit() {} },
   } as unknown as Hub;
   return { hub, audits, recorded };
 }

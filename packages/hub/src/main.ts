@@ -18,6 +18,7 @@ import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
+import { MeasureWatch } from './measure/index.ts';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
 import { Datastores } from './datastores/index.ts';
@@ -106,6 +107,8 @@ const memory = memoryOn
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
+// The measure (B-3): the cards asked of the owner and the acts done without asking, per week.
+const measure = new MeasureWatch(hub);
 // The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
 // this data dir) or <data>/vault.key. A vault that cannot open leaves the hub up and its routes answering 503 with why.
 const vault = openVault();
@@ -142,6 +145,7 @@ const stop = (why: string, code: number) => {
   keeper.stop();
   memory?.stop();
   tasks.stop();
+  measure.stop();
   vault.grants?.stop();
   local?.close();
   try { hub.closeAll(); } catch { /* best effort */ }
@@ -165,6 +169,7 @@ const started = (where: string) => {
   keeper.start();
   memory?.start();
   tasks.start();
+  measure.start();
   vault.grants?.start();
   datastores.start();
   if (memory) console.log(`[fleet-hub] memory on (${memory.embedder ? `words and meaning: ${memory.embedder.model}` : 'words only'})`);

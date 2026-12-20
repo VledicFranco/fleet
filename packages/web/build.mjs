@@ -37,7 +37,7 @@ fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recurs
 const xtermCss = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(here, 'src', 'app.css'), 'utf8');
 const flowCss = fs.readFileSync(require.resolve('@xyflow/react/dist/style.css'), 'utf8');
-const viewCss = ['lysica/lysica.css', 'decisions/decisions.css', 'map/map.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
+const viewCss = ['lysica/lysica.css', 'decisions/decisions.css', 'map/map.css', 'measure/measure.css'].map((f) => fs.readFileSync(path.join(here, 'src', f), 'utf8'));
 fs.writeFileSync(path.join(dist, 'app.css'), [xtermCss, flowCss, appCss, ...viewCss].join('\n'));
 const art = path.join(here, 'assets', 'lysica');
 if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });

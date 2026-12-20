@@ -27,5 +27,11 @@ test('a feature\'s state survives a reopen, apart from other features\'; a value
     assert.equal(a.count(), 2);
     assert.deepEqual(db.state('a', any).get('newer'), { shape: 'of another release' }, 'left for the release that wrote it');
     assert.equal(db.state('b', num).get('k'), 9);
+    assert.equal(a.update('k', (v) => (v ?? 0) + 1), 3);
+    assert.equal(a.update('first', (v) => (v ?? 0) + 1), 1);
+    assert.equal(a.update('newer', () => 1), null);
+    assert.deepEqual(db.state('a', any).get('newer'), { shape: 'of another release' }, 'an update leaves it too');
+    assert.throws(() => a.update('k', () => { throw new Error('no'); }));
+    assert.equal(a.update('k', (v) => (v ?? 0) + 1), 4, 'a change that throws changes nothing and blocks nothing');
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

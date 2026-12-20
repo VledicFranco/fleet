@@ -6,7 +6,7 @@ import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
-import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
+import { arbitrate, conversationTaint, DRIVE_ALL, type HER_REQUESTS, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
 
 export function mustSession(hub: Hub, id: string): SessionInfo {
@@ -50,6 +50,16 @@ export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', ac
   if (a.verdict === 'refuse') throw new HttpError(a.status, a.reason);
   if (c.actor === 'supervisor') shadowGate(hub, action, refs(s));
   return a.verdict;
+}
+
+/**
+ * The outcome of a write that is audited before its computer is asked (the trail must have it even if the hub stops
+ * meanwhile): told on the bus once the computer did it, so the measure never counts one that was refused or never arrived.
+ */
+export async function acted<T>(hub: Hub, c: Ctx, s: SessionInfo, action: (typeof HER_REQUESTS)[number] | 'keys', outcome: Promise<T>, keys?: unknown[]): Promise<T> {
+  const r = await outcome;
+  hub.bus.emit('acted', c.actor, action, s.id, keys);
+  return r;
 }
 
 /**

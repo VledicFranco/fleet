@@ -47,7 +47,7 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     const done = hub.db.resolveSuggestion(sug.id, 'dismissed');
     if (!done) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(done);
-    hub.audit(c.actor, 'suggestion.dismiss', { sessionId: sug.sessionId });
+    hub.audit(c.actor, 'suggestion.dismiss', { sessionId: sug.sessionId }, { suggestion: sug.id });
     return { ok: true };
   }, true);
 }

@@ -9,6 +9,7 @@ import { AccountsPanel, suggestAccountName } from '../accounts/index.ts';
 import { Decisions, decisions } from '../decisions/index.ts';
 import { LysicaCard, LysicaFace, isLysica } from '../lysica/index.ts';
 import { FleetMap } from '../map/index.ts';
+import { MeasureLine } from '../measure/index.ts';
 import { ComputersPanel } from './Computers.tsx';
 import { SessionCard } from './SessionCard.tsx';
 import { TasksPanel } from './Tasks.tsx';
@@ -79,6 +80,7 @@ export function Dashboard() {
               </span>
             )}
           </div>
+          <MeasureLine />
           {live.length === 0 && (
             <div className="card empty" data-testid="sessions-empty">
               <b>No sessions running</b>
