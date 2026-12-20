@@ -158,7 +158,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
     if (c.actor === 'human') hub.markHuman(s.id);
     hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? c.body.keys : '[raw]' });
-    return acted(hub, c, s, 'keys', hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data }), data);
+    return acted(hub, c, s, 'keys', hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data }), Array.isArray(c.body.keys) ? c.body.keys : [data]);
   });
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
     const s = mustSession(hub, c.params[0]);

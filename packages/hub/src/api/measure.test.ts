@@ -273,15 +273,16 @@ test('a question that flickers is one: a subagent finishing a tool takes it off 
     assert.equal((await answer(supervisor)).status, 200);
     assert.equal(c.cards(), 2, 'it waited for the owner, with the flickers');
 
-    await ask('npm test');
-    assert.equal((await answer(supervisor)).status, 200);
-    for (let i = 0; i < 4; i++) { c.later(60_000); await flicker(); }
-    assert.equal(c.cards(), 2, 'still the one Lysica answered');
-
     await ask('ls');
     assert.equal((await keys('down', supervisor)).status, 200);
     c.later(31_000);
     assert.equal(c.cards(), 3, 'moving the highlight answers nothing');
+    await answer();
+    await sleep(250);
+    await ask('npm publish');
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['3', 'use pnpm instead', 'enter'] }, supervisor)).status, 200);
+    c.later(60_000);
+    assert.equal(c.cards(), 3, 'refused with words');
 
     // Two alike, the second asked before the hub heard that the first was over.
     await ask('edit a.ts');
@@ -289,6 +290,54 @@ test('a question that flickers is one: a subagent finishing a tool takes it off 
     request(n, 'edit a.ts'); await sleep(50);
     await answer();
     assert.equal(c.cards(), 5);
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
+test('several permissions at once are a card each, whoever answers the others', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('busy');
+    await sleep(50);
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const c = watching(w);
+    const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
+    const answer = async (headers?: Record<string, string>) => assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, headers)).status, 200);
+    const three = async () => { for (const what of ['a', 'b', 'c']) request(n, what); await sleep(50); };
+    /** The answered command ends: the next dialog is read off the screen. */
+    const shown = async () => { n.session('busy'); await sleep(50); n.session('awaiting-permission', asks('Do you want to proceed?')); await sleep(50); };
+    const over = async () => { n.session('busy'); await sleep(50); c.later(1_000); c.later(4_000); };
+
+    for (const wait of [5_000, 40_000]) {
+      const before = c.cards();
+      await three();
+      for (let i = 0; i < 3; i++) { c.later(wait); await answer(); if (i < 2) await shown(); }
+      await over();
+      assert.equal(c.cards() - before, 3, `each answered after ${wait} ms`);
+    }
+
+    await sleep(250); // past this hub's typing window
+    const before = c.cards();
+    await three();
+    await answer(supervisor); await shown();
+    await answer(supervisor); // and the first's command runs on
+    c.later(300_000);
+    assert.equal(c.cards() - before, 1, 'Lysica answered two, the third waits for the owner');
+    await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] });
+    await over();
+    assert.equal(c.cards() - before, 1);
+
+    // The link drops while the question is off the record for a moment: the same one when it is back.
+    request(n, 'd'); await sleep(50);
+    c.later(31_000);
+    n.session('busy'); await sleep(50);
+    n.close(); await sleep(100);
+    c.later(10_000);
+    const back = await w.node('awaiting-permission');
+    await sleep(50);
+    c.later(31_000);
+    assert.equal(c.cards() - before, 2);
+    back.close();
     c.m.stop();
   } finally { await w.done(); }
 });

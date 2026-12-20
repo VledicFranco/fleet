@@ -494,9 +494,9 @@ line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `r
   owner answers it sooner (on the page, or with a key that answers, in that session's terminal: a number, Enter, Esc,
   Shift+Tab or Ctrl+C); one that Lysica answers, or a rotation or Claude Code settles, before that was never the owner's,
   however long the command it allowed then runs. An answer of hers that did not take leaves it hers, unless the owner then
-  answers it on the page. A session asks one question at a time: a permission is a new one when Claude Code's
-  `PermissionRequest` hook says so, not when it leaves the record and is back within 3 s (a subagent finished a tool
-  meanwhile); one asked while another waits takes its place. One answer counts one question. It is
+  answers it on the page. Several permissions asked at once in a session are a card each: Claude Code's
+  `PermissionRequest` hook says how many, they are shown one after the other, and each answer uses one up. One nobody
+  answered that leaves the record and is back within 3 s is the same one (a subagent finished a tool meanwhile). One answer counts one question. It is
   judged only while its computer is linked and has reported; one whose computer goes away before it counted starts
   waiting again when it is back. Questions settled and still open are kept as hashes until they end (or their computer
   has been away for 30 days), so a restart or a release does not count them again.
