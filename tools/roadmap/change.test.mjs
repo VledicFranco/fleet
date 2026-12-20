@@ -1,11 +1,12 @@
 // Claims, links, closing, the account and the commands, against a fake gh: no network, no login.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ghRuns } from './github.mjs';
 import { LABELS } from './model.mjs';
-import { worktreeName } from './roadmap.mjs';
+import { main, worktreeName } from './roadmap.mjs';
 import { body, refused, seed, task, world } from './world.testkit.mjs';
 
 test('claim, release and renumber stop too when the issue was edited a moment before they write', () => {
@@ -61,16 +62,46 @@ test('work somebody began without claiming it is shown, and claimed only by one 
   const w = world([...seed(), { title: 'H-12: beside', labels: ['roadmap', 'now'], body: body('H-12', { touches: ['hub/h-9/store'] }), parent: 1 }]);
   w.branches.push('worktree-h9-cards', 'origin-h91', 'ah9', 'h99-other', 'H_10.page', 'b1-cards');
   const { out } = w.run(['ready']);
-  assert.match(out, /0 of 5, so 5 more can be claimed\n\nPerhaps begun[^\n]*\n {4}#2 H-9[^\n]* on worktree-h9-cards\n {4}#3 H-10[^\n]* after #2 H-9 {2}on H_10\.page\n/);
+  assert.match(out, /0 of 5, so 5 more can be claimed\n\nPerhaps begun[^\n]*\n {4}#2 H-9[^\n]* 1 wait for it {2}on worktree-h9-cards\n {4}#3 H-10[^\n]* after #2 H-9 {2}on H_10\.page\n/);
   assert.doesNotMatch(out, /(lane \d+ {2}|held {4})#2/);
   assert.match(out, /lane 1 {2}#6 H-12.*look first at #2 H-9, perhaps begun: same component/, 'not held: a claim would take it');
   assert.doesNotMatch(out, /on b1-cards/, 'an epic is never begun itself');
   assert.match(w.run(['show', 'H-9']).out, /perhaps begun on: worktree-h9-cards\n/);
+  assert.match(w.run(['show', 'B-1']).out, /its open tasks:\n {4}#2 H-9[^\n]* on worktree-h9-cards\n/);
   refused(w, () => w.run(['claim', 'H-9']), /may be begun already, on worktree-h9-cards: look there first/);
   w.run(['claim', 'H-9', '--seen']);
   assert.ok(w.at(2).labels.includes('building'));
   assert.doesNotMatch(w.run(['show', 'H-9']).out, /perhaps begun/, 'a claimed task says who builds it, not that somebody may');
   assert.doesNotMatch(w.run(['ready']).out, /#2 H-9[^\n]* on worktree-h9/);
+});
+
+test('a blocker that is built is no longer named as one, by link or by show', () => {
+  const w = world();
+  w.run(['link', 'H-10', '--blocked-by', 'H-11']);
+  assert.match(w.said.at(-1), /H-10.*waits for #2 {2}\(already done: #4\)$/);
+  assert.match(w.run(['show', 'H-11']).out, /blocks: nothing\n/);
+  w.run(['link', 'H-10', '--unblock', 'H-9']);
+  assert.match(w.said.at(-1), /waits for nothing open$/);
+  Object.assign(w.at(4), { reason: 'NOT_PLANNED' });
+  assert.match(w.run(['show', 'H-11']).out, /blocks: #3 H-10\n/, 'one closed without being built still holds');
+  w.at(1).blockedBy = [5];
+  w.run(['link', 'H-10', '--blocked-by', 'H-9']);
+  assert.match(w.said.at(-1), /waits for (?=.*#2)(?=.*#4)(?=.*#5)/, 'its epic\'s blockers too');
+  assert.doesNotMatch(w.said.at(-1), /already done/);
+});
+
+test('export --out writes the file itself: a shell that rewrites text never touches it', (t) => {
+  const w = world();
+  const files = {};
+  const { out } = w.run(['export', 'H-9', 'H-10', '--out', 'f.json'], files);
+  assert.equal(out, '2 in f.json');
+  assert.deepEqual(JSON.parse(files['f.json']), w.read('H-9', 'H-10'));
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-roadmap-')), 'f.json');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  const real = () => main(['export', 'H-9', '--out', file], { hub: w.hub, say: () => {} });
+  real();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), w.read('H-9'));
+  assert.throws(real, /exist/, 'an edited file is never overwritten');
 });
 
 test('claim: five at once, and no sixth', () => {
