@@ -123,6 +123,32 @@ test('a computer that could not end it starts none: on Windows a reading is refu
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a computer runs one reader at a time, whatever the account: the next one starts once the first one\'s session has ended', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reader-'));
+  const { s } = session([]);
+  try {
+    const started: string[] = [];
+    let end: (() => void) | null = null;
+    let up = false;
+    s.stop = () => new Promise<void>((r) => { end = () => { up = false; end = null; r(); }; });
+    const stopping = async () => { while (!end) await new Promise((r) => setImmediate(r)); return end; };
+    const host = { nodeId: () => 'n', dataDir: dir, shuttingDown: () => false, spawn: async (p: { accountId: string }) => { if (up) throw new Error('two side by side'); up = true; started.push(p.accountId); return s.info; }, session: () => s } as unknown as AccountHost;
+    const book = new AccountBook(host, 'linux');
+    book.load(['a', 'b'].map((id) => ({ id, nodeId: 'n', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false })));
+    const busy = async () => { for (const id of ['a', 'b']) await assert.rejects(book.read(id, 'Summarise.'), /^Error: a reader is already running on this computer$/); };
+    const first = book.read('a', '/no text'); // refused at once, and then its session is ended
+    await busy();
+    const ended = await stopping();
+    await busy();
+    ended();
+    await assert.rejects(first, /starts with its instructions/);
+    const second = book.read('b', '/no text');
+    (await stopping())();
+    await assert.rejects(second, /starts with its instructions/);
+    assert.deepEqual(started, ['a', 'b']);
+  } finally { s.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('its transcript is deleted, and only its own', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reader-'));
   try {

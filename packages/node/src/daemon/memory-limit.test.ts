@@ -20,6 +20,7 @@ function computer() {
   const live = new Map<number, ProcUse>();
   let pid = 2 ** 24;
   let asked = 0;
+  let rests = 0;
   let startsWith = 1000;
   const spawner = (): PtyProcess & { end(): void } => {
     const exits: Array<(e: PtyExit) => void> = [];
@@ -30,13 +31,14 @@ function computer() {
     return { pid: me, get exit() { return exit; }, write() {}, resize() {}, kill: end, onData: () => () => {}, onExit: (cb) => { exits.push(cb); return () => {}; }, end };
   };
   const reader: ResourceReader = {
-    processes: async () => { asked++; return new Map(live); },
-    machine: async () => ({ memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }),
-    rest() {},
+    processes: async () => new Map(live),
+    // Every reading asks this, also one with no session running.
+    machine: async () => { asked++; return { memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }; },
+    rest() { rests++; },
   };
   /** The claude started last now holds this much. */
   const grow = (memMb: number) => { live.get(pid)!.memBytes = memMb * MB; };
-  return { spawner, reader, asked: () => asked, live: () => live.size, grow, startWith: (memMb: number) => { startsWith = memMb; } };
+  return { spawner, reader, asked: () => asked, rests: () => rests, live: () => live.size, grow, startWith: (memMb: number) => { startsWith = memMb; } };
 }
 
 function fixture(t: TestContext, limit?: string, maxSessions = 8) {
@@ -103,7 +105,7 @@ test('a full computer still reads for a plugin, and a worker has room for it onl
     const build = await f.start(d, 'build');
     const reader = await read();
     assert.equal(d.session(reader.id).sealed, true);
-    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB/, 'what it takes counts');
+    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB .* The most: build 1000 MB\. Stop one/, 'what it takes counts, and nobody is told to stop what no list shows');
     d.session(reader.id).pty!.kill();
     await f.start(d, 'web');
     await f.read(d);
@@ -252,6 +254,28 @@ test('a node that restarts past the limit resumes every session it had, and stil
     while (!/sessions take 3000 MB/.test(says())) await new Promise((r) => setTimeout(r, 10)); // the reading its start takes
     await assert.rejects(f.spawn(again, 'new'), /sessions take 3000 MB and may take 1 MB/);
   } finally { for (const d of daemons) await d.shutdown(); f.cleanup(); }
+});
+
+test('a daemon that stops lets go of the reader and asks the system nothing more', async (t) => {
+  const f = fixture(t);
+  const d = f.daemon();
+  d.accounts.refresh = async (id) => d.accounts.must(id); // no `claude auth status` here
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** The time of a whole pause between two readings, at its longest, and what follows from it. */
+  const pause = async () => { t.mock.timers.tick(100_000); await new Promise((r) => setImmediate(r)); };
+  try {
+    await d.start();
+    d.accounts.load(f.accounts);
+    await f.spawn(d, 'build');
+    await pause();
+    const [asked, rests] = [f.pc.asked(), f.pc.rests()];
+    await pause();
+    assert.deepEqual([f.pc.asked(), f.pc.rests()], [asked + 1, rests], 'while it runs: one reading a pause, and the reader is kept for the next');
+    await d.shutdown();
+    assert.equal(f.pc.rests(), rests + 1);
+    await pause();
+    assert.equal(f.pc.asked(), asked + 1);
+  } finally { await d.shutdown(); f.cleanup(); }
 });
 
 test('a start asks the system for no reading, with a limit or without; without one none is refused', async (t) => {

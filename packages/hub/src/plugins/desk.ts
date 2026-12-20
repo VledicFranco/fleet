@@ -57,7 +57,12 @@ export class ReaderDesk {
       this.hub.audit(who.actor, { plugin: who.plugin, connection: who.instance, notes: refs.size, accountId: c.accountId, nodeId: c.nodeId });
       let answer: string;
       // A computer with a release from before readers, or one whose account ran out meanwhile: the next may do.
-      try { ({ answer } = await this.hub.ask(c.nodeId, { accountId: c.accountId, text, model: this.o.model }, Math.min(CALL_MS, left))); } catch (e) { this.o.log?.(`a reader failed: ${errorName(e)}`); why = 'the reader did not answer'; continue; }
+      try { ({ answer } = await this.hub.ask(c.nodeId, { accountId: c.accountId, text, model: this.o.model }, Math.min(CALL_MS, left))); } catch (e) {
+        this.o.log?.(`a reader failed: ${errorName(e)}`);
+        // A 409: its node still runs the reader of a caller that stopped waiting, and one reader at a time is all it runs.
+        why = e instanceof HttpError && e.status === 409 ? 'the computer that reads is still at an earlier summary. Ask again in a few minutes' : 'the reader did not answer';
+        continue;
+      }
       return readingOf(answer, refs);
     }
     throw new NeedsSetup(`It could not be summarised: ${why}`);

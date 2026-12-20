@@ -218,11 +218,12 @@ export class ManagedSession {
 
   /**
    * What the memory limit counts (O-12): its claude, or its place between the two claudes of a handoff (pid -1: none),
-   * since it comes back whatever started meanwhile. Null for one that exited, also while it is handed over.
+   * since it comes back whatever started meanwhile. Null for one that exited, also while it is handed over. A hidden one
+   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions.
    */
-  get place(): { id: string; name: string; pid: number; startedAt: number } | null {
+  get place(): { id: string; name: string | null; pid: number; startedAt: number } | null {
     if (!this.pty && !(this.handingOff && this.info.state !== 'exited')) return null;
-    return { id: this.id, name: this.info.name, pid: this.pty?.pid ?? -1, startedAt: this.startedAt };
+    return { id: this.id, name: this.info.role === 'probe' ? null : this.info.name, pid: this.pty?.pid ?? -1, startedAt: this.startedAt };
   }
 
   /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */

@@ -663,7 +663,8 @@ in `packages/protocol/src/plugin.ts`.
   that answers 404 has none; while the hub is out of reach the tools she has stay.
 - **The reader** (`desk.ts`, `reader.ts`) writes a summary when a button or a tool asks for one: a Claude session with no tools
   (`account.read`, «Node <-> hub») on the ready account with the most headroom of a computer that is online, or of the next
-  one if that fails. One at a time, and for Lysica 60 in any 24 hours, counted as each begins (the next
+  one if that fails. One at a time: a computer still at an earlier one refuses, and the hub asks the next
+  computer, or says so and to ask again in a few minutes. For Lysica 60 in any 24 hours, counted as each begins (the next
   answers 429 and says when one frees): none begins for a caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
   characters each and 55,000 together with the instructions; the rest is left out. Its answer counts only in one closed
   shape: at most 40 items, each about notes it was given, with a line of at most 200 characters, and a headline of at
@@ -699,7 +700,8 @@ in `packages/protocol/src/plugin.ts`.
 9. **The reader:** `account.read {accountId, text, model?}` → `{answer}` (`text`: 1 to 60,000 characters) is one answer to one
    text, on that account's usage (`packages/node/src/daemon/reader.ts`). The node starts a hidden session (role `probe`) in an
    empty folder of its own with `--tools "" --strict-mcp-config --disable-slash-commands`, so it can only answer. It has 45 s
-   to be ready and 150 s to answer; one at a time per account. A text that begins with `/`, `!` or `#` is refused, and each
+   to be ready and 150 s to answer. A computer runs one at a time: a second is refused with `a reader is already running on this
+   computer` (409), whatever its account, until the first one's session has ended, also when the hub no longer waits for that one. A text that begins with `/`, `!` or `#` is refused, and each
    `@` in it becomes `＠`, so it runs no command and attaches no file. Claude Code is told to keep no history of it
    (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`: no transcript, no pasted text, no prompt), and a transcript an older one wrote is
    deleted when the session ends. Once the text is given its screen decides nothing (it shows other people's words): the
@@ -944,7 +946,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
-  a worker that is not running.
+  a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
+  does not show it; with nothing else to name, the refusal says that it ends by itself, and to ask again in a few minutes.
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
   (it takes what it took, and keeps its place while it has no claude), a login, a usage check or a reader. Nothing that runs is stopped or paused. What a restart resumes comes back
@@ -952,8 +955,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   this then fits is not measured.
 - **A reader counts and is never refused** (`account.read`, «Node <-> hub»; it is a hidden session, role `probe`). While it runs, what it takes is
   in the sessions' total, and it holds a place like anything that just started, so a worker may have to wait for it to end. The limit does not stop
-  it: the hub asks for one at a time in the whole Fleet, it is over in 195 s at most, it has no tool to start anything with, and somebody waits for
-  the summary, which would fail just while the computer works hardest. Should readers ever run side by side, this no longer holds.
+  it: a computer runs one at a time, it is over in about 210 s at most (45 s to be ready, 150 s to answer, and some 15 s to take the text and
+  to end), it has no tool to start anything with, and somebody waits for the summary, which would fail just while the computer works hardest.
 - A start asks for no reading and waits for none: each is judged on the last regular one, about 10 s old at most where the
   system answers quickly, up to 105 s where it is slow, and never over 2 minutes (below). So what a session took on since is not seen
   yet; one that ended since counts no more, and one that started since holds a place. Nothing waits between a spawn's arrival and

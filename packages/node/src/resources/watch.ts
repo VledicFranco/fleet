@@ -13,8 +13,11 @@ const EVERY_MS = 10_000;
 const STALE_MS = 120_000;
 
 export interface ResourceHost {
-  /** The sessions whose claude runs now or is being replaced, with its pid (-1: none yet) and when it started (performance.now). */
-  running(): Array<{ id: string; name: string; pid: number; startedAt: number }>;
+  /**
+   * The sessions whose claude runs now or is being replaced: its name (null: a hidden one), its pid (-1: none yet) and when
+   * it started (performance.now).
+   */
+  running(): Array<{ id: string; name: string | null; pid: number; startedAt: number }>;
   send(reading: ResourceReading): void;
 }
 
@@ -47,9 +50,9 @@ export class ResourceWatch {
   /**
    * Why a session with this role may not start now, or null. Only new work is refused: never the supervisor (the owner
    * reaches the fleet through her, and frees memory by asking her), nor a login or a usage check (short, and what makes an
-   * account usable), nor a reader (one at a time, over in minutes, with no tool to grow by). A session counts as what it took in the last reading, and one that started less than a minute before
-   * that, or since, holds a place (rules.ts overLimit). Where nothing runs there is nothing to measure, and nothing is
-   * refused.
+   * account usable), nor a reader (one at a time on a node, which account-book.ts holds; over in minutes, with no tool to
+   * grow by). A session counts as what it took in the last reading, and one that started less than a minute before that, or
+   * since, holds a place (rules.ts overLimit). Where nothing runs there is nothing to measure, and nothing is refused.
    */
   refusal(role: SessionRole): string | null {
     if (role !== 'worker') return null;

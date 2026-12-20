@@ -77,7 +77,7 @@ what state.json keeps, never a question nor a preview, and a session that died o
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
-nobody, its transcript deleted and no other, none started on Windows (`daemon/reader.test.ts`);
+nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, who they refuse and who they never do (`daemon/memory-limit.test.ts`); what a
 session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
 whose keeper is gone included

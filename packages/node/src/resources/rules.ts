@@ -79,13 +79,15 @@ const YOUNG_MB = 700;
 /**
  * Why no new work may start, or null: the sessions together take more than the limit, or will once the young ones have
  * grown. A young one holds a place: it counts as what the others take on average, YOUNG_MB at least. Else every start
- * asked for within seconds would pass, each before the one before it had grown.
+ * asked for within seconds would pass, each before the one before it had grown. A hidden one (`name` null) counts and is
+ * not named: whoever is told could not find it, and it ends by itself.
  */
-export function overLimit(limitMb: number, sessions: Array<{ name: string; memBytes: number; young: boolean }>): string | null {
+export function overLimit(limitMb: number, sessions: Array<{ name: string | null; memBytes: number; young: boolean }>): string | null {
   const used = sum(sessions.map((s) => s.memBytes));
   if (used > limitMb * MB) {
-    const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).slice(0, 3).map((s) => `${oneLine(s.name, 60)} ${mb(s.memBytes)} MB`);
-    return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). The most: ${most.join(', ')}. Stop one to start another`;
+    const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).flatMap((s) => (s.name === null ? [] : [`${oneLine(s.name, 60)} ${mb(s.memBytes)} MB`])).slice(0, 3);
+    const then = most.length ? `The most: ${most.join(', ')}. Stop one to start another` : "Only short checks of Fleet's own are running, and they end by themselves. Ask again in a few minutes";
+    return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). ${then}`;
   }
   const grown = sessions.filter((s) => !s.young).map((s) => s.memBytes);
   const place = Math.max(YOUNG_MB * MB, grown.length ? sum(grown) / grown.length : 0);

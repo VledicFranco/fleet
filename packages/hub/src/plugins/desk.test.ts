@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NeedsSetup, z } from '@fleet/plugin-kit';
-import { HttpError } from '../errors.ts';
+import { HttpError, nodeError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { ReaderDesk, type Readers } from './desk.ts';
 import { form, ground, host, sleep, thing, until } from './host.testkit.ts';
@@ -25,6 +25,17 @@ test('a computer that cannot read is passed over, and each try is audited withou
   assert.deepEqual(r, { items: [{ refs: ['r1'], gist: 'a greeting' }] });
   assert.deepEqual(audits.map((a) => (a as { nodeId: string }).nodeId), ['old', 'new']);
   assert.ok(!JSON.stringify(audits).includes('hello'));
+});
+
+test('a computer still at an earlier reading is passed over; with no other it says to ask again, and then it is asked again', async () => {
+  const busy = new Set(['one']), asked: string[] = [];
+  const desk = (...nodes: string[]) => new ReaderDesk(hub({ candidates: () => nodes.map((nodeId) => ({ nodeId, accountId: 'a' })), ask: async (n) => { asked.push(n); if (busy.has(n)) throw nodeError('a reader is already running on this computer'); return ANSWER; } }), db, { model: 'haiku' });
+  assert.equal((await desk('one', 'two').read(request, who)).items.length, 1);
+  const alone = desk('one');
+  await assert.rejects(alone.read(request, who), (e) => e instanceof NeedsSetup && /still at an earlier summary\. Ask again in a few minutes$/.test(e.message));
+  busy.clear();
+  assert.equal((await alone.read(request, who)).items.length, 1);
+  assert.deepEqual(asked, ['one', 'two', 'one', 'one']);
 });
 
 test('with nobody to read, it says so', async () => {
