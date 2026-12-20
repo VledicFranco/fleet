@@ -59,7 +59,7 @@ at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` 
 
 ## Verification
 `npm --workspace @fleet/memory test`: `text.test.ts` (folding, words, fragments that lose nothing, the secret filter,
-RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
+also on text made to be slow (the hub gives it what strangers wrote, ADR-020), RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
 forgotten under the integrity rule and the caps, the indexer filling vectors and backing off, hybrid search finding by
 meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap). The hub's use is
 covered by its own tests.

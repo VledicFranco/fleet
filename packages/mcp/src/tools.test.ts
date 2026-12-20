@@ -62,6 +62,23 @@ test('status hides probe sessions', async () => {
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
 });
 
+test('status says how many outside events wait, or why it cannot, and stands without the count on a hub from before them', async () => {
+  const status = async (reply: () => { status: number; data: unknown }) => {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    registerFleetTools(server as never, stubClient(calls, reply));
+    const r = await tools.get('fleet_status')!({});
+    assert.equal(r.isError, undefined);
+    return { calls, said: JSON.parse(r.content[0].text) as { eventsWaiting?: number | string; sessions: unknown[] } };
+  };
+  const now = await status(() => ({ status: 200, data: { waiting: 3, sources: [], events: [] } }));
+  assert.deepEqual([now.said.eventsWaiting, now.calls], [3, [['GET', '/api/events?limit=0', undefined]]]);
+  const before = await status(() => { throw new Error('404: not found'); });
+  assert.deepEqual(['eventsWaiting' in before.said, before.said.sessions.length], [false, 1]);
+  const broken = await status(() => { throw new Error('500: database disk image is malformed'); });
+  assert.deepEqual([broken.said.eventsWaiting, broken.said.sessions.length], ['unknown: 500: database disk image is malformed', 1]);
+});
+
 test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
   const changes = { subjects: ['Cards answer in one tap'], total: 3, dropped: 0 };
   for (const [known, said] of [[changes, changes], [undefined, null]]) {
@@ -85,7 +102,8 @@ test('a question is told her once, whole, and answered with all that was read of
   const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
   assert.deepEqual(st.sessions[0].pendingPermission, { tool: asked.tool, summary: asked.summary, at: 'now' });
   assert.ok(!(await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'now' })).isError);
-  assert.deepEqual(calls, [['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
+  // The first is the status asking how many outside events wait (ADR-020): the answer itself is one request.
+  assert.deepEqual(calls, [['GET', '/api/events?limit=0', undefined], ['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
   // A refusal is a result of hers as well: it repeats nothing that the worker asks.
   const late = await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'before' });
   assert.equal(late.isError, true);

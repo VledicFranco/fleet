@@ -6,6 +6,7 @@ export * from './model.ts';
 export * from './messages.ts';
 export * from './plugin.ts';
 export * from './keeper.ts';
+export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)
 export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';

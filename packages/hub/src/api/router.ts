@@ -1,7 +1,7 @@
 // The API's route table. A route is a method, a path pattern with :params, a handler, whether only the owner may call
 // it (an owner-only route answers the supervisor's API token with 403), and which credential it takes: an actor's (the
-// owner's cookie or token, the supervisor's API token), or a session's vault token (ADR-010), accepted on that route
-// alone. Who is calling (Ctx.actor, Ctx.vaultSession) is decided by server.ts from the credential before any route runs.
+// owner's cookie or token, the supervisor's API token), a session's vault token (ADR-010) or a sender's signature
+// (ADR-020), each of these two accepted on its route alone. Who is calling (Ctx.actor, Ctx.vaultSession) is decided by server.ts from the credential before any route runs.
 import type http from 'node:http';
 import type { Actor } from '@fleet/protocol';
 
@@ -20,8 +20,11 @@ export interface Ctx {
   vaultSession?: VaultSession;
 }
 export type Handler = (c: Ctx) => Promise<unknown> | unknown;
-/** `actor`: the owner or the supervisor. `vault-session`: a session's vault token, and nothing else. */
-export type Credential = 'actor' | 'vault-session';
+/**
+ * `actor`: the owner or the supervisor. `vault-session`: a session's vault token, and nothing else. `signature`: the route
+ * checks the request's signature over its exact bytes itself, so the server leaves the body unread, and the caller is nobody.
+ */
+export type Credential = 'actor' | 'vault-session' | 'signature';
 interface Route { method: string; path: string; re: RegExp; humanOnly: boolean; credential: Credential; h: Handler }
 
 export class Router {

@@ -21,6 +21,12 @@ test('workstream tools: those that write steer nothing, those that return words 
   for (const t of ['mcp__fleet__fleet_workstreams', 'mcp__fleet__fleet_workstream']) assert.equal(toolIntegrity(t), 'untrusted', t);
 });
 
+test('outside events: reading them counts as outside text, deciding one steers nothing (ADR-020)', () => {
+  assert.equal(toolIntegrity('mcp__fleet__fleet_events'), 'untrusted');
+  assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_events')]), 'untrusted');
+  assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_event_triage')]), 'principal');
+});
+
 test('conversationTaint: prompts never reset it; only a fresh start does; what was read stays read', () => {
   assert.equal(conversationTaint([fresh]), 'principal');
   assert.equal(conversationTaint([fresh, ev('hook.UserPromptSubmit'), read('mcp__fleet__fleet_kill')]), 'principal');

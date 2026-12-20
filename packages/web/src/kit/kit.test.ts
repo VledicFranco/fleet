@@ -61,6 +61,7 @@ test('a prompt that was typed and never sent says so, and why; a press taken bac
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
+  for (const kind of ['event.kept', 'audit.event.triage']) assert.notEqual(eventText(event(kind)), kind, 'what happened outside has words too (ADR-020)');
 });
 
 test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {

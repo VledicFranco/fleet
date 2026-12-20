@@ -1,20 +1,22 @@
 // What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder,
-// the tasks, the vault, the master's datastores. One that cannot open leaves the hub up, and its routes say why.
+// the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
 import { localEmbedder, type LocalEmbedder } from '@fleet/embed';
 import { MemoryStore } from '@fleet/memory';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
-import type { Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
+import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
+import { EventDesk } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { TaskRunner } from './tasks/index.ts';
 import { SessionGrants } from './vault/index.ts';
+import { WebhookSource } from './webhook/index.ts';
 
 const complain = (line: string) => console.error(`[fleet-hub] ${line}`);
 const say = (line: string) => console.log(`[fleet-hub] ${line}`);
@@ -42,6 +44,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
       plugins: openPlugins(hub, c, vault),
+      events: openEvents(hub, vault),
     },
     more: [{
       name: 'embedder',
@@ -96,6 +99,12 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
     complain(`the vault is not open: ${problem}`);
     return { vault: null, key: null, grants, problem };
   }
+}
+
+/** What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. */
+function openEvents(hub: Hub, { vault }: VaultDeps): EventDeps {
+  const webhooks = new WebhookSource(vault);
+  return { desk: new EventDesk(hub, [webhooks]), webhooks };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

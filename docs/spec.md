@@ -102,6 +102,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
+- **A sender of outside events:** the signature of its own request (Standard Webhooks, ADR-020), on `POST /api/webhooks/:origin` only. It makes the caller nobody: its event is kept, nothing else (every other route: 401), and no Fleet credential takes its place there. The check on a browser's request above applies to it too, so a sender calls the hub by a `Host` it answers to, with `content-type: application/json`.
 - **Browser WebSocket** `/ws` requires the cookie and a `Host` the hub answers to, and an `Origin`, when sent (browsers always send one), matching it as above (otherwise 401).
 - **The page** (every file the hub serves) is sent with `X-Frame-Options: DENY` and `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`: never in a frame, and no script runs in it but the page's own files.
 
@@ -230,6 +231,14 @@ PUT    /api/plugins/zone {zone}         (human only) -> {ok:true}  (the owner's 
                                             run the connections yet, or no longer: her MCP server then keeps the tools it has)
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
+GET    /api/events?state=&source=&limit=  -> OutsideEventList {waiting, sources, events}  (those that wait, oldest first, or another `state`, latest decided
+                                            first; without payloads; at most 50, and limit=0 for the count alone; 400 no such state)
+GET    /api/events/:id                  -> WholeOutsideEvent  (with its payload; 404 none)
+POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, attached, started or carded
+                                            without a ref, attached to no workstream, or a `card:`; 404 no such event or workstream; 409 Lysica
+                                            on one the owner decided, or attached to a closed workstream; 503 on standby)
+POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}  (see «Outside events»; 401 not accepted, 413 past 64 KiB, 400 not a
+                                            JSON object, 429 too many wait, with Retry-After, 503 on standby)
 ```
 
 ### Vault (ADR-010)
@@ -658,6 +667,45 @@ in `packages/protocol/src/plugin.ts`.
 - **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent), `plugin.remove`,
   `plugin.again`, `plugin.login`, `plugin.logged-in`, `plugin.act`, `plugin.undo` (the plugin and its connection), `plugin.tool` (every call, with its `effect`) and
   `plugin.read` (how many notes, on which account). Never a setting's value, a tool's input or answer, or a word that was read.
+
+## Outside events (E-1, ADR-020)
+What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
+what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and the desk), `packages/hub/src/webhook/` (the first
+source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
+`FleetEvent`, which is a line of the log of what Fleet did.
+- **A source** implements `EventSource` in its own folder and is one element of the list in `parts.ts`; nothing in `events/`
+  changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`). It runs only while the hub has the port:
+  not on trial, stopped when the hub ends or another one takes the port, and started again if a rollback gives the port back.
+- **Plugins bring no events** (ADR-020 §3): what one reads is on its cards, and reaches Lysica only when she calls its tool, at the
+  connection's level and marked as other people's words.
+- **Kept once** per source and key, across restarts and releases, in a table of its own in `fleet.db`. Invisible characters
+  and secret-shaped text are taken out before anything is stored; a key this would change is kept as its SHA-256, a kind as
+  `event`. The summary is one line of at most 500 characters; a payload over 64 KiB is not kept, and `payloadBytes` still says its size.
+- **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
+  event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
+- **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
+  `session:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
+  (409); the others are not checked. Until decision cards exist, a board card that asks the owner (`board_pin`, a line with
+  `needsOwner`) is written as `board:<id>`, and `card:` is kept for decision cards: the hub refuses it for now (400). Who
+  decided is the credential's. A decision can be changed, never back to waiting, and the owner's never by Lysica; the same one
+  sent again changes nothing. A decided event goes after 90 days or once 5,000 newer ones were decided; a waiting one never.
+- **Logged** by id and source, never with a word from outside: `event.kept` (actor `system`) and `audit.event.triage` `{event,
+  source, outcome, ref?}`. Triage does not pass the provenance gate: what Lysica does about an event does, and the gate only
+  records for now (`gate.shadow`): until A-2 enforces it, nothing is held, and what stands between an event's words and her tools is
+  the fence, her charter and the limits on every call of hers.
+- **The signed webhook** is [Standard Webhooks](https://www.standardwebhooks.com): `webhook-id` (the event's key; one with a full
+  stop is refused), `webhook-timestamp` (seconds, at most 5 minutes off either way) and `webhook-signature` (`v1,<base64>`, any one
+  of several parted by spaces), HMAC-SHA256 over `id.timestamp.` and the exact body, a JSON object: `type` is the kind,
+  `timestamp` (ISO 8601) when it happened, `summary` the line. A request sent again answers `{ok:true}` and adds nothing.
+- **Adding a sender:** the vault entry `webhook.<origin>` (letters, digits, `-` and `_`, at most 40; a name with another dot is no
+  sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender. The vault opens an
+  entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.
+  Why a sender brings nothing is its `problem` in `GET /api/events`; the sender itself always hears 401 `not accepted`. The hub's
+  reads of these secrets are not audited (one per request would let anyone fill the log). The sender must be inside the VPN.
+- **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
+  marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
+  gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
+  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say. An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
 ## Browser WebSocket `/ws`
 
