@@ -6,6 +6,7 @@ import path from 'node:path';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
+import { KEYS_WAIT_MS } from './keys.ts';
 import { ManagedSession } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
 import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until } from './typed.testkit.ts';
@@ -78,6 +79,37 @@ test('the owner\'s keys go to a dialog drawn over words of Fleet\'s that wait fo
   w.s.write('x', { human: true }); // the box is back, Fleet's words in it and their Enter not pressed yet
   await until(() => w.written.length === 4);
   assert.deepEqual(w.written, [bracketedPaste('then the tests'), '1', KEYS.enter, 'x']);
+});
+
+/** A busy session, Fleet's words typed into it, which Claude Code queues (no UserPromptSubmit), an Enter of the owner's for the box while they go in, and then a question. */
+async function enterHeldAtDialog(t: { after(f: () => void): void }) {
+  const w = typed(t);
+  w.hook('UserPromptSubmit', { prompt: 'clean up' });
+  w.draw(BOX);
+  const sent = w.s.submit('the supervisor\'s words');
+  await until(() => w.enters() === 1);
+  w.s.write(KEYS.enter, { human: true });
+  w.hook('PermissionRequest', RM);
+  w.draw(dialog('Do you want to proceed?')); // an Enter here takes the marked «1. Yes»
+  assert.deepEqual(await sent, { accepted: false, queued: true });
+  await until(() => w.s.lastClass?.menu === true);
+  return w;
+}
+const dropped = (w: { events: Array<{ kind: string; data: object }> }) => w.events.filter((e) => e.kind === 'session.input.dropped').map((e) => e.data);
+
+test('an Enter of the owner\'s typed for the box while Fleet\'s words go in never goes into a dialog drawn since: it waits for the box, behind their answer to it', async (t) => {
+  const w = await enterHeldAtDialog(t);
+  w.s.write('1', { human: true }); // the owner's answer, at the dialog
+  await until(() => w.written.length === 4);
+  assert.deepEqual(w.written, [bracketedPaste('the supervisor\'s words'), KEYS.enter, '1', KEYS.enter]);
+});
+
+test('keys of the owner\'s that waited a minute for the box are dropped, and said so, never typed into what stands there', async (t) => {
+  const w = await enterHeldAtDialog(t);
+  const real = Date.now;
+  Date.now = () => real() + KEYS_WAIT_MS;
+  try { w.s.write('2', { human: true }); } finally { Date.now = real; }
+  assert.deepEqual([w.written, dropped(w)], [[bracketedPaste('the supervisor\'s words'), KEYS.enter, '2'], [{ inputs: 1, reason: 'its prompt box was not seen again for 60 s' }]]);
 });
 
 test('the owner\'s keys typed while Fleet\'s Enter may have been swallowed wait for its second Enter and for the prompt to be taken: never sent with it', async (t) => {
@@ -383,17 +415,19 @@ test('a held Enter waits for as long as the question stands, and is given up onl
   }
 });
 
-test('a held Enter goes to no other process: a handoff or a stop says that the words never arrived', async (t) => {
+test('a held Enter, and the owner\'s keys held behind it, go to no other process: a handoff or a stop says that they never arrived', async (t) => {
   for (const replacing of [true, false]) {
     const w = typed(t);
     w.hook('UserPromptSubmit', { prompt: 'write it' });
     const sent = w.s.submit('then the tests');
     setTimeout(() => w.hook('PermissionRequest', ASKS), 100);
     assert.deepEqual(await sent, { accepted: false, queued: true });
+    w.s.write('x', { human: true });
     await w.s.stop({ replacing });
-    if (replacing) { w.s.start(true); w.hook('SessionStart'); }
+    if (replacing) { w.s.start(true); w.hook('SessionStart'); w.draw(BOX); }
     await until(() => w.events.some((e) => e.kind === 'session.submit.undelivered'));
     assert.deepEqual([w.enters(), w.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => e.data)], [0, [{ reason: 'its claude stopped before the question was answered' }]]);
+    assert.deepEqual([w.written.includes('x'), dropped(w)], [false, [{ inputs: 1, reason: 'its claude ended' }]]);
   }
 });
 

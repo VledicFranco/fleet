@@ -9,6 +9,7 @@ import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
+import { OwnerKeys } from './keys.ts';
 import { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
@@ -79,10 +80,14 @@ export class ManagedSession {
   private questions = new Questions();
   private lastPreviewAt = 0;
   private promptSubmits = 0;
-  /** The owner's keys (session.input) that came while a prompt of Fleet's stood unsent in the box: see `holds`. */
-  private readonly held: string[] = [];
   /** Whether a note of Fleet's may go in now (note.ts). */
   private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify() });
+  /** Where the owner's keys go while a prompt of Fleet's is on its way in, or any of them wait (keys.ts). */
+  private readonly keys = new OwnerKeys({
+    carries: () => this.notes.carries, screen: () => this.lastClass, printed: () => this.mirror.seq, boxFree: () => this.enterIsSafe(),
+    type: (k) => this.type(k), lookAgain: () => this.scheduleClassify(),
+    dropped: (inputs, reason) => this.host.event(this, 'session.input.dropped', { inputs, reason }),
+  });
   /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
   private given = false;
   private lastAutoTrust = 0;
@@ -187,7 +192,7 @@ export class ManagedSession {
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {
       if (this.pty !== p) return;
-      this.pty = null;
+      this.pty = null; this.keys.drop('its claude ended');
       // It exited by itself (/exit, a crash): the session is over and nobody can reach what it left running,
       // so that goes too, as on a stop. (A stop does this itself, with a fresher view of the tree.)
       if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
@@ -249,19 +254,15 @@ export class ManagedSession {
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
-    this.notes.keys();
-    if (opts.human && this.holds()) this.held.push(data); else this.pty.write(data);
+    if (!opts.human || !this.keys.takes(data)) this.type(data); else this.notes.keys(); // those that wait show later still
   }
 
-  /**
-   * Whether the owner's keys wait. While a prompt of Fleet's is on its way in they would go in with it, in its sender's name, or be read with its
-   * Enter as a paste, the Enter a new line; only a dialog drawn over the box takes them, as its answer. Then they go in, in their order (`carrying`).
-   */
-  private holds(): boolean { return this.notes.carries ? this.lastClass?.menu !== true : this.held.length > 0; }
+  /** Keys into its terminal: until they show, nobody knows what they did there. */
+  private type(data: string): void { this.keys.typed(); this.notes.keys(); this.pty?.write(data); }
 
-  /** A prompt of Fleet's on its way in. Once none is, the keys held meanwhile go in, in a step after its end, never in the read of an Enter. */
+  /** A prompt of Fleet's on its way in. The owner's keys wait meanwhile, unless a dialog takes them, and then for the box (keys.ts). */
   private async carrying<T>(f: () => Promise<T>): Promise<T> {
-    try { return await this.notes.carrying(f); } finally { if (!this.notes.carries) setImmediate(() => this.notes.carries || this.held.splice(0).forEach((keys) => this.pty?.write(keys))); }
+    try { return await this.notes.carrying(f); } finally { if (!this.notes.carries) this.keys.carried(); }
   }
 
   /**
@@ -326,7 +327,7 @@ export class ManagedSession {
     return this.carrying(() => this.typeIn(p, text));
   }
 
-  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. The owner's keys wait meanwhile (`holds`). */
+  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. The owner's keys wait meanwhile (`carrying`). */
   private async typeIn(p: PtyProcess, text: string): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
@@ -439,11 +440,12 @@ export class ManagedSession {
   get lastClass(): ScreenClass | null { return this.questions.screen; }
 
   private async classify(): Promise<void> {
+    const read = this.keys.look();
     await this.mirror.flush();
     // «Weekly limit reached» in somebody's message is not Claude Code's notice.
     if (this.disposed || (this.sealed && this.given)) return;
-    const text = this.mirror.screenText();
-    const c = classifyScreen(text);
+    const text = this.mirror.screenText(), c = classifyScreen(text);
+    read(this.mirror.parsedSeq);
     if (this.questions.see(c, Date.now())) setTimeout(() => this.scheduleClassify(), DIALOG_GONE_MS);
     const { patch: seen, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
     if (limited !== null) this.markLimited(limited);
@@ -456,9 +458,9 @@ export class ManagedSession {
       this.lastAutoTrust = Date.now();
       if (TRUST_YES_SELECTED.test(text)) {
         if (this.autoTrustOnce) { this.autoTrustOnce = false; this.host.event(this, 'session.trust.auto', { reason: this.autoTrustReason }); this.autoTrustReason = 'folder already trusted by the owner on the previous account'; }
-        this.pty?.write(KEYS.enter);
+        this.type(KEYS.enter);
       } else {
-        this.pty?.write(KEYS.down);
+        this.type(KEYS.down);
       }
       setTimeout(() => this.scheduleClassify(), 700);
     }
@@ -471,6 +473,7 @@ export class ManagedSession {
     }
     if (Object.keys(patch).length) this.set(patch);
     else this.waiters.notify(); // a dialog that came or went is news even where the state stays
+    this.keys.looked();
   }
 
   /** A limit notice stays on screen after the user moves on; screenOutcome re-triggers only on a new notice. */

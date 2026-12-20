@@ -40,8 +40,8 @@ function ansi(line: string): { data: string; caret: { row: number; col: number }
  */
 function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-note-'));
-  const written: string[] = [], prompts: string[] = [];
-  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), pasted: (() => void) | null = null, step = '';
+  const written: string[] = [], prompts: string[] = [], events: Array<{ kind: string; data: object }> = [];
+  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), pasted: (() => void) | null = null, answered: (() => void) | null = null, step = '';
   /** The questions open, the first one's dialog on the screen. */
   const asked: Array<{ call: object; screen: string }> = [];
   const show = (line: string, hidden = opts.cursor === 'hidden') => {
@@ -61,6 +61,9 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
       draw();
       hook('PostToolUse', call);
       if (!asked.length) hook('Stop', { last_assistant_message: 'done' });
+      const then = answered;
+      answered = null;
+      then?.();
       return;
     }
     if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); const then = pasted; pasted = null; then?.(); return; }
@@ -83,13 +86,13 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
       step += d;
     },
   });
-  const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: spawner as never }, info(dir));
+  const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: spawner as never, event: (_, kind, data) => { events.push({ kind, data }); } }, info(dir));
   s.start(false);
   t.after(() => { s.dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
   hook('SessionStart');
   draw();
   return {
-    s, written, prompts, hook,
+    s, written, prompts, events, hook,
     /** Claude Code draws this box line, whatever stands in its model, until the next key. */
     shows: (line: string, name = '') => { fixed = line; top = rule(name); draw(); },
     /** It asks for a permission, in the place of the box (behind the question open, if one is). */
@@ -97,6 +100,8 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
     note: () => s.submit(NOTE, { emptyBox: true }),
     /** Runs `f` once a paste has come, in the same step. */
     whenPasted: (f: () => void) => { pasted = f; },
+    /** Runs `f` once a key answered a question, in the same step: its dialog gone, its hooks sent. */
+    whenAnswered: (f: () => void) => { answered = f; },
     idle: () => until(() => s.info.state === 'idle' && s.lastClass?.box === true),
   };
 }
@@ -259,6 +264,22 @@ test('a key of the owner\'s typed as a question opens under a note never answers
   assert.deepEqual(c.prompts, [NOTE]);
 });
 
+test('keys of the owner\'s typed at a dialog over a note go into it one a look while it stands; one that comes as it closes, before a look saw it gone, goes nowhere: never into the note', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => c.asks(RM));
+  assert.deepEqual(await c.note(), { accepted: false, queued: true });
+  await until(() => c.s.lastClass?.menu === true);
+  // In the step the dialog reads the Enter and is gone, its hooks sent, the box with the note in it drawn again, comes an «x»: the screen as
+  // last read still shows the dialog. Typed into the box, it would go in with the note's Enter, inside Fleet's note.
+  c.whenAnswered(() => c.s.write('x', { human: true }));
+  c.s.write(KEYS.down, { human: true });
+  c.s.write(KEYS.enter, { human: true });
+  await until(() => c.prompts.length === 1);
+  assert.deepEqual([c.prompts, c.written], [[NOTE], [bracketedPaste(NOTE), KEYS.down, KEYS.enter, KEYS.enter]]);
+  assert.deepEqual(c.events.filter((e) => e.kind === 'session.input.dropped').map((e) => e.data), [{ inputs: 1, reason: 'typed at a dialog that is not there any more' }]);
+});
+
 // ---------------------------------------------------------------- the guard's two looks, on a screen of its own
 const EMPTY_BOX = `⏺ Done.\r\n${rule()}\r\n❯ \r\n${rule()}\r\n  ? for shortcuts\x1b[3;3H`;
 
@@ -292,10 +313,10 @@ test('a frame being drawn at the first look is waited for, and the box read once
 test('the box\'s rows as 2.1.353 wrote them on Windows, byte for byte: empty, a collapsed paste, the agent view with the terminal focused and not', async (t) => {
   const R = '─'.repeat(120);
   // docs/spikes/tui-web/results/2026-12-20-box-windows: run 2, events 35, 146 and 105, and run 3, event 75, from the end of the line above the
-  // box's upper rule. The run hid the cursor at its start and kept it hidden.
+  // box's upper rule. The run hid the cursor at its start and kept it hidden. In the session's own box a no-break space follows the mark.
   const ROWS: Array<[string, string, string | null]> = [
-    ['empty', `\x1b[K\r\n\x1b[100X\x1b[38;2;168;168;168m\x1b[100C◐ medium · /effort  \x1b[38;2;136;136;136m\r\n${R}\x1b[m❯ \x1b[7m \x1b[27m\x1b[K\x1b[38;2;136;136;136m\r\n${R}\x1b[m  \x1b[38;2;168;168;168m⏸ manual mode on\x1b[K\x1b[102C`, null],
-    ['a collapsed paste', `\x1b[K\r\n${R}\x1b[m❯ [Pasted text #1]\x1b[7m \x1b[27m\x1b[K\x1b[38;2;136;136;136m\r\n${R}\x1b[m  \x1b[38;2;168;168;168mpaste again to expand\x1b[K\x1b[97C`, 'words stand in its prompt box'],
+    ['empty', `\x1b[K\r\n\x1b[100X\x1b[38;2;168;168;168m\x1b[100C◐ medium · /effort  \x1b[38;2;136;136;136m\r\n${R}\x1b[m❯\u00a0\x1b[7m \x1b[27m\x1b[K\x1b[38;2;136;136;136m\r\n${R}\x1b[m  \x1b[38;2;168;168;168m⏸ manual mode on\x1b[K\x1b[102C`, null],
+    ['a collapsed paste', `\x1b[K\x1b[38;2;136;136;136m\r\n${R}\x1b[m❯\u00a0[Pasted text #1]\x1b[7m \x1b[27m\x1b[K\x1b[38;2;136;136;136m\r\n${R}\x1b[m  \x1b[38;2;168;168;168mpaste again to expand\x1b[K\x1b[97C`, 'words stand in its prompt box'],
     ['the agent view', `\x1b[K\x1b[2m\r\n${R}\x1b[38;2;168;168;168m\x1b[22m❯ \x1b[m\x1b[7md\x1b[38;2;168;168;168m\x1b[27mescribe a task for a new session\x1b[K\x1b[m\x1b[2m\r\n${R}\x1b[22m  \x1b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\x1b[K\x1b[49C`, 'its agent view is open: a prompt would start a new agent'],
     ['the agent view, unfocused', `\x1b[K\x1b[2m\r\n${R}\x1b[38;2;168;168;168m\x1b[22m❯ describe a task for a new session\x1b[K\x1b[m\x1b[2m\r\n${R}\x1b[22m  \x1b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\x1b[K\x1b[49C`, 'its agent view is open: a prompt would start a new agent'],
   ];
@@ -303,5 +324,25 @@ test('the box\'s rows as 2.1.353 wrote them on Windows, byte for byte: empty, a 
     const { g, m } = guard(t, `\x1b[?25l${bytes}`, () => {}, [120, 6]);
     await m.flush();
     assert.equal(g.refusal(), why, what);
+  }
+});
+
+test('every scene of the two runs of 2.1.353 that were recorded, all their bytes replayed through the mirror, reads as their README says', async () => {
+  // At each scene (an `m` record, the screen settled): e empty, a note goes in; w words; a the agent view; n no box drawn (a setup screen, shell mode, the
+  // agent view's hint wrapped at 30 columns). In five, in the order of the scenes.
+  const SAYS: Record<string, string | null> = { e: null, w: 'words stand in its prompt box', a: 'its agent view is open: a prompt would start a new agent', n: 'its prompt box is not drawn' };
+  const RUNS = [['run2.jsonl', 'nnnne wweee eawae newew ewwew eewea nee'], ['run3.jsonl', 'eeeww weaaa e']];
+  for (const [file, says] of RUNS) {
+    const m = new TerminalMirror(120, 40), read: Array<[string, string | null]> = [];
+    for (const line of fs.readFileSync(new URL(`../../../../docs/spikes/tui-web/results/2026-12-20-box-windows/${file}`, import.meta.url), 'utf8').split('\n').filter(Boolean)) {
+      const r = JSON.parse(line);
+      if (r.k === 'o') m.write(r.d);
+      else if (r.k === 'r') m.resize(r.d.cols, r.d.rows);
+      else if (r.k === 'm') { await m.flush(); read.push([r.d.name, boxRefusal(classifyScreen(m.screenText()), m.drawn())]); }
+    }
+    m.dispose();
+    const codes = says.replaceAll(' ', '');
+    assert.deepEqual(read, read.map(([name], i) => [name, SAYS[codes[i]]]), file);
+    assert.equal(read.length, codes.length, file);
   }
 });

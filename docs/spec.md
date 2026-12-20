@@ -859,9 +859,13 @@ folder without its marker).
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
 by its state or by any menu on its screen, read at that moment. Keys sent to the session (`session.input`) from the paste until the prompt
-is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait, and are written then, in their order, in a
-step after that Enter: never with the prompt, nor read with its Enter, which would make it a new line. Only while a dialog is drawn over the
-box, as the screen was last read, do they go in at once, as its answer; keys that came before it was drawn, or after it is gone, keep waiting. If a question opens between the paste and the Enter, the Enter
+is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait for the prompt box, and so do keys sent while
+any wait: they are written, in their order, at a later look at the screen that shows the box with nothing asked, never with the prompt, nor
+read with its Enter, which would make it a new line, nor into a dialog drawn since. A key goes into a dialog at once only where the screen,
+read up to all it printed and with no key typed into it since, shows one as the key comes; where it was not read so (a key just went into that
+dialog, or it printed since), the key waits for the next look and goes in only if that look still shows the same dialog, one key a look. Keys
+that came at a dialog that is gone or another one by then, keys that waited 60 s for the box once no prompt was on its way, and keys whose
+claude ended are dropped: the event `session.input.dropped {inputs, reason}` says how many `session.input`s, never what they were. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
 was swallowed, is pressed only into a drawn prompt box.
@@ -957,8 +961,8 @@ the session's name can stand in its upper rule.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
   - The box as 2.1.353 draws it (recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`): the terminal's cursor hidden
-    (`ESC[?25l`), the caret an inverse cell, a blank behind what stands in the box (`❯ ` and an inverse blank when it is empty: no hint, before the
-    first prompt or after a turn). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
+    (`ESC[?25l`), the caret an inverse cell, a blank behind what stands in the box (`❯ ` and an inverse blank when it is empty: no hint before the
+    first prompt; after a turn not recorded, as the run had no account). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
     mode draws `!` where the mark was.
 - **Agent view** (← on an empty box; Esc returns): `Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it`,
   the sections `Needs input`, `Working` and `Completed`, and a box between two dim rules that holds the hint `describe a task for a new session`, its

@@ -353,7 +353,8 @@ test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an invers
     await s.type('\r');
     await s.waitFor(/⏺ Echo: hi/);
     await s.waitFor(/\? for shortcuts/);
-    assert.equal(boxLine(4), '❯| | i| ', 'after a turn too: no suggestion');
+    // After a turn the fake draws no suggestion either: an assumption, for the recorded run had no turn (its README, «Not seen»).
+    assert.equal(boxLine(4), '❯| | i| ', 'after a turn: no suggestion, as assumed');
     await s.type('\x1b[D');
     await s.waitFor(/describe a task for a new session/);
     assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
