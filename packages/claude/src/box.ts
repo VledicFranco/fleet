@@ -1,19 +1,19 @@
 // Whether the prompt box is empty, read off the screen as Claude Code drew it: a prompt of Fleet's own may go only into an
-// empty box, or it is pasted behind somebody's words and goes in with them, in their name. classify.ts says that the box is
-// drawn; this says what stands in it. Claude Code draws the hint of an empty box («Try "…"», the suggestion after a turn)
-// dim, its first letter in inverse where the caret stands on it (2.1.112's code; dim in the pictures of 2.1.341 and of the
-// documentation), and what is typed never dim. So it goes by how the cells are drawn, and the caret only ever speaks against
-// «empty»: a terminal's cursor that is hidden, as a Windows console hides it, says nothing of where it stands.
-import type { ScreenClass } from './classify.ts';
+// empty box, or it is pasted behind somebody's words and goes in with them, in their name. classify.ts finds the box, by its own
+// rules, which this takes from it; this says what stands in it. Claude Code draws the hint of an empty box («Try "…"», the
+// suggestion after a turn) dim, its first letter in inverse where the caret stands on it, and what is typed never dim: read in
+// 2.1.112's code, which is not in the repository. No raw capture of a run shows these styles yet (the pictures of 2.1.341 in
+// docs/spikes show an empty box after a turn, with no hint), nor how Claude Code draws what it puts in the box itself (an image,
+// a collapsed paste, dictation): until one does, the screens here are written to that reading. So it goes by how the cells are
+// drawn, and the caret only ever speaks against «empty»: a terminal's cursor that is hidden, as a Windows console hides it, says
+// nothing of where it stands.
+import { column, MARK, RULE, TOP, type ScreenClass } from './classify.ts';
 
 /** One cell as drawn: its character ('' where nothing was written), and whether it is dim or inverse. */
 export interface DrawnCell { ch: string; dim: boolean; inverse: boolean }
 /** The visible screen cell by cell and the terminal's cursor, as @fleet/terminal's mirror gives it (`drawn()`). */
 export interface Drawn { rows: DrawnCell[][]; cursor: { row: number; col: number; visible: boolean }; drawing: boolean }
 
-/** The rules of the box, as classify.ts reads them: the one that closes it, and the one above (the session's name can stand in it). */
-const RULE = /^\s*[─━]{10,}/;
-const TOP = /^\s*[─━]/;
 const blank = (c: DrawnCell): boolean => c.ch.trim() === '';
 
 export const BOX_NOT_DRAWN = 'its prompt box is not drawn';
@@ -27,20 +27,22 @@ const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 /**
- * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is one line under the mark (`❯` and a space)
- * that holds nothing, or only dim cells, the first of which may be inverse (the caret on the hint), and at the end a `…` where the hint
- * is cut; and no caret anywhere else on that line, neither the terminal's cursor where it is shown nor an inverse cell. Anything else
+ * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is a box of one line, the mark (`❯` and a space)
+ * at its start, that holds nothing, or only dim cells, the first of which may be inverse (the caret on the hint), and at the end a `…` where
+ * the hint is cut; and no caret anywhere else on that line, neither the terminal's cursor where it is shown nor an inverse cell. Anything else
  * reads as words: a wrong «empty» would send them in the owner's name, a wrong «not empty» only holds a note back until the box changes.
  */
 export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null {
   if (s.drawing) return BOX_DRAWING;
   if (!c.box) return BOX_NOT_DRAWN;
   const text = s.rows.map((r) => r.map((x) => x.ch || ' ').join(''));
-  const end = text.findLastIndex((l) => RULE.test(l)), at = end - 1, row = s.rows[at] ?? [];
-  const mark = row.findIndex((x) => x.ch === '❯');
-  // A second line, a draft taller than the box, a mark that is not the line's first sign: words, or something Fleet does not know.
-  if (mark < 0 || !TOP.test(text[at - 1] ?? '') || !row.slice(0, mark).every((x) => blank(x) || x.ch === '│')) return BOX_HAS_WORDS;
-  const start = mark + 2;
+  // The box's first line as classify.ts finds it: the last one above the closing rule that is set in no further than that rule. The lines
+  // of a draft are set in further, so one that looks like a rule and a mark of its own is never taken for the box's.
+  const end = text.findLastIndex((l) => RULE.test(l)), edge = column(text[end] ?? '');
+  const at = text.findLastIndex((l, i) => i < end && l.trim() !== '' && column(l) <= edge), row = s.rows[at] ?? [];
+  // A second line, a draft taller than the box: words.
+  if (at !== end - 1 || !MARK.test(text[at] ?? '') || !TOP.test(text[at - 1] ?? '')) return BOX_HAS_WORDS;
+  const mark = row.findIndex((x) => x.ch === '❯'), start = mark + 2;
   if (!blank(row[mark + 1] ?? { ch: '', dim: false, inverse: false }) || row[mark + 1]?.inverse) return BOX_HAS_WORDS;
   if (s.cursor.visible && s.cursor.row === at && s.cursor.col !== start) return BOX_HAS_WORDS;
   const cells = row.slice(start).map((x, i) => ({ ...x, i })), seen = cells.filter((x) => !blank(x));

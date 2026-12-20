@@ -858,7 +858,8 @@ folder without its marker).
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
-by its state or by any menu on its screen, read at that moment. If a question opens between the paste and the Enter, the Enter
+by its state or by any menu on its screen, read at that moment. Keys sent to the session between the paste and its Enter (`session.input`)
+are written right after that Enter, never into the prompt. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
 was swallowed, is pressed only into a drawn prompt box.
@@ -867,7 +868,8 @@ was swallowed, is pressed only into a drawn prompt box.
 news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
-is drawn and empty: one line under the mark that holds nothing, or only Claude Code's hint, which it draws dim (`Try "…"`, the
+is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
+further than the rule that closes the box, so none of them is taken for it), that holds nothing, or only Claude Code's hint, which it draws dim (`Try "…"`, the
 suggestion after a turn; its first letter inverse where the caret stands on it; a last `…` where it is cut), with no caret elsewhere on
 that line (the terminal's cursor, where it is shown, or an inverse cell). Anything else reads as words. A hint that says a prompt would
 go elsewhere refuses it too: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
@@ -948,7 +950,8 @@ the session's name can stand in its upper rule.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
-  - An empty box shows a hint (from Claude Code 2.1.112's code and the pictures of 2.1.341; the words are fake-claude's own): before the first prompt
+  - An empty box shows a hint (read in Claude Code 2.1.112's code, which is not in this repository, and not yet seen in a raw capture of a run: the
+    pictures of 2.1.341 in `docs/spikes/tui-web` show an empty box after a turn, with no hint; the words are fake-claude's own): before the first prompt
     `Try "<example>"`, after a turn a suggestion; dim (SGR 2), its first letter inverse where the caret stands on it. What is typed is never dim. With `!` as the
     first sign typed, shell mode draws `!` where the mark was.
 - **Turns**

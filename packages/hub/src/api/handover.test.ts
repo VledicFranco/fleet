@@ -307,6 +307,25 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
   } finally { await w.done(); }
 });
 
+test('the owner\'s keys in a terminal hold back the notes of the release before, should a rollback bring its hub back: that one reads no box', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    const { base, cookie } = await owner(w);
+    // That hub's own reading of the file (its drafts.ts): a draft written less than a day ago holds its notes back, and one whose `sends` is
+    // 0 stays until Claude Code starts anew or a prompt it typed goes in.
+    const older = w.db.state('terminal.drafts', (v) => v as { at: number; sends: number });
+    const holds = () => { const d = older.get('s-n1'); return d !== null && Date.now() - d.at < 24 * 3600_000; };
+    assert.equal(holds(), false);
+    const keys = await fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ data: 'and also check the invoices' }) });
+    assert.equal(keys.status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input']);
+    assert.equal(holds(), true);
+    assert.equal(older.get('s-n1')?.sends, 0, 'no prompt that goes in later is taken to have sent them');
+    n1.close();
+  } finally { await w.done(); }
+});
+
 test('rolled back to, a hub reads a missed rotation from the node\'s inventory: one the other hub did is not done again', async () => {
   const w = await world();
   try {

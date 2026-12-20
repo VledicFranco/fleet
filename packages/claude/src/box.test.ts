@@ -1,5 +1,5 @@
 // Whether the prompt box is empty, by how its cells are drawn. Written as `‹dim›` and `«inverse»`; the node's tests read the
-// same screens through the real mirror (packages/node session/box.test.ts).
+// same screens through the real mirror (packages/node, session/note.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
@@ -49,6 +49,13 @@ test('words: typed, with the caret anywhere, behind a ghost of the rest, pasted 
   assert.equal(read(blankLines), BOX_HAS_WORDS, 'an empty line under the mark is a line break somebody typed, or a draft scrolled up');
   const marked = screen(['⏺ Done.', RULE, '❯ hello', '  ❯ ^', RULE, '  ? for shortcuts']);
   assert.equal(read(marked), BOX_HAS_WORDS, 'a mark typed as the last line of a draft');
+  // The tail of a screen pasted into the box: its last lines look like a box's upper rule and an empty box, but are set in as a draft's are.
+  for (const cursor of ['shown', 'hidden'] as const) {
+    const ruled = screen(['⏺ Done.', RULE, '❯ what does this mean?', `  ${'─'.repeat(20)}`, '  ❯ ^', RULE, '  ? for shortcuts'], cursor);
+    assert.equal(classifyScreen(ruled.text).box, true);
+    assert.equal(read(ruled), BOX_HAS_WORDS, `a draft that ends in a rule and a mark, the cursor ${cursor}`);
+  }
+  assert.equal(read(screen(['⏺ Done.', RULE, '❯ x', '  ━ todo', '  ❯ ^', RULE, '  ? for shortcuts'])), BOX_HAS_WORDS, 'a short line of a draft that begins with a rule\'s sign');
   assert.equal(read(box('❯ ‹hello there›« »', 'hidden')), BOX_HAS_WORDS, 'dim words and the caret drawn behind them, the cursor hidden');
 });
 

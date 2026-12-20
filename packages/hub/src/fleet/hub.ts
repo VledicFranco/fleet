@@ -12,6 +12,7 @@ import { AccountCaps } from './caps.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
+import { DRAFTS, OlderHubDrafts, readDraft } from './older-hub.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -86,6 +87,8 @@ export class Hub {
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
+  /** Where the owner's keys may have left words, for the hub of the release before, which a rollback can bring back (older-hub.ts). */
+  private readonly olderHub: OlderHubDrafts;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
@@ -129,6 +132,7 @@ export class Hub {
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
     this.news = new ReleaseNews(db.state(NEWS, readNews));
+    this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));
     this.releases = new ReleaseDesk({
       news: this.news,
       webBuild: () => cfg.webBuild?.() ?? null,
@@ -191,6 +195,7 @@ export class Hub {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
     this.markHuman(s.id);
     this.terminalTyped.set(s.id, Date.now());
+    this.olderHub.typed(s.id);
     return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */

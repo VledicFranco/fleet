@@ -5,23 +5,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bracketedPaste, KEYS } from '@fleet/protocol';
+import { boxRefusal, classifyScreen } from '@fleet/claude';
+import { bracketedPaste, KEYS, type SessionInfo } from '@fleet/protocol';
+import { TerminalMirror } from '@fleet/terminal';
 import { ManagedSession } from './managed-session.ts';
+import { NoteGuard } from './note.ts';
 import { ASKS, dialog, host, info, RM, until } from './typed.testkit.ts';
 
 const NOTE = '[Fleet] Release b0b0 is live.';
 const rule = (name = '') => (name ? `── ${name} ${'─'.repeat(50)}` : '─'.repeat(60));
 const HINT = '«T»‹ry "fix lint errors"›', SUGGESTION = '«r»‹un the tests›';
 
-/** A box line in markup as the terminal gets it, and where its caret stands (null: the line has none). */
-function ansi(line: string): { data: string; caret: number | null } {
-  let data = '', col = 0, caret: number | null = null, grey = false;
+/** A box's lines in markup as the terminal gets them, and where its caret stands, from the box's first line (null: they have none). */
+function ansi(line: string): { data: string; caret: { row: number; col: number } | null } {
+  let data = '', row = 0, col = 0, caret: { row: number; col: number } | null = null, grey = false;
   const codes: Record<string, string> = { '‹': '\x1b[2m', '›': '\x1b[22m', '«': '\x1b[7m', '»': '\x1b[27m' };
   for (const ch of line) {
     if (codes[ch]) data += codes[ch];
     else if (ch === '‡') data += (grey = !grey) ? '\x1b[38;5;245m' : '\x1b[39m';
-    else if (ch === '^') caret = col;
-    else { data += ch; col++; }
+    else if (ch === '^') caret = { row, col };
+    else { data += ch; if (ch === '\n') row++; else col = ch === '\r' ? 0 : col + 1; }
   }
   return { data, caret };
 }
@@ -34,12 +37,12 @@ function ansi(line: string): { data: string; caret: number | null } {
 function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-note-'));
   const written: string[] = [], prompts: string[] = [];
-  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), turns = 0;
+  let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), turns = 0, pasted: (() => void) | null = null;
   /** The questions open, the first one's dialog on the screen. */
   const asked: Array<{ call: object; screen: string }> = [];
   const show = (line: string) => {
     const { data, caret } = ansi(line);
-    const cursor = opts.cursor === 'hidden' ? '\x1b[?25l' : `\x1b[?25h${caret === null ? '\x1b[6;1H' : `\x1b[3;${caret + 1}H`}`;
+    const cursor = opts.cursor === 'hidden' ? '\x1b[?25l' : `\x1b[?25h${caret === null ? '\x1b[6;1H' : `\x1b[${3 + caret.row};${caret.col + 1}H`}`;
     print(`\x1b[2J\x1b[H⏺ Done.\r\n${top}\r\n${data}\r\n${rule()}\r\n${opts.footer ?? '  ? for shortcuts'}${cursor}`);
   };
   const draw = () => { if (asked.length) print(`\x1b[2J\x1b[H${asked[0].screen}`); else show(fixed ?? (box ? `❯ ${box.replaceAll('\n', '\r\n  ')}^` : `❯ ^${turns ? SUGGESTION : HINT}`)); };
@@ -59,7 +62,7 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
         if (!asked.length) hook('Stop', { last_assistant_message: 'done' });
         return;
       }
-      if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); return; }
+      if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); const then = pasted; pasted = null; then?.(); return; }
       if (d === KEYS.enter) {
         if (box.trim()) { prompts.push(box); hook('UserPromptSubmit', { prompt: box }); box = ''; turns++; setTimeout(() => hook('Stop', { last_assistant_message: 'done' }), 50); }
         later();
@@ -82,6 +85,8 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
     /** It asks for a permission, in the place of the box (behind the question open, if one is). */
     asks: (call: object, question = 'Do you want to proceed?') => { asked.push({ call, screen: dialog(question) }); hook('PermissionRequest', call); draw(); },
     note: () => s.submit(NOTE, { emptyBox: true }),
+    /** Runs `f` once a paste has come, in the same step. */
+    whenPasted: (f: () => void) => { pasted = f; },
     idle: () => until(() => s.info.state === 'idle' && s.lastClass?.box === true),
   };
 }
@@ -124,6 +129,9 @@ const HELD: Array<[string, string, RegExp, Parameters<typeof claude>[1]?]> = [
   ['dictation not done: dim words, the caret behind them', '❯ ‹hello there›^', /words stand/],
   ['dictation not done, the cursor hidden: the caret drawn behind the dim words', '❯ ‹hello there›« »', /words stand/, { cursor: 'hidden' }],
   ['a draft whose last line is a mark of its own', '❯ hello\r\n  ❯^', /words stand/],
+  ['the tail of a screen pasted as a draft: a rule and a mark, set in', `❯ what does this mean?\r\n  ${'─'.repeat(20)}\r\n  ❯ ^`, /words stand/],
+  ['the same, the cursor hidden', `❯ what does this mean?\r\n  ${'─'.repeat(20)}\r\n  ❯ `, /words stand/, { cursor: 'hidden' }],
+  ['a short line of a draft that begins with a rule\'s sign, then a mark', '❯ x\r\n  ━ todo\r\n  ❯ ^', /words stand/],
   ['a hint drawn grey but not dim (no colours, another program\'s style): late, never wrong', '❯ ^‡Try "fix lint errors"‡', /words stand/],
   ['shell mode: «!» where the mark was', '! ^', /its prompt box is not drawn/],
   ['the agent view (← on an empty box): a prompt would start a new agent', '❯ ^«d»‹escribe a task for a new session›', /agent view is open: a prompt would start a new agent/],
@@ -208,4 +216,43 @@ test('a note while another prompt is being typed is refused; two notes at once g
   const both = await Promise.allSettled([c.note(), c.note()]);
   assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
   assert.deepEqual(c.prompts, ['the owner\'s words', NOTE]);
+});
+
+test('keys of the owner\'s that come between a note\'s paste and its Enter go in after the Enter: never inside the note, read as Fleet\'s', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => c.s.write('rm the old branch', { human: true }));
+  assert.deepEqual(await c.note(), { accepted: true });
+  assert.deepEqual(c.prompts, [NOTE]);
+  assert.deepEqual(c.written, [bracketedPaste(NOTE), KEYS.enter, 'rm the old branch'], 'theirs stand in the box, unsent');
+});
+
+// ---------------------------------------------------------------- the guard's two looks, on a screen of its own
+const EMPTY_BOX = `⏺ Done.\r\n${rule()}\r\n❯ \r\n${rule()}\r\n  ? for shortcuts\x1b[3;3H`;
+
+/** A guard over this screen, of an idle session; `looked` runs at each of its looks (the first is 0), before the screen is read. */
+function guard(t: { after(f: () => void): void }, screen: string, looked: (n: number, m: TerminalMirror) => void = () => {}) {
+  const m = new TerminalMirror(60, 8);
+  t.after(() => m.dispose());
+  m.write(screen);
+  let looks = 0;
+  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); } });
+  return { g, m, looks: () => looks };
+}
+
+test('a key that comes right after the first look, its echo slower than the second: refused, though the screen still shows the box empty', async (t) => {
+  const { g, m } = guard(t, EMPTY_BOX);
+  const read = g.refusal.bind(g);
+  g.refusal = () => { const why = read(); g.refusal = read; g.keys(); return why; }; // the first look reads the box, and then the key comes
+  await g.firstLook();
+  assert.equal(boxRefusal(classifyScreen(m.screenText()), m.drawn()), null, 'the screen alone says empty');
+  assert.equal(g.refusal(), 'keys were typed into it a moment ago, and may not show yet');
+});
+
+test('a frame being drawn at the first look is waited for, and the box read once it ends; one that never ends refuses the note', async (t) => {
+  const ending = guard(t, `\x1b[?2026h${EMPTY_BOX}`, (n, m) => { if (n === 1) m.write('\x1b[?2026l'); });
+  await ending.g.firstLook();
+  assert.deepEqual([ending.looks(), ending.g.refusal()], [2, null]);
+  const endless = guard(t, `\x1b[?2026h${EMPTY_BOX}`);
+  await assert.rejects(endless.g.firstLook(), /^Error: its screen is being drawn$/);
 });

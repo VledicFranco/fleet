@@ -77,6 +77,9 @@ export class ManagedSession {
   private questions = new Questions();
   private lastPreviewAt = 0;
   private promptSubmits = 0;
+  /** Prompts typed between their paste and their Enter. Keys sent meanwhile (session.input) wait in `held` for the last Enter: else they go in with it, in its sender's name. */
+  private pasting = 0;
+  private readonly held: string[] = [];
   /** Whether a note of Fleet's may go in now (note.ts). */
   private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify() });
   /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
@@ -246,7 +249,7 @@ export class ManagedSession {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
     this.notes.keys();
-    this.pty.write(data);
+    if (this.pasting && opts.human) this.held.push(data); else this.pty.write(data);
   }
 
   /**
@@ -324,15 +327,20 @@ export class ManagedSession {
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
-    p.write(bracketedPaste(text));
-    await sleep(250);
-    if (await this.asks() && this.pty === p) {
-      // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
-      // or a new Claude Code could stop every prompt.)
+    let asked = false;
+    this.pasting++;
+    try {
+      p.write(bracketedPaste(text));
+      await sleep(250);
+      asked = Boolean(await this.asks()) && this.pty === p;
+      if (!asked) p.write(KEYS.enter);
+    } finally { if (--this.pasting === 0) for (const keys of this.held.splice(0)) this.pty?.write(keys); }
+    if (asked) {
+      // A question opened in that moment: the Enter waits until it is answered, and the keys held meanwhile may be its answer. (A box that is
+      // only not recognised holds nothing back here, or a new Claude Code could stop every prompt.)
       void this.pressWhenFree(p);
       return { accepted: false, queued: true };
     }
-    p.write(KEYS.enter);
     await this.waiters.wait(settled, 4000);
     const swallowed = () => !settled() && this.pty === p && this.info.state === 'idle';
     if (swallowed()) await this.classify();

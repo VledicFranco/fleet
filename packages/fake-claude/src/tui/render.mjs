@@ -7,7 +7,7 @@ import { S, readUsage } from './state.mjs';
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
 const L = (text = '', color) => ({ text, color });
-/** The hint of an empty prompt box, as Claude Code draws it (2.1.112's code): dim, its first letter inverse under the caret, cut with «…» to fit. */
+/** The hint of an empty prompt box, as 2.1.112's code draws it (not yet seen in a capture of a run): dim, its first letter inverse under the caret, cut with «…» to fit. */
 const HINT = { first: 'Try "write a test for the login page"', after: 'check that it works' };
 function hinted(W) {
   const hint = S.turns ? HINT.after : HINT.first, room = W - 2;
