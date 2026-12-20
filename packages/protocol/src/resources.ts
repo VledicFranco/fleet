@@ -6,7 +6,7 @@ import { z } from 'zod';
 /** One running session: its `claude` and everything it started. 1 MB is 1024 x 1024 bytes, everywhere here. */
 export const SessionUse = z.object({
   sessionId: z.string(),
-  /** Memory its processes hold for themselves: program files shared with others are left out, so sessions can be added up. */
+  /** Memory its processes hold for themselves, in RAM or paged out: program files shared with others are left out, so sessions can be added up. */
   memMb: z.number(),
   /** CPU since the reading before, in % of one core (250 is two and a half cores); null in its first reading. */
   cpuPct: z.number().nullable(),
@@ -15,7 +15,7 @@ export const SessionUse = z.object({
 });
 export type SessionUse = z.infer<typeof SessionUse>;
 
-/** The whole computer, or the container the node runs in where that has a limit of its own. */
+/** The whole computer, or the container the node runs in where that has a limit of its own. `memMb` is its RAM in use. */
 export const NodeUse = z.object({
   memMb: z.number(),
   totalMb: z.number(),

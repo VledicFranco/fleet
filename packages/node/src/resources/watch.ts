@@ -1,18 +1,16 @@
 // Reads what the sessions take every 10 s while the node runs (O-12), one question to the operating system for all of them,
 // sends it to the hub, and answers whether new work may start under the owner's limit. A question that is slow or fails
-// never holds the daemon: readings come one at a time, none is sent for a failed one, and a limit with no recent reading
-// refuses nothing.
+// never holds the daemon: readings come one at a time and none is sent for a failed one. A limit is never lifted by one:
+// the last reading holds for 2 minutes, and after that new work is refused until there is another.
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
 import { now } from '../util.ts';
 import type { MachineUse, ProcUse, ResourceReader } from './port.ts';
-import { cpuPct, mb, memoryOf, overLimit, sessionProcs, type MemoryLimit } from './rules.ts';
+import { cpuPct, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
-/** A reading never takes more than a twentieth of the time: where one takes a second, the next comes 20 s later. */
-const SHARE = 20;
 /** How long a start under a limit waits for its own reading, at most. */
 const WAIT_MS = 3000;
-/** The limit is not decided on a reading older than this, which is past the slowest one that still works. */
+/** The limit is not judged on a reading older than this, which is past the slowest one that still works. */
 const STALE_MS = 120_000;
 
 export interface ResourceHost {
@@ -26,12 +24,15 @@ interface Taken { at: number; tookMs: number; procs: Map<string, ProcUse[]>; mac
 
 export class ResourceWatch {
   private last: Taken | null = null;
+  /** When what the sessions take was last known: the last reading, or the start of the watch. */
+  private readAt = performance.now();
   /** The one last sent to the hub: CPU is what was used since then. */
   private sent: Taken | null = null;
   private reading: Promise<boolean> | null = null;
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
-  private failing = false;
+  /** What the last reading failed with; null once one works. */
+  private failure: string | null = null;
 
   constructor(private readonly reader: ResourceReader, private readonly host: ResourceHost, private readonly limit: MemoryLimit = { mb: null, problem: null }, private readonly everyMs = EVERY_MS) {}
 
@@ -58,28 +59,31 @@ export class ResourceWatch {
    * Why a session with this role may not start now, or null. Only new work is refused: never the supervisor (the owner
    * reaches the fleet through her, and frees memory by asking her), nor a login or a usage check (short, and what makes an
    * account usable). A session counts as what it took in the last reading, so one that just started counts as little.
+   * Where nothing runs there is nothing to measure, and nothing is refused.
    */
   refusal(role: SessionRole): string | null {
     if (role !== 'worker') return null;
-    if (this.limit.mb === null || this.age() > STALE_MS) return this.limit.problem;
-    return overLimit(this.limit.mb, this.host.running().map((s) => ({ name: s.name, memBytes: memoryOf(this.last?.procs.get(s.id) ?? []) })));
+    if (this.limit.mb === null) return this.limit.problem;
+    const running = this.host.running();
+    const unread = performance.now() - this.readAt;
+    if (running.length && unread > STALE_MS) return unmeasured(this.limit.mb, unread, this.failure);
+    return overLimit(this.limit.mb, running.map((s) => ({ name: s.name, memBytes: memoryOf(this.last?.procs.get(s.id) ?? []) })));
   }
-
-  private age(): number { return this.last ? performance.now() - this.last.at : Infinity; }
 
   private async tick(): Promise<void> {
     const from = performance.now();
     if (await this.read()) this.report(this.last!);
     if (this.stopped) return;
-    this.timer = setTimeout(() => void this.tick(), Math.max(this.everyMs, SHARE * (performance.now() - from)));
+    this.timer = setTimeout(() => void this.tick(), nextReadingIn(performance.now() - from, this.everyMs));
     this.timer.unref();
   }
 
   /** One reading at a time: whoever asks while one is under way gets that one. False: it failed, and `last` is as it was. */
   private read(): Promise<boolean> {
-    this.reading ??= this.take().then(() => { this.failing = false; return !this.stopped; }, (e: unknown) => {
-      if (!this.failing && !this.stopped) console.error(`[fleet-node] cannot read what the sessions take: ${e instanceof Error ? e.message : e}`);
-      this.failing = true;
+    this.reading ??= this.take().then(() => { this.failure = null; return !this.stopped; }, (e: unknown) => {
+      const why = e instanceof Error ? e.message : String(e);
+      if (this.failure === null && !this.stopped) console.error(`[fleet-node] cannot read what the sessions take: ${why}`);
+      this.failure = why;
       return false;
     }).finally(() => { this.reading = null; });
     return this.reading;
@@ -91,6 +95,7 @@ export class ResourceWatch {
     if (!sessions.length) this.reader.rest();
     const [table, machine] = await Promise.all([sessions.length ? this.reader.processes() : new Map<number, ProcUse>(), this.reader.machine()]);
     const at = performance.now();
+    this.readAt = at;
     this.last = { at, tookMs: at - from, procs: sessionProcs(table, sessions, this.last?.procs ?? new Map()), machine };
   }
 

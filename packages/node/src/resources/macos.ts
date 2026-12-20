@@ -1,6 +1,7 @@
 // macOS: one `ps` for every process and one `vm_stat` for the computer, at each reading. `ps` gives resident memory, which
 // counts a program's shared pages in each process that has it open, so a session reads higher here than on Linux or
-// Windows, and the limit refuses a little earlier.
+// Windows, and the limit refuses a little earlier. It has no figure for what macOS compressed or swapped out, so on a Mac
+// that runs short a session reads lower than it takes.
 import { execFile } from 'node:child_process';
 import { osMachine, QUERY_MS, type ProcUse, type ResourceReader } from './port.ts';
 

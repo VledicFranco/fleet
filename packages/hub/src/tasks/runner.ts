@@ -5,10 +5,10 @@
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
 // later tick; nothing here throws into the hub.
 import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus } from '@fleet/protocol';
-import { HttpError } from '../errors.ts';
+import { HttpError, noRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, retryPrompt, sameFolder, TASK_LIMITS,
+  afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
   taskCharter, taskPrompt, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
@@ -235,9 +235,15 @@ export class TaskRunner {
       });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      this.log(`task ${t.id}: spawn failed (${why})`);
       // The node may have started it (a timeout, a lost link): her worker's place is held until it reports (V-4).
-      if (spawnId && !(e instanceof HttpError && e.unsent)) this.hub.budget.unsure(spawnId, t.nodeId);
+      if (spawnId) { if (e instanceof HttpError && e.unsent) this.hub.budget.notStarted(spawnId); else this.hub.budget.unsure(spawnId, t.nodeId); }
+      // No room there now (its session cap, its memory limit; O-12): the task is as before this pass, no attempt charged,
+      // and asks again on the next one, until its deadline.
+      if (noRoom(e)) {
+        this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', attempts: t.attempts, accountId: t.accountId, leaseUntil: null, reason: roomReason(why) }, this.iso());
+        return;
+      }
+      this.log(`task ${t.id}: spawn failed (${why})`);
       if (attempts >= t.maxAttempts) this.finish(claimed, 'residual', { reason: 'spawn_failed' });
       else this.store.update(t.id, { attempts, from: ['working'] }, { status: 'queued', leaseUntil: null, reason: 'spawn_failed' }, this.iso());
       return;

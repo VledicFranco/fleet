@@ -1,6 +1,6 @@
 // The rules of what a session takes (O-12; pure): which processes are its own, how much CPU they used between two
 // readings, and when the sessions together are past the owner's limit, with the words a refused start gets.
-import { treeOf } from '@fleet/terminal';
+import { treesOf } from '@fleet/terminal';
 import type { ProcUse } from './port.ts';
 
 const MB = 1024 * 1024;
@@ -9,24 +9,23 @@ const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
 export const memoryOf = (procs: ProcUse[]) => sum(procs.map((p) => p.memBytes));
 
 /**
- * Each session's processes: its claude, what that started (@fleet/terminal's treeOf), and what was the session's in the
+ * Each session's processes: its claude, what that started (@fleet/terminal's treesOf), and what was the session's in the
  * reading before and still runs though its parent ended (a server left running by a shell that exited). A process counts
  * once; a session whose claude is not there any more is left out.
  */
 export function sessionProcs(table: Map<number, ProcUse>, sessions: Array<{ id: string; pid: number }>, before: ReadonlyMap<string, ProcUse[]>): Map<string, ProcUse[]> {
-  const out = new Map<string, ProcUse[]>();
-  const taken = new Set<number>();
-  for (const { id, pid } of sessions) {
-    if (!table.has(pid)) continue;
-    const known = (before.get(id) ?? []).filter((p) => table.get(p.pid)?.started === p.started).map((p) => p.pid);
-    const own: ProcUse[] = [];
-    for (const root of new Set([pid, ...known])) {
-      for (const p of [table.get(root)!, ...treeOf(table, root)]) if (!taken.has(p.pid)) { taken.add(p.pid); own.push(p); }
-    }
-    out.set(id, own);
-  }
-  return out;
+  const known = (id: string) => (before.get(id) ?? []).filter((p) => table.get(p.pid)?.started === p.started).map((p) => p.pid);
+  return treesOf(table, sessions.filter((s) => table.has(s.pid)).map((s) => ({ id: s.id, roots: [s.pid, ...known(s.id)] })));
 }
+
+/** A reading takes a twentieth of the time at most: where one takes a second, the next comes 20 s later. */
+const SHARE = 20;
+/**
+ * The longest wait for the next reading: what one that is given up after 5 s gives. The computer may have slept through
+ * a reading, which then looks hours long.
+ */
+const LONGEST_MS = 100_000;
+export const nextReadingIn = (tookMs: number, everyMs: number) => Math.min(LONGEST_MS, Math.max(everyMs, SHARE * tookMs));
 
 /**
  * CPU between two readings in % of one core. A process that is new counts whole. One that ended counts only where its
@@ -51,18 +50,29 @@ export function cpuPct(now: ProcUse[], before: ProcUse[], elapsedMs: number): nu
 /** The owner's limit on the memory of all sessions together, or what is wrong with the one they wrote. */
 export interface MemoryLimit { mb: number | null; problem: string | null }
 
+// Every refusal below starts with «node memory cap»: the hub answers those words with a 409 and makes a task wait
+// (errors.ts noRoom), and gives a task's reason only the first sentence. So what is not Fleet's own words (a session's
+// name, the system's error) comes after it.
+
 /** FLEET_MAX_MEMORY_MB. Unset: no limit. One that cannot be read starts no new work: a typo never lifts a limit. */
 export function memoryLimitOf(raw: string | undefined): MemoryLimit {
   const s = raw?.trim();
   if (!s) return { mb: null, problem: null };
   if (/^[1-9]\d*$/.test(s)) return { mb: Number(s), problem: null };
-  return { mb: null, problem: `FLEET_MAX_MEMORY_MB=${s} is not a whole number of MB, 1 or more: no new work starts on this node until it is fixed` };
+  return { mb: null, problem: `node memory cap unreadable: FLEET_MAX_MEMORY_MB=${s} is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed` };
 }
 
-/** Why no new work may start, or null: the sessions together take more than the limit. "cap reached" makes it the hub's 409. */
+const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Why no new work may start, or null: the sessions together take more than the limit. */
 export function overLimit(limitMb: number, sessions: Array<{ name: string; memBytes: number }>): string | null {
   const used = sum(sessions.map((s) => s.memBytes));
   if (used <= limitMb * MB) return null;
-  const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).slice(0, 3).map((s) => `${s.name.replace(/\s+/g, ' ').slice(0, 60)} ${mb(s.memBytes)} MB`);
+  const most = [...sessions].sort((a, b) => b.memBytes - a.memBytes).slice(0, 3).map((s) => `${oneLine(s.name, 60)} ${mb(s.memBytes)} MB`);
   return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). The most: ${most.join(', ')}. Stop one to start another`;
+}
+
+/** Why no new work may start under a limit that cannot be held: what the sessions take was not read for `unreadMs`. */
+export function unmeasured(limitMb: number, unreadMs: number, failure: string | null): string {
+  return `node memory cap not measurable: its sessions may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for ${Math.floor(unreadMs / 60_000)} min. ${failure ? `The system said: ${oneLine(failure, 200)}. ` : ''}No new work starts on this node until it can be read, or the limit is unset`;
 }

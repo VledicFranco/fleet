@@ -9,7 +9,7 @@ export interface ProcUse {
   pgid: number;
   /** When it started, in the system's own unit: with the pid it names one process for good (pids are reused). */
   started: number;
-  /** Memory it holds for itself, pages of shared program files left out; on macOS, all it has resident. */
+  /** Memory it holds for itself, in RAM or paged out, shared program files left out; on macOS, all it has in RAM. */
   memBytes: number;
   cpuMs: number;
   /** CPU of its children that ended, where the system adds it up (Linux); else 0. */

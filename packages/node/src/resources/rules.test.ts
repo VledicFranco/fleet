@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProcUse } from './port.ts';
-import { cpuPct, memoryLimitOf, memoryOf, overLimit, sessionProcs } from './rules.ts';
+import { cpuPct, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
 
 const MB = 1024 * 1024;
 const proc = (pid: number, ppid: number, over: Partial<ProcUse> = {}): ProcUse => ({ pid, ppid, pgid: pid, started: pid, memBytes: 10 * MB, cpuMs: 0, endedCpuMs: 0, ...over });
@@ -24,6 +24,26 @@ test('what outlives the shell that started it stays its session\'s, with what it
   const then = table(proc(100, 50), proc(102, 1), proc(104, 102), proc(103, 1, { started: 999 }));
   assert.deepEqual(pids(sessionProcs(then, [{ id: 'a', pid: 100 }], first), 'a'), [100, 102, 104]);
   assert.deepEqual(pids(sessionProcs(then, [{ id: 'a', pid: 100 }], new Map()), 'a'), [100], 'one never seen in the session cannot be told to be its');
+});
+
+test('the computer\'s processes are gone through once, however many were the sessions\' already', () => {
+  let passes = 0;
+  class Counted extends Map<number, ProcUse> { override values() { passes++; return super.values(); } }
+  const sessions = [1000, 2000, 3000].map((pid) => ({ id: `s${pid}`, pid }));
+  // Each session is a chain of 200: a shell in a shell in a shell.
+  const t = new Counted(sessions.flatMap((s) => Array.from({ length: 200 }, (_, i) => proc(s.pid + i, i ? s.pid + i - 1 : 1))).map((p) => [p.pid, p]));
+  const first = sessionProcs(t, sessions, new Map());
+  passes = 0;
+  const second = sessionProcs(t, sessions, first);
+  assert.equal(passes, 1);
+  assert.deepEqual([...second.values()].map((own) => own.length), [200, 200, 200]);
+});
+
+test('the next reading comes sooner than the hub forgets this one, though the computer slept through one for hours', () => {
+  assert.equal(nextReadingIn(20, 10_000), 10_000);
+  assert.equal(nextReadingIn(1000, 10_000), 20_000, 'a slow one moves the next away');
+  assert.equal(nextReadingIn(5000, 10_000), 100_000);
+  assert.equal(nextReadingIn(8 * 3_600_000, 10_000), 100_000);
 });
 
 test('CPU is what the session used since the reading before, in % of one core', () => {
@@ -48,7 +68,7 @@ test('the limit: unset is none, and one that cannot be read starts no new work i
   for (const bad of ['6GB', '0', '-1', '1.5', 'none']) {
     const l = memoryLimitOf(bad);
     assert.equal(l.mb, null);
-    assert.match(l.problem!, new RegExp(`FLEET_MAX_MEMORY_MB=${bad} is not a whole number of MB`));
+    assert.match(l.problem!, new RegExp(`^node memory cap unreadable: FLEET_MAX_MEMORY_MB=${bad} is not a whole number of MB`), 'the hub knows it by its start');
   }
 });
 
@@ -58,4 +78,9 @@ test('past the limit, the refusal says the limit, what is used and which session
   assert.equal(overLimit(4600, all), null, 'at the limit is not past it');
   assert.equal(overLimit(4000, all), 'node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build 2100 MB, web 1400 MB, api 900 MB. Stop one to start another');
   assert.match(overLimit(1, [s(`a\n${'x'.repeat(5000)}`, 2)])!, /The most: a x{58} 2 MB\. Stop/, 'a name is free text: one line, and not all of it');
+});
+
+test('a limit that cannot be measured: the refusal says so, since when, and what the system said, after its first sentence', () => {
+  assert.equal(unmeasured(4000, 150_000, 'PowerShell ended (1):\n no Add-Type'), 'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: PowerShell ended (1): no Add-Type. No new work starts on this node until it can be read, or the limit is unset');
+  assert.doesNotMatch(unmeasured(4000, 150_000, null), /The system said/);
 });

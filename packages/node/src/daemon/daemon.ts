@@ -390,6 +390,8 @@ export class Daemon implements RpcTarget {
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
     const { sessionId, toAccountId } = p;
+    const asked = this.session(sessionId);
+    if (asked.info.role === 'worker' && !asked.pty) await this.resources.fresh(); // new work, as in spawn: all checks come after
     const s = this.session(sessionId);
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
     if (s.handingOff) throw new Error('a handoff of this session is already under way');

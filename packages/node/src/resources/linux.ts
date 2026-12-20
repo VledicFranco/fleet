@@ -1,5 +1,6 @@
 // Linux: every process from /proc, with no process started for it (about 6 ms for 300 processes). Memory is RssAnon +
-// RssShmem, what a process keeps of its own. In a container (or under a systemd limit) the computer is the cgroup that
+// RssShmem + VmSwap, what a process keeps of its own, in RAM or swapped out: a computer that runs short swaps sessions
+// out, and they take no less for it. In a container (or under a systemd limit) the computer is the cgroup that
 // is limited: its memory less the file cache it can drop, as `docker stats` counts it, and its CPU (cgroup v2 only; on a
 // v1 host the figures are the whole computer's).
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ export function procOf(stat: string, status: string): ProcUse | null {
   const kb = (key: string) => Number(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm').exec(status)?.[1] ?? 0);
   const p: ProcUse = {
     pid: parseInt(stat, 10), ppid: Number(f[1]), pgid: Number(f[2]), started: Number(f[19]),
-    memBytes: (kb('RssAnon') + kb('RssShmem')) * 1024, cpuMs: (Number(f[11]) + Number(f[12])) * TICK_MS, endedCpuMs: (Number(f[13]) + Number(f[14])) * TICK_MS,
+    memBytes: (kb('RssAnon') + kb('RssShmem') + kb('VmSwap')) * 1024, cpuMs: (Number(f[11]) + Number(f[12])) * TICK_MS, endedCpuMs: (Number(f[13]) + Number(f[14])) * TICK_MS,
   };
   return Object.values(p).every(Number.isFinite) ? p : null;
 }

@@ -2,7 +2,7 @@
 // computer asked for real about a process that holds memory and burns CPU.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +27,8 @@ const STATUS = 'Name:\ttmux: a) (b\nPid:\t4242\nVmRSS:\t  300000 kB\nRssAnon:\t 
 test('Linux: a process from its stat and status, whatever its name holds; shared program files are not its memory', () => {
   assert.deepEqual(procOf(STAT, STATUS), { pid: 4242, ppid: 4000, pgid: 4200, started: 987654, memBytes: 201 * MB, cpuMs: 2000, endedCpuMs: 500 });
   assert.equal(procOf('', ''), null, 'it ended between the two reads');
+  // 3 of its 6 GB swapped out by a computer that runs short: it takes 6 all the same.
+  assert.equal(procOf(STAT, 'RssAnon:\t 3145728 kB\nRssFile:\t 1024 kB\nRssShmem:\t 0 kB\nVmSwap:\t 3145728 kB\n')!.memBytes, 6144 * MB);
 });
 
 test('Linux: the container\'s own limit and use stand for the computer\'s, and so do a service\'s; without a limit the computer\'s do', async () => {
@@ -59,6 +61,20 @@ test('Windows: a parent that started after its child is another process with a r
   assert.deepEqual([...t.keys()], [0, 700, 701, 702, 900]);
   assert.deepEqual(t.get(701), { pid: 701, ppid: 700, pgid: 0, started: 2000, memBytes: MB, cpuMs: 15, endedCpuMs: 0 });
   assert.equal(t.get(702)!.ppid, 0);
+});
+
+test('Windows, for real: a process the system paged out takes what it took', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+  const child = spawn(process.execPath, ['-e', `const held = Buffer.alloc(200 * 1024 * 1024, 1); console.log('held'); setTimeout(() => held.length, 60000);`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const reader = systemReader();
+  try {
+    await new Promise((r) => child.stdout.once('data', r));
+    // What Windows does to it when memory runs short: its working set is emptied. The answer is what is left in RAM.
+    const trim = `$k = Add-Type -PassThru -Name Trim -Namespace Fleet -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool K32EmptyWorkingSet(IntPtr p);'; $p = Get-Process -Id ${child.pid}; [void]$k::K32EmptyWorkingSet($p.Handle); $p.Refresh(); $p.WorkingSet64`;
+    const inRam = Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', trim], { encoding: 'utf8', windowsHide: true })) / MB;
+    assert.ok(inRam < 100, `emptied, and ${inRam} MB are left in RAM`);
+    const takes = (await reader.processes()).get(child.pid!)!.memBytes / MB;
+    assert.ok(takes > 190 && takes < 400, `holds 200 MB and reads ${takes} MB`);
+  } finally { reader.rest(); child.kill('SIGKILL'); }
 });
 
 test('this computer, for real: a process that holds 200 MB and keeps a core busy, with the child it started', { timeout: 60_000 }, async () => {

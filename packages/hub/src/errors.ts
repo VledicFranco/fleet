@@ -10,10 +10,20 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly unsent = false) { super(message); }
 }
 
+/**
+ * How a node says it has no room for new work now: its session cap, or its owner's memory limit. Told by its fixed start,
+ * before any other words are looked for: what follows can hold a session's name, which is free text.
+ */
+const NO_ROOM = /^node (session|memory) cap /;
+
+/** A refusal that passes once something on that node stops, or its owner mends the limit: to wait for, not a failure. */
+export const noRoom = (e: unknown): e is HttpError => e instanceof HttpError && e.unsent && NO_ROOM.test(e.message);
+
 /** A node refused an RPC: map its message to the HTTP status the API should answer with. */
 export function nodeError(message: string): HttpError {
+  if (NO_ROOM.test(message)) return new HttpError(409, message, true);
   if (/^no (session|account) /.test(message)) return new HttpError(404, message, true);
   if (/shutting down/.test(message)) return new HttpError(503, message, true);
-  if (/still running|already running|already exists|already runs|has running sessions|cap reached|stopped during the handoff|already under way/.test(message)) return new HttpError(409, message, true);
+  if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way/.test(message)) return new HttpError(409, message, true);
   return new HttpError(400, message, true);
 }

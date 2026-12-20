@@ -31,7 +31,9 @@ function computer() {
     machine: async () => ({ memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }),
     rest() {},
   };
-  return { spawner, reader, asked: () => asked };
+  /** The claude started last now holds this much. */
+  const grow = (memMb: number) => { live.get(pid)!.memBytes = memMb * MB; };
+  return { spawner, reader, asked: () => asked, grow };
 }
 
 function fixture(limit?: string) {
@@ -78,6 +80,20 @@ test('past the limit Lysica starts, is revived and is handed over; a running wor
     assert.throws(() => d.revive({ sessionId: w.id }), /memory cap reached/);
     await assert.rejects(d.handoff({ sessionId: w.id, toAccountId: 'acc_1' }), /memory cap reached/);
     assert.deepEqual([d.session(w.id).info.state, d.session(w.id).info.accountId], ['exited', 'acc_2']);
+  } finally { f.cleanup(); }
+});
+
+test('an exited worker handed over is judged on what the sessions take now, not at the last reading', async () => {
+  const f = fixture('1500');
+  try {
+    const d = f.ready(f.daemon());
+    const w = await f.start(d, 'w');
+    d.session(w.id).pty!.kill();
+    await f.start(d, 'build');
+    f.pc.grow(2000);
+    await assert.rejects(d.handoff({ sessionId: w.id, toAccountId: 'acc_2' }), /take 2000 MB .* The most: build 2000 MB/);
+    f.pc.grow(1200);
+    assert.equal((await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
   } finally { f.cleanup(); }
 });
 

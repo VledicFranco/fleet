@@ -1,15 +1,16 @@
 // Windows: one PowerShell that stays up while sessions run and asks the system itself (NtQuerySystemInformation, every
 // process in one call) each time a line arrives. Measured with 650 processes: 10 to 40 ms a reading after 0.5 to 0.8 s for
 // the first, and 35 to 65 MB held; starting a PowerShell for each reading costs 0.5 s of CPU every time, and WMI in this
-// one 0.2 s. It ends with the node however the node ends: its input closes. Memory is the private working set, Task
-// Manager's "Memory" column.
+// one 0.2 s. It ends with the node however the node ends: its input closes. Memory is what a process committed for itself
+// ("Commit size" in Task Manager's details), in RAM or paged out: Windows pages sessions out when it runs short, which
+// empties their working set ("Memory" there) while they take as much as before.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { osMachine, QUERY_MS, type ProcUse, type ResourceReader } from './port.ts';
 
 /**
- * SYSTEM_PROCESS_INFORMATION on 64-bit Windows, the only one Node 24 runs on: the next entry's offset at 0, private
- * working set 8, creation time 32, user and kernel time 40 and 48 (all in 100 ns), pid 80, parent 88.
+ * SYSTEM_PROCESS_INFORMATION on 64-bit Windows, the only one Node 24 runs on: the next entry's offset at 0, creation time
+ * 32, user and kernel time 40 and 48 (all in 100 ns), pid 80, parent 88, private bytes committed (PrivatePageCount) 200.
  */
 const READ = `using System; using System.Runtime.InteropServices; using System.Text;
 public static class FleetProcesses {
@@ -25,7 +26,7 @@ public static class FleetProcesses {
         StringBuilder s = new StringBuilder();
         for (IntPtr p = b; ; p = IntPtr.Add(p, Marshal.ReadInt32(p))) {
           s.Append(Marshal.ReadInt64(p, 80)).Append(' ').Append(Marshal.ReadInt64(p, 88)).Append(' ').Append(Marshal.ReadInt64(p, 32) / 10000)
-            .Append(' ').Append(Marshal.ReadInt64(p, 8)).Append(' ').Append((Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48)) / 10000).Append('\\n');
+            .Append(' ').Append(Marshal.ReadInt64(p, 200)).Append(' ').Append((Marshal.ReadInt64(p, 40) + Marshal.ReadInt64(p, 48)) / 10000).Append('\\n');
           if (Marshal.ReadInt32(p) == 0) return s.ToString();
         }
       } finally { Marshal.FreeHGlobal(b); }

@@ -1,5 +1,6 @@
 // The watch: what it sends the hub, that one question answers for every session, and that a slow or failing one holds
-// nothing up: no start waits long, no reading is invented, and the limit refuses nothing it cannot know.
+// nothing up: no start waits long, no reading is invented, and the limit holds on the last one for 2 minutes, then
+// refuses new work until it can be measured again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceReading } from '@fleet/protocol';
@@ -89,7 +90,7 @@ test('without a limit a start asks nothing', async () => {
   assert.equal(w.refusal('worker'), null);
 });
 
-test('a question with no answer holds no start up, is not asked twice at once, and refuses nothing', { timeout: 20_000 }, async () => {
+test('a question with no answer holds no start up, is not asked twice at once, and refuses nothing at first', { timeout: 20_000 }, async () => {
   const f = fake(() => new Promise(() => undefined));
   const { h, sent } = host();
   const w = new ResourceWatch(f.reader, h, { mb: 1, problem: null });
@@ -99,6 +100,45 @@ test('a question with no answer holds no start up, is not asked twice at once, a
   assert.equal(f.asked.processes, 1);
   assert.equal(w.refusal('worker'), null);
   assert.equal(sent.length, 0);
+});
+
+test('a limit is not lifted by readings that fail: the last one holds for 2 minutes, then new work is refused until there is another', async (t) => {
+  let broken = false;
+  const f = fake(async () => { if (broken) throw new Error('no ps here'); return two(); });
+  const { h, sessions } = host();
+  const error = t.mock.method(console, 'error', () => undefined);
+  const real = performance.now.bind(performance);
+  let later = 0;
+  t.mock.method(performance, 'now', () => real() + later);
+  const w = new ResourceWatch(f.reader, h, { mb: 1000, problem: null });
+  await w.fresh();
+  assert.equal(w.refusal('worker'), null, '900 of 1000 MB');
+  broken = true;
+  later = 110_000;
+  await w.fresh();
+  assert.equal(w.refusal('worker'), null, 'the last reading still holds');
+  later = 121_000;
+  await w.fresh();
+  assert.match(w.refusal('worker')!, /^node memory cap not measurable: its sessions may take 1000 MB together \(FLEET_MAX_MEMORY_MB\), and what they take could not be read for 2 min\. The system said: no ps here\./);
+  for (const role of ['supervisor', 'login', 'probe'] as const) assert.equal(w.refusal(role), null, role);
+  assert.equal(error.mock.callCount(), 1);
+  const kept = sessions.splice(0);
+  assert.equal(w.refusal('worker'), null, 'nothing runs: nothing to measure');
+  sessions.push(...kept);
+  broken = false;
+  await w.fresh();
+  assert.equal(w.refusal('worker'), null, 'it can be read again');
+});
+
+test('a limit on a computer that could never be read refuses new work once 2 minutes have gone', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const real = performance.now.bind(performance);
+  let later = 0;
+  t.mock.method(performance, 'now', () => real() + later);
+  const w = new ResourceWatch(fake(async () => { throw new Error('Add-Type is blocked here'); }).reader, host().h, { mb: 1000, problem: null });
+  await w.fresh();
+  later = 121_000;
+  assert.match(w.refusal('worker')!, /not measurable: .* Add-Type is blocked here/);
 });
 
 test('a question that fails is said once, sends nothing, and the next one is asked all the same', async () => {

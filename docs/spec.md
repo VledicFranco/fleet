@@ -464,7 +464,10 @@ in `store/tasks.ts` (the hub's SQLite file).
   offers Confirm and Reject). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4).
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
+  or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
+  sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued`, no attempt is charged, and each
+  tick asks again until its deadline. The sentence that names sessions is left out, as a name is free text: `fleet_status` shows who takes what.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,
   `task.solved`, `task.residual`, `task.canceled` (`{task, status, attempts, reason}`, actor `system`).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
@@ -688,16 +691,19 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   started it, once a reading saw it there. Every 10 s the node asks the operating system once for all sessions (nothing
   while none runs) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
   one core (250 is two and a half cores; null in its first reading), with the node's own total.
-- Memory is what its processes hold for themselves, so sessions can be added up: Linux `RssAnon` + `RssShmem`, Windows
-  the private working set (Task Manager's «Memory»); macOS has only `ps`'s resident size, which counts shared program
-  files too and so reads higher.
+- Memory is what its processes hold for themselves, in RAM or paged out, so sessions can be added up and one the computer
+  paged out because it ran short takes no less: Linux `RssAnon` + `RssShmem` + `VmSwap`; Windows the private bytes
+  committed (Task Manager's «Commit size»: more than its «Memory», as it counts what a process asked for and has not used
+  yet). macOS has only `ps`'s resident size, which counts shared program files too and so reads higher, and leaves out what
+  macOS compressed or swapped, so on a Mac that runs short it reads lower.
 - The node's total is the computer's, or on Linux the container's or service's own where a cgroup v2 above the node has
-  a limit (`memory.max`, `cpu.max`); under cgroup v1 it is the whole computer's.
+  a limit (`memory.max`, `cpu.max`); under cgroup v1 it is the whole computer's. Its `memMb` is RAM in use, so the sessions
+  of a computer that pages can take more than that.
 - A command that starts and ends between two readings counts on Linux only, where its parent is given its CPU time.
 - The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started); Windows 10 to 40 ms with
   650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
   short commands per reading (`ps`, `vm_stat`), not measured. A reading takes a twentieth of the time at most: a slow one
-  moves the next one away. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
+  moves the next one away, by 100 s at most. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
   after 2 minutes without another.
 - **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
@@ -707,9 +713,14 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
   (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused.
-- A spawn is judged on a reading taken for it (waiting 3 s at most), a revive or handoff on the last one. A session counts
-  as what it takes now, so several started within seconds can pass it together; `FLEET_MAX_SESSIONS` still bounds them.
-  With no reading in the last 2 minutes the limit refuses nothing.
+- A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most); a
+  revive on the last one. A session counts as what it takes now, so several started within seconds can pass it together;
+  `FLEET_MAX_SESSIONS` still bounds them.
+- **A limit that cannot be measured is not lifted.** While readings fail the last one holds for 2 minutes (counted from the
+  node's start if none ever worked); after that new work is refused with 409 `node memory cap not measurable: …`, which says
+  what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
+- Every one of these refusals starts with `node memory cap`, and the hub knows them (and `node session cap reached`) by that
+  start alone: 409 whatever follows, since a session's name is free text. A task meets them by waiting (see «Tasks»).
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the

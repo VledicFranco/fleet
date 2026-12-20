@@ -1,12 +1,13 @@
 // What sessions take, and the owner's limit on it (O-12): a node tells the hub each session's memory and CPU, and
 // fleet_status shows them; past FLEET_MAX_MEMORY_MB the node refuses a new worker and says why, while everything it
-// already had goes on: its sessions come back after a restart, a worker changes account, and Lysica returns.
+// already had goes on: its sessions come back after a restart, a worker changes account, and Lysica returns. A task waits
+// for room there, says why, and runs once there is some.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { NodeResources, SessionInfo } from '@fleet/protocol';
+import type { NodeResources, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { alive, Fleet, FLEET_ROOT } from '../src/harness.ts';
 
 let fleet: Fleet;
@@ -62,6 +63,19 @@ test('past the owner\'s limit a new worker is refused with the figures, and what
   const spare = await fleet.account('spare');
   expect((await fleet.ok<SessionInfo>('POST', `/api/sessions/${worker.id}/handoff`, { accountId: spare.id })).accountId).toBe(spare.id);
   await expect.poll(async () => (await resources())[0]?.node.limitMb, { timeout: 20_000 }).toBe(1);
+});
+
+test('past the limit a task waits, uncharged, and says why; it runs once a session stops', async () => {
+  const cwd = path.join(fleet.root('alpha'), 'task');
+  fs.mkdirSync(cwd, { recursive: true });
+  const { task } = await fleet.ok<{ task: TaskInfo }>('POST', '/api/tasks', { objective: 'say hello', output: 'a greeting', done: { kind: 'owner' }, nodeId: await fleet.nodeId('alpha'), cwd });
+  const now = () => fleet.ok<TaskInfo>('GET', `/api/tasks/${task.id}`);
+  await expect.poll(async () => (await now()).reason, { timeout: 20_000 }).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
+  await new Promise((r) => setTimeout(r, 11_000)); // two more passes of the task runner: the attempts it may make
+  const waiting = await now();
+  expect([waiting.status, waiting.attempts]).toEqual(['queued', 0]);
+  await fleet.ok('DELETE', `/api/sessions/${worker.id}`);
+  await expect.poll(async () => { const t = await now(); return [t.attempts, t.sessionId !== null]; }, { timeout: 30_000 }).toEqual([1, true]);
 });
 
 test('past the limit Lysica is started, and comes back when her process ends', async () => {

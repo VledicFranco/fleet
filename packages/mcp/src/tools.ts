@@ -43,7 +43,7 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message). With the memory (MB) and CPU (% of one core) each session takes with everything it started, and each node; a node with sessionsLimitMb starts no new worker while its sessions take more than that.', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message). With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that.', {}, async () => {
     const st = await c.fleet();
     // A hub from before it has no such route: the overview comes without what things take.
     const takes = await c.call<{ nodes?: NodeResources[] }>('GET', '/api/resources', undefined, 10_000).then((r) => r.data.nodes ?? [], () => []);
