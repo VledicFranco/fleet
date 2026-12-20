@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
+import { exitAfterKill } from '@fleet/terminal';
 import { DataDirInUse } from './store/index.ts';
 
 const env = process.env;
@@ -49,14 +50,14 @@ const stop = async (why: string, code: number) => {
     // Second Ctrl-C (or a signal during a fatal-error stop): do not wait for the sessions.
     console.error(`[fleet-node] ${why} again: killing sessions now`);
     daemon.forceKill();
-    process.exit(code || 1);
+    exitAfterKill(code || 1);
   }
   stopping = true;
   console.log(`[fleet-node] ${why}: stopping sessions (they resume on next start)`);
   const watchdog = setTimeout(() => {
     console.error(`[fleet-node] sessions did not stop within ${SHUTDOWN_DEADLINE_MS / 1000}s: killing them`);
     daemon.forceKill();
-    process.exit(code || 1);
+    exitAfterKill(code || 1);
   }, SHUTDOWN_DEADLINE_MS);
   watchdog.unref();
   await daemon.shutdown();
