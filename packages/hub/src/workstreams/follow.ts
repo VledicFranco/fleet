@@ -1,0 +1,20 @@
+// Writes the end of a linked task on its workstream's timeline (A-21): the hub's own entry, so «finished» is what the
+// task's check decided and never somebody's claim. It listens to the hub's events only to know when to look; what it
+// writes comes from the task's record.
+import type { FleetEvent } from '@fleet/protocol';
+import type { Hub } from '../fleet/index.ts';
+import { Workstreams } from './store.ts';
+
+const ENDS: ReadonlySet<string> = new Set(['task.solved', 'task.residual', 'task.canceled']);
+
+export function followTasks(hub: Hub): void {
+  const workstreams = new Workstreams(hub.db);
+  hub.bus.on('event', (e: FleetEvent) => {
+    // On standby the database is the new hub's (ADR-006), and so are the tasks.
+    if (!ENDS.has(e.kind) || hub.handingOver) return;
+    // Never into the runner that ended the task.
+    try { workstreams.finished(Number(e.data?.task)); } catch (err) {
+      console.error('[fleet-hub] a workstream could not record the end of its task:', err instanceof Error ? err.message : err);
+    }
+  });
+}

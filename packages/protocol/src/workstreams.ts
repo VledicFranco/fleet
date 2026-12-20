@@ -1,0 +1,57 @@
+// A workstream (A-21): an objective the owner states once and Fleet holds until it ends: what it is for, when it is
+// finished, a timeline that only grows, the next step, what it waits for, and what was learned. It may be part of another
+// one, and it groups tasks (model.ts, TaskInfo) without replacing them. The hub keeps these as they are here, and two
+// releases of it read them (ADR-016): they grow by optional fields only.
+import { z } from 'zod';
+
+/** Who wrote something, from the credential it came with; `fleet` is the hub itself. Never from the request. */
+export const WorkstreamSource = z.enum(['owner', 'lysica', 'fleet']);
+export type WorkstreamSource = z.infer<typeof WorkstreamSource>;
+
+export const WAIT_KINDS = ['person', 'date', 'document'] as const;
+/** What a workstream waits for; for a date, `what` is the day itself (YYYY-MM-DD). */
+export const WaitsFor = z.object({ kind: z.enum(WAIT_KINDS), what: z.string() });
+export type WaitsFor = z.infer<typeof WaitsFor>;
+
+/** What the owner or Lysica adds. `task_started` links a task to the workstream. */
+export const ADDED_KINDS = ['note', 'event', 'decision', 'task_started'] as const;
+/** Every entry: `plan` records each change of the next step, and `task_finished` is written by the hub alone. */
+export const ENTRY_KINDS = [...ADDED_KINDS, 'plan', 'task_finished'] as const;
+
+/** One entry of a timeline: written once, never changed. */
+export const WorkstreamEntry = z.object({
+  at: z.string(),
+  kind: z.enum(ENTRY_KINDS),
+  source: WorkstreamSource,
+  text: z.string(),
+  /** The words are a worker's, a page's or another person's: data, whoever added them, never the owner's word. */
+  outside: z.literal(true).optional(),
+  /** The task it is about. */
+  task: z.number().optional(),
+});
+export type WorkstreamEntry = z.infer<typeof WorkstreamEntry>;
+
+const said = { by: WorkstreamSource, at: z.string() };
+
+export const Workstream = z.object({
+  id: z.number(),
+  objective: z.string(),
+  /** When it is finished, in words. */
+  done: z.string(),
+  /** A label and nothing more: it opens and closes nothing until domains are built (A-14). */
+  domain: z.string().optional(),
+  /** The workstream it is part of. */
+  parent: z.number().optional(),
+  by: WorkstreamSource,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  next: z.object({ step: z.string(), ...said }).optional(),
+  waits: WaitsFor.extend(said).optional(),
+  /** The tasks linked to it, by id. */
+  tasks: z.array(z.number()).optional(),
+  /** The latest thing that happened, in the owner's, Lysica's or the hub's words: never an `outside` entry. */
+  last: WorkstreamEntry.optional(),
+  /** Present once it ended. */
+  closed: z.object({ lesson: z.string(), ...said }).optional(),
+});
+export type Workstream = z.infer<typeof Workstream>;

@@ -18,6 +18,7 @@ import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
+import { followTasks } from './workstreams/index.ts';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
 import { Datastores } from './datastores/index.ts';
@@ -106,6 +107,7 @@ const memory = memoryOn
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
+followTasks(hub); // a linked task's end goes on its workstream's timeline (A-21)
 // The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
 // this data dir) or <data>/vault.key. A vault that cannot open leaves the hub up and its routes answering 503 with why.
 const vault = openVault();

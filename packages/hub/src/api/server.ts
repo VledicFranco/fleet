@@ -23,6 +23,7 @@ import { sessionRoutes } from './sessions.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
 import { stateRoutes } from './state.ts';
+import { workstreamRoutes } from './workstreams.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
 
 const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
@@ -48,6 +49,7 @@ export function apiRouter(
   vaultRoutes(router, hub, vault);
   datastoreRoutes(router, datastores);
   stateRoutes(router, hub);
+  workstreamRoutes(router, hub);
   return router;
 }
 
