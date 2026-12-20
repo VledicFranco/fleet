@@ -34,6 +34,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The hub started and refused its configuration (HUB_EXIT_REFUSED): no release would do better. */
 class ConfigRefused extends Error {}
+/** A committed release given up, as the hub that runs in its place is told of it. `atStart`: it may be said again at each start of the keeper. */
+interface GivenUp { release: string | null; reason: string; atStart?: boolean }
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
 
 export class HubKeeper {
@@ -57,14 +59,19 @@ export class HubKeeper {
     for (const release of startChain(st.current, st.previous)) {
       if (this.stopping) return;
       if (release && !this.releases.ready(release)) { this.cfg.log(`release ${label(release)} is not on this computer; skipping it`); continue; }
+      const given: GivenUp | null = release === st.current ? null : { release: st.current, reason: 'fleet-keeper could not start it this time, and tries it again when it next starts itself', atStart: true };
       try {
-        this.activate(await this.launch(release));
-        if (release !== st.current) this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
+        const hub = await this.launch(release);
+        this.activate(hub);
+        if (given) {
+          this.cfg.log(`running ${label(release)} because ${label(given.release)} would not start`);
+          wentBack(hub, given);
+        }
         return;
       } catch (e) {
         if (this.stopping) return;
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
-        if (e instanceof ConfigRefused) return this.restart(release);
+        if (e instanceof ConfigRefused) return this.restart(release, given);
       }
     }
     throw new Error('no release of the hub would start');
@@ -152,20 +159,24 @@ export class HubKeeper {
     void this.restart(child.release);
   }
 
-  private async restart(release: string | null): Promise<void> {
+  /** Starts `release` until it runs. `given`: the committed release it runs in place of; a crash loop here gives one up too. */
+  private async restart(release: string | null, given: GivenUp | null = null): Promise<void> {
     for (let failures = 1; !this.stopping; failures++) {
       const st = this.state.load();
       if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
         const back = afterCrashLoop(st.previous, (r) => this.releases.ready(r));
         this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(back.run)}`);
         this.state.save(back.save);
+        given = { release, reason: 'it kept dying after it went live' };
         release = back.run;
         this.exits = [];
       }
       await sleep(restartDelay(failures));
       if (this.stopping) return;
       try {
-        this.activate(await this.launch(release));
+        const hub = await this.launch(release);
+        this.activate(hub);
+        if (given) wentBack(hub, given);
         return;
       } catch (e) {
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
@@ -237,6 +248,9 @@ export class HubKeeper {
       this.activate(next);
       old.send({ t: 'standby' });
       tell('switched', { from: old.release });
+      // Read during the watch, sent once it is committed. Whatever goes wrong with it (git that cannot even be started),
+      // the commit goes out: without it no computer is updated and the old hub never stops.
+      const changes = this.releases.changes(old.release, release).catch(() => null);
       const verdict = await this.watch(next, before.nodes ?? [], before.restarting ?? []);
       this.watching = null;
       if (!verdict.ok) {
@@ -259,7 +273,7 @@ export class HubKeeper {
         return;
       }
       this.state.save({ current: release, previous: old.release });
-      next.send({ t: 'committed', release, previous: old.release });
+      next.send({ t: 'committed', release, previous: old.release, changes: (await changes) ?? undefined });
       this.cfg.log(`release ${label(release)} committed (${verdict.reason}); stopping ${old.name}`);
       await old.stop();
     } finally {
@@ -288,6 +302,11 @@ export class HubKeeper {
     });
     return Promise.race([died, waited]);
   }
+}
+
+/** Tells the hub running in its place that a release already committed was given up: to it, a rollback like a canary's. */
+function wentBack(hub: Child, { release, reason, atStart = false }: GivenUp): void {
+  hub.send({ t: 'release.event', kind: 'rolled-back', data: { release, reason, to: hub.release, atStart } });
 }
 
 /** A hub that serves: without a credential the API answers 401, and `/` is the web page. */

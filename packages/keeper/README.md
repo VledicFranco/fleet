@@ -47,12 +47,15 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
   `FLEET_KEEPER_WATCH_MS`: it must stay alive and then have every node the old hub had (`hubVerdict`; nodes get 10 s
   more, since the old hub first finishes the calls in flight on their links). Then it commits the
   release (the new hub starts the node rollout) and stops the old hub. Otherwise the old hub takes the port back.
+  With the commit it tells the new hub what the release changes against the one it replaced (`Releases.changes`: commit
+  subjects and counts, read with git during the watch; null never holds a release up).
 - **Node** (`run/node-keeper.ts`). The daemon asks the keeper to build the release. Once its sessions are quiet, it
   exits with them saved (whatever its exit code). The keeper starts the new release and watches it: it must reach the hub and have every session
   it resumed running. Then the keeper commits the release; otherwise it stops it and starts the previous release, which
   resumes the same sessions and is told why once it is up, however many starts that takes.
 - **Always:** a process that dies is restarted (`restartDelay`). A committed release that dies three times in two
   minutes (`crashLoop`) goes back once (`afterCrashLoop`): to the one before if it is built here, else the checkout.
+  The hub that then runs, or one started because the committed release would not, is told as of any rollback.
   A hub that exits 2 (`HUB_EXIT_REFUSED`: a mistake in the domains file, ADR-021) is no broken release: the same one is
   started again until the file is right, and it counts as no crash.
   A node that exits 2 (bad configuration, or another node on its data dir) is not restarted; one that exits 3 (its
@@ -68,12 +71,13 @@ role runs) ← `run/`
 
 ## Verification
 `npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
-throwaway git repository, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
+throwaway git repository, what one changes against another, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
-during a canary, a dying hub whose connections go to the one it replaced, a hub that refuses its configuration at a
-start, after a crash and in a canary (`run/run.test.ts`).
+during a canary, a dying hub whose connections go to the one it replaced, a committed hub that keeps dying and the one
+before told so, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
+that would not start (`run/run.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
 does not start and a node whose resumed session dies are each rolled back (that session resumed on the release

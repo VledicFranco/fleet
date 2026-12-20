@@ -41,6 +41,18 @@ export function validRef(ref: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$/.test(ref) && !ref.includes('..');
 }
 
+/** How many commit subjects a release's changes carry at most, newest first; `total` says how many there are. */
+export const RELEASE_SUBJECTS = 30;
+
+/**
+ * What a release changes against the one it replaces, read from the repository by the keeper: the one-line subjects of
+ * the commits it adds, newest first and at most RELEASE_SUBJECTS (merge commits left out: what they bring in is listed
+ * itself), how many it adds, and how many the release before had that this one has not (an older commit, or another
+ * branch, released). Only subjects, which are the owner's repository's own text: never a body, a pull request or an issue.
+ */
+export const ReleaseChanges = z.object({ subjects: z.array(z.string()), total: z.number().int(), dropped: z.number().int() });
+export type ReleaseChanges = z.infer<typeof ReleaseChanges>;
+
 /** From the hub or node process to its keeper. */
 export const ToKeeper = z.discriminatedUnion('t', [
   /** Hub: initialised and serving on its private loopback `port`, where the keeper probes it before routing to it. */
@@ -77,8 +89,12 @@ export const FromKeeper = z.discriminatedUnion('t', [
   z.object({ t: z.literal('release.event'), kind: z.string(), data: z.record(z.unknown()) }),
   /** Node: the answer to `prepare`. */
   z.object({ t: z.literal('prepared'), id: z.number(), ok: z.boolean(), error: z.string().optional() }),
-  /** The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes. */
-  z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable() }),
+  /**
+   * The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes.
+   * Hub: `changes` is what it brings; absent when the keeper cannot tell (a checkout ran before) or is an older one. One
+   * that does not read counts as absent: the message still ends the canary and starts the rollout.
+   */
+  z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable(), changes: ReleaseChanges.optional().catch(undefined) }),
   /**
    * Node: the answer to `switch`. `ok`: stop now, the keeper starts the release once you have exited. Otherwise
    * `error` says why not; `retry` when it is only not yet (the keeper is still watching this release's canary).
