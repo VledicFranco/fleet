@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
 import type { PluginState } from './plugin.ts';
+import { ResourcesMessage } from './resources.ts';
 import type { ReleaseChanges } from './keeper.ts';
 
 // ---------------------------------------------------------------- node -> hub
@@ -28,6 +29,7 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session'), session: SessionInfo }),
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
+  ResourcesMessage,
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;

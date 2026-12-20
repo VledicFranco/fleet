@@ -36,6 +36,7 @@ its `brief` is what the audit log may keep. `state.json` keeps no question and n
 ## Ports
 `PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
 `@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+`ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
 
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, `sealOutcome`: what a reader's hooks may say,
@@ -52,12 +53,14 @@ of the question it was given to, as the key of the option that says it (a no whe
 question is the only one known is no proof: where the dialog speaks against it (another tool's, other values, the sandbox's own question about a
 connection), or does not tell which of several it is, none is typed. Then an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
-everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
+everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
+owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12).
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks), `resources/` (`watch.ts` a reading every 10 s
+and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
+`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
@@ -74,19 +77,21 @@ what state.json keeps, never a question nor a preview, and a session that died o
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
-nobody, its transcript deleted and no other, none started on Windows (`daemon/reader.test.ts`);
-the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
+nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
+the memory limit and the session cap, who they refuse and who they never do (`daemon/memory-limit.test.ts`); what a
+session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
-updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
+updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
+(`resources.spec.ts`).
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks, a prompt whose held Enter
 could never be pressed (`session.submit.undelivered`),
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
-(`node.update.*`). The process logs to stderr with
+(`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation

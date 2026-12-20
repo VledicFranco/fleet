@@ -105,5 +105,12 @@ export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
   return norm(a) === norm(b);
 }
 
+/**
+ * Why a task waits for room on its computer (errors.ts noRoom): the node's refusal up to the end of its first sentence,
+ * which is Fleet's own words and figures. What follows names sessions, and a name is free text, while a task's reason is
+ * read by Lysica as the hub's own word (mcp tasks.ts); she sees who takes what in fleet_status.
+ */
+export const roomReason = (refusal: string): string => refusal.split('. ', 1)[0];
+
 /** Statuses a task never leaves. */
 export const FINAL: readonly TaskStatus[] = ['solved', 'residual', 'canceled'];

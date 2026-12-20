@@ -30,6 +30,7 @@ when the two disagree, this package wins.
   - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);
+  - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
   - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
     `ADDED_KINDS`, the kinds a request may add;
   - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
@@ -53,7 +54,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and `names.ts`.
 
 ## Verification

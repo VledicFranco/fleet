@@ -18,14 +18,14 @@ test('launch extras: the fleet MCP server for a supervisor, a charter alone, or 
   assert.equal(launchExtras({}, cmd), undefined);
 });
 
-test('revive guards: shutting down, role, login, the session cap; otherwise allowed', () => {
+test('revive guards: shutting down, role, login, no room on the computer; otherwise allowed', () => {
   const info = { role: 'supervisor' } as SessionInfo;
-  const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, running: 1, maxSessions: 8 };
+  const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, noRoom: null };
   assert.equal(reviveRefusal(ok), null);
   assert.equal(reviveRefusal({ ...ok, shuttingDown: true }), 'node is shutting down');
   assert.match(reviveRefusal({ ...ok, info: { role: 'login' } as SessionInfo }) ?? '', /only worker\/supervisor/);
   assert.equal(reviveRefusal({ ...ok, accountStatus: 'needs-login' }), 'account main needs login');
-  assert.equal(reviveRefusal({ ...ok, running: 8 }), 'node session cap reached (8)');
+  assert.equal(reviveRefusal({ ...ok, noRoom: 'node session cap reached (8)' }), 'node session cap reached (8)');
 });
 
 const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])] });
@@ -81,7 +81,7 @@ test('a session\'s first record names its browser and secrets, never the token; 
   assert.equal(profileHolder('wa', live)?.name, 'one');
   assert.equal(profileHolder('gm', live), null, 'a stopped session holds nothing');
   assert.equal(profileHolder(null, live), null, 'isolated browsers never collide');
-  const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, running: 1, maxSessions: 8 };
+  const ok = { info, accountName: 'main', accountStatus: 'ready', shuttingDown: false, noRoom: null };
   assert.equal(reviveRefusal({ ...ok, profileHeldBy: 'one' }), 'browser profile wa is in use by session one');
 });
 

@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type NodeResources, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -44,16 +44,29 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), sessions (state, last message) and how many outside events wait for you (eventsWaiting: fleet_events).', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), sessions (state, last message) and how many outside events wait for you (eventsWaiting: fleet_events). With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now.', {}, async () => {
     // The rest stands without the count. A hub from before outside events has no such route (404): left out. Any other
     // failure is said, or events could wait with nobody knowing.
     const uncounted = (e: unknown) => { const why = e instanceof Error ? e.message : String(e); return why.startsWith('404:') ? undefined : `unknown: ${why}`; };
-    const [st, eventsWaiting] = await Promise.all([c.fleet(), c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, uncounted)]);
+    const [st, eventsWaiting, takes] = await Promise.all([
+      c.fleet(),
+      c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, uncounted),
+      // A hub from before it has no such route: the overview comes without what things take.
+      c.call<{ nodes?: NodeResources[] }>('GET', '/api/resources', undefined, 10_000).then((r) => r.data.nodes ?? [], () => []),
+    ]);
+    const nodeTakes = (id: string) => {
+      const n = takes.find((t) => t.nodeId === id)?.node;
+      return n && { memMb: n.memMb, totalMb: n.totalMb, cpuPct: n.cpuPct, cores: n.cores, sessionsMb: n.sessionsMb, sessionsLimitMb: n.limitMb, refusesWorkers: n.refuses ?? undefined };
+    };
+    const sessionTakes = (s: SessionInfo) => {
+      const u = takes.find((t) => t.nodeId === s.nodeId)?.sessions.find((x) => x.sessionId === s.id);
+      return u && { memMb: u.memMb, cpuPct: u.cpuPct };
+    };
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout, changes: st.hub.changes ?? null } : undefined,
-      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
+      nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null, takes: nodeTakes(n.id) })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
-      sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
+      sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => ({ ...brief(s, st), takes: sessionTakes(s) })),
       pendingSuggestions: st.suggestions.length,
       eventsWaiting,
     };

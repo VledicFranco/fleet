@@ -41,7 +41,8 @@ relay takes the place of the SDK's two handlers that list and call tools, and ke
 tools are left out, and stderr says so.
 
 ## Domain
-How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
+`fleet_status` adds to the fleet's state how many outside events wait (`GET /api/events`, ADR-020) and what each session and node
+takes (`GET /api/resources`, O-12), each left out on a hub from before it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
@@ -57,7 +58,7 @@ fenced and apart) and `vault.ts` (the tools of each), `plugins.ts`
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
+probe sessions hidden, what sessions take (and a hub that cannot say), a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
 browser; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name

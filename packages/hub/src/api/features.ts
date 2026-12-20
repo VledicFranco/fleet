@@ -15,6 +15,7 @@ import { memoryRoutes } from './memory.ts';
 import { personaRoutes } from './persona.ts';
 import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
+import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { stateRoutes } from './state.ts';
@@ -48,6 +49,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'accounts', routes: (r) => accountRoutes(r, hub) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
+    { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
