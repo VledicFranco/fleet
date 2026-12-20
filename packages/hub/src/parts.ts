@@ -1,0 +1,94 @@
+// What this hub is made of, opened from its configuration: Lysica's keeper, studio and voice, memory and its embedder,
+// the tasks, the vault, the master's datastores. One that cannot open leaves the hub up, and its routes say why.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
+import { localEmbedder, type LocalEmbedder } from '@fleet/embed';
+import { MemoryStore } from '@fleet/memory';
+import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
+import type { Feature, Parts, VaultDeps } from './api/index.ts';
+import { numberEnv, type HubEnv } from './config.ts';
+import { Datastores } from './datastores/index.ts';
+import { LysicaKeeper, type Hub } from './fleet/index.ts';
+import { MediaStore } from './lysica/index.ts';
+import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
+import { TaskRunner } from './tasks/index.ts';
+import { SessionGrants } from './vault/index.ts';
+
+const complain = (line: string) => console.error(`[fleet-hub] ${line}`);
+const say = (line: string) => console.log(`[fleet-hub] ${line}`);
+
+/** The hub's parts, and what else must close with it (the local embedder's process). */
+export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Required<Omit<Parts, 'lysica'>> & Pick<Parts, 'lysica'>; more: Feature[] } {
+  const { env, dataDir } = c;
+  // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
+  const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
+  // Lysica, the fleet's one supervisor, is kept awake by the hub (ADR-008); FLEET_LYSICA_KEEP=off is for test fleets.
+  const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
+  const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, run: keeper };
+  const { feed, local } = openMemory(hub, c, gemini);
+  return {
+    parts: {
+      lysica,
+      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1) },
+      // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
+      tasks: new TaskRunner(hub, hub.db.tasks),
+      vault: openVault(hub, c),
+      // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
+      // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
+      datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
+    },
+    more: [{
+      name: 'embedder',
+      start: () => {
+        if (feed) say(`memory on (${feed.embedder ? `words and meaning: ${feed.embedder.model}` : 'words only'})`);
+        if (!gemini) say('no GEMINI_API_KEY: Lysica works, without her studio and voice');
+      },
+      stop: () => local?.close(),
+    }],
+  };
+}
+
+/**
+ * Memory (RFC 002 §3): episodes and facts in <data>/memory.db, searchable by words and by meaning. Meaning comes from a
+ * local model by default (FLEET_MEMORY_EMBED=local: EmbeddingGemma in a child process, downloaded once into
+ * <data>/models; nothing leaves the computer), from Gemini only when the owner chooses it (=gemini sends session text
+ * to Google), or not at all (=off).
+ */
+function openMemory(hub: Hub, { env, dataDir }: HubEnv, gemini: Gemini | null): { feed: MemoryFeed | null; local: LocalEmbedder | null } {
+  const mode = env.FLEET_MEMORY_EMBED || 'local';
+  if (!['local', 'gemini', 'off'].includes(mode)) complain(`FLEET_MEMORY_EMBED=${mode} is not local, gemini or off: memory searches by words only`);
+  if (mode === 'gemini' && !gemini) complain('FLEET_MEMORY_EMBED=gemini needs GEMINI_API_KEY: memory searches by words only');
+  const dims = numberEnv(env, 'FLEET_MEMORY_DIMS', 1, 3072, true) ?? 256;
+  if (env.FLEET_MEMORY === 'off') return { feed: null, local: null };
+  let local: LocalEmbedder | null = null;
+  if (mode === 'local') {
+    try { local = localEmbedder({ cacheDir: path.join(dataDir, 'models'), dims, log: say }); } catch (e) { complain(`${e instanceof Error ? e.message : e}: memory searches by words only`); }
+  }
+  const embedder = local ?? (mode === 'gemini' && gemini ? geminiEmbedder(gemini, dims) : null);
+  const feed = new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedder, { retentionDays: numberEnv(env, 'FLEET_MEMORY_DAYS', 1, 36_500) ?? 180, tickMs: 10_000 });
+  return { feed, local };
+}
+
+/**
+ * The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
+ * this data dir) or <data>/vault.key. A vault that cannot open leaves the hub up and its routes answering 503 with why.
+ */
+function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
+  const grants = new SessionGrants(hub, hub.db.grants);
+  const { mode, warning } = keyModeOf(env.FLEET_VAULT_KEY);
+  if (warning) complain(warning);
+  try {
+    const file = path.join(dataDir, 'vault.key');
+    const k = openKey({ mode, keychain: keychainKeyStore(KEYCHAIN_SERVICE, dataDir), file: fileKeyStore(file), vaultExists: fs.existsSync(path.join(dataDir, VAULT_FILE)) });
+    const vault = new Vault(dataDir, k.key);
+    say(`vault key: ${k.source} (${k.reason})`);
+    // Node's file modes mean nothing on Windows: there the key file is only as private as the data folder's permissions.
+    if (k.source === 'file' && process.platform === 'win32') complain(`vault: on Windows ${file} is protected only by its folder's permissions; keep that folder the owner's alone`);
+    return { vault, key: k.source, grants };
+  } catch (e) {
+    const problem = e instanceof Error ? e.message : String(e);
+    complain(`the vault is not open: ${problem}`);
+    return { vault: null, key: null, grants, problem };
+  }
+}

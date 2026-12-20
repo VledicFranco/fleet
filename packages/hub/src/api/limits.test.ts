@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
 test('a ?limit= that is not a positive whole number falls back to the default instead of failing or reading everything', async () => {

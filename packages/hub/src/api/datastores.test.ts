@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Datastores, type StoreOpeners } from '../datastores/index.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { Ctx } from './router.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 
 const MONGO_URL = 'mongodb://mongoadmin:M0ngoPassw0rd@mongo:27017/fleet?authSource=admin';
 const PG_URL = 'postgres://pgadmin:PgPassw0rd@postgres:5432/fleet';
@@ -18,7 +18,7 @@ const ctx = { actor: 'human', params: [], body: {}, url: new URL('http://x/api/d
 
 test('GET /api/datastores is the owner\'s, and answers the hub\'s datastores, a down one redacted', async () => {
   const d = new Datastores({ mongoUrl: MONGO_URL, pgUrl: PG_URL, log: () => undefined }, openers);
-  const hit = apiRouter(hub, undefined, undefined, null, undefined, d).match('GET', '/api/datastores')!;
+  const hit = apiRouter(hub, { datastores: d }).match('GET', '/api/datastores')!;
   assert.equal(hit.route.humanOnly, true);
   const out = await hit.route.h(ctx);
   assert.deepEqual(out, {

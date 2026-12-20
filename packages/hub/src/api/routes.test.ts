@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Actor, SessionInfo } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
 // The owner-only routes, pinned: dropping one from this list, or the `humanOnly` flag from a route, is a change to who

@@ -20,6 +20,8 @@ export interface LysicaDeps {
   keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh' | 'allReported'> | null;
 }
 
+export const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
+
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
 
 const MAX_PROMPT = 8000;

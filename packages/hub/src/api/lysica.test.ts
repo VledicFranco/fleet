@@ -12,7 +12,7 @@ import { SupervisorBudget, type Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { MediaStore } from '../lysica/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { Ctx } from './router.ts';
 
@@ -54,7 +54,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
     settle: async () => ({ enabled: true, state: 'asleep' as const, reason: 'you put her to sleep', lastError: null, nextTryAt: null }),
     ...opts.keeper,
   };
-  const router = apiRouter(hub, { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper });
+  const router = apiRouter(hub, { lysica: { gemini, media: new MediaStore(path.join(dir, 'media'), db), voice: 'Leda', keeper } });
   const call = async (method: string, p: string, actor: Actor, body: Record<string, unknown> = {}) => {
     const hit = router.match(method, p.split('?')[0]);
     assert.ok(hit, `${method} ${p} exists`);

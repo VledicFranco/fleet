@@ -11,6 +11,7 @@ import { Auth, loadSecrets } from '../auth/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
+import { hubFeatures } from './features.ts';
 import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { VaultDeps } from './vault.ts';
@@ -26,7 +27,9 @@ export async function world(shared?: string, release: string | null = null, vaul
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {} }) : null;
-  const server = createServer(hub, new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), dir, more.lysica?.(hub, db, dir), undefined, tasks, vault?.(hub, db, dir));
+  const deps = vault?.(hub, db, dir);
+  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), tasks, vault: deps });
+  const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   /** Dials /ws/node as a node; resolves with the close code, or 'open' if the hub kept the link for 300 ms. */

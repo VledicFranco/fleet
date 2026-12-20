@@ -1,0 +1,8 @@
+/* Every stylesheet of the page, in order: the libraries', the page's own, then each view's. A plugin's comes after them,
+   imported by its page half (src/plugins/registry.ts). */
+@import "@xterm/xterm/css/xterm.css";
+@import "@xyflow/react/dist/style.css";
+@import "./app.css";
+@import "./lysica/lysica.css";
+@import "./decisions/decisions.css";
+@import "./map/map.css";

@@ -1,0 +1,59 @@
+// Every feature of the hub, in the order they start (ADR-017): a new one is its own route file and one line here. Each is
+// given its part of the hub; a hub that runs without one (no key, switched off, a test) leaves it out of `parts`, and
+// its routes answer so.
+import type { Hub, LysicaKeeper } from '../fleet/index.ts';
+import type { MemoryFeed } from '../memory/index.ts';
+import type { TaskRunner } from '../tasks/index.ts';
+import { accountRoutes } from './accounts.ts';
+import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
+import type { Feature } from './feature.ts';
+import { fleetRoutes } from './fleet.ts';
+import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
+import { memoryRoutes } from './memory.ts';
+import { releaseRoutes } from './release.ts';
+import { Router } from './router.ts';
+import { sessionRoutes } from './sessions.ts';
+import { stateRoutes } from './state.ts';
+import { suggestionRoutes } from './suggestions.ts';
+import { taskRoutes } from './tasks.ts';
+import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
+
+/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
+export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
+
+export interface Parts {
+  lysica?: LysicaDeps & { run?: Pick<LysicaKeeper, 'start' | 'stop'> };
+  memory?: MemoryDeps;
+  tasks?: TaskRunner | null;
+  vault?: VaultDeps;
+  datastores?: DatastoresDeps & { start?(): void; close?(): Promise<void> };
+}
+
+export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT } = parts;
+  const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
+  const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
+  return [
+    { name: 'fleet', routes: (r) => fleetRoutes(r, hub) },
+    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, tasks, vault) },
+    { name: 'accounts', routes: (r) => accountRoutes(r, hub) },
+    { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
+    { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
+    { name: 'page state', routes: (r) => stateRoutes(r, hub) },
+    { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
+    { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
+    { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
+    { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
+  ];
+}
+
+/** The API's whole route table. */
+export function routerOf(features: readonly Feature[]): Router {
+  const router = new Router();
+  for (const f of features) f.routes?.(router);
+  return router;
+}
+
+/** The route table of a hub with these parts (tests ask it for one route). */
+export const apiRouter = (hub: Hub, parts: Parts = {}): Router => routerOf(hubFeatures(hub, parts));

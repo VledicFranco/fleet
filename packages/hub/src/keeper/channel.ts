@@ -21,7 +21,10 @@ const ANSWER_MS = RELEASE_ANSWER_MS;
 /** A node counts as linked for the canary if it answers a ping this fast (the keeper waits 5 s for the whole answer). */
 const PING_MS = 2000;
 
-export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
+/** Told when this hub takes the public port, and when another hub does. */
+export interface PortWatcher { serve(): void; standby(): void }
+
+export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess, watcher?: PortWatcher): { ready(port: number): void } {
   let standby = false;
   let sweeper: NodeJS.Timeout | null = null;
   let nextId = 1;
@@ -58,9 +61,11 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         standby = false;
         if (sweeper) { clearInterval(sweeper); sweeper = null; }
         hub.activate();
+        watcher?.serve();
         break;
       case 'standby':
         standby = true;
+        watcher?.standby(); // before its peers are handed over: the new hub's pollers are starting
         hub.standby();
         server.closeIdleConnections();
         if (!sweeper) sweeper = setInterval(() => server.closeIdleConnections(), 500);
