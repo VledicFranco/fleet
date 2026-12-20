@@ -107,8 +107,9 @@
   never sent a request (a browser's spare one), until the old hub is stopped at the commit: the watch, and up to 150 s
   more while nodes reconnect. A client that follows no redirect must ask again itself. Fleet's own all follow, but for
   a session reading its secret with `curl`, which the old hub therefore answers itself (the value, or a 503). It answers
-  a webhook (`POST /api/webhooks/:origin`) itself too, with a 503 and nothing kept, which its sender tries again after,
-  as GitHub and Stripe follow no redirect (ADR-020 §7).
+  a webhook (`POST /api/webhooks/:origin`) itself too, with a 503 and nothing kept, since senders follow no redirect on a
+  POST: one that retries (Standard Webhooks, Stripe) reaches the new hub, one that does not, such as GitHub, loses the
+  event as it would to a 307 (ADR-020 §7).
 - The page's files on such a connection still come from the old hub, since a service worker cannot use a redirected one. A
   page reloaded in those seconds may be the old build once more, or the new page with the old build's code; either says
   again that Fleet was updated, and the next reload brings the new build whole, since the old hub's files are then

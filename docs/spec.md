@@ -768,8 +768,9 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   of several parted by spaces), HMAC-SHA256 over `id.timestamp.` and the exact body, a JSON object: `type` is the kind,
   `timestamp` (ISO 8601) when it happened, `summary` the line. A request sent again answers `{ok:true}` and adds nothing.
   A hub replaced by a release answers one 503 and keeps nothing, on any connection and also once a body still coming at the
-  switch is read: never a `307`, which GitHub and Stripe do not follow on a POST; the sender's next try reaches the hub
-  that has the port, and is kept once (ADR-020 §7).
+  switch is read: never a `307`, which senders do not follow on a POST. A sender that retries (Standard Webhooks, Stripe)
+  reaches the hub that has the port with its next try, kept once; one that does not, such as GitHub, loses the event as it
+  would to a 307 (ADR-020 §7).
 - **Adding a sender:** the vault entry `webhook.<origin>` (letters, digits, `-` and `_`, at most 40; a name with another dot is no
   sender), closed to agents, whose value is `whsec_` and the base64 of 24 to 64 random bytes. Deleting it ends the sender. The vault opens an
   entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.

@@ -23,8 +23,9 @@ const ANSWER_MS = RELEASE_ANSWER_MS;
 const PING_MS = 2000;
 /**
  * Never sent on, as their callers follow no redirect. A session reads its secret here with curl, which would take the 307
- * for an empty secret: this hub's own answer, the value or a 503, it can tell apart. A webhook's sender (GitHub, Stripe)
- * counts a 307 as a failed delivery: this hub answers it 503 and keeps nothing, and the sender tries again (ADR-020 §7).
+ * for an empty secret: this hub's own answer, the value or a 503, it can tell apart. A webhook's sender follows no 307 on
+ * a POST: this hub answers it 503 and keeps nothing; a sender that retries (Standard Webhooks, Stripe) reaches the hub that
+ * has the port, and one that does not, such as GitHub, loses it as it would to a 307 (ADR-020 §7).
  */
 const ANSWERED_HERE = ['/api/vault/session', '/api/webhooks/'];
 
