@@ -6,8 +6,8 @@ restarts them if either exits. On the phone, Chrome installs the page as an app 
 installable app»).
 
 **Windows is outside v1's scope.** The hub and the node run on Windows, but the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`). Stopping a
-session, or the node, does not end what `claude` started in it (a dev server, an MCP server), and a restarted node does
-not clean up after the previous run either. Check for such leftovers yourself. Making Windows supported is an owner
+session, or the node, ends `claude` and, from Windows 11 24H2 on, what shares its console, but not what left it (a dev
+server started detached), and a restarted node does not clean up after the previous run either. Check for such leftovers yourself. Making Windows supported is an owner
 decision (an ADR); this guide does not make it.
 
 ```
