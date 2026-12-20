@@ -1,23 +1,29 @@
-// Whether the prompt box is empty, by how its cells are drawn. Written as `‹dim›` and `«inverse»`; the node's tests read the
-// same screens through the real mirror (packages/node, session/note.test.ts).
+// Whether the prompt box is empty, by how its cells are drawn. Written as `‹dim›`, `«inverse»`, `‡a colour of its own‡` (on a box's line,
+// the grey #a8a8a8 of the hint; `†` another colour), `^` where the terminal's cursor stands. The first screens are verbatim: a run of
+// Claude Code 2.1.353 on Windows (docs/spikes/tui-web/results/2026-12-20-box-windows), its raw bytes fed through @fleet/terminal's
+// mirror, cut to the box, the rules around it (R: 120 `─`) and the lines around them. The node's tests read screens through the real
+// mirror too (packages/node, session/note.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_UNSURE, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
 
-const RULE = '─'.repeat(40);
-/** A screen of these lines, the caret (`^` in the box's line, taken out) where the terminal shows it, or hidden. */
+const R = '─'.repeat(120), R60 = '─'.repeat(60), R30 = '─'.repeat(30), RULE = '─'.repeat(40);
+const GREY = '#a8a8a8', ORANGE = '#d77757';
+/** A screen of these lines, the caret (`^`, taken out) where the terminal's cursor stands, shown or hidden. */
 function screen(lines: string[], cursor: 'shown' | 'hidden' = 'shown'): { text: string; drawn: Drawn } {
   let caret = { row: 0, col: 0 };
   const rows = lines.map((l, row) => {
     const cells: DrawnCell[] = [];
-    let dim = false, inverse = false;
+    let dim = false, inverse = false, fg = '';
     for (const ch of l) {
       if (ch === '‹' || ch === '›') dim = ch === '‹';
       else if (ch === '«' || ch === '»') inverse = ch === '«';
+      else if (ch === '‡') fg = fg ? '' : GREY;
+      else if (ch === '†') fg = fg ? '' : ORANGE;
       else if (ch === '^') caret = { row, col: cells.length };
-      else cells.push({ ch, dim, inverse });
+      else cells.push({ ch, dim, inverse, fg });
     }
-    while (cells.length < 40) cells.push({ ch: '', dim: false, inverse: false });
+    while (cells.length < 40) cells.push({ ch: '', dim: false, inverse: false, fg: '' });
     return cells;
   });
   return { text: rows.map((r) => r.map((c) => c.ch).join('').trimEnd()).join('\n'), drawn: { rows, cursor: { ...caret, visible: cursor === 'shown' }, drawing: false } };
@@ -25,24 +31,67 @@ function screen(lines: string[], cursor: 'shown' | 'hidden' = 'shown'): { text: 
 const box = (line: string, cursor?: 'shown' | 'hidden', top = RULE) => screen(['⏺ Done.', top, line, RULE, '  ? for shortcuts'], cursor);
 const read = ({ text, drawn }: ReturnType<typeof screen>) => boxRefusal(classifyScreen(text), drawn);
 
-test('an empty box: nothing in it, the hint before the first prompt, a suggestion after a turn, a hint cut short, the session\'s name in the rule', () => {
+// ---------------------------------------------------------------- Claude Code 2.1.353 on Windows, verbatim: the cursor hidden all along
+const AGENTS = `its agent view is open: a prompt would start a new agent`;
+const RECORDED: Array<[string, string[], string | null]> = [
+  ['empty at its start (the cursor hidden in the logo, above these lines)',
+    [`${' '.repeat(100)}‡◐ medium · /effort‡`, `‡${R}‡`, '❯ « »', `‡${R}‡`, '  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡'], null],
+  ['emptied by ctrl+u', [`${' '.repeat(90)}‡ctrl+y to paste deleted text‡`, `‡${R}‡`, '❯ « »', `‡${R}‡`, '  ‡⏸ manual mode on · ? for shortcuts‡^'], null],
+  ['empty, its shortcuts open under it (?)',
+    [`${' '.repeat(90)}‡ctrl+y to paste deleted text‡`, `‡${R}‡`, '❯ « »', `‡${R}‡`, '  ‡! for shell mode‡        ‡esc twice to clear input‡           ‡ctrl+shift+_ to undo‡', '  ‡/ for commands‡          ‡shift+tab to cycle modes‡           ‡alt+v to paste images‡', '  ‡@ for file paths‡        ‡ctrl+o to see full transcript‡      ‡alt+p to switch model‡', '  ‡/btw for side question  ctrl+t to toggle tasks             ctrl+s to stash prompt‡', '  ‡shift+← to select text‡  ‡backslash (\\) then enter to add a‡  ‡ctrl+g to edit in $EDITOR‡', `  ‡ctrl+] to open the      line${' '.repeat(31)}/keybindings to customize‡`, `  ‡link at the cursor‡${' '.repeat(99)}^`], null],
+  ['escape on an empty box draws nothing new', ['', `‡${R}‡`, '❯ « »', `‡${R}‡`, '  ‡⏸ manual mode on · ? for shortcuts‡^'], null],
+  ['empty after shell mode was left with a backspace', ['', `‡${R}‡`, '❯ « »', `‡${R}‡`, `  ‡⏸ manual mode on · ← for agents‡${' '.repeat(86)}^`], null],
+  ['emptied by ctrl+c', ['', `‡${R}‡`, '❯ « »', `‡${R}‡`, `  ‡⏸ manual mode on · ? for shortcuts‡${' '.repeat(83)}^`], null],
+  ['empty, 60 columns wide', ['', `‡${R60}‡`, '❯ « »', `‡${R60}‡`, `  ‡⏸ manual mode on · ? for shortcuts‡${' '.repeat(23)}^`], null],
+  ['empty, the terminal unfocused: no caret at all',
+    [`${' '.repeat(29)}‡Switched to Manual because your organization's settings didn't load · shift+tab to switch‡`, `‡${R}‡`, '❯', `‡${R}‡`, `  ‡⏸ manual mode on · ? for shortcuts‡${' '.repeat(83)}^`], null],
+  ['empty, focused again', ['', `‡${R}‡`, '❯ « »^', `‡${R}‡`, '  ‡⏸ manual mode on · ? for shortcuts‡'], null],
+  ['one word typed, the caret behind it', ['', `‡${R}‡`, '❯ hello« »^', `‡${R}‡`, '  ‡⏸ manual mode on‡'], BOX_HAS_WORDS],
+  ['home: the caret on the first letter', ['', `‡${R}‡`, `❯ «h»ello${' '.repeat(112)}^`, `‡${R}‡`, '  ‡⏸ manual mode on‡'], BOX_HAS_WORDS],
+  ['one word, the terminal unfocused', ['', `‡${R}‡`, `❯ hello${' '.repeat(112)}^`, `‡${R}‡`, '  ‡⏸ manual mode on‡'], BOX_HAS_WORDS],
+  ['home, the terminal unfocused', ['', `‡${R}‡`, `❯ «h»ello${' '.repeat(112)}^`, `‡${R}‡`, '  ‡⏸ manual mode on‡'], BOX_HAS_WORDS],
+  ['a long paste, collapsed', ['', `‡${R}‡`, '❯ [Pasted text #1]« »', `‡${R}‡`, `  ‡paste again to expand‡${' '.repeat(96)}^`], BOX_HAS_WORDS],
+  ['a paste of 30 lines, collapsed', ['', `‡${R}‡`, '❯ [Pasted text #2 +29 lines]« »', `‡${R}‡`, `  ‡paste again to expand‡${' '.repeat(96)}^`], BOX_HAS_WORDS],
+  ['a word and a pasted line break: the caret on an empty second line',
+    [`${' '.repeat(93)}‡ctrl+g to edit in Notepad‡`, `‡${R}‡`, '❯ first', '  « »', `‡${R}‡`, `  ‡⏸ manual mode on‡${' '.repeat(101)}^`], BOX_HAS_WORDS],
+  ['two lines', [`${' '.repeat(93)}‡ctrl+g to edit in Notepad‡`, `‡${R}‡`, '❯ first', '  second« »', `‡${R}‡`, `  ‡⏸ manual mode on‡${' '.repeat(101)}^`], BOX_HAS_WORDS],
+  ['@, its files listed above', ['    ‡* claude (agent)              Catch-all for any task that doesn\'t fit a more specific age…‡', `‡${R}‡`, '❯ @« »', `‡${R}‡`, `  ‡⏸ manual mode on‡${' '.repeat(101)}^`], BOX_HAS_WORDS],
+  ['words wider than 60 columns', ['', `‡${R60}‡`, '❯ please look at the failing test in the build and tell me', '  why« »', `‡${R60}‡`, `  ‡⏸ manual mode on‡${' '.repeat(41)}^`], BOX_HAS_WORDS],
+  ['the agent view (← on an empty box): its hint grey, not dim, its first letter under the caret',
+    ['', `‹${R}›`, '‡❯ «‡d»‡escribe a task for a new session‡', `‹${R}›`, `  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts‡${' '.repeat(48)}^`], AGENTS],
+  ['the agent view, the terminal unfocused: all of it grey, no caret',
+    ['', `‹${R}›`, '‡❯ describe a task for a new session‡', `‹${R}›`, `  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts‡${' '.repeat(48)}^`], AGENTS],
+  ['the agent view, 60 columns wide', ['', `‹${R60}›`, '‡❯ «‡d»‡escribe a task for a new session‡', `‹${R60}›`, '  ‡enter to return · space to reply · ? for shortcuts        ‡^'], AGENTS],
+  ['the agent view, 30 columns wide: its hint wraps, never cut', ['', `‹${R30}›`, '‡❯ «‡d»‡escribe a task for a new‡', '‡session‡', `‹${R30}›`, '  ‡enter to return · ? for sho…‡^'], BOX_NOT_DRAWN],
+  ['a letter typed in the agent view', ['', `‹${R}›`, '❯ x« »', `‹${R}›`, `  ‡enter to create · esc twice to clear · ctrl+f to find‡${' '.repeat(64)}^`], BOX_HAS_WORDS],
+  ['shell mode (!)', ['', `‡${R}‡`, '‡! «‡ »', `‡${R}‡`, `  ‡! for shell mode‡${' '.repeat(101)}^`], BOX_NOT_DRAWN],
+];
+for (const [what, lines, refusal] of RECORDED) {
+  test(`2.1.353, recorded: ${what}`, () => assert.equal(read(screen(lines, 'hidden')), refusal));
+}
+
+// ---------------------------------------------------------------- the rule on screens of no capture: what it allows, and nothing more
+test('an empty box: nothing in it, a hint behind a caret at its start, the session\'s name in the rule', () => {
   assert.equal(read(box('❯ ^')), null);
-  assert.equal(read(box('❯ ^«T»‹ry "fix lint errors"›')), null);
-  assert.equal(read(box('❯ ^‹run the tests›')), null, 'the terminal unfocused: no caret drawn on it');
-  assert.equal(read(box('❯ ^«r»‹un the tests and commit›')), null);
-  assert.equal(read(box('❯ ^«T»‹ry "write a test for›…')), null, 'a narrow terminal cuts the hint, and the sign of the cut is not dim');
-  assert.equal(read(box('❯ ^«T»‹ry "fix lint errors"›', 'shown', `── fleet-lysica ${'─'.repeat(20)}`)), null);
-  assert.equal(read(box('❯ «T»‹ry "fix lint errors"›', 'hidden')), null, 'a hidden cursor stands anywhere: it says nothing');
   assert.equal(read(box('❯ «^ »')), null, 'a caret of its own, on the first cell');
+  assert.equal(read(box('❯ ^«T»‡ry "fix lint errors"‡')), null, 'a hint drawn as the agent view\'s is');
+  assert.equal(read(box('❯ «T»‡ry "fix lint errors"‡', 'hidden')), null, 'a hidden cursor stands anywhere: it says nothing');
+  assert.equal(read(box('❯ ^‡run the tests‡')), null, 'no caret drawn, the terminal\'s cursor shown at the box\'s start');
+  assert.equal(read(box('❯ ^«T»‹ry "fix lint errors"›')), null, 'dim, as 2.1.112\'s code drew it');
+  assert.equal(read(box('❯ ^«T»‡ry "fix lint errors"‡', 'shown', `── fleet-lysica ${'─'.repeat(20)}`)), null);
+  assert.equal(read(box('❯ ', 'hidden')), null, 'nothing drawn at all needs no caret');
 });
 
-test('words: typed, with the caret anywhere, behind a ghost of the rest, pasted or attached, longer than a line', () => {
-  for (const line of ['❯ fix the build^', '❯ «f»ix the build^', '❯ x^', '❯ ^«x»', '❯ fix‹ the build›^', '❯ [Pasted text #1 +20 lines]^', '❯ [Image #1]^', '❯ ‹hello there›«^ »', '❯ ^«/»‹help›', '❯ ^«@»‹src/›']) {
+test('words: typed, with the caret anywhere, in the terminal\'s colour or in several, behind a ghost, pasted or attached, longer than a line', () => {
+  for (const line of ['❯ fix the build^', '❯ «f»ix the build^', '❯ x^', '❯ ^«x»', '❯ fix‹ the build›^', '❯ [Pasted text #1 +20 lines]^', '❯ [Image #1]^', '❯ ‹hello there›«^ »', '❯ ^«/»‹help›', '❯ ^«@»‹src/›', '❯ ^«/»‡help‡']) {
     assert.equal(read(box(line)), BOX_HAS_WORDS, line);
   }
   assert.equal(read(box('❯ ‹hello there›^')), BOX_HAS_WORDS, 'dim words that the caret stands behind: dictation not yet done');
   assert.equal(read(box('❯ «^ »  ', 'shown')), null);
   assert.equal(read(box('❯    ^', 'shown')), BOX_HAS_WORDS, 'spaces alone, and the caret behind them');
+  assert.equal(read(box('❯ «u»‡l‡†t†‡r‡†a†‡t‡†h†‡i‡†n†‡k‡', 'hidden')), BOX_HAS_WORDS, 'a word drawn in many colours, the caret on its first letter');
+  assert.equal(read(box('❯ «T»‡ry "fix‡‹ lint errors"›', 'hidden')), BOX_HAS_WORDS, 'grey and dim: not drawn alike');
+  assert.equal(read(box('❯ «T»‡ry "write a test for‡…', 'hidden')), BOX_HAS_WORDS, 'a hint cut with a «…» of the terminal\'s colour: late, never wrong');
   const two = screen(['⏺ Done.', RULE, '❯ first line', '  second line^', RULE, '  ? for shortcuts']);
   assert.equal(read(two), BOX_HAS_WORDS);
   const blankLines = screen(['⏺ Done.', RULE, '❯ ', '  ^', RULE, '  ? for shortcuts']);
@@ -59,16 +108,25 @@ test('words: typed, with the caret anywhere, behind a ghost of the rest, pasted 
   assert.equal(read(box('❯ ‹hello there›« »', 'hidden')), BOX_HAS_WORDS, 'dim words and the caret drawn behind them, the cursor hidden');
 });
 
-test('dim cells with no caret at the box\'s start to say they are the hint: an image, a collapsed paste or dictation might be drawn so', () => {
-  assert.equal(read(box('❯ ‹run the tests›', 'hidden')), BOX_UNSURE, 'the cursor hidden, and no caret drawn');
-  assert.equal(read(screen(['⏺ Done.', RULE, '❯ ‹run the tests›', RULE, '  ? for shortcuts^'])), BOX_UNSURE, 'the cursor shown, on another line');
-  assert.equal(read(box('❯ ', 'hidden')), null, 'nothing drawn at all needs no caret');
+test('a word in a colour that a theme gives what is typed, the caret on its first letter (Home): words, as a hint\'s first letter is drawn apart from the rest', () => {
+  assert.equal(read(box('❯ †«h»ello†', 'hidden')), BOX_HAS_WORDS);
+  assert.equal(read(box('❯ ‹«h»ello›', 'hidden')), BOX_HAS_WORDS, 'dim, the same');
+  assert.equal(read(box('❯ ‡«h»ello there‡', 'hidden')), BOX_HAS_WORDS, 'in the hint\'s own grey');
+  assert.equal(read(box('❯ «d»‡escribe a task for a new session‡', 'hidden')), AGENTS, 'the hint\'s first letter in the terminal\'s colour, as recorded');
 });
 
-test('a hint that says a prompt would go elsewhere: the agent view, an agent on view, a queued message', () => {
-  assert.match(read(box('❯ ^«d»‹escribe a task for a new session›'))!, /agent view is open: a prompt would start a new agent/);
-  assert.match(read(box('❯ ^«M»‹essage @reviewer…›'))!, /a prompt would go to that agent/);
-  assert.match(read(box('❯ ^«P»‹ress up to edit queued messages›'))!, /a message waits in its queue/);
+test('greyed cells with no caret at the box\'s start to say they are the hint: an image, a collapsed paste or dictation might be drawn so', () => {
+  assert.equal(read(box('❯ ‡run the tests‡', 'hidden')), BOX_UNSURE, 'the cursor hidden, and no caret drawn');
+  assert.equal(read(box('❯ ‹run the tests›', 'hidden')), BOX_UNSURE, 'dim, the same');
+  assert.equal(read(screen(['⏺ Done.', RULE, '❯ ‡run the tests‡', RULE, '  ? for shortcuts^'])), BOX_UNSURE, 'the cursor shown, on another line');
+});
+
+test('a hint that says a prompt would go elsewhere: the agent view, an agent on view, a queued message, with a caret or none', () => {
+  assert.equal(read(box('❯ ^«d»‡escribe a task for a new session‡')), AGENTS);
+  assert.match(read(box('❯ ^«M»‡essage @reviewer…‡'))!, /a prompt would go to that agent/);
+  assert.match(read(box('❯ «P»‡ress up to edit queued messages‡', 'hidden'))!, /a message waits in its queue/);
+  assert.match(read(box('❯ ‡Press up to edit queued messages‡', 'hidden'))!, /a message waits in its queue/);
+  assert.equal(read(box('❯ describe a task for a new session^')), BOX_HAS_WORDS, 'typed, those are words');
 });
 
 test('no box that Fleet knows: shell mode, a question, a frame half drawn', () => {

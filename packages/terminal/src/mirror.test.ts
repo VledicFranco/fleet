@@ -63,3 +63,20 @@ test('the screen as drawn: which cells are dim or inverse, where the cursor stan
   assert.deepEqual([m.drawn().cursor.visible, m.drawn().drawing], [true, false], 'a full reset shows the cursor again');
   m.dispose();
 });
+
+test('the colour of each cell: the terminal\'s own, one of its palette, or one of 24 bits; read from bytes Claude Code 2.1.353 wrote', async () => {
+  const m = new TerminalMirror(120, 5);
+  // Verbatim from a run on Windows (docs/spikes/tui-web/results/2026-12-20-box-windows, run 2, event 105): the box of the agent view.
+  m.write(`\x1b[K\x1b[2m\r\n${'─'.repeat(120)}\x1b[38;2;168;168;168m\x1b[22m❯ \x1b[m\x1b[7md\x1b[38;2;168;168;168m\x1b[27mescribe a task for a new session\x1b[K\x1b[m\x1b[2m\r\n${'─'.repeat(120)}\x1b[22m  \x1b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\x1b[K\x1b[49C`);
+  m.write('\x1b[5;1H\x1b[38;5;245mp\x1b[39mq');
+  await m.flush();
+  const d = m.drawn(), cell = (row: number, col: number) => d.rows[row][col];
+  assert.deepEqual(cell(1, 0), { ch: '─', dim: true, inverse: false, fg: '' }, 'its rules are dim');
+  assert.deepEqual([cell(2, 0), cell(2, 2), cell(2, 3)], [
+    { ch: '❯', dim: false, inverse: false, fg: '#a8a8a8' },
+    { ch: 'd', dim: false, inverse: true, fg: '' },
+    { ch: 'e', dim: false, inverse: false, fg: '#a8a8a8' },
+  ], 'its hint: the first letter inverse, the rest grey, not dim');
+  assert.deepEqual([cell(4, 0).fg, cell(4, 1).fg], ['p245', '']);
+  m.dispose();
+});

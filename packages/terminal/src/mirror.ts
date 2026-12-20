@@ -11,8 +11,12 @@ const { SerializeAddon } = require('@xterm/addon-serialize') as typeof import('@
 
 export interface Snapshot { seq: number; cols: number; rows: number; data: string }
 export interface Chunk { seq: number; data: string }
-/** One cell as drawn: its character ('' where nothing was written, or the right half of a wide one), and whether it is dim or inverse. */
-export interface DrawnCell { ch: string; dim: boolean; inverse: boolean }
+/**
+ * One cell as drawn: its character ('' where nothing was written, or the right half of a wide one), whether it is dim or inverse, and
+ * its foreground colour as the program set it: '' for the terminal's own, `p<n>` for one of the 256 of its palette, `#rrggbb` for a
+ * colour of 24 bits (inverse does not swap it).
+ */
+export interface DrawnCell { ch: string; dim: boolean; inverse: boolean; fg: string }
 /**
  * The visible screen cell by cell, and the terminal's cursor: where it stands and whether the program shows it (where it hides it, a
  * Windows console does not pass on where it moves it). `drawing`: the program is in the middle of a frame (synchronized output).
@@ -96,11 +100,13 @@ export class TerminalMirror {
   /** The visible screen as drawn, cell by cell, with the cursor. Synchronous; call flush() first for exactness. */
   drawn(): DrawnScreen {
     const buf = this.term.buffer.active, cell = buf.getNullCell(), rows: DrawnCell[][] = [];
+    const fg = (c: typeof cell): string =>
+      c.isFgRGB() ? `#${c.getFgColor().toString(16).padStart(6, '0')}` : c.isFgPalette() ? `p${c.getFgColor()}` : '';
     for (let y = 0; y < this.term.rows; y++) {
       const line = buf.getLine(buf.baseY + y), row: DrawnCell[] = [];
       for (let x = 0; x < this.term.cols; x++) {
         const c = line?.getCell(x, cell);
-        row.push(c ? { ch: c.getChars(), dim: c.isDim() !== 0, inverse: c.isInverse() !== 0 } : { ch: '', dim: false, inverse: false });
+        row.push(c ? { ch: c.getChars(), dim: c.isDim() !== 0, inverse: c.isInverse() !== 0, fg: fg(c) } : { ch: '', dim: false, inverse: false, fg: '' });
       }
       rows.push(row);
     }

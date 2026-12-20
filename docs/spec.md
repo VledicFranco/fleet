@@ -871,12 +871,14 @@ news for Lysica) goes in only where nothing would go in with it. The node types 
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
-further than the rule that closes the box, so none of them is taken for it), that holds nothing, or only Claude Code's hint, which it draws dim (`Try "…"`, the
-suggestion after a turn; its first letter inverse where the caret stands on it; a last `…` where it is cut) and only with a caret at the
-box's start, before the hint (that inverse letter, or the terminal's cursor shown there): what stands in a box has the caret behind it,
-and without one dim cells could be what Claude Code puts in the box itself. No caret may stand elsewhere on that line (the terminal's
-cursor, where it is shown, or an inverse cell). Anything else reads as words. A hint that says a prompt would
-go elsewhere refuses it too: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
+further than the rule that closes the box, so none of them is taken for it), that holds nothing but the caret, or only Claude Code's hint: cells all
+drawn alike in a style no typed word has, dim or a colour of their own (2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code
+drew its hint dim), its first letter inverse where the caret stands on it and drawn apart from the rest (a word in a colour that a theme
+gives what is typed keeps that colour under the caret), and only with a caret at the box's start, before the hint (that
+inverse letter, or the terminal's cursor shown there): what stands in a box has the caret behind it, and without one such cells could be what
+Claude Code puts in the box itself. No caret may stand elsewhere on that line (the terminal's cursor, where it is shown, or an inverse cell).
+Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
+go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). A node from before it answers `unknown method` and types nothing.
 
@@ -954,10 +956,13 @@ the session's name can stand in its upper rule.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
-  - An empty box shows a hint (read in Claude Code 2.1.112's code, which is not in this repository, and not yet seen in a raw capture of a run: the
-    pictures of 2.1.341 in `docs/spikes/tui-web` show an empty box after a turn, with no hint; the words are fake-claude's own): before the first prompt
-    `Try "<example>"`, after a turn a suggestion; dim (SGR 2), its first letter inverse where the caret stands on it. What is typed is never dim. With `!` as the
-    first sign typed, shell mode draws `!` where the mark was.
+  - The box as 2.1.353 draws it (recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`): the terminal's cursor hidden
+    (`ESC[?25l`), the caret an inverse cell, a blank behind what stands in the box (`❯ ` and an inverse blank when it is empty: no hint, before the
+    first prompt or after a turn). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
+    mode draws `!` where the mark was.
+- **Agent view** (← on an empty box; Esc returns): `Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it`,
+  the sections `Needs input`, `Working` and `Completed`, and a box between two dim rules that holds the hint `describe a task for a new session`, its
+  first letter inverse under the caret, the rest grey (`38;2;168;168;168`, not dim); footer `enter to return · space to reply · ctrl+x to remove · ? for shortcuts`.
 - **Turns**
   - Busy: `✻ Thinking… (esc to interrupt)`.
   - User line: `❯ <prompt>`.

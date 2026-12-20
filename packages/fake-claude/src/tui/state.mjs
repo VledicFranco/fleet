@@ -5,7 +5,7 @@ import { opts, cwd, transcriptPath, FILES, readJson, COLOR } from './config.mjs'
 
 export const S = {
   screen: 'main', themeSel: 0, loginSel: 0, code: '', trustSel: 0,
-  input: '', conv: [], busy: false, mode: opts.mode || 'default', permission: null, usagePanel: false,
+  input: '', conv: [], busy: false, mode: opts.mode || 'default', permission: null, usagePanel: false, agentView: false,
   statusText: null, turns: 0, queue: [], interrupt: null, started: false, exiting: false, ctrlCAt: 0, note: null,
 };
 

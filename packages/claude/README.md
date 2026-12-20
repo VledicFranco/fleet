@@ -18,7 +18,7 @@ package builds its command line, environment and per-session settings, and reads
   (a command under the title, else every value it was given), never by what a plan or a file in it quotes;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
-  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives.
+  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).
@@ -37,11 +37,12 @@ dialogs, their titles and their options, whose words are the strings of the prog
 without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; a gate or a dialog stands where the prompt box was, so while
 the box is drawn the same words are only somebody's, in the conversation or being typed; the box is the one that the last rule on the screen
 closes, also with the session's name in its upper rule or with its top off the screen; «esc to interrupt» counts in the spinner and under the
-box alone; a question is the paragraph right above its options; an empty box holds nothing or a hint drawn dim, its first letter inverse under the
-caret, and what is typed is never dim (read in 2.1.112's code; no raw capture of a run shows these styles yet, nor how an image, a collapsed paste or
-dictation is drawn), so a caret past the box's start or any cell that is not dim reads as words, and so does a draft whose last lines look like an empty box;
-dim cells count as the hint only with a caret at the box's start, the hint's inverse first letter or the cursor shown there, since what stands in a box
-has the caret behind it),
+box alone; a question is the paragraph right above its options; an empty box holds nothing but the caret, or a hint, and what is typed or pasted is
+drawn in the terminal's own colour, never dim (a run of 2.1.353 recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`: the
+cursor hidden, the caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter inverse; 2.1.112's code
+drew its hint dim; how an image or dictation is drawn was not seen), so a caret past the box's start, or cells not all drawn alike in a style no typed
+word has (dim, or a colour of their own), read as words, and so does a draft whose last lines look like an empty box; such cells count as the hint only
+with a caret at the box's start, the hint's inverse first letter (drawn apart from the rest, as a word a theme colours is not) or the cursor shown there, since what stands in a box has the caret behind it),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 

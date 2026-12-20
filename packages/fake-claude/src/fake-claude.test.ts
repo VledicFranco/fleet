@@ -329,30 +329,44 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   } finally { await s.kill(); }
 });
 
-test('an empty prompt box shows a hint, dim with its first letter inverse under the cursor; typed words are not dim; a turn leaves a suggestion; «!» is shell mode', async () => {
+test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an inverse blank behind what stands there, no hint; ← opens the agent view, its hint grey with its first letter under the caret, Esc returns; «!» is shell mode', async () => {
   const configDir = tmp('fc-hint-');
   const cwd = tmp('fc-hintcwd-');
   seed(configDir, cwd);
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('hint'))] });
-  /** The box's line as drawn: each cell with d (dim) or i (inverse), and where the cursor stands. */
-  const boxLine = () => {
-    const b = s.term.buffer.active, at = b.cursorY, line = b.getLine(b.viewportY + at)!, cell = b.getNullCell();
-    const cells = Array.from({ length: 24 }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isDim() ? 'd' : ''}${c.isInverse() ? 'i' : ''}`; });
-    return { cells: cells.join('|'), col: b.cursorX };
+  /** The box's line, the one above the last rule, as drawn: each cell with i (inverse), d (dim), g (a colour of 24 bits). */
+  const boxLine = (n = 12) => {
+    const b = s.term.buffer.active, cell = b.getNullCell(), at = (y: number) => b.getLine(b.viewportY + y)!;
+    let end = s.term.rows - 1;
+    while (end > 0 && !/^─{10,}/.test(at(end).translateToString(true))) end--;
+    const line = at(end - 1);
+    return Array.from({ length: n }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isInverse() ? 'i' : ''}${c.isDim() ? 'd' : ''}${c.isFgRGB() ? 'g' : ''}`; }).join('|');
   };
+  const cursorHidden = () => s.raw().lastIndexOf('\x1b[?25l') > s.raw().lastIndexOf('\x1b[?25h');
   try {
-    await s.waitFor(/❯ Try "write a test for the login page"/);
-    assert.deepEqual(boxLine(), { cells: '❯| |Ti|rd|yd| d|"d|wd|rd|id|td|ed| d|ad| d|td|ed|sd|td| d|fd|od|rd| d', col: 2 });
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ', 'nothing but the caret');
+    assert.ok(cursorHidden());
     await s.type('hi');
     await s.waitFor(/❯ hi/);
-    assert.deepEqual(boxLine(), { cells: '❯| |h|i| | | | | | | | | | | | | | | | | | | | ', col: 4 });
+    assert.equal(boxLine(6), '❯| |h|i| i| ', 'typed words are drawn as they are, the caret behind them');
     await s.type('\r');
     await s.waitFor(/⏺ Echo: hi/);
-    await s.waitFor(/❯ check that it works/);
-    assert.match(boxLine().cells, /^❯\| \|ci\|hd\|ed\|cd\|kd\| d/);
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ', 'after a turn too: no suggestion');
+    await s.type('\x1b[D');
+    await s.waitFor(/describe a task for a new session/);
+    assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
+    assert.match(s.screen(), /Your session moved to the background · enter to open · esc to return/);
+    await s.type('x');
+    assert.match(s.screen(), /describe a task for a new session/, 'nothing typed there');
+    await s.type('\x1b');
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ');
     await s.type('!');
-    await s.waitFor(/^!\s*$/m);
-    assert.deepEqual(boxLine(), { cells: `!|${' |'.repeat(22)} `, col: 2 }, 'the box holds «!» where the mark was, and nothing else');
+    await s.waitFor(/^! \s*$/m);
+    assert.equal(boxLine(4), '!| | i| ', 'the box holds «!» where the mark was, and the caret');
+    assert.ok(cursorHidden());
   } finally { await s.kill(); }
 });
 
