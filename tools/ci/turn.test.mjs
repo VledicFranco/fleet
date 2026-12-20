@@ -2,6 +2,7 @@
 // for ever. Docker is a stand-in here: what it does when a run is killed outright is in docs/standards/local-ci.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { DEAD_MS, lanes, runName, startedAt } from './plan.mjs';
 import { WAIT_MS, begin, decide, lostTurn, takeTurn } from './turn.mjs';
 
@@ -24,14 +25,14 @@ test('what a full run does about the one whose turn it is: it waits, saying whos
 
 /** A computer with one Docker and a clock that only the waits move. */
 function computer() {
-  const c = { time: at, holder: null, cleared: 0, removed: [], onWait: () => {} };
+  const c = { time: at, holder: null, cleared: 0, left: 0, removed: [], onWait: () => {} };
   let n = 0;
   c.docker = {
     ask: async (what, when) => { if (c.holder) return null; c.holder = { id: `box${++n}`, what, at: when, status: 'running' }; return c.holder.id; },
     holder: () => c.holder && { ...c.holder },
     has: (id) => c.holder?.id === id && c.holder.status === 'running',
     remove: (id) => { c.removed.push(id); if (c.holder?.id === id) c.holder = null; },
-    clear: () => { c.cleared++; },
+    clear: () => { c.cleared++; const n = c.left; c.left = 0; return n; },
   };
   c.run = (what, o = {}) => {
     const said = [];
@@ -123,4 +124,23 @@ test('a Docker that cannot answer is an error, not a turn', async () => {
   const c = computer();
   c.docker.ask = async () => { throw new Error('docker: not running'); };
   await assert.rejects(c.run('a').done, /not running/);
+});
+
+test('a run that takes the turn says how many checks of a run killed outright it ended, and is silent when none', async () => {
+  const c = computer();
+  c.left = 3;
+  const first = c.run('a');
+  assert.equal(await first.done, 'box1');
+  assert.deepEqual(first.said, ['ended 3 checks that a full run killed outright left working']);
+  c.holder = null;
+  const second = c.run('b');
+  assert.equal(await second.done, 'box2');
+  assert.deepEqual(second.said, []);
+});
+
+test('run.mjs names its run only through begin, after the turn: never by itself before it', () => {
+  const src = fs.readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /runName\s*\(/, 'run.mjs must not name a run itself: begin() names it after the turn');
+  assert.match(src, /\(\{ mine, id \} = await begin\(/, 'the run name comes from begin()');
+  assert.deepEqual(src.match(/\bid =[^=]/g), ['id = '], 'and nowhere else: only its declaration, empty');
 });

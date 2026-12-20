@@ -37,7 +37,9 @@ function cpuWait(): number {
 /**
  * What a look counts of the `gap` since the one before, `waited` of it for a CPU. Whole up to 100 ms: a starved
  * computer holds a look that long while a timer runs on. Past that, all but the wait: a check blocking this process
- * counts, however it slices the block, and a busy computer holding it up does not.
+ * counts, however it slices the block, and a busy computer holding it up does not. A busy-wait (a loop spinning
+ * until a deadline) counts only the CPU it got on a starved computer, since no clock tells it from slowed work: a
+ * calm run catches it.
  */
 const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
 /**

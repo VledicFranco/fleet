@@ -33,7 +33,8 @@ export async function takeTurn(docker, what, { wait = true, say = console.log, n
     const mine = await docker.ask(what, now());
     if (mine) {
       // With the turn, no other full run is under way: what is left of one is of a run killed outright, still working.
-      docker.clear();
+      const ended = docker.clear();
+      if (ended) say(`ended ${ended} check${ended === 1 ? '' : 's'} that a full run killed outright left working`);
       if (now() - asked >= 5000) say(`its turn after ${minutes(now() - asked)}`);
       return mine;
     }
@@ -92,9 +93,11 @@ export function dockerTurn(name, tag) {
     has: (id) => spawnSync('docker', ['inspect', '--format', '{{.State.Running}}', id], { encoding: 'utf8', windowsHide: true }).stdout?.trim() === 'true',
     /** By its id: the name may be another run's by now. */
     remove: (id) => { quietly(['rm', '-f', id]); },
+    /** Ends the containers a run killed outright left working, and says how many. */
     clear: () => {
       const left = run('docker', ['ps', '-aq', '--filter', `label=fleet-ci=${name}`]).split('\n').filter(Boolean);
       if (left.length) quietly(['rm', '-f', ...left]);
+      return left.length;
     },
   };
 }
