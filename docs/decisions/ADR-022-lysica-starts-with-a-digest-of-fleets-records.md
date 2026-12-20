@@ -1,8 +1,8 @@
 # ADR-022 · Lysica's conversation starts with a digest the hub builds from its records, and it quotes no words written after outside text was read
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, in their words «you are authorized to run full autonomous, you fo merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
 - **Date:** 2026-12-20
-- **Decided by:** the agent that built A-17 (#291); the owner has not accepted it yet
+- **Decided by:** an agent, for task A-17 (#291)
 
 ## Context
 - A `/clear`, a compaction or a new session empties her conversation. Until now her charter told her to read `memory_facts`
@@ -28,9 +28,11 @@
    suggestion, `fleet_workstream` for a workstream, `fleet_task_brief` for a task; each counts as reading outside text.
    **A prompt is the owner's only with evidence that they sent it:** Claude Code's hook does not say who did, and a background agent's
    report comes the same way, so the hub matches each prompt she takes against what was sent through it, by credential
-   (`packages/hub/src/fleet/prompts.ts`). A prompt nobody sent through Fleet is outside text, and so is one she sent herself. What the owner
-   types in her terminal is matched from the hub's memory and never written to a file: keys say nothing of what they answer, and may be a login code (P-3).
-   What looks like one, a long word alone, is not kept in memory either.
+   (`packages/hub/src/fleet/prompts.ts`): only a prompt sent through the hub's `/prompt` route has a sender. A prompt nobody sent so is outside
+   text, and so is one she sent herself; so is what anybody types in her terminal: keys say neither what they leave in her box nor which screen
+   they answer, and the hub keeps none of them (P-3). Nor does it keep the words of a prompt sent to a session at a gate: it may be a login code.
+   Of a prompt longer than the 2,000 characters her computer passes on, it also gets the length and the last 200 characters: such a prompt is
+   someone's only if it ends, to the character, where what they sent ends.
 5. **It counts as a read** (`memory.read`, the least trusted words it quotes), so the gate knows what is in her conversation.
 6. **A conversation that still has its context** (`resume`, `fork`) gets one only if a record changed after its last reply.
 7. **Claude Code's auto memory is off for her**, so nothing she keeps escapes the rules of Fleet's memory.
@@ -44,19 +46,32 @@
 - **Everything, with a mark «outside text» on the doubtful words:** a mark is one more sentence the same model must obey. Leaving
   the words out needs no obedience, and the id loses nothing.
 - **A summary written by a model:** it costs tokens on every start, is nobody's record, and can be steered by what it summarises.
+- **Telling the owner's typed words apart by rebuilding her input box from their keys** (built, then removed): the keys do not say what a
+  completion, a recalled message or Escape did, nor which screen they answer; four independent reviews each found a medium or worse there
+  (completions, login codes, Escape, long words, cut prompts).
+- **The whole of a long prompt, or a hash of it, from her computer:** the hub would have to keep all it sent and foresee to the character how
+  Claude Code writes it (marks, spaces). Its length and end close what was found (a report behind the owner's long message) with one line of the node changed.
 
 ## Consequences
 - She reads workers all day, so many of her own records come back without words until she opens them. That is the price of (4).
   It is paid for every tool the gate does not know to be harmless: one that Claude Code adds and she calls in every conversation would hold back
-  all she writes, until it is judged and named in `packages/hub/src/rules/supervisor-gate.ts` (`ToolSearch` was one).
+  all she writes, until it is judged and named in `packages/hub/src/rules/supervisor-gate.ts`. `ToolSearch` counts, for it answers with other
+  servers' definitions; Fleet's own tools load with her conversation (`alwaysLoad`), so she calls it only for another server's tools, or to
+  wait for Fleet's while they still connect as she starts.
 - With the hub away she starts as before, without a digest, and has `fleet_digest` once it is back.
 - A prompt she is sent at the very start can wait up to 1.5 s.
 - **Notes Claude Code's auto memory kept for her before this are no longer loaded** (7). They stay on disk, in her account's folder; Fleet
   neither reads nor moves them. If the owner wants any of it kept, they ask her, before updating, to put what matters in facts (`memory_remember`).
 - What the owner said to her before this release is not under «What the owner last said»: the hub of that time labelled every prompt
   as theirs. `memory_search` still finds it, marked `untrusted`. Her conversation, too, counts as `untrusted` until its next fresh start.
-- A message the owner calls back from the history in her terminal, or lets Claude Code complete, is nobody's: the keys do not say its words. So is an
-  address or any other long word typed there alone, and one typed there that she had not taken when a release replaced the hub, or typed while her account was out of usage. The page's own message box has neither limit.
+- **Words typed in her terminal are nobody's.** They never appear under «What the owner last said», and while such a prompt is in her
+  conversation her records come back as «words held back» until the next `/clear`. The page's message box has no such limit, and the hub holds
+  none of the owner's keystrokes. **Wrong if:** over a week the owner's `audit.keys`
+  on her session outnumber their `audit.prompt` (keys typed in the page's terminal go over `/ws` and are not audited: count with them her
+  prompts whose `sentBy` is null and that are no tagged report, message or note from Fleet).
+- A long message is the owner's only if Claude Code wrote it no longer than it was sent (a tab turned into spaces makes it nobody's). The hub
+  never sees its middle: a prompt with the same beginning, length and end as theirs is taken as theirs; only text that knows their message to
+  the character, and goes in instead of it, could be.
 - Decision cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then.
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.
 

@@ -126,7 +126,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean} | 202 {suggestion} (supervisor without the drive grant)
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean} | 202 {suggestion} (supervisor without the drive grant; audited `prompt` with its first 2,000 characters, and at a gate without them: «Who sent a prompt»)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
@@ -306,8 +306,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
-  `fleet_probe_usage` included): nothing, and so Claude Code's own that load her tools (`ToolSearch`, which by default comes before her first
-  use of any Fleet tool, and `WaitForMcpServers`) or write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
+  `fleet_probe_usage` included): nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
+  other tool, another MCP server's or an unknown one: `untrusted`, `ToolSearch` and `WaitForMcpServers` included: they answer with other servers'
+  definitions and errors, and her Fleet tools never need them, for they load with her conversation: «Spawning `claude`»). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
@@ -315,23 +316,28 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 - **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
   never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
-  (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session until it takes a prompt of those words,
-  and puts `sentBy` on that prompt's event, whatever the node wrote there: `human` (the
-  owner's `POST /api/sessions/:id/prompt`, or a message typed in her terminal), `supervisor` (hers, by the same route), `system`
-  (the prompt after a rotation) or `null`. To memory, the digest and the gate, `human` is `principal`, `system` is `model`, and the other two are
-  `untrusted`: what she wrote herself (an accepted suggestion, which is `null`, too), text from outside, Fleet's own note on a release. Spaces,
-  characters that print as nothing and the lines Claude Code puts around a long paste (`<pasted_content id="3f9a">`: four hexadecimal digits and
-  nothing else) do not count; several sent prompts taken as one are the least trusted sender's, and one word more than was sent, in another tag too, makes it nobody's. Of a prompt of 2,000
-  characters or more the hub knows that beginning alone: it must be, up to there, what was sent.
-  - **What a route was given** waits on the hub's file (state `prompts.sent`, the latest 20; `audit.prompt` has it too). **What is typed in her terminal is
-    never on a file** (P-3: it may be a login code): it is in the hub's memory alone, a minute if she was idle and an hour if she was at work, and
-    is followed only in those two states. One long word typed alone (24 ASCII characters or more: a code, a key, an address) is not kept there
-    either: a login screen can open while she still counts as idle or at work.
-  - What waits is deleted once she takes it, after 24 h, when a process of hers starts (`session.started`), and at a `/clear` up to that `/clear`.
-  - **No sender, although the owner wrote it:** a message called back from the history or completed by Claude Code; one changed in the box by a key the hub does not
-    follow (it follows words, pastes, new lines, Backspace, Delete, the left and right arrows, Ctrl+U and Ctrl+C; not Ctrl+W, Ctrl+K, Ctrl+Y, Escape twice, Home, End or
-    vim's); one typed at a question, while a tool the owner allowed runs, or while her account is out of usage; one long word typed alone; one she had not taken when the hub was replaced.
-    Her conversation then counts as `untrusted` until its next fresh start.
+  (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session through `POST /api/sessions/:id/prompt` (the
+  page's message box, her own page, the API) until it takes a prompt of those words, and puts `sentBy` on that prompt's event, whatever the node
+  wrote there: `human` (the owner's credential), `supervisor` (hers, by the same route), `system` (the prompt after a rotation) or `null`. To memory,
+  the digest and the gate, `human` is `principal`, `system` is `model`, and the other two are `untrusted`: what she wrote herself (an accepted
+  suggestion, which is `null`, too), text from outside, Fleet's own note on a release.
+  - **What is typed in her terminal has no sender** (`session.input`, the owner's keys included): keys say neither what they leave in her box nor
+    which screen they answer, and the hub keeps none of them. Her conversation then counts as `untrusted` until its next fresh start (ADR-022, Consequences).
+  - **The words count, not how Claude Code passes them on:** spaces, characters that print as nothing and the lines it puts around a long paste
+    (`<pasted_content id="3f9a">`: four hexadecimal digits and nothing else) do not; several sent prompts taken as one (one per line) are the least
+    trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
+  - **A long prompt:** the node passes on a prompt's first 2,000 characters, and of one of 2,000 or more `whole: {length, end}`, its length and its
+    last 200 characters (the hub uses them for this alone, and records neither). Such a prompt is someone's only if the sent one that the cut falls in,
+    or that ends just before it, ends the prompt: the prompt is exactly as long as up to the end of its words (written at their shortest: line ends as
+    new lines, nothing that prints as nothing, no spaces at either end), with only spaces and a paste's closing mark after them, and its end is
+    theirs. A word more anywhere, a message Claude Code wrote longer than it was sent (a tab as spaces), a queued one that begins after the cut, or a
+    node without `whole` makes it nobody's. The hub never sees a long prompt's middle: one with the same beginning, length and end as what the owner
+    sent is taken as theirs.
+  - **What waits** is on the hub's file (state `prompts.sent`, the latest 20: of each, the first 2,000 characters of its words, their length and
+    their last 200; `audit.prompt` has its words too). It is deleted once she takes it, after 24 h, when a process of hers starts
+    (`session.started`), and at a `/clear` up to that `/clear` (all of it after a `/clear` typed in her terminal).
+  - **At a gate** (`state: gate`, a login screen, where the page tells the owner to paste the code), a prompt is typed and nothing of its words is
+    kept (P-3): it never waits in `prompts.sent`, and `audit.prompt` is `{gate, reason, accepted}`, without `text`. That goes for every session.
   - A worker's prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update, too, her conversation counts
     as `untrusted` until its next fresh start.
 - **The supervisor's budget (V-4)**, `packages/hub/src/rules/budget.ts` and `fleet/budget.ts`. Three limits, each off
@@ -786,6 +792,8 @@ folder without its marker).
 
 **Spawning `claude`**
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
+  Their `fleet` server has `alwaysLoad: true`: its tools load with the conversation, never behind `ToolSearch` («Exempt a server from deferral»,
+  <https://code.claude.com/docs/en/mcp>). `--strict-mcp-config` is not passed: the servers of her account and folder load too (ADR-007, «The gate's known gaps»).
 - Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, a handoff, or `session.revive`: the hub
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,

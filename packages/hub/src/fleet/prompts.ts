@@ -1,10 +1,11 @@
 // Who sent a prompt Lysica took (A-17). Claude Code's hook gives the words and never the sender: it also fires when a
 // background agent reports back, when another session sends a message and when a scheduled task runs
 // (https://code.claude.com/docs/en/hooks, «UserPromptSubmit», read 2026-12-20), and a page can write what those say. So
-// the hub keeps each prompt it was given to type, with who asked by their credential, and each message the owner's keys
-// sent, until her session takes a prompt of those very words; one nobody sent through Fleet has no sender. What the routes
-// were given is on the hub's file (ADR-016; `audit.prompt` has it too): a release replaces the hub while a prompt waits for
-// her turn to end. What was typed is not, ever: the keys say nothing of what they answer, and it may be a login code (P-3).
+// the hub keeps each prompt it was given to type, with who asked by their credential, until her session takes a prompt of
+// those very words; any other has no sender, what was typed in her terminal included: keys say neither what they leave in
+// her box nor which screen they answer, and the hub keeps none of them (P-3). What the routes were given waits on the hub's
+// file (ADR-016; `audit.prompt` has it too), for a release may replace the hub before her turn ends. What was given while
+// her session stood at a gate (a login screen) is kept nowhere: it may be a login code.
 import type { EventEmitter } from 'node:events';
 import { visible } from '@fleet/memory';
 import type { Actor, FleetEvent, NewFleetEvent, SessionInfo } from '@fleet/protocol';
@@ -12,64 +13,92 @@ import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
 export const SENT = 'prompts.sent';
-/** A prompt on its way: when it was sent (ms), by whom, its first PROMPT_CAP characters. */
-export interface Sent { at: number; by: Actor; text: string }
-/** One typed in her terminal: in memory alone, until this time (ms). */
-interface Typed extends Sent { until: number }
+/**
+ * A prompt on its way: when it was sent (ms), by whom, and of its words as Claude Code writes them (`body`) the first
+ * PROMPT_CAP characters, how many there are (`size`) and the last END (`end`). A hub before this one kept no `size` or `end`.
+ */
+export interface Sent { at: number; by: Actor; text: string; size?: number; end?: string }
 export const readSent = (v: unknown): Sent[] => {
-  if (!Array.isArray(v) || !v.every((s: Partial<Sent> | null) => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string')) throw new Error('not a list of sent prompts');
+  const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string'
+    && (s.size === undefined || typeof s.size === 'number') && (s.end === undefined || typeof s.end === 'string');
+  if (!Array.isArray(v) || !v.every(one)) throw new Error('not a list of sent prompts');
   return v as Sent[];
 };
 
-/** A node passes on a prompt's first 2000 characters (node/src/session/signals.ts). */
+/** What a node tells of a prompt of PROMPT_CAP characters or more besides its beginning: how long it is, and its last END. */
+interface Whole { length: number; end: string }
+const wholeOf = (v: unknown): Whole | null => {
+  const w = v as Partial<Whole> | null | undefined;
+  return typeof w?.length === 'number' && Number.isSafeInteger(w.length) && typeof w.end === 'string' ? { length: w.length, end: w.end } : null;
+};
+
+/** A node passes on a prompt's first 2000 characters, and of one that long its length and last 200 (node/src/session/signals.ts). */
 const PROMPT_CAP = 2000;
-/** What Claude Code may add of its own to what was sent, its marks aside, at most: the new lines around them. */
-const ADDED = 100;
+const END = 200;
 /** One she did not take for this long is not coming any more; of one session the latest so many are kept. */
 const KEEP_MS = 24 * 3600_000;
 const MOST = 20;
-/** The same for a typed one: idle, she takes it at once; at work, when her turn ends. */
-const TYPED_MS = { idle: 60_000, busy: 3600_000 };
-/**
- * One long word and nothing else: a login code, a key, an address. Her terminal may ask for a code while she counts as idle
- * or at work (her turn was interrupted; a command's own screen), so a typed one is not kept (P-3), wherever it was asked for.
- * It costs little: such a message is nobody's, and what she then opens at that address counts as outside text anyway.
- */
-const ONE_LONG_WORD = /^[!-~]{24,}$/;
 /** How often those past their time are deleted. */
 const SWEEP_MS = 60_000;
 /** Whose words several prompts that went in as one are: the least trusted sender's. */
 const LEAST: readonly Actor[] = ['supervisor', 'system', 'human'];
-const coming = (s: Sent | Typed): boolean => Date.now() < ('until' in s ? s.until : s.at + KEEP_MS);
+const coming = (s: Sent): boolean => Date.now() < s.at + KEEP_MS;
 
 /**
  * The line Claude Code puts before and after a long paste, exactly as it writes it (the program's own pattern, 2.1.353). Any
  * other tag is words: what it holds was read too.
  */
 const MARK = /<\/?pasted_content id="[0-9a-f]{4}">/g;
-/** The words alone: Claude Code drops what prints as nothing, and marks a long paste. */
-const plain = (text: string): string => visible(text).replace(MARK, ' ').replace(/\s+/g, ' ').trim();
+/** What may follow the last words of a prompt and is no words: spaces, and the mark that ends a paste. */
+const NO_WORDS_AT_END = /(?:\s|<\/pasted_content id="[0-9a-f]{4}">)*$/;
+/**
+ * A message as Claude Code writes it into a prompt, at its shortest: line ends as new lines, nothing that prints as
+ * nothing, no spaces at either end. Whatever it writes longer (a tab as spaces) makes a long prompt nobody's, never somebody's.
+ */
+const body = (text: string): string => visible(text).replace(/\r\n?/g, '\n').trim();
+/**
+ * The words alone, one space between each (Claude Code drops what prints as nothing, and marks a long paste), and where in
+ * `raw` each of their characters stands.
+ */
+function words(raw: string): { text: string; at: number[] } {
+  const marks = new Map([...raw.matchAll(MARK)].map((m) => [m.index, m[0].length]));
+  const at: number[] = [];
+  let text = '';
+  let space = false;
+  for (let i = 0; i < raw.length; i++) {
+    const mark = marks.get(i);
+    if (mark) { space = true; i += mark - 1; } else if (/\s/.test(raw[i])) space = true;
+    else if (visible(raw[i])) {
+      if (space && text) { text += ' '; at.push(i); }
+      text += raw[i];
+      at.push(i);
+      space = false;
+    }
+  }
+  return { text, at };
+}
+const plain = (raw: string): string => words(raw).text;
 /** A prompt cut at PROMPT_CAP, without the mark the cut broke off: one that the rest of a mark makes whole. */
 function uncut(prompt: string): string {
   const tail = prompt.slice(prompt.lastIndexOf('<'));
   const whole = tail + (tail.startsWith('</') ? '</pasted_content id="0000">' : '<pasted_content id="0000">').slice(tail.length);
   return whole.replace(MARK, '') ? prompt : prompt.slice(0, -tail.length);
 }
+/** Whether all its words are kept: of a long one, only the first PROMPT_CAP characters are. */
+const complete = (s: Sent): boolean => (s.size ?? (s.text.length < PROMPT_CAP ? s.text.length : -1)) === s.text.length;
 /**
- * Whether what was sent goes on as far as a cut prompt does: after a word of the owner's and a page of spaces, nobody knows
- * what follows. A tab counts as four spaces, should Claude Code write it so.
+ * Whether a cut prompt ends with what `s` sent, whose words begin at `r` in `known` (what was passed on of it): then it is
+ * exactly as long as up to the end of those words, with only spaces and a paste's closing mark after them, and its last
+ * characters are theirs. A word more, anywhere, makes it longer or ends it otherwise.
  */
-function reaches(prompt: string, sent: readonly Sent[]): boolean {
-  const words = sent.map((s) => s.text).join('\n').replace(/\t/g, '    ');
-  const known = uncut(prompt).replace(MARK, '');
-  const least = known.length - ADDED;
-  return words.length >= least && plain(known).length >= plain(words.slice(0, least)).length;
+function endsWith(s: Sent, r: number, known: string, whole: Whole): boolean {
+  if (s.size === undefined || s.end === undefined) return false; // kept by an older hub
+  const tail = whole.end.replace(NO_WORDS_AT_END, '');
+  const ending = (s.size > s.end.length ? '' : known.slice(0, r)) + s.end; // what stands before them, when `end` is all of them
+  return whole.length === r + s.size + whole.end.length - tail.length && tail.length > 0 && ending.endsWith(tail);
 }
 
 export class SentPrompts {
-  /** What the owner's keys left in each session's input box, and what they sent from it. */
-  private readonly boxes = new Map<string, InputBox>();
-  private readonly typedIn = new Map<string, Typed[]>();
   private readonly sweeper: NodeJS.Timeout;
 
   constructor(private readonly state: Pick<FeatureState<Sent[]>, 'get' | 'set' | 'delete' | 'all'>, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
@@ -91,31 +120,14 @@ export class SentPrompts {
   }
 
   /**
-   * The owner's keys in a session's terminal; `enter`: the last of them sends what the box holds. Followed only while she is
-   * idle or at work: in any other state what is on her screen may ask for a login code or a key, and none of it is kept.
-   */
-  typed(s: SessionInfo, keys: string, enter: boolean): void {
-    if (s.role !== 'supervisor') return;
-    if (s.state !== 'idle' && s.state !== 'busy') { this.emptied(s.id); return; }
-    const box = this.boxes.get(s.id) ?? new InputBox();
-    this.boxes.set(s.id, box);
-    box.type(enter ? keys.slice(0, -1) : keys);
-    if (!enter) return;
-    const at = Date.now();
-    const text = box.text().slice(0, PROMPT_CAP);
-    if (plain(text) && !ONE_LONG_WORD.test(plain(text))) this.inMemory(s.id, [...(this.typedIn.get(s.id) ?? []), { at, by: 'human', text, until: at + TYPED_MS[s.state] }]);
-    this.emptied(s.id);
-  }
-
-  emptied(id: string): void { this.boxes.delete(id); }
-
-  /**
    * An event's data as the hub records it. A prompt's says who sent it (`sentBy`; null: nobody did through Fleet, or the
    * session is not a supervisor, whose prompts are not told apart). It is this hub's word, whatever the node wrote there.
+   * What the node tells of a long prompt's length and end (`whole`) serves this alone, and is not kept.
    */
   signed(nodeId: string, e: NewFleetEvent): NewFleetEvent['data'] {
     if (e.kind !== 'hook.UserPromptSubmit') return e.data;
-    return { ...e.data, sentBy: e.sessionId && this.hers(e.sessionId, nodeId) ? this.taken(e.sessionId, String(e.data.prompt ?? '')) : null };
+    const { whole, ...data } = e.data;
+    return { ...data, sentBy: e.sessionId && this.hers(e.sessionId, nodeId) ? this.taken(e.sessionId, String(data.prompt ?? ''), wholeOf(whole)) : null };
   }
 
   private hers(id: string, nodeId: string | null | undefined): boolean {
@@ -132,10 +144,14 @@ export class SentPrompts {
     this.keep(id, ran < 0 ? [] : all.slice(ran + 1)); // what was sent behind it still waits for its turn
   }
 
-  /** Keeps that `by` sends these words to her. Call what this returns if they never left. Standing by, the file is the new hub's. */
+  /**
+   * Keeps that `by` sends these words to her. Call what this returns if they never left. Standing by, the file is the new
+   * hub's; at a gate, nothing is kept.
+   */
   private sent(s: SessionInfo, text: string, by: Actor): () => void {
-    const sent: Sent = { at: Date.now(), by, text: text.slice(0, PROMPT_CAP) };
-    if (s.role !== 'supervisor' || !plain(sent.text) || this.h.standingBy()) return () => {};
+    const words = body(text);
+    if (s.role !== 'supervisor' || s.state === 'gate' || !plain(words) || this.h.standingBy()) return () => {};
+    const sent: Sent = { at: Date.now(), by, text: words.slice(0, PROMPT_CAP), size: words.length, end: words.slice(-END) };
     this.guarded(() => this.keep(s.id, [...this.waiting(s.id), sent]));
     return () => this.guarded(() => {
       const left = this.waiting(s.id);
@@ -144,45 +160,52 @@ export class SentPrompts {
     });
   }
 
-  /** She took this prompt: who sent it, or null when its words are not, every one of them, what somebody sent. */
-  private taken(id: string, prompt: string): Actor | null {
+  /**
+   * She took this prompt: who sent it, or null when its words are not, every one of them, what somebody sent. Of one the
+   * node cut (`whole`), the hub knows the beginning, the end and the length: they must be those of what was sent.
+   */
+  private taken(id: string, prompt: string, whole: Whole | null): Actor | null {
     return this.guarded(() => {
-      const left = this.waiting(id).sort((a, b) => b.text.length - a.text.length);
+      const cut = whole ? whole.length > prompt.length : prompt.length >= PROMPT_CAP;
+      if (cut && !whole) return null; // an older node: what follows the cut nobody knows
+      const known = cut ? uncut(prompt) : prompt;
+      const seen = words(known);
+      const sent = new Map(this.waiting(id).map((s) => [s, plain(s.text)]));
+      // The longest words first, so that one prompt is not taken for two shorter ones; of the same words, the least trusted sender's.
+      const left = [...sent.keys()].sort((a, b) => sent.get(b)!.length - sent.get(a)!.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
       const took: Sent[] = [];
-      const cut = prompt.length >= PROMPT_CAP; // only its beginning is known
-      // Prompts that waited for her turn to end may go in as one. Of a cut one, the last is known by how it begins: if
-      // several begin so, it is the least trusted sender's.
-      for (let rest = plain(cut ? uncut(prompt) : prompt); rest;) {
-        const begun = cut ? LEAST.flatMap((by) => left.filter((s) => s.by === by && plain(s.text).startsWith(rest))) : [];
-        const s = begun[0] ?? left.find((s) => `${rest} `.startsWith(`${plain(s.text)} `));
+      const take = (s: Sent): void => { left.splice(left.indexOf(s), 1); took.push(s); };
+      // Prompts that waited for her turn to end may go in as one, one per line.
+      for (let o = 0; o < seen.text.length;) {
+        const rest = seen.text.slice(o);
+        // Of a cut one, the last is the one the cut falls in or follows: it must end the prompt.
+        const last = whole && cut ? LEAST.flatMap((by) => left.filter((s) => s.by === by && sent.get(s)!.startsWith(rest))).find((s) => endsWith(s, seen.at[o], known, whole)) : undefined;
+        if (last) { take(last); return this.settled(id, left, took); }
+        const s = left.find((s) => complete(s) && `${rest} `.startsWith(`${sent.get(s)} `));
         if (!s) return null;
-        left.splice(left.indexOf(s), 1);
-        took.push(s);
-        rest = rest.slice(plain(s.text).length).trim();
+        take(s);
+        o += sent.get(s)!.length + 1;
       }
-      if (cut && !reaches(prompt, took)) return null;
-      if (took.length) this.keep(id, left);
-      return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
+      return cut ? null : this.settled(id, left, took);
     }) ?? null;
   }
 
-  private waiting(id: string): Array<Sent | Typed> { return [...(this.state.get(id) ?? []), ...(this.typedIn.get(id) ?? [])].filter(coming); }
-
-  /** What still waits for her: the typed in memory, the rest on the file. */
-  private keep(id: string, all: ReadonlyArray<Sent | Typed>): void {
-    this.inMemory(id, all.filter((s): s is Typed => 'until' in s));
-    if (this.h.standingBy()) return;
-    const given = all.filter((s) => !('until' in s));
-    if (given.length) this.state.set(id, latest(given)); else this.state.delete(id);
+  /** She took these: the others still wait, and the prompt is the least trusted sender's. */
+  private settled(id: string, left: readonly Sent[], took: readonly Sent[]): Actor | null {
+    if (!took.length) return null;
+    this.keep(id, left);
+    return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
   }
 
-  private inMemory(id: string, typed: readonly Typed[]): void {
-    if (typed.length) this.typedIn.set(id, latest(typed)); else this.typedIn.delete(id);
+  private waiting(id: string): Sent[] { return (this.state.get(id) ?? []).filter(coming); }
+
+  private keep(id: string, all: readonly Sent[]): void {
+    if (this.h.standingBy()) return;
+    if (all.length) this.state.set(id, latest(all)); else this.state.delete(id);
   }
 
   /** The words are the owner's: past their time they are deleted, not only passed over. */
   private sweep(): void {
-    for (const [id, typed] of this.typedIn) this.inMemory(id, typed.filter(coming));
     if (!this.h.standingBy()) this.guarded(() => { for (const [id, given] of this.state.all()) if (!given.every(coming)) this.keep(id, this.waiting(id)); });
   }
 
@@ -192,38 +215,4 @@ export class SentPrompts {
   }
 }
 
-const latest = <T extends Sent>(xs: readonly T[]): T[] => [...xs].sort((a, b) => a.at - b.at).slice(-MOST);
-
-/** A paste; Enter with Alt; any other escape; one character. */
-const KEY = /\u001b\[200~([\s\S]*?)\u001b\[201~|\u001b\r|\u001b(?:\[[\d;]*|O)?[A-Za-z~]?|[\s\S]/gu;
-
-/**
- * What these keys leave in an empty input box: words, pastes, new lines (Ctrl+J; Enter with Alt or after a backslash),
- * deletions, the arrows along them, Ctrl+U (back to the start of the line) and Ctrl+C (all of it). What any other key does
- * (a message called back, a completion, Escape twice) only Claude Code knows: it is passed over, so the text is then not
- * what went in, and nobody is taken for its sender.
- */
-export class InputBox {
-  private readonly before: string[] = [];
-  /** Right of the cursor, its nearest character last. */
-  private readonly after: string[] = [];
-
-  type(keys: string): void {
-    for (const [key, paste] of keys.matchAll(KEY)) {
-      if (paste !== undefined) for (const c of paste) this.before.push(c);
-      else if (key === '\r' || key === '\u001b\r') { if (key === '\r' && this.before.at(-1) === '\\') this.before.pop(); this.before.push('\n'); }
-      else if (key === '\n') this.before.push('\n');
-      else if (key === '\u0003') this.before.length = this.after.length = 0;
-      else if (key === '\u0015') while (this.before.pop() !== '\n' && this.before.length && this.before.at(-1) !== '\n'); // at the start of a line, its new line alone
-      else if (key === '\u007f' || key === '\b') this.before.pop();
-      else if (key === '\u001b[3~') this.after.pop();
-      else if (/^\u001b[[O]D$/.test(key)) move(this.before, this.after);
-      else if (/^\u001b[[O]C$/.test(key)) move(this.after, this.before);
-      else if (key >= ' ' && key[0] !== '\u001b') this.before.push(key);
-    }
-  }
-
-  text(): string { return this.before.join('') + this.after.toReversed().join(''); }
-}
-
-const move = (from: string[], to: string[]): void => { const c = from.pop(); if (c !== undefined) to.push(c); };
+const latest = (xs: readonly Sent[]): Sent[] => [...xs].sort((a, b) => a.at - b.at).slice(-MOST);

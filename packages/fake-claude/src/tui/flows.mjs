@@ -68,7 +68,7 @@ async function doCreate(file) {
   return `Created ${file}`;
 }
 
-/** A tool called by name, for what its hooks tell: Claude Code runs them for its own tools too, ToolSearch before any MCP tool. */
+/** A tool called by name, for what its hooks tell: Claude Code runs them for its own tools too (ToolSearch, for one). */
 async function doUse(tool) {
   for (const hook of ['PreToolUse', 'PostToolUse']) await fireHook(hook, { tool_name: tool, tool_input: {} });
   return `Used ${tool}`;

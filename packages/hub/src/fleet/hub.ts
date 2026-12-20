@@ -138,7 +138,7 @@ export class Hub {
     }, cfg.heartbeatMs);
     const at = { session: (id: string) => this.sessions.get(id), standingBy: () => this.standingBy };
     this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { ...at, type: (s, text) => this.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text }) });
-    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { ...at, box: this.prompts });
+    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, at);
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
       news: this.news,

@@ -6,17 +6,24 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
-test('launch extras: the fleet MCP server for a supervisor, a charter alone, or nothing', () => {
+test('launch extras: the fleet MCP server for a supervisor, its tools loaded with her conversation (A-17: never behind ToolSearch), a charter alone, or nothing', () => {
   const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>' }, cmd);
   assert.deepEqual(sup, {
-    mcpConfig: { mcpServers: { fleet: { command: '/bin/node', args: ['--import', 'file:///tsx', '/mcp/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 'tok-2' } } } },
+    mcpConfig: { mcpServers: { fleet: { command: '/bin/node', args: ['--import', 'file:///tsx', '/mcp/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 'tok-2' }, alwaysLoad: true } } },
     appendSystemPrompt: '<identity>', allowedTools: ['mcp__fleet'],
   });
   assert.deepEqual(launchExtras({ appendSystemPrompt: 'be brief' }, cmd), { appendSystemPrompt: 'be brief' });
   assert.equal(launchExtras({}, cmd), undefined);
+});
+
+test('a supervisor saved before her tools loaded with her conversation gets them so at her next start (A-17)', () => {
+  const saved = { mcpConfig: { mcpServers: { fleet: { command: '/old/node', args: ['/old/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 't' } } } } };
+  const fleet = (currentExtras(saved)!.mcpConfig as { mcpServers: { fleet: { alwaysLoad?: boolean; env: object } } }).mcpServers.fleet;
+  assert.deepEqual([fleet.alwaysLoad, fleet.env], [true, { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 't' }]);
 });
 
 test('Lysica keeps no notes outside Fleet: Claude Code\'s own memory is off for her, and stays as it was for a worker (A-17)', () => {

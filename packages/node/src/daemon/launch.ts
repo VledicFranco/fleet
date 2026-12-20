@@ -11,14 +11,18 @@ import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.
 export interface McpCommand { node: string; tsx: string; main: string }
 
 /** One `fleet` server entry of an --mcp-config. */
-export interface McpEntry { command: string; args: string[]; env: Record<string, string> }
+export interface McpEntry { command: string; args: string[]; env: Record<string, string>; alwaysLoad: boolean }
 
 /** The `playwright` server entry: it inherits the session's environment, so it has no `env` of its own. */
 export interface BrowserEntry { command: string; args: string[] }
 
-/** The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. */
+/**
+ * The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. Its tools load with her
+ * conversation (`alwaysLoad`: «Exempt a server from deferral», https://code.claude.com/docs/en/mcp, read 2026-12-20), so
+ * she never needs ToolSearch for them, whose answer holds other servers' words (the provenance gate counts it: hub rules/supervisor-gate.ts).
+ */
 export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): McpEntry {
-  return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken } };
+  return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken }, alwaysLoad: true };
 }
 
 /**

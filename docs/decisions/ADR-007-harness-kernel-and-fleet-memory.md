@@ -80,7 +80,11 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   one handed to her while she works is not verified; if it does not, that text is not counted. `crossSessionInbound: refuse` in her
   settings file closes the half that other sessions send; the node writes that file without knowing the session's role yet.
 - **Text that comes without a tool call:** a file named with `@` in a prompt, and what a skill's own commands print, reach her with no
-  `PreToolUse` (<https://code.claude.com/docs/en/hooks>, read 2026-12-20), so nothing counts them.
+  `PreToolUse` (<https://code.claude.com/docs/en/hooks>, read 2026-12-20), so nothing counts them. Nor does anything count other MCP servers'
+  instructions (up to 4,096 characters each) and tool names: her launch passes `--mcp-config` without `--strict-mcp-config`, so the servers
+  of her account (claude.ai connectors) and of her folder load too, and with tool search those words are in her context from the start
+  (<https://code.claude.com/docs/en/mcp>, «Scale with MCP tool search», read 2026-12-20). Their full definitions come only through
+  `ToolSearch`, which counts (A-17). `--strict-mcp-config` would close most of it, at the cost of those servers for her.
 - **A queued `/clear` can hide a read.** A node sends its inventory before its queued events, so a `/clear` queued
   while the link was down can land after a read served in between (narrow: the request must fall inside the flush).
   Flushing before the inventory closes it: a node↔hub change, to make with its e2e test.

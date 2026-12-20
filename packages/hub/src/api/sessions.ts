@@ -149,8 +149,10 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const refused = hub.submitRefusal(s);
     if (refused) throw new HttpError(409, refused);
     if (c.actor === 'human') hub.markHuman(s.id);
+    // At a gate the words may be a login code, pasted here as the page says (P-3): the act is audited, never its words.
+    const gate = s.state === 'gate' ? s.gate ?? 'gate' : null;
     const r = await hub.prompts.submit(s, text, c.actor);
-    hub.audit(c.actor, 'prompt', refs(s), { text: text.slice(0, 2000), accepted: r.accepted });
+    hub.audit(c.actor, 'prompt', refs(s), gate ? { gate, reason: 'at a setup screen: its words are not kept', accepted: r.accepted } : { text: text.slice(0, 2000), accepted: r.accepted });
     return r;
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {

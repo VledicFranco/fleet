@@ -7,7 +7,6 @@
 import type { EventEmitter } from 'node:events';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import type { FeatureState } from '../store/index.ts';
-import type { SentPrompts } from './prompts.ts';
 
 export const DRAFTS = 'terminal.drafts';
 /** `at`: when this was written (ms). `sends`: a prompt that goes in before then was sent by the last key, an Enter; 0: it was none. */
@@ -36,8 +35,7 @@ export class Drafts {
   /** How many times the owner's keys came, for `sending`. */
   private readonly keys = new Map<string, number>();
 
-  /** `box`: what the owner's keys leave in the input box, and send with an Enter (prompts.ts). */
-  constructor(private readonly state: Pick<FeatureState<Draft>, 'get' | 'set' | 'delete'>, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean; box: Pick<SentPrompts, 'typed' | 'emptied'> }) {
+  constructor(private readonly state: Pick<FeatureState<Draft>, 'get' | 'set' | 'delete'>, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && h.session(e.sessionId)?.nodeId === e.nodeId) this.heard(e.sessionId, e); });
     bus.on('session.removed', (id: string) => { this.empty(id); this.asked.delete(id); this.keys.delete(id); });
   }
@@ -55,7 +53,6 @@ export class Drafts {
     // After a backslash, or with Alt (an escape in the same message), Enter is a new line.
     const enter = keys.endsWith('\r') && !/[\\\u001b]\r$/.test((this.backslash.has(s.id) ? '\\' : '') + keys);
     if (keys.endsWith('\\')) this.backslash.add(s.id); else this.backslash.delete(s.id);
-    this.h.box.typed(s, keys, enter);
     this.mark(s.id, enter ? Date.now() + (s.state === 'idle' ? AT_ONCE_MS : FORGET_MS) : 0); // at work, she takes it when she is done
   }
 
@@ -92,7 +89,6 @@ export class Drafts {
 
   private empty(id: string): void {
     this.backslash.delete(id);
-    this.h.box.emptied(id);
     if (!this.h.standingBy()) this.guarded(() => this.state.delete(id));
   }
 

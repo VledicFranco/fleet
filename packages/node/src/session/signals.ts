@@ -38,6 +38,8 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
     case 'UserPromptSubmit':
       o.promptTaken = true;
       data.prompt = String(p.prompt ?? '').slice(0, 2000);
+      // Of a long one, its length and end too: the hub checks them against what was sent (A-17, hub fleet/prompts.ts).
+      if (typeof p.prompt === 'string' && p.prompt.length >= 2000) data.whole = { length: p.prompt.length, end: p.prompt.slice(-200) };
       if (info.limitHit) o.clearedLimit = info.limitHit.message;
       o.patch = { state: 'busy', lastPrompt: String(p.prompt ?? ''), limitHit: null, pendingPermission: null, gate: null };
       break;

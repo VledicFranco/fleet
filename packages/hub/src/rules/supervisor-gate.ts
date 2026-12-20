@@ -20,13 +20,15 @@ const ACTS_ONLY = new Set([
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
 ]);
 /**
- * Claude Code's own tools that read nothing from outside (https://code.claude.com/docs/en/tools-reference, read 2026-12-20).
- * ToolSearch comes before her first use of any Fleet tool: by default Claude Code holds an MCP tool's definition back until it
- * is looked up (https://code.claude.com/docs/en/mcp). What it returns are the definitions of servers already connected, which
- * without it (WaitForMcpServers then does the waiting) are in her context from the start, with no call to count. The other
- * three write her own checklist. TaskGet and TaskList are not here: they give back its words, which her agents write too.
+ * Claude Code's own tools that read nothing from outside (https://code.claude.com/docs/en/tools-reference, read 2026-12-20):
+ * they write her own checklist. TaskGet and TaskList are not here: they give back its words, which her agents write too. Nor
+ * is ToolSearch: it returns the definitions of other servers, the account's claude.ai connectors among them, whose
+ * descriptions their authors write and change (up to 16,384 characters each, https://code.claude.com/docs/en/mcp,
+ * «Scale with MCP tool search»), and a server's connection error. Fleet's own tools never need it: they load with her
+ * conversation (node daemon/launch.ts, `alwaysLoad`). WaitForMcpServers, its stand-in when tool search is off, is not here either: what it
+ * answers of a server is not documented.
  */
-const BUILTIN_ACTS_ONLY = new Set(['ToolSearch', 'WaitForMcpServers', 'TaskCreate', 'TaskUpdate', 'TodoWrite']);
+const BUILTIN_ACTS_ONLY = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite']);
 const MCP_FLEET_TOOL = 'mcp__fleet__';
 
 /** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them. */

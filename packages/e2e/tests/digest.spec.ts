@@ -64,7 +64,9 @@ test('A-17 AC-1: a resume with her context whole tells her nothing twice; one af
 });
 
 test('A-17 AC-1, AC-2: after a /clear she knows what waits, the open work and what the owner last said, within its size; a worker is told nothing', async () => {
-  expect(await says(lysica, 'use ToolSearch'), 'as Claude Code must before her first Fleet tool').toBe('Used ToolSearch');
+  // Longer than her computer passes on: it is the owner's by its beginning, its length and its end (A-17, «Who sent a prompt»).
+  const list = 'A line of the list for the trip.\n'.repeat(80);
+  await says(lysica, list);
   await says(lysica, 'Book the window seats, please');
   expect((await fleet.api('POST', `/api/sessions/${worker.id}/prompt`, { text: 'Run the tests again' }, 'supervisor')).status).toBe(202);
   const cwd = path.join(fleet.root('alpha'), 'proj');
@@ -80,6 +82,8 @@ test('A-17 AC-1, AC-2: after a /clear she knows what waits, the open work and wh
   expect(told).toMatch(/## What the owner last said to you, newest first[^\n]*\n- [^\n]*: «Book the window seats, please»/);
   const found = await fleet.api<{ hits: Array<{ text: string }> }>('GET', '/api/memory/search?only=owner&limit=2', undefined, 'supervisor');
   expect(found.data.hits.map((h) => h.text), '«the last thing I told you», by her tool').toEqual(['context', 'Book the window seats, please']);
+  const all = await fleet.api<{ hits: Array<{ text: string }> }>('GET', '/api/memory/search?only=owner&limit=20', undefined, 'supervisor');
+  expect(all.data.hits.some((h) => h.text.includes('A line of the list for the trip.')), 'the long one is the owner\'s too').toBe(true);
 
   await types(worker, '/clear', 'clear');
   expect(await says(worker, 'context')).toBe('(no context)');
