@@ -79,7 +79,7 @@ test('a tool with no dialog of its own is known by what it was given: every valu
   // Quoted, escaped, broken by a narrow screen or at a line's end; of a path its end, of a long text its start.
   const body = 'Dear Ana, she said "yes" to\nthe table, and to all that stands on it';
   for (const [d, v] of [[`mail - Send (MCP)(body: ${JSON.stringify(body)})`, body], ['mail - Send (MCP)(body: "Dear Ana, she\nsaid \\"yes\\" to\\nthe table, and to all that st\nands on it")', body], [`mail - Send (MCP)\n${body}`, body], ['mail - Send (MCP)\nTo: Ana', 'Ana'], ['mail - Send (MCP)\nTo:\nAn\na\nLater', 'Ana'], ['mail - Send (MCP)(body: "Ana,\n\\"yes\\" she said")', 'Ana, "yes" she said']]) assert.ok(fits(d, 'mcp__mail__send', v) > 1, d);
-  for (const [d, tool, v] of [['Read(src/a.ts)', 'Read', '/w/src/a.ts'], ['Read(src\\a.ts)', 'Read', 'C:\\w\\src\\a.ts'], [`mail - Send (MCP)(body: ${JSON.stringify(body).slice(0, 40)}…)`, 'mcp__mail__send', body]]) { const f = fits(d, tool, v); assert.ok(f > 1 && !hasAll(f), `${d}: ${f}`); }
+  for (const [d, tool, v] of [['Read(src/a.ts)', 'Read', '/w/src/a.ts'], ['Read(src\\a.ts)', 'Read', 'C:\\w\\src\\a.ts'], [`mail - Send (MCP)(body: ${JSON.stringify(body).slice(0, 40)}…)`, 'mcp__mail__send', body]]) { const f = fits(d, tool, v); assert.ok(f > 0 && f < 1, `${d}: ${f}`); }
   assert.ok(fits('Read(src/a.ts)', 'Read', '/w/src/a.ts') > fits('Read(src/a.ts)', 'Read', '/w/lib/a.ts'));
   assert.equal(fits(`mail - Send (MCP)(body: "Dear Ana, she says no…)`, 'mcp__mail__send', body), -1, 'another text that starts alike');
 });
@@ -105,17 +105,44 @@ test('a command is known by all that is drawn of it and not by its start; a file
   }
 });
 
-test('the call that explains more of a dialog has it; one with nothing to look for is never known to have all its words there', () => {
-  const fits = (drawn: string, tool: string, input: object) => asksFor(classifyScreen(RUN(drawn, 'It does that', 'Tool use')), { tool, summary: JSON.stringify(input), values: Object.values(input).filter((v) => typeof v === 'string') })!;
-  const open = 'mcp__web__open', url = 'https://shop.example/checkout/pay?order=12345&method=card', cut = 'web - Open (MCP)(url: "https://shop.example/checkout/…", newTab: true)';
-  assert.ok(fits(cut, open, { url, newTab: true }) > fits(cut, open, { newTab: true }));
-  assert.ok(fits(cut, open, { url, newTab: true }) > fits(cut, open, { url: 'https://shop.example/checkout', newTab: true }) || fits(cut, open, { url: 'https://shop.example/checkout', newTab: true }) === null, 'what goes on to the cut is no whole');
-  assert.deepEqual([hasAll(fits(cut, open, { newTab: true })), hasAll(fits('web - Open (MCP)(path: ".")', open, { path: '.' })), hasAll(fits('web - Open (MCP)(path: "/w")', open, { path: '/w' }))], [false, false, true]);
-  const note = 'bank - Pay (MCP)(to: "Ana", note: "For the rent of…")';
-  assert.ok(fits(note, 'mcp__bank__pay', { to: 'Ana', note: 'For the rent of the whole year' }) > fits(note, 'mcp__bank__pay', { to: 'Ana' }));
-  // The same letters are counted once, however often they are asked for.
-  const send = 'mail - Send (MCP)(file: "deploy/login/page")', parts = fits(send, 'mcp__mail__tag', { a: 'deploy', b: 'deploy/login', c: 'login/page', d: 'page' });
-  assert.ok(parts > 1 && fits(send, 'mcp__mail__send', { file: 'deploy/login/page' }) > parts);
+test('a call that is written out on its dialog is the one that was given just that, whole or as far as it is cut; another one with some of its words is not', () => {
+  type Call = [tool: string, input: object];
+  const fits = (drawn: string, [tool, input]: Call) => asksFor(classifyScreen(RUN(drawn, 'Sorts them by customer_id, please wait', 'Tool use')), {
+    tool, summary: Object.keys(input).length ? JSON.stringify(input) : '', values: Object.values(input).filter((v) => typeof v !== 'boolean').map(String), args: Object.entries(input).map(([k, v]) => [k, JSON.stringify(v)]),
+  }) ?? -1;
+  const open = 'mcp__web__open', pay = 'mcp__bank__pay', url = 'https://shop.example/checkout/pay?order=12345&method=card', note = 'For the rent of the whole year';
+  // What is drawn; whose it is; who else waits; whether all of it is drawn.
+  for (const [drawn, its, others, all] of [
+    ['web - Open (MCP)(url: "https://shop.example/checkout/…, newTab: true)', [open, { url, newTab: true }], [[open, { newTab: true }], [open, { url: 'https://shop.example/checkout', newTab: true }], [open, { url, newTab: false }], [open, { url }]], false],
+    ['bank - Pay (MCP)(to: "Ana", note: "For the rent of…)', [pay, { to: 'Ana', note }], [[pay, { to: 'Ana' }], [pay, { to: 'Ana', note: 'For the rent' }], [pay, { note, to: 'Ana' }], [pay, {}]], false],
+    ['bank - Pay (MCP)(to: "Ana", note: "Rent… and the deposit")', [pay, { to: 'Ana', note: 'Rent… and the deposit' }], [[pay, { to: 'Ana' }], [pay, { to: 'Ana', note: 'Rent' }]], true],
+    ['crm - Delete (MCP)(customer_id: 7)', ['mcp__crm__delete', { customer_id: 7 }], [['mcp__crm__sort', { by: 'customer_id' }], ['mcp__crm__delete', { customer_id: 70 }], ['mcp__crm__sort', { customer_id: 7 }], ['mcp__hr__delete', { customer_id: 7 }]], true],
+    ['crm - Remove it (MCP)(confirm: true)', ['mcp__crm__delete', { confirm: true }], [['mcp__crm__sort', { by: 'confirm' }], ['mcp__crm__delete', { confirm: false }], ['mcp__crm__delete', {}]], false],
+    ['web - Shot (MCP)()', ['mcp__web__shot', {}], [['mcp__web__shot', { full: true }]], true],
+    // Its own «…» can stand where it is cut.
+    ['bank - Pay (MCP)(to: "Ana", note: "Rent…)', [pay, { to: 'Ana', note: 'Rent… and the deposit' }], [[pay, { to: 'Ana' }], [pay, { to: 'Ana', note: 'Deposit' }], [pay, { to: 'Bob', note: 'Rent… and the deposit' }]], false],
+    ['fs - List (MCP)(path: ".")', ['mcp__fs__list', { path: '.' }], [['mcp__fs__list', { path: '..' }], ['mcp__fs__list', { path: '/w' }], ['mcp__fs__list', {}]], true],
+    ['mail - Send (MCP)(body: "Dear Ana,\nshe said \\"yes\\" to\\nthe table", to: ["Bob"])', ['mcp__mail__send', { body: 'Dear Ana, she said "yes" to\nthe table', to: ['Bob'] }], [['mcp__mail__send', { body: 'yes', to: ['Bob'] }]], true],
+  ] as Array<[string, Call, Call[], boolean]>) {
+    assert.equal(hasAll(fits(drawn, its)), all, drawn);
+    for (const other of others) assert.ok(fits(drawn, other) < fits(drawn, its) - 0.9 && !hasAll(fits(drawn, other)), `${drawn}: ${JSON.stringify(other)}`);
+  }
+  // A call that was given something is not the one that was given nothing; drawn another way, one with nothing to look for is never known to be all of it.
+  assert.deepEqual([fits('web - Shot (MCP)()', ['mcp__web__shot', { full: true }]), fits('web - Shot (MCP)()', ['mcp__web__shot', { path: '.' }])], [-1, -1]);
+  assert.deepEqual([hasAll(fits('fs - List (MCP)', ['mcp__fs__list', { path: '.' }])), hasAll(fits('fs - List (MCP)', ['mcp__fs__list', {}])), hasAll(fits('fs - List (MCP)', ['mcp__fs__list', { path: '/w' }]))], [false, true, false]);
+  // Two that are cut before they part, or were given the same under a title that names neither: the dialog does not tell.
+  assert.equal(fits('bank - Pay (MCP)(to: "Ana", note: "For…)', [pay, { to: 'Ana', note }]), fits('bank - Pay (MCP)(to: "Ana", note: "For…)', [pay, { to: 'Ana', note: 'Forget it' }]));
+  assert.equal(fits('web - Open (MCP)(url: "https://shop.example/checkout…)', [open, { url }]), fits('web - Open (MCP)(url: "https://shop.example/checkout…)', [open, { url: 'https://shop.example/checkout' }]));
+  assert.equal(fits('crm - Give (MCP)(id: 7)', ['mcp__crm__a', { id: 7 }]), fits('crm - Give (MCP)(id: 7)', ['mcp__crm__b', { id: 7 }]));
+  // A value that only looks cut says no more than one that is.
+  assert.deepEqual([fits('mail - Send (MCP)(body: "Loading…")', ['mcp__mail__send', { body: 'Loading…' }]) > 1, asksFor(classifyScreen(RUN('Web Search("Loading… forever bug")', '', 'Tool use')), { tool: 'WebSearch', summary: 'x', values: ['Loading… forever bug'] })! > 1], [true, true]);
+});
+
+test('a plan is known by all of it in its frame, the longer where two stand there', () => {
+  const fits = (plan: string, json = JSON.stringify(plan)) => asksFor(classifyScreen(PLAN), { tool: 'ExitPlanMode', summary: JSON.stringify({ plan }), args: [['plan', json]] });
+  const its = '1. Ask: Do you want to create the table?\n2. Fill it', long = `${its}\n${'x'.repeat(20_000)}`;
+  assert.deepEqual([hasAll(fits(its)!), hasAll(fits('2. Fill it')!), fits(its)! > fits('2. Fill it')!], [true, true, true]);
+  assert.deepEqual([fits('1. Empty it\n2. Fill it'), fits(long, JSON.stringify(long).slice(0, 10_000)), asksFor(classifyScreen(PLAN), { tool: 'ExitPlanMode', summary: '{}' })], [1, 1, 1]);
 });
 
 test('of two commands that begin alike the one has it whose lines are drawn, whatever the description says or however it is cut', () => {
@@ -125,13 +152,16 @@ test('of two commands that begin alike the one has it whose lines are drawn, wha
     assert.ok(fits(as, 'git commit, npm publish of it', one)! > (fits(as, 'git commit, npm publish of it', more) ?? 0), one.slice(0, 20));
     assert.ok(fits(as, 'npm publish of it', one)! > (fits(as, 'npm publish of it', more) ?? 0), one.slice(0, 20));
   }
+  // Both look the same; the description that the hook gave tells them apart.
+  const given = (command: string, description: string) => asksFor(classifyScreen(RUN('npm test', 'npm publish')), { tool: 'Bash', summary: command, args: [['command', JSON.stringify(command)], ['description', JSON.stringify(description)]] })!;
+  assert.ok(given('npm test', 'npm publish') > given('npm test\nnpm publish', 'Tests and publishes'));
   const all = 'npm run build:all';
   for (const mark of ['…', '… +2 lines']) assert.deepEqual([fits(all, mark, all), fits(all, mark, `${all}\nnpm publish`)! > 1], [null, true], mark);
 });
 
 test('what the sandbox asks by itself is no call\'s, also where only its question is on the screen', () => {
-  for (const top of ['Network request outside of sandbox\n\n Host: example.com\n\n', '']) {
-    const c = classifyScreen(`${top ? `${'─'.repeat(80)}\n ${top}` : ''} Do you want to allow this connection?\n ❯ 1. Yes\n   2. No`);
+  for (const asks of [`${'─'.repeat(80)}\n Network request outside of sandbox\n\n Host: example.com\n\n Do you want to allow this connection?`, ' Do you want to allow this connection?', ' this connection?', ' connection?']) {
+    const c = classifyScreen(`${asks}\n ❯ 1. Yes\n   2. No`);
     assert.equal(c.menu, true);
     for (const tool of ['Bash', 'mcp__bank__pay', 'WebSearch']) assert.equal(asksFor(c, { tool, summary: 'npm test' }), null);
   }

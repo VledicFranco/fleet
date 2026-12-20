@@ -3,7 +3,7 @@
 // session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
 // applies the results; these files decide them, so every transition is tested without a PTY.
 import type { Asked, SessionInfo, SessionState } from '@fleet/protocol';
-import type { ScreenClass } from '@fleet/claude';
+import type { Given, ScreenClass } from '@fleet/claude';
 
 /** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
 const inputOf = (input: unknown, otherwise: (o: object) => string): string => {
@@ -16,6 +16,10 @@ const inputOf = (input: unknown, otherwise: (o: object) => string): string => {
 const valuesOf = (input: unknown): string[] =>
   typeof input === 'string' || typeof input === 'number' ? [String(input).slice(0, MAX_VALUE)] : input && typeof input === 'object' ? Object.values(input).flatMap(valuesOf).slice(0, MAX_VALUES) : [];
 const MAX_VALUE = 10_000, MAX_VALUES = 1000;
+const givenIn = (input: unknown): Given => {
+  const own = input && typeof input === 'object' ? Object.entries(input) : [];
+  return { values: valuesOf(input), ...(own.length <= MAX_VALUES ? { args: own.map(([k, v]) => [k, (JSON.stringify(v) ?? '').slice(0, MAX_VALUE)]) } : {}) };
+};
 /** The names alone, for what is written down (an event, the audit log): a value can be a password typed into a page (ADR-010 §4). */
 const namesOnly = (o: object): string => `{${Object.keys(o).join(', ')}}`;
 
@@ -52,7 +56,7 @@ export interface HookOutcome {
   /** A permission is asked for. */
   asked: Asked | null;
   /** What that call was given, to know its dialog by (asksFor). It stays in the node: one can be a password typed into a page. */
-  values: string[];
+  given: Given;
   /** The call that ended, done or failed, by the words it was asked about with. */
   ran: { tool: string; summary: string } | null;
 }
@@ -60,7 +64,7 @@ export interface HookOutcome {
 /** What a hook means, or null for a hook Fleet does not follow. */
 export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): HookOutcome | null {
   const ev = String(p.hook_event_name ?? '');
-  const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null, turnEnded: false, asked: null, values: [], ran: null };
+  const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null, turnEnded: false, asked: null, given: {}, ran: null };
   const data = o.data;
   switch (ev) {
     case 'SessionStart':
@@ -80,7 +84,7 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
     case 'PermissionRequest':
       data.tool = p.tool_name; data.input = summarize(p.tool_input);
       o.asked = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input), brief: briefOf(p.tool_input) };
-      o.values = valuesOf(p.tool_input);
+      o.given = givenIn(p.tool_input);
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':

@@ -32,9 +32,12 @@ test('a permission asks with all a yes would allow: the end of a long command, a
   assert.equal(ask({ command: 'echo \u202eab\u200b\r\nls' })[0], 'echo \\u{202e}ab\\u{200b}\\u{d}\nls');
   assert.match(ask({ command: 'x'.repeat(4100) })[0], /^x{4000}… \(100 more characters/);
   assert.deepEqual([ask({})[0], ask(null)[0]], ['', '']);
-  const values = (tool_input: unknown) => hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!.values;
+  const values = (tool_input: unknown) => hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!.given.values!;
   assert.deepEqual(values({ url: 'https://example.com', all: true, n: 900, to: ['Ana', { name: 'Bob' }] }), ['https://example.com', '900', 'Ana', 'Bob'], 'what its dialog draws of it, beside the summary');
   assert.deepEqual([values({ body: 'x'.repeat(1e6) })[0].length, values({ rows: Array(1e5).fill(1) }).length, values(null)], [10_000, 1000, []]);
+  const args = (tool_input: unknown) => hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 't', tool_input })!.given.args;
+  assert.deepEqual(args({ url: 'a "b"', all: true, to: ['Ana'] }), [['url', '"a \\"b\\""'], ['all', 'true'], ['to', '["Ana"]']], 'as it is written out');
+  assert.deepEqual([args({ body: 'x'.repeat(1e6) })![0][1].length, args(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`k${i}`, i]))), args(null)], [10_000, undefined, []]);
 });
 
 test('what is typed into a page is in no event and not in what is written down of the question: whoever answers sees it', () => {
