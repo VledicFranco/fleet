@@ -30,7 +30,7 @@ The owner's live Fleet (`~/.fleet`, its `fleet-node`/`fleet-hub` and `claude --r
 | Bucket | When | What the agent does |
 |---|---|---|
 | **Subagent, now** | clear scope, no ⛔ act, about 15 minutes or less, a command proves it done | names the agent and the time; on yes, launches them, checks each result, then runs this skill again |
-| **Do later** | bigger, waits on something, or needs a decision | records it where it survives `/clear`: a GitHub issue (opening or editing one needs the owner's yes: ADR-009, decision 5) |
+| **Do later** | bigger, waits on something, or needs a decision | records it where it survives `/clear`: a roadmap task or an idea (`/auto-roadmap-add`; opening or editing an issue needs the owner's yes: ADR-009, decision 5), and a task this session claimed and gives up is released |
 | **Only the owner's** | a ⛔ grant (CLAUDE.md), a decision, or their hands (a login, a second machine) | prepares the rest so theirs is one yes: the command, the commit, the ask |
 
 One question, everything in it, each item numbered: launch the subagents? record the later items? push (⛔, its own

@@ -14,7 +14,7 @@ has its own Claude subscription accounts; when one runs out, its work moves to a
 always awake, with a voice, a memory and tasks.
 
 - Vision: [`docs/vision.md`](docs/vision.md)
-- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
+- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap), kept as [`docs/standards/roadmap.md`](docs/standards/roadmap.md) says
 - Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)
 - UI design rules: [`packages/web/UX.md`](packages/web/UX.md)
