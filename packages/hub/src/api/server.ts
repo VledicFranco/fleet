@@ -1,5 +1,5 @@
 // The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked: ADR-013), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, memory.ts, tasks.ts, release.ts, vault.ts,
+// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, persona.ts, memory.ts, tasks.ts, release.ts, vault.ts,
 // datastores.ts, state.ts),
 // /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
 // by vault/, on the one route that takes it), and owner-only routes answer anyone else with 403.
@@ -14,6 +14,7 @@ import { fleetRoutes } from './fleet.ts';
 import { countResponses, MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
 import { memoryRoutes } from './memory.ts';
+import { personaRoutes } from './persona.ts';
 import { taskRoutes } from './tasks.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
@@ -43,6 +44,7 @@ export function apiRouter(
   accountRoutes(router, hub);
   suggestionRoutes(router, hub);
   lysicaRoutes(router, hub, lysica);
+  personaRoutes(router, hub, lysica);
   memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
   taskRoutes(router, hub, tasks);
   releaseRoutes(router, hub);

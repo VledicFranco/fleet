@@ -12,7 +12,7 @@ import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
-import { MediaStore } from './lysica/index.ts';
+import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { gateModeOf, limitFrom } from './rules/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
@@ -62,8 +62,9 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const browserHosts = allowedHosts(env, publicUrl);
 for (const e of browserHosts.unreadable) console.warn(`[fleet-hub] FLEET_HUB_ALLOWED_HOSTS: "${e}" names no host; ignored`);
 const auth = new Auth(secrets, browserHosts.hosts);
-const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
-const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
+const persona = new PersonaFile(path.resolve(env.FLEET_LYSICA_PERSONA || path.join(dataDir, 'persona.json')), hub);
+const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
+const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona };
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */
 function numberEnv(name: string, min: number, max: number, whole = false): number | undefined {
   const raw = env[name];
