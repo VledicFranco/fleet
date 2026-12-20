@@ -5,7 +5,7 @@ paths:
 ---
 # The web UI and the supervisor's tools
 - [`packages/web/UX.md`](../../packages/web/UX.md) holds the design rules and their sources: sessions are the page
-  (a live map on a wide screen), what needs the owner is a decision card answered in one tap, forms are dialogs with
+  (a live map, on a phone too), what needs the owner is a decision card answered in one tap, forms are dialogs with
   working defaults, nothing is said twice. A UI change that breaks one
   says why in the commit and updates UX.md.
 - Components: `data` ← `kit` ← views (`dashboard`, `session`, `new-session`, `accounts`, `audit`, `lysica`, `vault`, `decisions`, `map`, `measure`) ← `app`; a view

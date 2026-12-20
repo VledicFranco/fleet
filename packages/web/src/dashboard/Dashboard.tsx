@@ -1,6 +1,7 @@
 // The fleet at a glance, in the order of the owner's attention (docs/vision.md): what waits for them, as decision
-// cards; Lysica, the one they talk to; then what the fleet is doing, as a live map (or a list of cards with terminal
-// previews: the default on a phone); then the supporting cast (tasks, accounts, computers and releases, activity).
+// cards; Lysica, the one they talk to; then what the fleet is doing, as a live map across the page (or a list of cards
+// with terminal previews); then the supporting cast (tasks, accounts, computers and releases, activity), which says
+// nothing the map already does.
 import { useMemo, useState } from 'react';
 import type { AccountInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, post, ui, useLocal } from '../data/index.ts';
@@ -20,16 +21,14 @@ const ORDER = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning
 /** Too fine-grained for the fleet page (they stay in each session's timeline and the audit log). */
 const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe']);
 
-/** A map needs room and a pointer: a phone starts on the list (a pannable canvas there traps the page's scroll). */
-const roomForMap = (): boolean => typeof matchMedia === 'function' && matchMedia('(min-width: 900px) and (pointer: fine)').matches;
+const centre = (small: boolean) => <LysicaFace size={small ? 40 : 72} />;
 
 export function Dashboard() {
   const fleet = useFleet();
   useTick();
   const tasks = useActiveTasks();
   const [chosen, setChosen] = useLocal<View | null>('fleetView', null);
-  const [wide] = useState(roomForMap);
-  const view: View = chosen ?? (wide ? 'map' : 'list');
+  const view: View = chosen ?? 'map';
   const nodeName = useMemo(() => new Map(fleet.nodes.map((n) => [n.id, n.name])), [fleet.nodes]);
   const accName = useMemo(() => new Map(fleet.accounts.map((a) => [a.id, a.name])), [fleet.accounts]);
   const sessName = useMemo(() => new Map(fleet.sessions.map((s) => [s.id, s.name])), [fleet.sessions]);
@@ -54,7 +53,9 @@ export function Dashboard() {
   const waiting = useMemo(() => decisions([...her.filter((s) => !(s.state === 'gate' && s.gate === 'trust')), ...live], sugCount, tasks, fleet.nodes), [her, live, sugCount, tasks, fleet.nodes]);
   const running = tasks.filter((t) => t.status !== 'suspended');
   const readyAccounts = fleet.accounts.filter((a) => a.status === 'ready').length;
-  const centre = useMemo(() => <LysicaFace />, []);
+  // A task waiting for a worker is something to see too; with neither, the page invites the owner to start (UX rule 3).
+  const something = live.length > 0 || tasks.length > 0;
+  const onMap = something && view === 'map';
 
   if (!fleet.loaded) {
     return <div className="dashboard"><div className="skeleton-grid">{[0, 1, 2, 3].map((i) => <div key={i} className="card skeleton" style={{ ['--i' as string]: i }} />)}</div></div>;
@@ -67,12 +68,12 @@ export function Dashboard() {
       {fleet.nodes.length > 0 && fleet.accounts.length === 0 && <Onboarding nodes={fleet.nodes} />}
       <Decisions items={waiting} />
 
-      <div className="layout">
+      <div className={`layout${onMap ? ' with-map' : ''}`}>
         <section className="main-col">
-          {fleet.nodes.length > 0 && <LysicaCard face={view === 'list' || live.length === 0} />}
+          {fleet.nodes.length > 0 && <LysicaCard face={!onMap} />}
           <div className="section-head">
             <h2><Icon name="terminal" /> Sessions <span className="count">{live.length}</span></h2>
-            {live.length > 0 && (
+            {something && (
               <span className="view-switch" role="group" aria-label="How to show the sessions">
                 {(['map', 'list'] as const).map((v) => (
                   <button key={v} aria-pressed={view === v} onClick={() => setChosen(v)} data-testid={`view-${v}`}>{v === 'map' ? 'Map' : 'List'}</button>
@@ -81,14 +82,14 @@ export function Dashboard() {
             )}
           </div>
           <MeasureLine />
-          {live.length === 0 && (
+          {live.length === 0 && !onMap && (
             <div className="card empty" data-testid="sessions-empty">
               <b>No sessions running</b>
               <p className="muted">{readyAccounts ? 'Ask Lysica for what you need, or start a session yourself in any of your repos.' : 'Connect a Claude account first, then ask Lysica or start a session.'}</p>
               {readyAccounts > 0 && <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="empty-new-session"><Icon name="plus" /> New session <Kbd>N</Kbd></button>}
             </div>
           )}
-          {live.length > 0 && view === 'map' && <FleetMap nodes={fleet.nodes} sessions={live} accounts={fleet.accounts} suggestions={sugCount} centre={centre} />}
+          {onMap && <FleetMap nodes={fleet.nodes} sessions={live} accounts={fleet.accounts} tasks={tasks} suggestions={sugCount} centre={centre} />}
           {view === 'list' && (
             <div className="grid sessions">
               {live.map((s, i) => <SessionCard key={s.id} s={s} index={i} node={node(s.nodeId)} account={accName.get(s.accountId) ?? s.accountId} suggestions={sugCount.get(s.id) ?? 0} />)}
@@ -112,8 +113,8 @@ export function Dashboard() {
         </section>
 
         <aside className="rail">
-          <TasksPanel tasks={running} />
-          <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} />
+          <TasksPanel tasks={running} onMap={onMap} />
+          <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} onMap={onMap} />
           <ComputersPanel nodes={fleet.nodes} hub={fleet.hub ?? null} />
           <section className="card panel">
             <div className="section-head"><h2><Icon name="activity" /> Activity</h2><a className="small" href="#/audit">Audit log</a></div>

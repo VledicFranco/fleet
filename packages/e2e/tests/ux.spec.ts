@@ -134,7 +134,7 @@ test('the trust shortcut is the owner\'s only: the supervisor cannot use it', as
   expect(r.status).toBe(403);
 });
 
-test('the live map: sessions stand beside their computer, the path to one that needs you turns amber, and List shows the cards', async ({ page }) => {
+test('the live map: sessions stand beside their computer and account, the path to one that needs you turns amber, and List shows the cards', async ({ page }) => {
   await login(page, fleet);
   const map = page.getByTestId('fleet-map');
   await expect(map.getByTestId('lys-face-status')).not.toBeEmpty();
@@ -150,7 +150,8 @@ test('the live map: sessions stand beside their computer, the path to one that n
   await expect(zeta).toHaveAttribute('data-flow', 'waiting');
   await expect(zeta.getByTestId('state-badge')).toHaveText(/needs approval/);
   await expect(map.getByTestId('map-computer-alpha')).toHaveAttribute('data-flow', 'waiting');
-  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(2);
+  // The whole path is amber: Lysica to the computer, to the account it runs on, to the session.
+  await expect(map.locator('.map-edge.flow-waiting')).toHaveCount(3);
   await page.screenshot({ path: test.info().outputPath('07b-map-needs-you.png'), fullPage: true, animations: 'disabled' });
   await page.getByTestId('need-zeta').getByTestId('quick-approve').click();
   await expect(zeta).toHaveAttribute('data-flow', 'idle');
@@ -171,6 +172,51 @@ test('the live map: sessions stand beside their computer, the path to one that n
   await page.waitForURL(new RegExp(`#/session/${s.id}`));
 });
 
+test('the live map shows what each account has left, and each task once: on its worker, or on its own while it waits', async ({ page }) => {
+  const seed = await fleet.account('seed');
+  fleet.setFakeUsage(seed, { weekPct: 40, sessionPct: 93 });
+  await fleet.ok('POST', `/api/accounts/${seed.id}/probe`);
+  await login(page, fleet);
+  const map = page.getByTestId('fleet-map');
+  const account = map.getByTestId('map-account-seed');
+  await expect(account.getByTestId('map-account-usage')).toHaveText('5 h 93% · week 40%'); // the fuller first
+  // Said on the map, so its row in the panel leaves it out; without the map it is back there.
+  await expect(page.getByTestId('account-row-seed')).not.toContainText('93%');
+  await page.getByTestId('view-list').click();
+  await expect(page.getByTestId('account-row-seed')).toContainText('93%');
+  await page.getByTestId('view-map').click();
+
+  // The worker of a task the owner must confirm shows the task, not its own number, and waits in words and in amber.
+  const cwd = path.join(fleet.root('alpha'), 'notes');
+  const { task } = await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { nodeId: await fleet.nodeId('alpha'), cwd, objective: 'look over the notes', output: 'a summary', done: { kind: 'owner' } });
+  const worker = map.getByTestId(`session-card-task-${task.id}`);
+  await expect(worker.getByTestId('map-task')).toHaveText('look over the notes');
+  await page.getByTestId(`need-task-${task.id}`).getByTestId('quick-trust').click(); // a new folder asks first (UX rule 9)
+  await expect(worker.getByTestId('task-state')).toHaveText('waits for you');
+  await expect(worker).toHaveAttribute('data-flow', 'waiting');
+  await expect(map.getByTestId(`map-task-${task.id}`), 'not a second time on its own').toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('07c-map-task.png'), fullPage: true, animations: 'disabled' });
+  await page.getByTestId('decision-task').getByTestId('task-confirm').click();
+  await expect(worker).toHaveAttribute('data-flow', 'idle');
+  await expect(worker).toContainText(`task-${task.id}`);
+
+  // Out of usage: the account turns red with its words, and a task no account can take waits on the map by itself.
+  fleet.setFakeUsage(seed, { weekPct: 100, sessionPct: 100 });
+  await fleet.ok('POST', `/api/accounts/${seed.id}/probe`);
+  await expect(account).toHaveAttribute('data-status', 'depleted');
+  await expect(account).toHaveAttribute('data-flow', 'limited');
+  await expect(account.getByTestId('map-account-usage')).toHaveText(/^back .+ · week$/);
+  const other = path.join(fleet.root('alpha'), 'apps');
+  const queued = (await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { nodeId: await fleet.nodeId('alpha'), cwd: other, objective: 'sort the apps', output: 'a list', done: { kind: 'owner' } })).task;
+  await expect(map.getByTestId(`map-task-${queued.id}`)).toContainText('waiting for a worker');
+  await page.screenshot({ path: test.info().outputPath('07d-map-account-out.png'), fullPage: true, animations: 'disabled' });
+  await fleet.ok('POST', `/api/tasks/${queued.id}/cancel`);
+  await expect(map.getByTestId(`map-task-${queued.id}`)).toHaveCount(0);
+  fleet.setFakeUsage(seed, { weekPct: 10, sessionPct: 5 });
+  await fleet.ok('POST', `/api/accounts/${seed.id}/probe`);
+  await expect(account).toHaveAttribute('data-status', 'ready');
+});
+
 test('session page and dashboard render in the new design (screenshots for review)', async ({ page }) => {
   await login(page, fleet);
   await expect(page.getByTestId('session-card-zeta')).toBeVisible();
@@ -182,9 +228,14 @@ test('session page and dashboard render in the new design (screenshots for revie
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: test.info().outputPath('10-session-phone.png'), animations: 'disabled' });
   await page.getByTestId('back-to-fleet').click();
-  // A phone starts on the list: cards with their terminal previews, no map to pan.
-  await expect(page.getByTestId('session-card-zeta').locator('.preview')).toBeVisible();
-  await expect(page.getByTestId('fleet-map')).toHaveCount(0);
+  // On a phone the map stands under Lysica, as wide as the screen and at full size: nothing to pan, nothing cut off.
+  const map = page.getByTestId('fleet-map');
+  await expect(map).toHaveAttribute('data-shape', 'stack');
+  const zeta = map.getByTestId('session-card-zeta');
+  await expect(zeta).toBeVisible();
+  const [box, around] = [(await zeta.boundingBox())!, (await map.boundingBox())!];
+  expect(box.x >= around.x && box.x + box.width <= around.x + around.width && around.x + around.width <= 390).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('11-dashboard-phone.png'), fullPage: true, animations: 'disabled' });
 });
 
