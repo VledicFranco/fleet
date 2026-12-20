@@ -70,14 +70,16 @@ function suggestion(s: Suggestion): Item {
 }
 
 /**
- * Why a session needs the owner, or null: what the page asks their attention for (packages/web/src/kit/attention.ts). A
- * login session at its gate is where the owner is already. What it wants to run is the worker's text: never here.
+ * Why a session needs the owner, or null: what the page asks their attention for (packages/web/src/kit/attention.ts), and
+ * of the same sessions (dashboard/Dashboard.tsx): a login is where the owner is already, and a usage check answers itself.
+ * What it wants to run is the worker's text: never here.
  */
 export function waitsForOwner(s: SessionInfo): string | null {
+  if (s.role !== 'worker' && s.role !== 'supervisor') return null;
   switch (s.state) {
     case 'awaiting-permission': return `waits for a permission answer (${/^[\w-]{1,64}$/.test(s.pendingPermission?.tool ?? '') ? s.pendingPermission!.tool : 'a tool'})`;
     case 'limited': return 'limited: its account ran out of usage';
-    case 'gate': return s.gate === 'trust' ? 'at a gate: whether to trust its folder' : s.role === 'login' ? null : s.gate === 'login' ? 'at a gate: the owner must log in' : 'at a gate: a setup screen';
+    case 'gate': return s.gate === 'trust' ? 'at a gate: whether to trust its folder' : s.gate === 'login' ? 'at a gate: the owner must log in' : 'at a gate: a setup screen';
     default: return null;
   }
 }

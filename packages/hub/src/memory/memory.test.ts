@@ -26,7 +26,7 @@ test('A-17 AC-2: only what the owner sent Lysica is the owner\'s word: not the h
   const said = (sentBy: unknown, over: Partial<SessionInfo> = {}) => episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'Window seats, please', sentBy }), session({ role: 'supervisor', ...over }), node)?.integrity;
   assert.equal(said('human'), 'principal');
   assert.equal(said('system'), 'model', 'the hub types one when an account ran out');
-  assert.equal(said('supervisor', { grant: 'drive' }), 'model', 'a session she may drive herself');
+  assert.equal(said('supervisor', { grant: 'drive' }), 'untrusted', 'her own, to a session she may drive: she may have read a worker before');
   for (const nobody of [null, undefined]) assert.equal(said(nobody), 'untrusted', 'a background agent\'s report comes as a prompt too');
   assert.equal(said(null, { role: 'worker' }), 'model', 'a worker\'s prompts are not told apart');
 });

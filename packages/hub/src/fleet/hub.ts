@@ -215,6 +215,7 @@ export class Hub {
   closeAll(): void {
     this.stopping = true;
     this.recall.stop();
+    this.prompts.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
     this.bus.emit('waits.end');

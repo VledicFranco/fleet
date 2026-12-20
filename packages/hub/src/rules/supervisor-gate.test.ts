@@ -54,11 +54,18 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
 
 test('A-17 AC-3: a prompt is whoever\'s the hub says sent it; one nobody sent through Fleet counts as text from outside', () => {
   assert.equal(promptIntegrity('human'), 'principal');
-  for (const by of ['system', 'supervisor']) assert.equal(promptIntegrity(by), 'model', by);
-  for (const by of [null, undefined, 'owner', true]) assert.equal(promptIntegrity(by), 'untrusted', String(by));
+  assert.equal(promptIntegrity('system'), 'model');
+  for (const by of ['supervisor', null, undefined, 'owner', true]) assert.equal(promptIntegrity(by), 'untrusted', String(by));
   assert.equal(conversationTaint([fresh, prompt('human'), prompt('system')]), 'model');
   assert.equal(conversationTaint([fresh, prompt('human'), prompt(null), prompt('human')]), 'untrusted', 'a background agent\'s report, another session\'s message, Fleet\'s own note');
   assert.equal(conversationTaint([fresh, prompt()]), 'untrusted', 'an older hub kept no sender');
+});
+
+test('A-17 AC-3: a tool counts from its call: one that fails has no PostToolUse, and its output is read all the same', () => {
+  const call = (tool: string) => ev('hook.PreToolUse', { tool });
+  assert.equal(conversationTaint([fresh, call('Bash')]), 'untrusted');
+  assert.equal(conversationTaint([fresh, call('mcp__fleet__fleet_kill'), read('mcp__fleet__fleet_kill')]), 'principal');
+  assert.equal(conversationTaint([fresh, call('Bash'), start('clear')]), 'principal');
 });
 
 test('A-17 AC-3: a restart after a /clear resumes the conversation from before it, with all it had read', () => {

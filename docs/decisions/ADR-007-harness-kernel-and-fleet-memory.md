@@ -79,6 +79,8 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   another session's message, and the hub counts one nobody sent through Fleet as `untrusted` (A-17). Whether the hook also runs for
   one handed to her while she works is not verified; if it does not, that text is not counted. `crossSessionInbound: refuse` in her
   settings file closes the half that other sessions send; the node writes that file without knowing the session's role yet.
+- **Text that comes without a tool call:** a file named with `@` in a prompt, and what a skill's own commands print, reach her with no
+  `PreToolUse` (<https://code.claude.com/docs/en/hooks>, read 2026-12-20), so nothing counts them.
 - **A queued `/clear` can hide a read.** A node sends its inventory before its queued events, so a `/clear` queued
   while the link was down can land after a read served in between (narrow: the request must fall inside the flush).
   Flushing before the inventory closes it: a node↔hub change, to make with its e2e test.

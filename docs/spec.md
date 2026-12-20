@@ -297,7 +297,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a restart
   goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
-  integrity of every prompt («Who sent a prompt», below) and tool result since (a worker's screen or reply, `fleet_status`, memory
+  integrity of every prompt («Who sent a prompt», below) and of what every tool called since returns (from its `PreToolUse`: one that fails
+  has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
@@ -313,16 +314,23 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 - **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
   never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
-  (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session (`prompts.sent`, for 24 h, the latest 20)
-  until the session takes a prompt of those words, and puts `sentBy` on that prompt's event, whatever the node wrote there: `human` (the
+  (<https://code.claude.com/docs/en/hooks>). So the hub keeps what is sent to a supervisor session until it takes a prompt of those words,
+  and puts `sentBy` on that prompt's event, whatever the node wrote there: `human` (the
   owner's `POST /api/sessions/:id/prompt`, or a message typed in her terminal), `supervisor` (hers, by the same route), `system`
-  (the prompt after a rotation) or `null`. To memory, the digest and the gate, `human` is `principal`, the next two `model`, and `null` is
-  `untrusted`: text from outside, Fleet's own note on a release and an accepted suggestion (her words) among it. Spaces, characters that print as
-  nothing and Claude Code's paste marks do not count; several sent prompts taken as one are the least trusted sender's, and one
-  word more than was sent makes it nobody's. Of her terminal the hub knows the words typed or pasted, deletions and the left and right
-  arrows: a message called back from the history or completed by Claude Code, or one half typed when the hub restarted, has no sender. A worker's
-  prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update her conversation counts as
-  `untrusted` until its next fresh start.
+  (the prompt after a rotation) or `null`. To memory, the digest and the gate, `human` is `principal`, `system` is `model`, and the other two are
+  `untrusted`: what she wrote herself (an accepted suggestion, which is `null`, too), text from outside, Fleet's own note on a release. Spaces,
+  characters that print as nothing and the lines Claude Code puts around a long paste (`<pasted_content id="3f9a">`: four hexadecimal digits and
+  nothing else) do not count; several sent prompts taken as one are the least trusted sender's, and one word more than was sent, in another tag too, makes it nobody's.
+  - **What a route was given** waits on the hub's file (state `prompts.sent`, the latest 20; `audit.prompt` has it too). **What is typed in her terminal is
+    never on a file** (P-3: it may be a login code): it is in the hub's memory alone, a minute if she was idle and an hour if she was at work, and
+    is followed only in those two states.
+  - What waits is deleted once she takes it, after 24 h, when a process of hers starts (`session.started`), and at a `/clear` up to that `/clear`.
+  - **No sender, although the owner wrote it:** a message called back from the history or completed by Claude Code; one changed in the box by a key the hub does not
+    follow (it follows words, pastes, new lines, Backspace, Delete, the left and right arrows, Ctrl+U and Ctrl+C; not Ctrl+W, Ctrl+K, Ctrl+Y, Escape twice, Home, End or
+    vim's); one typed at a question, while a tool the owner allowed runs, or while her account is out of usage; one she had not taken when the hub was replaced.
+    Her conversation then counts as `untrusted` until its next fresh start.
+  - A worker's prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update, too, her conversation counts
+    as `untrusted` until its next fresh start.
 - **The supervisor's budget (V-4)**, `packages/hub/src/rules/budget.ts` and `fleet/budget.ts`. Three limits, each off
   until its variable is set: **workers at once** (`FLEET_SUPERVISOR_MAX_WORKERS`): live worker sessions started for the
   supervisor (its spawns, the workers of tasks it filed, sessions it started again by a handoff), whatever became of the
@@ -410,7 +418,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `resume`, `fork`) her computer asks the hub for the *digest* and the SessionStart hook puts it in the conversation before
   her first prompt. Code: `packages/hub/src/digest/`. No other session gets one.
   - **What is in it,** in this order, each with a limit of its own: what waits for the owner (suggestions, tasks waiting for
-    their word, and sessions the page asks their attention for: at a permission question, with its tool's name and never what it wants to run, at a
+    their word, and workers and supervisors the page asks their attention for, never a login or a usage check: at a permission question, with its tool's name and never what it wants to run, at a
     gate, or limited; decision cards plug in here with H-9), what the owner last said to her, the open workstreams, the tasks running
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
