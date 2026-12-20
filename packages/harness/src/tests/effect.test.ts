@@ -222,7 +222,7 @@ test('what a harness leaves running gets nothing once its run ended, and a resul
   assert.deepEqual([r.log.length, r.trace.length], [lines, traced]);
 });
 
-test("a harness's own program ends at the run's deadline, whatever it is doing", { timeout: 10_000 }, async () => {
+test("a harness's own program ends at the run's deadline, whatever it is doing", { timeout: 1_500 }, async () => {
   const dawdler = harness({
     id: 'dawdler',
     summary: 'computes for longer than the request may take',
