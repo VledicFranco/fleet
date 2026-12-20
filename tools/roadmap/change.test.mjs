@@ -1,106 +1,12 @@
-// Changing the roadmap (change.mjs, github.mjs, the commands), against a fake gh: no network, no login.
+// Claims, links, closing, the account and the commands, against a fake gh: no network, no login.
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { changer } from './change.mjs';
-import { fakeGh } from './fake-gh.testkit.mjs';
-import { ghRuns, github } from './github.mjs';
-import { LABELS, fields, render } from './model.mjs';
-import { main, worktreeName } from './roadmap.mjs';
-
-const body = (id, over = {}) => render({ id, outcome: 'The owner answers in one tap.', moves: ['Decide'], screen: 'Fewer questions.', ac: ['When asked, Fleet shall show a card.'], check: '`npm test`', bounds: ['Not built here: money.'], pointers: ['`docs/spec.md`'], touches: [`hub/${id.toLowerCase()}`], appetite: 'M', ...over });
-const seed = () => [
-  { title: 'B-1: cards', labels: ['roadmap', 'epic', 'now'], body: body('B-1') },
-  { title: 'H-9: one card', labels: ['roadmap', 'now', 'mine'], body: body('H-9'), parent: 1 },
-  { title: 'H-10: rules', labels: ['roadmap', 'next'], body: body('H-10'), parent: 1, blockedBy: [2] },
-  { title: 'H-11: done long ago', labels: ['roadmap', 'now'], body: body('H-11'), parent: 1, state: 'closed', reason: 'COMPLETED' },
-  { title: 'a thought', labels: ['idea'], body: 'in their words' },
-];
-const task = (id, over = {}) => ({ id, title: `about ${id}`, horizon: 'later', parent: 'B-1', outcome: 'Fine.', moves: ['Act'], ...over });
-
-function world(issues = seed(), options) {
-  const fake = fakeGh(issues, options);
-  const said = [], slept = [];
-  const hub = github({ gh: fake.gh, sleep: (ms) => slept.push(ms) });
-  const say = (l) => said.push(l);
-  const w = { fake, said, slept, hub, change: changer(hub, { say }), at: (n) => fake.issues.get(n) };
-  w.run = (argv, files = {}) => { said.length = 0; const code = main(argv, { hub, say, name: () => 'tree-a', read: (f) => files[f] }); return { code, out: said.join('\n') }; };
-  /** What an agent does: read the issue, then change some of it. */
-  w.read = (...refs) => JSON.parse(w.run(['export', ...refs]).out);
-  w.update = (ref, over) => { const [{ number, asRead }] = w.read(ref); w.change.apply([{ number, asRead, ...over }]); };
-  return w;
-}
-const snapshot = (w) => JSON.stringify([...w.fake.issues.values()]);
-function refused(w, run, why) {
-  const before = snapshot(w);
-  const n = w.fake.writes.length;
-  assert.throws(run, why);
-  assert.equal(w.fake.writes.length, n, 'nothing was written');
-  assert.equal(snapshot(w), before);
-}
-
-test('apply: an update keeps every part, label and link it does not name', () => {
-  const w = world();
-  w.update('H-9', { done: 'the page half', left: 'the hub half' });
-  assert.deepEqual(fields(w.at(2).body), { ...fields(body('H-9')), done: 'the page half', left: 'the hub half' });
-  assert.deepEqual([w.at(2).title, w.at(2).labels, w.at(2).parent], ['H-9: one card', ['roadmap', 'now', 'mine'], 1]);
-  assert.deepEqual(w.fake.writes, ['PATCH issues/2']);
-  assert.deepEqual(Object.keys(w.fake.bodies[0]), ['body'], 'only what changed is sent');
-});
-
-test('apply: a horizon moves alone; kinds change only when named, and what goes is said', () => {
-  const w = world([...seed(), { title: 'S-12: a phone', labels: ['roadmap', 'next', 'spike', 'needs-owner', 'building'], body: body('S-12', { owner: 'A phone.', builder: 'tree-z' }), parent: 1 }]);
-  w.update('S-12', { horizon: 'now' });
-  assert.deepEqual([...w.at(6).labels].sort(), ['building', 'needs-owner', 'now', 'roadmap', 'spike']);
-  assert.equal(fields(w.at(6).body).builder, 'tree-z');
-  w.update('S-12', { labels: ['needs-owner'] });
-  assert.match(w.said.at(-1), /drops spike/);
-  assert.deepEqual([...w.at(6).labels].sort(), ['building', 'needs-owner', 'now', 'roadmap']);
-  refused(w, () => w.update('S-12', { labels: [] }), /not labelled `needs-owner`/);
-  refused(w, () => w.update('S-12', { labels: ['now'] }), /horizon is its own field/);
-  refused(w, () => w.update('S-12', { horizon: 'soon' }), /horizon is one of/);
-});
-
-test('apply: what somebody changed since the file was made is never undone', () => {
-  const w = world();
-  const [asRead] = w.read('H-9');
-  w.fake.edit(2, { body: body('H-9', { bounds: ['Not built here: money.', 'Must not change: the token.'] }), labels: ['roadmap', 'now'], blockedBy: [] });
-  refused(w, () => w.change.apply([{ ...asRead, done: 'x' }]), /#2 changed since the file was made[\s\S]*export it again/);
-  refused(w, () => w.change.apply([{ number: 2, done: 'x' }]), /needs the `asRead`/);
-  refused(w, () => w.change.apply([{ number: 2, blockedBy: ['H-11'] }]), /needs the `asRead`/);
-});
-
-test('apply: a link somebody changed since the file was made is never undone, though GitHub does not date it', () => {
-  const two = () => world([...seed(), { title: 'B-2: proof', labels: ['roadmap', 'epic', 'next'], body: body('B-2') }]);
-  for (const change of [{ parent: 'B-2' }, { drop: ['H-9'] }, { add: ['H-11'] }]) {
-    const w = two();
-    const [asRead] = w.read('H-10');
-    const dated = w.at(3).updatedAt;
-    w.change.link('H-10', change);
-    assert.equal(w.at(3).updatedAt, dated);
-    refused(w, () => w.change.apply([{ ...asRead, done: 'x' }]), /#3 changed since the file was made/);
-  }
-});
-
-test('apply: a blocker that goes is said before it goes', () => {
-  const w = world();
-  const [t] = w.read('H-10');
-  w.change.apply([{ ...t, blockedBy: [] }], { dry: true });
-  assert.match(w.said.at(-1), /would update #3 \(links\).*no longer after H-9/);
-  assert.deepEqual(w.at(3).blockedBy, [2]);
-});
-
-test('apply: an edit between the check and the write stops it, whatever was edited', () => {
-  const edits = [{ title: 'H-9: renamed' }, { body: 'new words' }, { labels: ['roadmap', 'later', 'mine'] }, { state: 'closed' }, { parent: null }, { blockedBy: [4] }];
-  for (const change of edits) {
-    const w = world();
-    const [{ number, asRead }] = w.read('H-9');
-    w.fake.onLook = () => { w.fake.onLook = null; w.fake.edit(2, change); };
-    assert.throws(() => w.change.apply([{ number, asRead, done: 'x' }]), /edited since it was read/);
-    assert.deepEqual(w.fake.writes, []);
-  }
-});
+import { ghRuns } from './github.mjs';
+import { LABELS } from './model.mjs';
+import { worktreeName } from './roadmap.mjs';
+import { body, refused, seed, task, world } from './world.testkit.mjs';
 
 test('claim, release and renumber stop too when the issue was edited a moment before they write', () => {
   const late = (w, n, run) => { w.fake.onLook = () => { w.fake.onLook = null; w.fake.edit(n, { body: `${w.at(n).body}\nsomebody's words` }); }; const k = w.fake.writes.length; assert.throws(run, /edited since it was read/); assert.equal(w.fake.writes.length, k); assert.match(w.at(n).body, /somebody's words/); };
@@ -110,164 +16,6 @@ test('claim, release and renumber stop too when the issue was edited a moment be
   late(w, 2, () => w.change.claim('H-9', 'tree-a'));
   w.change.claim('H-9', 'tree-a');
   late(w, 2, () => w.change.release('H-9', 'tree-a'));
-});
-
-test('apply: an ID somebody has is never overwritten, and a closed task is never rewritten', () => {
-  const w = world();
-  refused(w, () => w.change.apply([task('H-9')]), /H-9 is already #2/);
-  refused(w, () => w.change.apply([task('H-11')]), /H-11 is already #4/);
-  const [{ number: _n, asRead: _a, ...again }] = w.read('#4');
-  refused(w, () => w.change.apply([again]), /H-11 is already #4/);
-  refused(w, () => w.change.apply([{ number: 4, done: 'x' }]), /#4 is closed/);
-  refused(w, () => w.change.apply([task('H-9', { number: 3 })]), /#3 is H-10, not H-9/);
-  refused(w, () => w.update('H-9', { id: 'H-9', ids: 'H-77' }), /an ID never changes/);
-  refused(w, () => w.change.apply([task('H-12'), task('H-12', { title: 'another' })]), /H-12 is already in this file/);
-  refused(w, () => w.change.apply([{ number: 2 }, { number: 2 }]), /in the file twice/);
-  refused(w, () => w.change.apply([{ number: 99 }]), /#99 is not on the roadmap/);
-  refused(w, () => w.change.apply({ number: 2 }), /a list of tasks/);
-});
-
-test('apply: everything is checked before the first write, and a dry run checks the same', () => {
-  for (const dry of [false, true]) {
-    const w = world();
-    const bad = (over, why) => refused(w, () => w.change.apply([task('H-12'), task('H-13', over)], { dry }), why);
-    bad({ pointers: ['ask jane.doe' + '@acme.io'] }, /email address/);
-    for (const home of ['C:\\Users' + '\\jane\\notes', 'C:\\\\Users' + '\\\\jane', '/c/Users' + '/jane/notes', 'c:/Users' + '/jane']) bad({ pointers: [`see ${home}`] }, /home directory/);
-    bad({ parent: 'B-7' }, /B-7 is no issue/);
-    bad({ blockedBy: ['Z-1'] }, /Z-1 is no issue/);
-    bad({ blockedBy: ['H-13'] }, /wait for itself/);
-    bad({ outcome: undefined }, /no outcome/);
-    bad({ horizon: 'now' }, /numbered acceptance/);
-    bad({ horizon: undefined }, /0 horizon labels/);
-    bad({ parent: 'H-9' }, /not an epic/);
-    bad({ id: undefined }, /needs an ID/);
-    bad({ title: 'H-13: twice' }, /without the ID/);
-    bad({ id: 'H-3' }, /not a free task ID/);
-    bad({ id: 'P-9' }, /not a free task ID/);
-    bad({ outcome: 'Ask @' + 'somebody about it.' }, /would notify @somebody/);
-    bad({ touches: ['Hub/'] }, /nobody could compare/);
-    bad({ boundaries: ['a misspelt field'] }, /unknown field boundaries/);
-    bad({ ac: 'one, not in a list' }, /ac must be a list/);
-    bad({ outcome: 'Fine.\n## Context\nmore' }, /read back as something else/);
-  }
-  const w = world();
-  w.change.apply([task('H-12')], { dry: true });
-  assert.deepEqual(w.fake.writes, []);
-  assert.match(w.said[0], /^would create {2}H-12/);
-});
-
-test('apply: an existing leak does not hide a second one, and an issue with it cannot be rewritten as it is', () => {
-  const leak = 'jane.doe' + '@acme.io';
-  const w = world([...seed(), { title: 'H-12: leaky', labels: ['roadmap', 'later'], body: body('H-12', { pointers: [leak] }), parent: 1 }]);
-  refused(w, () => w.update('H-12', { pointers: [leak, 'john.doe' + '@acme.io'] }), /email address/);
-  refused(w, () => w.update('H-12', { done: 'x' }), /email address/);
-  w.update('H-12', { pointers: ['ask the owner'] });
-  assert.doesNotMatch(w.at(6).body, /acme/);
-});
-
-test('apply: what is written is what would be read back, so the tool never refuses its own issue', () => {
-  const w = world([...seed(), { title: 'V-6, V-7: run it live', labels: ['roadmap', 'next'], body: body('V-6'), parent: 1 }]);
-  w.change.apply([task('H-12', { outcome: '  Fine.\n', ac: ['Fleet shall be. \n'], check: 'a\n\n', title: ' spaced ' })]);
-  assert.equal(w.at(7).title, 'H-12: spaced');
-  w.update('H-12', { done: 'half' });
-  w.update('V-7', { id: 'V-7', done: 'once' });
-  w.update('V-6', { done: 'twice' });
-  assert.deepEqual([w.at(6).title, fields(w.at(6).body).id], ['V-6, V-7: run it live', 'V-6']);
-});
-
-test('apply: an issue whose shape was edited by hand is not rewritten, and its links still move', () => {
-  const w = world();
-  w.fake.edit(2, { body: `${body('H-9')}\nP.S. one more thing` });
-  refused(w, () => w.update('H-9', { done: 'x' }), /edited by hand/);
-  w.change.link('H-9', { add: ['H-11'] });
-  assert.deepEqual([w.at(2).blockedBy, w.at(2).body.endsWith('one more thing')], [[4], true]);
-});
-
-test('apply: each task is whole before the next: what it needs first, its links next, its horizon last', () => {
-  const w = world();
-  w.change.apply([task('H-13', { parent: 'B-9', blockedBy: ['H-12', 'H-9'] }), task('H-12', { parent: 'B-9' }), task('B-9', { labels: ['epic'], parent: null, ac: ['Fleet shall be.'] })]);
-  const [epic, first, second] = [6, 7, 8].map(w.at);
-  assert.deepEqual([epic.title, first.title, second.title], ['B-9: about B-9', 'H-12: about H-12', 'H-13: about H-13']);
-  assert.deepEqual([second.blockedBy, second.parent, first.parent, epic.parent], [[7, 2], 6, 6, null]);
-  assert.deepEqual([...second.labels].sort(), ['later', 'roadmap']);
-  assert.equal(w.run(['lint']).code, 0);
-});
-
-test('apply: a list that stops half-way says where, offers nothing half-linked, and the same file finishes it', () => {
-  const w = world();
-  const file = [task('H-12'), task('H-13', { blockedBy: ['H-12'] }), task('H-14')];
-  w.fake.onWrite = (what) => { if (what === 'POST issues/7/dependencies/blocked_by') throw new Error('502'); };
-  assert.throws(() => w.change.apply(file), /stopped at H-13: 502\n {2}written: H-12\n {2}not finished: H-13, H-14/);
-  assert.doesNotMatch(w.run(['ready']).out, /H-13/, 'a task without its blockers is not offered');
-  assert.equal(w.run(['lint']).code, 1);
-  w.fake.onWrite = null;
-  w.change.apply(file);
-  assert.equal(w.fake.issues.size, 8, 'no twin');
-  assert.deepEqual([w.at(7).blockedBy, w.at(7).parent], [[6], 1]);
-  assert.equal(w.run(['lint']).code, 0);
-  const n = w.fake.writes.length;
-  w.change.apply(file);
-  assert.equal(w.fake.writes.length, n, 'a finished file changes nothing');
-  // What somebody changed since is theirs: the file is not applied over it.
-  w.change.link('H-13', { add: ['H-9'] });
-  w.fake.edit(6, { labels: ['roadmap', 'next'] });
-  const before = snapshot(w);
-  w.change.apply(file);
-  assert.equal(snapshot(w), before);
-  assert.match(w.said.at(-1), /left #8 as it is/);
-  refused(w, () => w.change.apply([task('H-12', { outcome: 'Something else.' })]), /H-12 is already #6/);
-});
-
-test('apply: an idea becomes the task in the same issue, and its words stay in a comment', () => {
-  const w = world();
-  refused(w, () => w.change.apply([task('H-12', { from: 2 })]), /#2 is not an idea/);
-  w.change.apply([task('H-12', { from: 5 })]);
-  assert.equal(w.at(5).title, 'H-12: about H-12');
-  assert.deepEqual([...w.at(5).labels].sort(), ['later', 'roadmap']);
-  assert.equal(w.at(5).parent, 1);
-  assert.match(w.at(5).comments[0], /> a thought\n> \n> in their words/);
-  assert.equal(w.fake.issues.size, 5, 'no twin');
-});
-
-test('apply: a list that makes an idea a task can be run again, wherever it stopped, and the idea is quoted once', () => {
-  const file = [task('H-12', { from: 5, blockedBy: ['H-9'] }), task('H-13')];
-  for (const stop of ['POST issues/5/comments', 'POST issues/1/sub_issues', 'PATCH issues/5', 'POST issues']) {
-    const w = world();
-    w.fake.onWrite = (what) => { if (what === stop) throw new Error('502'); };
-    assert.throws(() => w.change.apply(file), /Run the same file again/);
-    w.fake.onWrite = null;
-    w.change.apply(file);
-    assert.deepEqual([w.at(5).title, w.at(5).comments.length, w.at(5).blockedBy, w.at(6).title, w.fake.issues.size], ['H-12: about H-12', 1, [2], 'H-13: about H-13', 6], stop);
-    const before = snapshot(w);
-    w.change.apply(file);
-    assert.equal(snapshot(w), before, 'a finished file changes nothing');
-  }
-});
-
-test('apply: an idea that holds private text is not quoted into a comment', () => {
-  const w = world();
-  w.fake.edit(5, { body: 'ask jane.doe' + '@acme.io' });
-  refused(w, () => w.change.apply([task('H-12', { from: 5 })]), /the idea #5 holds private text[\s\S]*take it out on GitHub first/);
-});
-
-test('two agents take the same ID at once: both are told, and renumber moves one of them', () => {
-  const w = world();
-  w.fake.onWrite = (what) => { if (what === 'POST issues') { w.fake.onWrite = null; w.fake.add({ title: 'H-12: theirs', labels: ['roadmap', 'later'], body: body('H-12'), parent: 1 }); } };
-  assert.throws(() => w.change.apply([task('H-12')]), /another agent took the same ID[\s\S]*#7 H-12: H-12 is also #6[\s\S]*renumber/);
-  refused(w, () => w.change.renumber('#2'), /an ID never changes/);
-  refused(w, () => w.change.renumber('#6'), /had it first/);
-  w.update('H-9', { done: 'beside old twins' });
-  w.change.renumber('#7');
-  assert.deepEqual([w.at(7).title, fields(w.at(7).body).id, w.at(6).title], ['H-13: about H-12', 'H-13', 'H-12: theirs']);
-  assert.equal(w.run(['lint']).code, 0);
-  // The next free ID goes to somebody else while it is being written.
-  w.fake.edit(7, { title: 'H-12: about H-12', body: body('H-12') });
-  w.fake.add({ title: 'H-12: third', labels: ['roadmap', 'later'], body: body('H-12'), parent: 1 });
-  w.fake.onWrite = (what) => { if (what === 'PATCH issues/8') w.fake.edit(7, { title: 'H-13: about H-12', body: body('H-13') }); };
-  assert.throws(() => w.change.renumber('#8'), /H-13 was taken by #7 at the same moment: run renumber #8 again/);
-  w.change.renumber('#8');
-  assert.equal(w.at(8).title, 'H-14: third');
-  assert.equal(w.run(['lint']).code, 0);
 });
 
 test('claim and release change one line: every word somebody wrote by hand stays', () => {
@@ -283,6 +31,11 @@ test('claim and release change one line: every word somebody wrote by hand stays
   assert.equal(w.at(2).body, byHand);
   assert.deepEqual(w.at(2).labels.filter((l) => l !== 'mine').sort(), ['now', 'roadmap']);
   assert.throws(() => w.change.release('H-9', 'tree-a'), /not being built/);
+  // Half a claim, after somebody took the label off by hand: release clears the name, and it can be claimed again.
+  w.change.claim('H-9', 'tree-a');
+  w.fake.edit(2, { labels: ['roadmap', 'now', 'mine'] });
+  w.change.release('H-9', 'tree-a');
+  assert.equal(w.at(2).body, byHand);
 });
 
 test('claim: refuses what may not be built', () => {
@@ -340,14 +93,14 @@ test('claim: of two agents at the same moment, one wins and the other is told', 
   assert.throws(() => under(2).change.claim('H-17', 'me'), /given back: 5 others/);
 });
 
-test('claim: one that was written and then lost the network is finished by the same claim, not refused', () => {
+test('claim: one that was written and then lost the network says so; a claim is never taken for the caller\'s own', () => {
   const w = world();
   let reads = 0;
   w.fake.onRead = () => { if (++reads === 2) throw new Error('timeout'); };
-  assert.throws(() => w.change.claim('H-9', 'tree-a'), /is claimed, but[\s\S]*timeout[\s\S]*run the same claim again/);
-  const n = w.fake.writes.length;
+  assert.throws(() => w.change.claim('H-9', 'tree-a'), /is claimed, but[\s\S]*timeout[\s\S]*release it and claim it again/);
+  refused(w, () => w.change.claim('H-9', 'tree-a'), /is being built by tree-a/);
+  w.change.release('H-9', 'tree-a');
   w.change.claim('H-9', 'tree-a');
-  assert.equal(w.fake.writes.length, n);
   assert.match(w.said.at(-1), /being built by tree-a/);
 });
 
@@ -383,12 +136,21 @@ test('close: as not planned, with why; never what is being built, has open tasks
   refused(w, () => w.change.close('H-11', 'why'), /already closed/);
   w.change.claim('H-9', 'tree-a');
   refused(w, () => w.change.close('H-9', 'why'), /being built by tree-a/);
+  refused(w, () => w.change.close('B-1', 'proven', { done: true }), /still has open tasks/);
   w.change.close('H-10', 'the owner changed their mind\n');
   assert.deepEqual([w.at(3).state, w.at(3).reason, w.at(3).comments], ['closed', 'NOT_PLANNED', ['Closed as not planned: the owner changed their mind']]);
   const bug = w.fake.add({ title: 'a bug', labels: ['bug'] }), pull = w.fake.add({ title: 'a change', pull: true });
   w.change.close(`#${bug.number}`, 'fixed elsewhere');
   assert.equal(w.at(bug.number).state, 'closed');
   refused(w, () => w.change.close(`#${pull.number}`, 'x'), /Could not resolve to an Issue/);
+});
+
+test('close --done: an epic whose outcome holds is closed as done, and frees what waited for it', () => {
+  const w = world([...seed(), { title: 'B-2: proof', labels: ['roadmap', 'epic', 'next'], body: body('B-2') }, { title: 'H-12: c', labels: ['roadmap', 'now'], body: body('H-12'), parent: 1, blockedBy: [6] }]);
+  assert.doesNotMatch(w.run(['ready']).out, /H-12/);
+  w.run(['close', 'B-2', 'f', '--done'], { f: 'its three criteria hold' });
+  assert.deepEqual([w.at(6).reason, w.at(6).comments], ['COMPLETED', ['Closed as done: its three criteria hold']]);
+  assert.match(w.run(['ready']).out, /H-12/);
 });
 
 test('a blocker closed on GitHub without being built still holds, and lint says so', () => {
@@ -440,6 +202,7 @@ test('the commands: what they print, and that a mistake is refused rather than i
   assert.match(w.run(['list']).out, /^#1 B-1: cards .*\n {4}#2 H-9.*\n {4}#3 H-10.*\nideas \(the inbox\)\n {4}#5 a thought/);
   assert.match(w.run(['waves']).out, /Wave 1\n {4}#2 .*\nWave 2\n {4}#3 .*after #2/);
   assert.match(w.run(['show', 'H-10']).out, /last edited t3[\s\S]*parent: #1 · waits for: #2[\s\S]*## Outcome/);
+  assert.equal(w.run(['show', '3']).out, w.run(['show', '#3']).out, 'a number needs no #, which a shell takes for a comment');
   assert.equal(w.run(['next-id', 'H']).out, 'H-12');
   w.run(['claim', 'H-9']);
   assert.match(w.run(['ready']).out, /Being built: 1 of 5\n.*built by tree-a/);

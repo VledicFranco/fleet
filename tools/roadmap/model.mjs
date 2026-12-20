@@ -29,10 +29,25 @@ export const TESTS = ['Talk', 'See', 'Act', 'Decide', 'Own', 'Extend', 'Reuse'];
 /** What a claim may be called: a worktree's folder name, safe to print and to paste in a shell. */
 export const BUILDER = /^[A-Za-z0-9][\w.-]{0,63}$/;
 
-/** What an issue says, its links included, as one short mark: GitHub's own `updatedAt` does not move when a link does. */
-export function stamp(i) {
-  const all = [i.title, i.body, i.state, [...i.labels].sort(), i.parent, i.blockedBy.map((b) => b.number).sort((a, b) => a - b)];
-  return createHash('sha256').update(JSON.stringify(all)).digest('hex').slice(0, 12);
+/**
+ * A mark of what an issue says: its text, its labels, its epic and its blockers, one part each. GitHub's own
+ * `updatedAt` does not move when a link does.
+ */
+export function markOf(i) {
+  const short = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 8);
+  return [short([i.title, (i.body ?? '').trim()]), short([...i.labels].sort()), i.parent ?? '', i.blockedBy.map((b) => b.number).sort((x, y) => x - y).join('+')].join('.');
+}
+
+/**
+ * What writing `want` over `now` would undo of what somebody changed since `mark`. A part that already says what is
+ * wanted is nobody's loss: that is how an update that stopped half-way is finished.
+ */
+export function undone(mark, now, want) {
+  const [was, is, to] = [mark, markOf(now), markOf(want)].map((m) => m.split('.'));
+  const lost = ['text', 'labels', 'epic'].filter((_, k) => is[k] !== was[k] && is[k] !== to[k]);
+  const [before, here, after] = [was, is, to].map((m) => (m[3] ?? '').split('+').filter(Boolean));
+  if (here.some((n) => !before.includes(n) && !after.includes(n)) || before.some((n) => !here.includes(n) && after.includes(n))) lost.push('blockers');
+  return lost;
 }
 
 /** The IDs that lead a title («N-8: …», «V-6, V-7, O-9: …»), or [] when it has none. */
@@ -116,8 +131,8 @@ export function render(t) {
 /** What in a text must not be public (a closed issue is as public as an open one), or would write to a person. */
 export function publicFaults(text) {
   const found = privateDataFindings('', text).map((e) => e.replace(/^:\d+: /, ''));
-  const code = /(```|~~~)[\s\S]*?\1|`[^`\n]*`/g; // GitHub notifies nobody from inside code
-  const called = [...text.replace(code, '').matchAll(/(?:^|[^\w@./-])(@[a-z\d][\w-]*)/gi)].map((m) => m[1]);
+  const code = /^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1|(`+)[^\n]*?\2/gm; // GitHub notifies nobody from inside code
+  const called = [...text.replace(code, '').matchAll(/(?:^|[^a-z\d@])(@[a-z\d][\w-]*)/gi)].map((m) => m[1]);
   return [...[...new Set(found)].map((what) => `holds private text (the repository is public): ${what}`), ...(called.length ? [`would notify ${called.join(', ')} on GitHub: put it in backticks`] : [])];
 }
 

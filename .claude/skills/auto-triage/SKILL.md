@@ -39,8 +39,8 @@ are neither roadmap nor idea (a bug, a chore).
 ## 3. Output and what happens next
 One table: item → verdict → one-line reason, shortest first, with the changes it implies as a list the owner can
 approve in one answer, stale blocker links included. On that yes (`roadmap.md` §4): `roadmap.mjs apply` (`"from"` turns an
-idea into a task), `link`, `close <ID or #n> <file with why>` (any open issue; it refuses one that others wait for: decide those
-first); then `lint` until green, and report what changed.
+idea into a task), `link`, `close <ID or number> <file with why>` (any open issue; it refuses one that others wait for: decide
+those first; `--done` for an epic whose acceptance holds); then `lint` until green, and report what changed.
 
 **Wrong if:** an idea older than the last triage is still in the inbox, something was closed or moved without the
 owner's words, or `lint` was red when this skill reported done.

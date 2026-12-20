@@ -13,15 +13,15 @@ const USAGE = `node tools/roadmap/roadmap.mjs …
 read    list | ready | waves | lint | show <ID> | next-id <letter> | export <ID> [<ID> …]
 change  (each with the owner's yes: docs/standards/roadmap.md §4; text comes from a file, never from the command line)
         apply <file.json> [--dry-run]
-        link <ID> [--parent <ID or none>] [--blocked-by <ID,…>] [--unblock <ID or #n,…>]
+        link <ID> [--parent <ID or none>] [--blocked-by <ID,…>] [--unblock <ID or number,…>]
         claim <ID> | release <ID>   [--as <name>, else this worktree's folder]
-        idea <file> | close <ID or #n> <file with the reason> | renumber <#n> | labels`;
+        idea <file> | close <ID or number> <file with why> [--done] | renumber <number> | labels`;
 
 /** Each command's arguments (at least, at most) and flags (true: it takes a value). Anything else is refused. */
 const COMMANDS = {
   list: [0, 0], ready: [0, 0], waves: [0, 0], lint: [0, 0], show: [1, 1], 'next-id': [1, 1], export: [1, Infinity],
   apply: [1, 1, { '--dry-run': false }], link: [1, 1, { '--parent': true, '--blocked-by': true, '--unblock': true }],
-  claim: [1, 1, { '--as': true }], release: [1, 1, { '--as': true }], idea: [1, 1], close: [2, 2], renumber: [1, 1], labels: [0, 0],
+  claim: [1, 1, { '--as': true }], release: [1, 1, { '--as': true }], idea: [1, 1], close: [2, 2, { '--done': false }], renumber: [1, 1], labels: [0, 0],
 };
 
 /** The words after a command as { args, flags }, or an error: a mistyped --dry-run must never become a real run. */
@@ -107,7 +107,7 @@ export function main(argv, { hub = github(), say = console.log, name = worktreeN
   else if (cmd === 'link') change.link(args[0], { parent: flags['--parent'], add: ids('--blocked-by'), drop: ids('--unblock') });
   else if (cmd === 'claim' || cmd === 'release') change[cmd](args[0], flags['--as'] ?? name());
   else if (cmd === 'idea') change.idea(read(args[0]));
-  else if (cmd === 'close') change.close(args[0], read(args[1]));
+  else if (cmd === 'close') change.close(args[0], read(args[1]), { done: flags['--done'] });
   else if (cmd === 'renumber') change.renumber(args[0]);
   else change.labels();
   return 0;

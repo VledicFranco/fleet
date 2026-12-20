@@ -46,7 +46,8 @@ changing what it checks (Law 1).
    `main` in a worktree), `git revert --no-edit <first>^..<head>`, `bash tools/ci-local.sh`, then
    `git push origin HEAD:main` (the revert only puts back what was on `main`), then **switch the lane off**:
    `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue the reverted commits closed
-   (`gh issue reopen <number>`; GitHub does not). Tell the owner what happened; the forward fix is theirs.
+   (`gh issue reopen <number>`; GitHub does not) and `roadmap.mjs release <ID> --as <its holder>`, so it does not stay
+   claimed. Tell the owner what happened; the forward fix is theirs.
 3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one.
 
 ## Never, in this lane

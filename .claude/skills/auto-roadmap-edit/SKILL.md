@@ -27,7 +27,7 @@ came with the yes to build it.
 - **Split.** The first piece is the thinnest slice the owner could use end to end; the others widen it. Each piece
   gets its own ID (`next-id`), the same epic, and the blockers that are really its own. The original keeps its ID for
   the first piece, or is closed with a line naming its pieces.
-- **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or #n,…>`. Then `waves`: a task that
+- **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or number,…>`. Then `waves`: a task that
   moved to a later wave than you expected has a blocker to question.
 - **Move a horizon** (`horizon` in the file). Up: make it ready first. Down: say what replaces it.
 - **Rewrite text.** `export <ID>` into a JSON file, change what must change (a file with only `number`, `asRead` and the

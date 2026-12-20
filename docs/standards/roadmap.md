@@ -103,8 +103,8 @@ node tools/roadmap/roadmap.mjs apply f.json     # create or update tasks (--dry-
 node tools/roadmap/roadmap.mjs link H-10 --blocked-by H-9 --parent B-1     # also --unblock
 node tools/roadmap/roadmap.mjs claim H-9        # and release
 node tools/roadmap/roadmap.mjs idea f.md        # the inbox: the file's first line is the title
-node tools/roadmap/roadmap.mjs close H-9 f.md   # any open issue, as not planned; the file says why
-node tools/roadmap/roadmap.mjs renumber "#300"  # only when two issues took one ID at once: the higher number takes the next
+node tools/roadmap/roadmap.mjs close H-9 f.md   # any open issue, as not planned (--done: an epic proven); the file says why
+node tools/roadmap/roadmap.mjs renumber 300     # only when two issues took one ID at once: the higher number takes the next
 node tools/roadmap/roadmap.mjs labels           # create the labels, or put their colours and texts back
 ```
 Text goes through a file, written with your file tool and never typed into a command: a shell would run what is inside it.
@@ -113,7 +113,7 @@ Text goes through a file, written with your file tool and never typed into a com
 screen, ac: [sentences], check, bounds: [], pointers: [], questions: [], owner, done, left, touches: [], appetite }`, where
 `labels` holds only `epic`, `spike` or `needs-owner`.
 - `"number": 256` with the `"asRead"` mark that `export` printed updates that issue and keeps every field it does not name.
-  Its text, labels or links changed since: it refuses, so export it again.
+  If it would undo what somebody changed since (text, labels, epic or blockers) it refuses: export it again.
 - `"from": 300` turns that idea into the task, and keeps the idea's words in a comment.
 - Neither: it creates one, and the ID must be free (`next-id`).
 
