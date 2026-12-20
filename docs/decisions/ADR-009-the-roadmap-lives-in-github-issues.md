@@ -4,6 +4,8 @@
   below are the agent's proposal; they reach `main` only with the owner's grant for the push.
 - **Date:** 2026-12-17
 - **Decided by:** the owner (the request); the shape below by the agent that built it.
+- **Amended by:** [ADR-018](ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md): the roadmap has epics, horizons
+  and GitHub's own links (decisions 1 and 3), and one yes may cover a list shown by ID (how decision 5 is asked)
 - **Amends:** ADR-003, now [`autonomous-lane.md`](../standards/autonomous-lane.md) (its rule about the RFC's task list, and what counts as a mandate)
 
 ## Context
