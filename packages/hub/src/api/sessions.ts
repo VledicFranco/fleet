@@ -136,6 +136,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     return r;
   }, true);
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {
+    await hub.telling.get(c.params[0]); // before anything is decided: who may prompt it is judged as it is afterwards
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
     if (guard(hub, c, s, 'prompt', 'prompt') === 'suggest') {
@@ -156,9 +157,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'keys');
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
-    if (c.actor === 'human') hub.markHuman(s.id);
     hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? c.body.keys : '[raw]' });
-    return hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
+    return c.actor === 'human' ? hub.type(s, data) : hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
   });
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
     const s = mustSession(hub, c.params[0]);

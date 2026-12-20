@@ -3,7 +3,7 @@
 // imports the library from here; what plays and measures harnesses is behind its own door (`evals/index.ts`, `@fleet/harness/evals`), so nothing
 // that runs in production loads it. Every line is a re-export from a sub-component's door, lowest first. What each
 // sub-component is, the rules between them and how to add a harness, a capability or a policy: README.md. Originally designed in the owner's creditcomex repository (ADR-206).
-export { type EffectId, type EvidenceId, type FactId, fingerprint, type GoalId, type HarnessId, type IdKind, type Ids, ids, isWord, type Json, sameJson, sha256Hex, stable } from './base/index.ts';
+export { clip, type EffectId, type EvidenceId, type FactId, fingerprint, type GoalId, type HarnessId, type IdKind, type Ids, ids, isWord, type Json, oneLine, sameJson, sha256Hex, stable } from './base/index.ts';
 export {
   atLeast,
   type Calibration,

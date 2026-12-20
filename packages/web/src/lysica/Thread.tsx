@@ -67,6 +67,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
     let since = 99;
     for (const it of items) {
       if (it.kind === 'you') prompt = it.text;
+      if (it.kind === 'note') prompt = '';
       if (it.kind !== 'her') continue;
       const s = stickerFor({ prompt, reply: it.text, sinceLast: since, hour: new Date(it.at).getHours(), available });
       if (s) { out.set(it.id, s); since = 0; } else since++;
@@ -111,6 +112,7 @@ export function Thread({ items, pending, session, history, manifest, onAnswer, o
             </div>
           </div>
         );
+        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p>{r.cut && <p className="muted small">… the rest is in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}</details>;
         if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
         return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
       })}

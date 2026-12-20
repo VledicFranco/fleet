@@ -15,7 +15,8 @@ export interface RelayHost {
   state(): FleetState;
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>): Promise<RpcResults[M]>;
   toNode(nodeId: string, m: HubToNode): boolean;
-  markHuman(sessionId: string): void;
+  /** Types the owner's keys into this session's terminal; rejects when they did not reach its computer. */
+  type(s: SessionInfo, data: string): Promise<unknown>;
 }
 
 export class TermRelay {
@@ -42,8 +43,7 @@ export class TermRelay {
       if (m.t === 'attach') void this.attach(b, m.sessionId);
       else if (m.t === 'detach') this.detach(b, m.sessionId);
       else if (m.t === 'input' && s) {
-        this.host.markHuman(s.id);
-        this.host.rpc(s.nodeId, 'session.input', { sessionId: s.id, data: m.data }).catch((e) => this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message }));
+        this.host.type(s, m.data).catch((e) => this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message }));
       } else if (m.t === 'resize' && s) {
         this.host.rpc(s.nodeId, 'session.resize', { sessionId: s.id, cols: Math.max(20, Math.min(500, m.cols)), rows: Math.max(5, Math.min(200, m.rows)) }).catch(() => undefined);
       }

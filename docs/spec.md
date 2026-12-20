@@ -144,7 +144,7 @@ GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
-GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web}  (web: the id of the UI build it serves, or null)
+GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web, changes}  (web: the id of the UI build it serves, or null; changes: {subjects, total, dropped}, what the release it runs brought over the one before, or null when not known)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
 GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported, budget: {workers, startsLastHour, studioLastDay: {used, cap: number|null}}}
@@ -285,7 +285,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
-  does not reset it), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
+  does not reset it; Fleet's own note on a release counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
@@ -381,6 +381,17 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
+- **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
+  release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
+  `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
+  Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
+  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
+  the owner's there may have begun one, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
+  the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
+  kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
+  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`) is
+  tried again after a minute; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
+  the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of
@@ -399,7 +410,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 
 ## Memory (RFC 002 §3)
 - **What it holds** (`packages/memory`, wired by `packages/hub/src/memory/`): *episodes*, the prompts a worker or supervisor
-  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, `model` for a worker's, since Lysica may have
+  session took (`hook.UserPromptSubmit`; labelled `principal` for Lysica's, but `untrusted` for Fleet's own note on a release and `model` for a worker's, since Lysica may have
   typed it) and its replies (`hook.Stop`, labelled `untrusted`), cut into
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
@@ -559,6 +570,13 @@ folder without its marker).
      answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
+- **Changes:** during the watch the keeper reads what the release changes against the one it replaces from its
+  repository: the subjects of the commits it adds, newest first, at most 30 (merge commits left out: what they bring is
+  listed itself), how many it adds, and how many the one before had that it has not. Never a commit's body, a pull request
+  or an issue. It sends them with `committed`; they are absent when the source checkout ran before or git cannot tell, which
+  never holds a release up. The hub puts each on one line of at most 200 characters. The keeper is not released with the hub: until the
+  keeper itself is updated and restarted, Lysica hears of a release without its changes, and nothing of a committed
+  release that fleet-keeper gave up later.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a
@@ -599,7 +617,7 @@ folder without its marker).
   after the hub's welcome), `health {id, ok, detail, nodes?, restarting?}`, `release {id, ref, actor}`,
   `prepare {id, release}` and `switch {id, release}`. The keeper sends `conn` (with the socket), `active`, `standby`,
   `health? {id}`, `release.answer {id, ok, release?, current?, status?, error?}`, `release.event {kind, data}`,
-  `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous}` and
+  `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous, changes?}` and
   `rolled-back {release, reason}`.
   A child whose keeper goes away stops. A second signal to the keeper sends a second SIGTERM (a node then kills its
   sessions at once), then SIGKILLs the child's group 3 s later.
