@@ -31,8 +31,8 @@
    (`packages/hub/src/fleet/prompts.ts`): only a prompt sent through the hub's `/prompt` route has a sender. A prompt nobody sent so is outside
    text, and so is one she sent herself; so is what anybody types in her terminal: keys say neither what they leave in her box nor which screen
    they answer, and the hub keeps none of them (P-3). Nor does it keep the words of a prompt sent to a session at a gate: it may be a login code.
-   Of a prompt longer than the 2,000 characters her computer records, the hub is handed the whole, for this alone: a prompt is someone's
-   only if all its words are what they sent.
+   Of a prompt of hers longer than the 2,000 characters her computer records, a hub that says it reads it is handed the whole, for this
+   alone: a prompt is someone's only if all its words are what they sent.
 5. **It counts as a read** (`memory.read`, the least trusted words it quotes), so the gate knows what is in her conversation.
 6. **A conversation that still has its context** (`resume`, `fork`) gets one only if a record changed after its last reply.
 7. **Claude Code's auto memory is off for her**, so nothing she keeps escapes the rules of Fleet's memory.
@@ -72,7 +72,8 @@
   on her session outnumber their `audit.prompt` (keys typed in the page's terminal go over `/ws` and are not audited: count with them her
   prompts whose `sentBy` is null and that are no tagged report, message or note from Fleet).
 - The hub keeps all the words of each message sent to her until she takes it (24 h at most), and her computer hands it the whole of each long
-  prompt she takes, matched and not recorded: her session's `lastPrompt` held it on the hub's file before this.
+  prompt she takes, matched and not recorded: her session's `lastPrompt` held it on the hub's file before this. A worker's is never handed
+  over, nor one of hers to a hub from before this, which would record it.
 - Decision cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then.
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.
 

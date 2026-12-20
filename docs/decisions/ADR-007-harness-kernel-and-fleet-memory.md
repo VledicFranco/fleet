@@ -92,6 +92,11 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   to make with its e2e test.
 - **Two supervisor sessions after a hub restart:** a read by the one whose computer has not reported yet is counted
   only on the other. Refusing while any computer that hosted a supervisor has not reported closes it.
+- **A replaced session that still writes:** once her computer was away long enough for the keeper to start her on another
+  (ADR-008), the session it replaced counts for nothing until its computer reports it again, so that what the new one
+  writes is not held back for as long as that computer stays away. Should that session still run, with its node's link
+  down while its tools still reach the hub over HTTP, what it writes is labelled as the new conversation's. A credential
+  per supervisor session, so the hub knows which one writes, closes it.
 - **Out of scope:** the gate defends against text that steers Lysica, not against a hostile process on the same
   computer. A worker's shell runs as the same user and could read her hook secret and API token from her settings,
   forge a fresh start, or act as her. Separating them is OS-level work.

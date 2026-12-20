@@ -17,7 +17,7 @@ export interface DigestHost {
 
 export class DigestDesk {
   /** The hub on the current link said it answers. */
-  private answers = false;
+  private answering = false;
   private lastId = 0;
   private readonly waiting = new Map<number, Answer>();
 
@@ -25,7 +25,7 @@ export class DigestDesk {
 
   /** A hub's message: its welcome says whether it answers (an older one does not say), its answer settles a question. */
   heard(m: HubToNode): void {
-    if (m.t === 'welcome') this.answers = m.digest === true;
+    if (m.t === 'welcome') this.answering = m.digest === true;
     else if (m.t === 'digest') {
       const give = this.waiting.get(m.id);
       if (give) give(m.text);
@@ -33,9 +33,12 @@ export class DigestDesk {
     }
   }
 
+  /** The hub on the current link said it answers: it is A-17's, which also reads a long prompt's `whole`. */
+  get answers(): boolean { return this.answering; }
+
   /** The link is gone: nothing asked on it is answered. */
   unlinked(): void {
-    this.answers = false;
+    this.answering = false;
     for (const give of [...this.waiting.values()]) give(null);
   }
 
@@ -47,7 +50,7 @@ export class DigestDesk {
 
   private ask(sessionId: string, hook: Record<string, unknown>): Promise<string | null> {
     const start = startOf(hook);
-    if (!start || !this.answers || this.host.role(sessionId) !== 'supervisor') return Promise.resolve(null);
+    if (!start || !this.answering || this.host.role(sessionId) !== 'supervisor') return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = ++this.lastId;
       const give: Answer = (text) => { clearTimeout(timer); this.waiting.delete(id); resolve(text); };

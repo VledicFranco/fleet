@@ -22,8 +22,9 @@ export const readSent = (v: unknown): Sent[] => {
 };
 
 /**
- * A node passes on a prompt's first 2000 characters, and of one that long the whole of it as `whole`, which the hub
- * reads here and keeps nowhere (node/src/session/signals.ts). A node before that passed on the beginning alone.
+ * A node passes on a prompt's first 2000 characters, and of a supervisor's that long the whole of it as `whole` (to a hub
+ * whose welcome says `digest`), which the hub reads here and keeps nowhere (node/src/session/signals.ts). A node before
+ * that passed on the beginning alone.
  */
 const PROMPT_CAP = 2000;
 /** One she did not take for this long is not coming any more; of one session the latest so many are kept. */
@@ -130,7 +131,6 @@ export class SentPrompts {
         took.push(s);
         o += sent.get(s)!.length + 1;
       }
-      if (!took.length) return null;
       this.keep(id, left);
       return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
     }) ?? null;

@@ -302,7 +302,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
-  while no supervisor session is on a computer that is online and has reported in, so a read is not served uncounted;
+  while no supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
@@ -311,7 +311,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   definitions and errors, and her Fleet tools never need them, for they load with her conversation: «Spawning `claude`»). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. While any running supervisor
   session's computer is offline or has not reported in, it is `untrusted`: that computer holds her hooks until it is back, while her tools
-  reach the hub over HTTP. If
+  reach the hub over HTTP. A session of hers the keeper replaced (`lysica.retired`, or superseded by a start and in `lysica.superseding`)
+  counts only while its computer is online and has reported in, until the keeper has stopped it: once her computer was away long enough
+  for the keeper to start her on another one, what she writes there is as trusted as her new conversation. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
   accepts them); a failure inside the gate is logged and
@@ -328,8 +330,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   - **The words count, not how Claude Code passes them on:** spaces, characters that print as nothing and the lines it puts around a long paste
     (`<pasted_content id="3f9a">`: four hexadecimal digits and nothing else) do not; several sent prompts taken as one (one per line) are the least
     trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
-  - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of one of 2,000 or more passes on the whole of it as
-    `whole`, which the hub uses for this alone and does not record (the session's `lastPrompt` carries it anyway). Its words are matched as a
+  - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of a supervisor's of 2,000 or more passes on the
+    whole of it as `whole`, to a hub whose `welcome` says `digest: true` (an older one would record it), which uses it for this alone and
+    does not record it (the session's `lastPrompt` carries it anyway). Its words are matched as a
     short one's. Without `whole` (an older node), or with one that does not begin with `prompt`, such a prompt is nobody's.
   - **What waits** is on the hub's file (state `prompts.sent`, the latest 20, each with all its words; `audit.prompt` has their first 2,000
     characters). It is deleted once she takes it, after 24 h, when a process of hers starts
@@ -629,7 +632,7 @@ in `store/tasks.ts` (the hub's SQLite file).
 ## Node <-> hub `/ws/node`
 
 1. The node sends `hello`, then `inventory`.
-2. The hub replies `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask`, which an older hub does not say), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
+2. The hub replies `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.

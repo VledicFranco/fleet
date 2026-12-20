@@ -46,8 +46,11 @@ test('she starts at once without a hub that answers: none yet, an older one (a r
   assert.equal(await d.forStart('l1', start()), null, 'no hub yet');
   d.heard(welcome());
   assert.equal(await d.forStart('l1', start()), null, 'an older hub does not say it answers');
+  assert.equal(d.answers, false, 'nor is it sent the whole of a long prompt (session/signals.ts)');
   d.heard(welcome(true));
+  assert.equal(d.answers, true);
   d.unlinked();
+  assert.equal(d.answers, false);
   assert.equal(await d.forStart('l1', start()), null, 'the link is down');
   assert.deepEqual(asked, []);
   d.heard(welcome(true));

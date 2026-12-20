@@ -9,6 +9,7 @@ import path from 'node:path';
 import { inspect } from 'node:util';
 import { NOTE_FROM_FLEET, type SessionInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
+import { LYSICA_RETIRED, LYSICA_SUPERSEDING } from '../fleet/index.ts';
 import { owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -17,7 +18,7 @@ type World = Awaited<ReturnType<typeof world>>;
 const onFile = (w: World) => fs.readdirSync(w.dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'latin1')).join('\n');
 /** Whether these words are anywhere in the hub's memory. */
 const inMemory = (w: World, words: string) => inspect(w.hub, { depth: null, maxArrayLength: null, maxStringLength: null }).includes(words);
-/** What a node passes on of a prompt Claude Code wrote (node/src/session/signals.ts): its first 2,000 characters, and of one that long the whole of it. */
+/** What a node passes on of a prompt Claude Code wrote (node/src/session/signals.ts): its first 2,000 characters, and of one of hers that long the whole of it. */
 const passedOn = (prompt: string) => ({ prompt: prompt.slice(0, 2000), ...(prompt.length >= 2000 ? { whole: prompt } : {}) });
 
 /** A computer with a worker (`s-n1`) and Lysica (`l1`), and what each of them, and the owner, does. */
@@ -285,6 +286,56 @@ test('A-17 AC-3: what she writes while her computer\'s link is down is held back
     const text = (await f.start('clear')) ?? '';
     assert.match(text, /workstream 1: words held back/);
     assert.doesNotMatch(text, /steered/);
+  } finally { await w.done(); }
+});
+
+/**
+ * Lysica (`l1` on `n1`) and another supervisor session (`l-old` on `n2`), which `read` outside text or not, whose computer
+ * is `away` or not, and which the keeper `replaced` (fleet/keeper.ts: a start superseded it, or it is retired) or not.
+ */
+async function another(w: World, o: { read: boolean; away: boolean; replaced: 'superseded' | 'retired' | null }) {
+  const f = await fleet(w);
+  const n2 = await w.node('idle', { nodeId: 'n2' });
+  n2.session('idle', { id: 'l-old', name: 'Lysica', role: 'supervisor' });
+  await until('the hub to know her earlier session', () => w.hub.sessions.get('l-old')?.state === 'idle');
+  const hook = (kind: string, data: Record<string, unknown>) => n2.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n2', sessionId: 'l-old', kind: `hook.${kind}`, data } });
+  hook('SessionStart', { source: 'startup' });
+  if (o.read) hook('PostToolUse', { tool: 'mcp__fleet__fleet_read_screen' });
+  await until('her earlier session\'s hooks', () => w.db.sessionEvents('l-old').filter((e) => e.kind.startsWith('hook.')).length === (o.read ? 2 : 1));
+  if (o.away) { n2.close(); await until('the hub to count n2 offline', () => w.hub.nodes.get('n2')?.online === false); }
+  // What the keeper writes once it has started her elsewhere (fleet/keeper.ts: spawn, then supersede).
+  if (o.replaced === 'superseded') w.db.setSetting(LYSICA_SUPERSEDING, JSON.stringify([{ id: 'l-old', nodeId: 'n2' }]));
+  if (o.replaced === 'retired') w.db.setSetting(LYSICA_RETIRED, JSON.stringify(['l-old']));
+  f.hook('SessionStart', { source: 'startup' });
+  await f.heard('hook.SessionStart', 1);
+  return f;
+}
+
+test('A-17 AC-3: once her computer has been away long enough that Fleet started her on another, what she writes there comes back in words; a supervisor session not replaced on a computer that is away holds them back', async () => {
+  for (const [o, back] of [
+    [{ read: false, away: true, replaced: 'superseded' }, true],
+    [{ read: true, away: true, replaced: 'retired' }, true], // what it read before it went away is no part of her new conversation
+    [{ read: false, away: true, replaced: null }, false], // every session the hub cannot tell her from must be vouched for
+    [{ read: true, away: false, replaced: 'retired' }, false], // one replaced still counts while its computer reports it: it runs until stopped
+    [{ read: false, away: false, replaced: 'retired' }, true],
+  ] as const) {
+    const w = await world(undefined, null, undefined, {}, { digest: true });
+    try {
+      const f = await another(w, o);
+      assert.equal((await f.call('lysica', '/workstreams', { objective: 'Plan the March trip', done: 'we are back' })).status, 200);
+      const text = (await f.start('clear')) ?? '';
+      assert.match(text, back ? /workstream 1: «Plan the March trip»/ : /workstream 1: words held back/, JSON.stringify(o));
+    } finally { await w.done(); }
+  }
+});
+
+test('A-17 AC-3: a read of what Fleet keeps is refused while the hub can vouch for no session of hers but one the keeper replaced', async () => {
+  const w = await world(undefined, null, undefined, {}, { digest: true });
+  try {
+    const f = await another(w, { read: false, away: false, replaced: 'retired' });
+    assert.equal((await f.call('lysica', '/lysica/digest')).status, 200);
+    await f.unlinked();
+    assert.equal((await f.call('lysica', '/lysica/digest')).status, 503, 'her own computer is away: the read would be counted on the retired one alone');
   } finally { await w.done(); }
 });
 

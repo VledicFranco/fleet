@@ -25,8 +25,8 @@ export interface HookOutcome {
   limited: string | null;
 }
 
-/** What a hook means, or null for a hook Fleet does not follow. */
-export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): HookOutcome | null {
+/** What a hook means, or null for a hook Fleet does not follow. `hubReadsWhole`: the hub on the link reads a long prompt's `whole`. */
+export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubReadsWhole = false): HookOutcome | null {
   const ev = String(p.hook_event_name ?? '');
   const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null };
   const data = o.data;
@@ -38,8 +38,9 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>): Hook
     case 'UserPromptSubmit':
       o.promptTaken = true;
       data.prompt = String(p.prompt ?? '').slice(0, 2000);
-      // Of a long one, the whole of it too: the hub checks it against what was sent and keeps it nowhere (A-17, hub fleet/prompts.ts).
-      if (typeof p.prompt === 'string' && p.prompt.length >= 2000) data.whole = p.prompt;
+      // Of a long one of a supervisor's, the whole of it too, for a hub that checks it against what was sent and keeps it
+      // nowhere (A-17, hub fleet/prompts.ts). An older hub would record it; a worker's prompts no hub tells apart.
+      if (hubReadsWhole && info.role === 'supervisor' && typeof p.prompt === 'string' && p.prompt.length >= 2000) data.whole = p.prompt;
       if (info.limitHit) o.clearedLimit = info.limitHit.message;
       o.patch = { state: 'busy', lastPrompt: String(p.prompt ?? ''), limitHit: null, pendingPermission: null, gate: null };
       break;

@@ -4,4 +4,4 @@
 export { Hub, type HubConfig } from './hub.ts';
 export { SupervisorBudget } from './budget.ts';
 export { SUPERVISOR_RELEASES, type KeeperPort } from './releases.ts';
-export { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED, type KeeperOptions, type KeeperStatus } from './keeper.ts';
+export { LysicaKeeper, LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED, replacedSessions, type KeeperOptions, type KeeperStatus } from './keeper.ts';

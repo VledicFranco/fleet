@@ -15,7 +15,7 @@ function host(dir: string, claudeBin: string, spawned: PtyOptions[]): SessionHos
     spawner: (o) => { spawned.push(o); throw new Error('stub spawner'); },
     configDirFor: () => path.join(dir, 'account'),
     chainStatuslineFor: () => null,
-    changed: () => {}, event: () => {}, usage: () => {}, limit: () => {}, exited: () => {},
+    changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {},
     launch: (x) => ({ mcpConfig: x.mcpConfig, appendSystemPrompt: x.appendSystemPrompt, allowedTools: x.allowedTools, env: {} }),
   };
 }
@@ -55,6 +55,23 @@ test('no claude on the PATH is a readable error before anything is spawned', () 
     assert.equal(spawned.length, 0);
   } finally {
     process.env.PATH = savedPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('A-17: her long prompt carries its whole only while the hub on the link says it reads it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
+  try {
+    const prompts: Array<Record<string, unknown>> = [];
+    let reads = false;
+    const h: SessionHost = { ...host(dir, 'claude', []), event: (_s, kind, data) => { if (kind === 'hook.UserPromptSubmit') prompts.push(data); }, hubReadsWhole: () => reads };
+    const s = new ManagedSession(h, { ...info(dir), role: 'supervisor' });
+    const prompt = 'a line of the list\n'.repeat(140);
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt });
+    reads = true;
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt });
+    assert.deepEqual(prompts.map((d) => d.whole), [undefined, prompt]);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

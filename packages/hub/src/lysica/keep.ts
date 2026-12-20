@@ -202,6 +202,13 @@ export function readList(raw: string | null): Set<string> {
 export function addToList(raw: string | null, ...keys: string[]): string {
   return JSON.stringify([...new Set([...readList(raw), ...keys])]);
 }
+/** A setting holding a JSON list of superseded sessions (lysica.superseding); anything else in it reads as none. */
+export function readSuperseded(raw: string | null): Superseded[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is Superseded => !!x && typeof x.id === 'string' && typeof x.nodeId === 'string') : [];
+  } catch { return []; }
+}
 
 /**
  * She exits right after every start (a broken transcript, binary or MCP config): `starts` are the times the keeper
