@@ -66,6 +66,23 @@ test('a proxy answering 502-504 for a stopped hub gets the cached shell; other a
   assert.equal((await send('/gone.js'))!.status, 404);
 });
 
+test('the API goes past the worker where the browser can (a page being left loses what it sends through one); the install never depends on it', async () => {
+  for (const routes of ['taken', 'refused', 'unknown'] as const) {
+    const handlers: Record<string, (e: unknown) => void> = {};
+    let skipped = false;
+    vm.runInNewContext(SOURCE, {
+      self: { addEventListener: (t: string, h: (e: unknown) => void) => { handlers[t] = h; }, skipWaiting: () => { skipped = true; } },
+      caches: { open: async () => ({ addAll: async () => undefined }) }, Request: class {}, URLPattern: class { constructor(readonly init: unknown) {} },
+    });
+    const asked: string[] = [], waits: Array<Promise<unknown>> = [];
+    const addRoutes = async (r: unknown) => { asked.push(JSON.stringify(r)); if (routes === 'refused') throw new TypeError('no such route'); };
+    handlers.install({ waitUntil: (p: Promise<unknown>) => waits.push(p), ...(routes === 'unknown' ? {} : { addRoutes }) });
+    await Promise.all(waits);
+    assert.equal(skipped, true, routes);
+    assert.deepEqual(asked, routes === 'unknown' ? [] : [JSON.stringify({ condition: { urlPattern: { init: { pathname: '/api/*' } } }, source: 'network' })]);
+  }
+});
+
 test('the API and the sockets are never touched', () => {
   const send = worker(hangs, CACHE);
   assert.equal(send('/api/me'), null);

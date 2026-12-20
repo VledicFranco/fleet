@@ -8,6 +8,10 @@ const SHELL = ['/', '/app.js', '/app.css', '/manifest.webmanifest', '/icons/icon
 const RESPONSE_START_TIMEOUT_MS = 5000;
 
 self.addEventListener('install', (event) => {
+  // Chromium hands a request of a page that is being left to this worker and drops it, even one the fetch handler ignores:
+  // the measure's last report was lost on every reload. A static route sends /api/ past the worker. Browsers without
+  // them keep the handler below.
+  if (event.addRoutes) event.waitUntil(event.addRoutes({ condition: { urlPattern: new URLPattern({ pathname: '/api/*' }) }, source: 'network' }).catch(() => undefined));
   // cache: 'reload' skips the HTTP cache, so a new worker never stores the previous build's bundle.
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

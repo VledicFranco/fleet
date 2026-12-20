@@ -490,7 +490,8 @@ line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `r
   looked at, a report the hub did not take goes with the next one; the one sent as it is hidden, or after the 2 quiet
   minutes, is never repeated (only its answer may have been lost, and it would count twice). One report adds 2 minutes
   at most, so a longer outage is not counted, nor is a page that has no cookie or cannot reach the hub. A browser killed
-  outright loses its last 30 s.
+  outright loses its last 30 s, and so may a page reloaded or left for another in a browser without service worker
+  static routes (`sw.js` uses them to keep `/api/` out of the worker, which drops what a page sends as it is left).
 - **Cards asked** (`cards`): one per question, counted by the hub, never by a page: a permission, a folder to trust, a
   setup screen, an account out of usage, a suggestion of Lysica's, a task whose check is the owner, a
   computer whose Claude Code is blocked (what the page draws as decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
