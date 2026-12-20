@@ -250,6 +250,8 @@ export class ManagedSession {
    * with another one open the owner would allow what they never read.
    */
   async answerPermission(choice: number, asked?: Asked): Promise<void> {
+    // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
+    asked ??= this.info.pendingPermission ?? undefined;
     await this.classify();
     await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
     const settle = this.questions.settlesIn(Date.now());

@@ -29,7 +29,8 @@ test('where two that differ can both be the dialog, however much better one fits
     [[mcp('mcp__bank__pay', { to: 'Ana', note: 'For the rent of the whole year', amount: 900 }), mcp('mcp__bank__pay', { to: 'Ana', note: 'For the rent of the whole house' })], uses('bank - Pay (MCP)(to: "Ana", note: "For the rent of the whole…)\nPays')],
     // A short command whose description is the long one's next line; the long one cut.
     [[described('npm test', 'npm publish'), bash('npm test\nnpm publish\nnpm run deploy\ngit tag v2\ngit push --tags', 'Releases it')], runs('npm test\nnpm publish\n… +3 lines', 'Releases it')],
-    [[described('npm test', 'npm publish'), bash('npm test\nnpm publish')], runs('npm test', 'npm publish')],
+    // Given no description, the long one can have nothing under it; given one, it would have that there.
+    [[described('npm test', 'npm publish'), bash('npm test\nnpm publish', '')], runs('npm test', 'npm publish')],
   ] as const) {
     for (const order of [calls, [...calls].reverse()]) {
       const a = asked();

@@ -163,14 +163,14 @@ test('of two commands that begin alike the one has it whose lines are drawn, wha
     assert.ok(fits(as, 'git commit, npm publish of it', one)! > (fits(as, 'git commit, npm publish of it', more) ?? 0), one.slice(0, 20));
     assert.ok(fits(as, 'npm publish of it', one)! > (fits(as, 'npm publish of it', more) ?? 0), one.slice(0, 20));
   }
-  // Under a command stands the description its hook gave, or the start of it: a line that is not that is a longer command's. Where both can be the one
-  // drawn there, neither is ruled out, and the dialog does not tell (questions.ts).
+  // Under a command stands the description its hook gave, or the start of it: a line that is not that is a longer command's, and nothing there speaks
+  // against a described one. Where both can be the one drawn there, neither is ruled out, and the dialog does not tell (questions.ts).
   const given = (drawn: string, about: string, command: string, description?: string) => asksFor(classifyScreen(RUN(drawn, about)), {
     tool: 'Bash', summary: command, args: [['command', JSON.stringify(command)], ...(description === undefined ? [] : [['description', JSON.stringify(description)] as const])],
   });
   assert.deepEqual([given('npm test\nrm -rf build', 'Runs it', 'npm test', 'Runs the tests'), given('npm test\nrm -rf build', 'Runs it', 'npm test\nrm -rf build', 'Runs it') !== null], [null, true]);
-  assert.deepEqual([given('npm test', 'npm publish', 'npm test', 'npm publish'), given('npm test', 'npm publish', 'npm test\nnpm publish', 'Tests and publishes'), given('npm test', 'npm publish', 'npm test\nnpm publish')].map((f) => f !== null), [true, true, true]);
-  assert.deepEqual([given('npm test\nnpm publish\n… +3 lines', 'Releases it', 'npm test', 'npm publish') !== null, given('npm test', 'Runs the whole suite of te…', 'npm test', 'Runs the whole suite of tests') !== null], [true, true]);
+  assert.deepEqual([given('npm test', 'npm publish', 'npm test', 'npm publish'), given('npm test', 'npm publish', 'npm test\nnpm publish', 'Tests and publishes'), given('npm test', 'npm publish', 'npm test\nnpm publish')].map((f) => f !== null), [true, false, true]);
+  assert.deepEqual([given('npm test\nnpm publish\n… +3 lines', 'Releases it', 'npm test', 'npm publish') !== null, given('npm test', 'Runs the whole suite of te…', 'npm test', 'Runs the whole suite of tests') !== null, given('npm test', 'Runs th…', 'npm test', 'Runs the tests') !== null], [true, true, true]);
   const all = 'npm run build:all';
   for (const mark of ['…', '… +2 lines']) assert.deepEqual([fits(all, mark, all), fits(all, mark, `${all}\nnpm publish`)! > 1], [null, true], mark);
 });

@@ -195,6 +195,13 @@ const valueOf = (call: AskedCall, key: string): string | undefined => {
   const v = call.args?.find(([k]) => k === key)?.[1];
   try { const x: unknown = v === undefined ? undefined : JSON.parse(v); return typeof x === 'string' ? x : undefined; } catch { return undefined; }
 };
+/** What Claude Code draws under a shell command that was given no description (the tool's own description of the call). */
+const UNDESCRIBED: Readonly<Record<string, string>> = { Bash: 'Run shell command', PowerShell: 'Run PowerShell command' };
+/** Whether two calls do the same: the same tool and words, given the same, but for a shell command's description, which only labels it. */
+export function sameCall(a: AskedCall, b: AskedCall): boolean {
+  const does = (c: AskedCall) => JSON.stringify(SHELL.test(c.tool) ? (c.args ?? []).filter(([k]) => k !== 'description') : [c.values ?? [], c.args ?? []]);
+  return a.tool === b.tool && a.summary === b.summary && does(a) === does(b);
+}
 /** What the call is about as it was given: the card's summary writes out what prints as nothing, and stops after 4,000 characters. */
 const subject = (call: AskedCall): string => ['file_path', 'command', 'url', 'path', 'pattern'].map((k) => valueOf(call, k)).find((v) => v !== undefined) ?? call.summary;
 
@@ -230,11 +237,15 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
   }
   const whole = written(it).find(stand);
   if (whole) {
-    // Right under it stands its description, where it was given one, or as much of its start as is not cut; where it was given none, nothing: anything
-    // else there is a longer command's. (Where what it was given is not known, nothing tells. An explanation stands after a blank line.)
-    const rest = own.slice(ends(whole) + 1), blank = rest.findIndex((l) => !close(l)), next = plain(rest.slice(0, blank < 0 ? rest.length : blank).join(''));
-    const about = plain(valueOf(call, 'description') ?? '').slice(0, START), cut = next.indexOf('…'), told = cut >= 0 ? next.slice(0, cut) : next;
-    if (call.args && next && !(about && (told.startsWith(about) || about.startsWith(told)))) return null;
+    // Right under a shell command Claude Code draws the description it was given, or its own line where it was given none (as much of its start as is not
+    // cut): a longer command's next line there speaks against it. An explanation comes only after a blank line. Other tools draw their own line there,
+    // such as a fetch's host, and where what a call was given is not known nothing tells.
+    if (call.args && SHELL.test(call.tool)) {
+      const given = plain(valueOf(call, 'description') ?? ''), rest = own.slice(ends(whole) + 1), blank = rest.findIndex((l) => !close(l));
+      const under = plain(rest.slice(0, blank < 0 ? rest.length : blank).join('')), about = (given || plain(UNDESCRIBED[call.tool] ?? '')).slice(0, START);
+      const cut = under.indexOf('…'), told = cut >= 0 ? under.slice(0, cut) : under;
+      if ((given || under) && !(told.startsWith(about) || (cut >= 0 && about.startsWith(told)))) return null;
+    }
     return ALL + whole.length; // of another tool too, where that one runs a command
   }
   if (tool !== call.tool) return null;

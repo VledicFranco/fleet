@@ -22,7 +22,8 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     if (!m || !s || auth !== `Bearer ${s.secret}`) { res.writeHead(404).end(); return; }
     let body = '';
     req.on('data', (c) => (body += c));
-    req.on('close', () => { if (!req.complete && m[1] === 'hook') s.hookLost(); });
+    // Cut off before its end: a permission asked for, or a hook that did not even say what it is, can be one whose dialog Fleet will not know.
+    req.on('close', () => { if (!req.complete && m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '')) s.hookLost(); });
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       try {

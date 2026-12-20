@@ -37,7 +37,7 @@ const CALLS: Array<[string, string, object]> = [
 ];
 const ASKS: Asks[] = [
   ...COMMANDS.flatMap((c) => DESCRIPTIONS.map((description) => ({ call: { tool_name: 'Bash', tool_input: { command: c, description } }, screen: (n: number) => runs(lines(drawn(c), n), description) }))),
-  ...COMMANDS.map((c) => ({ call: { tool_name: 'Bash', tool_input: { command: c } }, screen: (n: number) => runs(lines(drawn(c), n), '') })),
+  ...COMMANDS.map((c) => ({ call: { tool_name: 'Bash', tool_input: { command: c } }, screen: (n: number) => runs(lines(drawn(c), n), 'Run shell command') })),
   ...FILES.flatMap((f) => [{ call: { tool_name: 'Write', tool_input: { file_path: f } }, screen: () => creates(f.slice(3), 'npm test').replace(/create \S+\?/, `create ${f.split('/').at(-1)}?`) },
     { call: { tool_name: 'Edit', tool_input: { file_path: f } }, screen: () => whole('Edit file', f.slice(3), 'rm -rf build', `Do you want to make this edit to ${f.split('/').at(-1)}?`, ['Yes', 'No']) }]),
   ...[...CALLS, ...CALLS, ...CALLS].map(([tool_name, says, tool_input]) => ({ call: { tool_name, tool_input }, screen: (n: number) => uses(`${says} (MCP)(${Object.entries(tool_input).map(([k, v]) => `${k}: ${value(v, n)}`).join(', ')})\nDeletes or sorts them by customer_id, please wait`) })),

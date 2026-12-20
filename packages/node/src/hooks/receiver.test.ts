@@ -24,7 +24,7 @@ function send(port: number, path: string, secret: string, body: string, cut?: nu
 }
 const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
 
-test('a hook that is cut off on its way is reported lost; a whole one, a statusline and one with a wrong secret are not', async () => {
+test('a permission asked for, or a hook not yet named, that is cut off on its way is reported lost; a whole one, another hook, a statusline and one with a wrong secret are not', async () => {
   const { t, got } = target(), r = await startHookReceiver((id) => (id === 'abc' ? t : undefined));
   try {
     const body = JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } });
@@ -33,6 +33,8 @@ test('a hook that is cut off on its way is reported lost; a whole one, a statusl
     await send(r.port, '/hook/abc', 's3cret', body, 20);
     await until(() => got.length === 2);
     await send(r.port, '/statusline/abc', 's3cret', '{"model":', 5);
+    // Cut off after it said it is another hook than a permission asked for: it tells of no dialog.
+    await send(r.port, '/hook/abc', 's3cret', JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'done' }), 30);
     await send(r.port, '/hook/abc', 'wrong', body, 20);
     await new Promise((res) => setTimeout(res, 100));
     assert.deepEqual(got, ['hook PermissionRequest', 'lost']);

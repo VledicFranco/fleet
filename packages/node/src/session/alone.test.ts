@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
-import { Questions } from './questions.ts';
+import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { hookOutcome } from './signals.ts';
-import { bash, BOX, plans, runs, tall, uses } from './typed.testkit.ts';
+import { bash, BOX, creates, plans, runs, tall, uses } from './typed.testkit.ts';
 
 const T = Date.parse('2026-12-20T10:00:00.000Z');
 
@@ -145,4 +145,121 @@ test('a call that ran ends its own question, not that of another call with the s
   a.see(400, runs('npm test', 'Runs them again'));
   a.see(530, runs('npm test', 'Runs them again'));
   assert.deepEqual([a.q.card?.summary, a.no(530)], ['npm test', null]);
+});
+
+/** Claude Code's Fetch dialog as recorded (packages/claude/src/screens.testkit.ts, FETCH): under the address, the tool's own line. */
+const fetched = (url: string) => `${'─'.repeat(80)}\n Fetch\n\n   ${url}\n   Claude wants to fetch content from example.com\n\n Do you want to allow Claude to fetch this content?\n ❯ 1. Yes\n   2. Yes, and don't ask again for example.com\n   3. No, and tell Claude what to do differently (esc)`;
+const get = (url: string, description?: string) => ({ tool_name: 'WebFetch', tool_input: { url, prompt: 'What do they cost?', ...(description ? { description } : {}) } });
+
+test('a fetch is answered on its own dialog, with the tool\'s own line under its address; of two addresses that begin alike, the one drawn there is not the other\'s', () => {
+  // (Given a description, as no fetch is, that is not drawn under it either: only a shell command's is.)
+  for (const about of [undefined, 'Gets the prices']) {
+    const a = asked();
+    a.hook(0, get('https://example.com/prices', about));
+    a.see(100, fetched('https://example.com/prices'));
+    assert.deepEqual([a.q.card?.summary, a.no(100)], ['https://example.com/prices', null], about);
+  }
+  const base = 'https://example.com/report?from=2026-01-01&to=2026-12-31';
+  for (const order of [0, 1]) {
+    const b = asked(), calls = [get(`${base}&page=2`), get(`${base}&delete=all`)];
+    (order ? [...calls].reverse() : calls).forEach((c, i) => b.hook(i * 10, c));
+    b.see(100, fetched(`${base}&delete=all`));
+    assert.ok(b.no(100) !== null || b.q.card?.summary === `${base}&delete=all`, `${order}: ${b.q.card?.summary}`);
+  }
+});
+
+test('under a shell command given no description stands Claude Code\'s own line: alone it is answered, and the dialog of a longer one is not a shorter one\'s', () => {
+  for (const line of ['Run shell command', '']) {
+    const a = asked();
+    a.hook(0, bash('npm test', ''));
+    a.see(100, runs('npm test', line));
+    assert.deepEqual([a.q.card?.summary, a.no(100)], ['npm test', null], line);
+  }
+  const fix = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, push = `${fix('Fix the login')}\ngit push --force`;
+  for (const order of [0, 1]) {
+    const b = asked(), calls = [bash(fix('Fix the login page'), 'Commits the fix'), bash(push, '')];
+    (order ? [...calls].reverse() : calls).forEach((c, i) => b.hook(i * 10, c));
+    b.see(100, runs('git commit -m "Fix the login"\ngit push --force', 'Run shell command'));
+    assert.ok(b.no(100) !== null || b.q.card?.summary === push, `${order}: ${b.q.card?.summary}`);
+  }
+});
+
+test('a described command with a blank line in it is answered beside a shorter one that is its first part', () => {
+  const long = 'cd /w/project\n\nnpm run deploy';
+  for (const order of [0, 1]) {
+    const a = asked(), calls = [bash('cd /w/project', 'Goes there'), bash(long, 'Deploys it')];
+    (order ? [...calls].reverse() : calls).forEach((c, i) => a.hook(i * 10, c));
+    for (const ms of [100, 6100]) a.see(ms, runs(long, 'Deploys it'));
+    assert.deepEqual([a.q.card?.summary, a.no(6100)], [long, null], `${order}`);
+  }
+});
+
+test('two calls of one command, one given a description and one not: the line under it tells whose dialog it is, and each is answered on its own', () => {
+  for (const [line, mine] of [['Run shell command', 0], ['', 0], ['Runs the tests', 10]] as const) {
+    const a = asked();
+    a.hook(0, bash('npm test', ''));
+    a.hook(10, bash('npm test', 'Runs the tests'));
+    for (const ms of [100, 230]) a.see(ms, runs('npm test', line));
+    assert.deepEqual([a.q.card?.at, a.no(230)], [new Date(T + mine).toISOString(), null], line);
+  }
+});
+
+test('a dialog whose explanation opens in another width is the same dialog: the only question is answered on it', () => {
+  const call = 'crm - Hold on (MCP)(text: "Please wait for the shop to open its doors")', about = 'Waits until the shop is open and then goes on';
+  const dlg = (w: number, explained: boolean) => {
+    const wrap = (s: string, ind: number) => { const out: string[] = []; for (let i = 0; i < s.length; i += w - ind) out.push(' '.repeat(ind) + s.slice(i, i + w - ind)); return out; };
+    return ['─'.repeat(w), ' Tool use', '', ...wrap(call, 3), ...wrap(about, 3), '', ...(explained ? [...wrap('It holds the call until the crm says the shop has opened', 1), ''] : []), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' esc to cancel'].join('\n');
+  };
+  const a = asked();
+  a.hook(0, mcp('mcp__crm__wait', { text: 'Please wait for the shop to open its doors' }));
+  a.see(100, dlg(80, false));
+  assert.equal(a.no(100), null);
+  a.q.resized(T + 200);
+  for (const ms of [4200, 4400, 60_000]) a.see(ms, dlg(45, true));
+  assert.equal(a.no(60_000), null);
+});
+
+test('a dialog read from the screen before its hook came is taken over by the hook, also where the command has what prints as nothing in it', () => {
+  const shell = (c: string) => ['─'.repeat(60), ' Shell', '', '   In /w/project:', `   $ ${c}`, '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' esc to cancel'].join('\n');
+  for (const command of ['git commit -m "Fix\u200b the login"', 'npm test']) {
+    const a = asked();
+    a.see(100, shell(command));
+    a.hook(300, bash(command, ''));
+    a.see(400, shell(command));
+    assert.deepEqual([a.q.card?.tool, a.no(400)], ['Bash', null], command);
+  }
+});
+
+test('a dialog that left for the prompt box without its call ending was a no in the terminal: what was not drawn of its turn is forgotten, and a file of the same name is answered later', () => {
+  // The prompt box standing, or a new prompt taken at once.
+  for (const stood of [true, false]) {
+    const a = asked(), write = (file_path: string) => ({ tool_name: 'Write', tool_input: { file_path, content: 'x' } });
+    a.hook(0, bash('npm test'));
+    a.hook(10, write('/w/b/a.md'));
+    for (const ms of [100, 230]) a.see(ms, runs('npm test'));
+    a.see(1000, BOX);
+    if (stood) a.see(1000 + DIALOG_GONE_MS, BOX);
+    a.event(stood ? 2000 : 1100, { hook_event_name: 'UserPromptSubmit', prompt: 'go on' });
+    a.see(8000, BOX);
+    a.hook(8100, write('/w/a.md'));
+    for (const ms of [8200, 8330]) a.see(ms, creates('a.md', 'x'));
+    assert.deepEqual([a.q.card?.summary, a.no(8330)], ['/w/a.md', null], `${stood}`);
+  }
+});
+
+test('two calls of one command whose descriptions differ do the same: where the dialog does not tell which one it is, it is answered', () => {
+  const a = asked();
+  a.hook(0, bash('npm test', 'Runs the tests'));
+  a.hook(10, bash('npm test', 'Checks it again'));
+  for (const ms of [100, 230]) a.see(ms, tall(runs('npm test', 'Runs the tests'), 6));
+  assert.deepEqual([a.q.card?.summary, a.no(230)], ['npm test', null]);
+});
+
+test('after a hook was cut off on its way, the dialog that stood there before it is still answered: Claude Code draws a dialog only after its hook', () => {
+  const a = asked();
+  a.hook(0, bash('npm test'));
+  a.see(100, runs('npm test'));
+  a.q.lost(T + 1000);
+  a.see(1100, runs('npm test'));
+  assert.equal(a.no(1100), null);
 });

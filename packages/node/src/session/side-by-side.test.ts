@@ -364,3 +364,32 @@ test('an answer given the moment a dialog comes waits for a hook that is still o
     else { await answered; assert.deepEqual(w.written, ['1']); }
   }
 });
+
+test('after a hook was cut off on its way, a dialog that comes after it is answered in the terminal until the prompt box is back', async (t) => {
+  const w = typed(t);
+  w.hook('PermissionRequest', bash('npm test'));
+  w.s.hookLost();
+  w.draw(runs('npm test'));
+  await asks(w, 'npm test');
+  await assert.rejects(answer(w, 1), /^Error: A hook did not reach Fleet/);
+  w.draw(BOX);
+  await until(() => w.s.lastClass?.box === true);
+  w.hook('PermissionRequest', bash('npm run build'));
+  w.draw(runs('npm run build'));
+  await asks(w, 'npm run build');
+  await answer(w, 1);
+  assert.deepEqual(w.written, ['1']);
+});
+
+test('an answer given without the card it is for is judged against the card that stood: a dialog that takes its place meanwhile is not answered', async (t) => {
+  const w = typed(t);
+  w.hook('PermissionRequest', bash('npm run e2e'));
+  w.hook('PermissionRequest', bash('git push --force'));
+  w.draw(runs('npm run e2e'));
+  await asks(w, 'npm run e2e');
+  await sleep(300);
+  const answering = w.s.answerPermission(1);
+  w.draw(runs('git push --force'));
+  await assert.rejects(answering, /^Error: It no longer asks that/);
+  assert.deepEqual(w.written, []);
+});
