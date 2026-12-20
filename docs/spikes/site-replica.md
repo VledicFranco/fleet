@@ -7,10 +7,10 @@ time (7 GB of 64 GB free): compare times only inside one run. One run ended with
 
 ## Answer
 A recording replayed by Playwright alone is not good enough: it loses what a write changed, waits for ever on a job, and
-says yes to a filing with no login. With a small layer that counts the writes and refuses what was not recorded, the same
-recording passed 10 of 10 whole replays, and a public site passed too. Such a replica proves that a workflow still does
-**the one task that was recorded**, with the recorded (faked) inputs; it cannot say what the site would do with other
-inputs, and one guided live pass is needed to make it.
+says yes to a filing with no login. With a small layer that counts the writes and refuses a page or a write that was not
+recorded, the same recording passed 10 of 10 whole replays, and a public site passed too; one hole is left, a changed
+query value (below). Such a replica proves that a workflow still does **the one task that was recorded**, with the
+recorded (faked) inputs, not what the site would do with others, and one guided live pass is needed to make it.
 
 ## How it was measured
 ```
@@ -37,6 +37,7 @@ node docs/spikes/site-replica/public.mjs <folder> record  # one recorded visit t
 | A filing with no login and a made-up token | 401 | **202** | 501, refused |
 | A wrong password | 401 and a message | aborted, no message | 501, refused, no message |
 | Another amount (999 for 120) | total 1349 | aborted | refused; if echoed back, **passes with total 470** |
+| A read with another query value (`month=2026-11`, recorded `2026-10`) | November | aborted | **200 with October**, not listed |
 | The whole task a second time | 4 rows | not measured | refused: not recorded at this point |
 
 ```
@@ -56,13 +57,13 @@ node docs/spikes/site-replica/public.mjs <folder> record  # one recorded visit t
   the first. It remembers nothing between requests, and it follows a redirect inside the file, so that hop's cookie is
   lost. The docs say the same of matching ([mock APIs](https://playwright.dev/docs/mock), read 2026-12-20).
 - **The CSRF token is not the problem** it looks like: the page receives the recorded token and sends it back.
-- **The dangerous rows are the ones that answer 200 and 202.** A workflow that forgot to log in would pass.
-- **The echo row is the limit of any recording.** Putting the new amount into the recorded answers gave 8/8 steps and a
-  wrong total: what a site computes is not in the recording. So the layer refuses a changed input unless told otherwise.
+- **The dangerous rows are the ones that answer 200 and 202.** A workflow that forgot to log in would pass, and behind the
+  layer so would one that asks for the wrong month: `fits` (`replica.mjs:59`) compares only the names in a query (a
+  throwaway probe, not in `run.mjs`). In a write the layer refuses a changed input unless told otherwise.
+- **The echo row is the limit of any recording:** 8/8 steps and a wrong total. What a site computes is not in it.
 
-**Time.** A replay one day later was thrown out by the page itself, because its session had expired; setting the
-browser's clock to the moment of the recording (`page.clock.install`) fixed it. Where it broke varied: at the last step
-in 16 of 17 runs, from the code on in one. Recorded waits, kept or dropped, broke nothing here.
+**Time.** A day later the page itself ended the replay, its session expired (at the last step in 16 of 17 runs); the
+browser's clock set to the recording (`page.clock.install`) fixed it. Recorded waits, kept or dropped, broke nothing.
 ```
   a day later: 7/8 ok; fails: file
   the clock set to the recording: 8/8 ok; fails: none
@@ -83,8 +84,7 @@ that point is refused; that happened to the heartbeat in some runs, and the page
 
 ## The same on a public site
 [the-internet](https://the-internet.herokuapp.com/login), made for test automation: one recorded visit, with the demo
-login its own page prints, and nothing sent but that login. 163 requests, 47 of them to a statistics host, which the
-layer leaves out.
+login its page prints and nothing else typed. 163 requests, 47 to a statistics host, which the layer leaves out.
 
 | Step | Real site | Recording alone | With the layer |
 |---|---|---|---|
@@ -145,8 +145,8 @@ traffic to endpoints with the shape of what they take and give. Two of those are
 | a button moved | works | works | 1: `main -> banner>navigation` | 1 |
 | a new step before filing | breaks at «file» | breaks: 409 | 7, among them `new control dialog "Declaration"` | **0** |
 
-No false alarm on new tokens, dates and receipts, which a comparison of pixels would raise. **The read-only walk misses the
-change that matters most**: the new step shows only after the click that files.
+No false alarm on new tokens, dates and receipts. **The read-only walk misses the change that matters most**, and so does
+a look just before the click that files: 0 differences there, 4 right after it, with no filing sent yet (a second probe).
 
 ## Is a guided live pass needed first?
 Yes, one. The replica knows only what was recorded: a wrong password, a second invoice or an empty list it was not shown
@@ -177,8 +177,8 @@ States' federal guidance, [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp
 **Law** (not advice; two United States cases and one of the European Union):
 - [Amazon v. Perplexity](https://www.courthousenews.com/wp-content/uploads/2026/08/amazon-v-perplexity-ninth-circuit-opinion.pdf)
   (9th Cir., No. 26-1444, 2026-08-04): with an agent in the user's own browser, «it is the user who "accesses"» the site
-  (p. 15). The court limits this to its facts, leaves tort claims open (p. 17), and keeps the site's right to set
-  private terms (p. 21, note 5). Fleet's case looks close (an opinion): the owner's computer, browser and account.
+  (p. 15). It rules on a preliminary injunction only, limits this to its facts, leaves tort claims open (p. 17), and keeps
+  the site's right to set private terms (p. 21, note 5). Fleet's case looks close (an opinion).
 - [Facebook v. Power Ventures](https://www.eff.org/files/2016/12/14/facebook_v._power_ventures_-_amended_decision.pdf)
   (9th Cir., No. 13-17102, amended 2016-12-09): breaking the terms of use alone is not computer fraud, but once the site
   has expressly said no, going around it is not excused (pp. 15–16), and the user's permission is not enough (p. 18).
@@ -197,16 +197,16 @@ nothing else would use them yet; a package is earned by a second consumer ([`arc
    **Wrong if:** a workflow must be edited to run against a replica.
 2. **W-5: a `replicas` folder beside it, behind that same port:** record (`playwrightServer` in
    `packages/node/src/daemon/launch.ts` gains the config file), scrub, serve. Start from `replica.mjs`: a local server, a
-   count of writes, a refusal for what was not recorded, the clock set back, and a browser that resolves nothing else. A
-   test that read a guessed answer is not a pass.
+   count of writes, a refusal for what was not recorded, the clock set back, and a browser that resolves nothing else.
+   First close its hole: compare query values too, as it does the fields of a write. A guessed answer is not a pass.
    **Wrong if:** a workflow passes on a replica with an input that was not recorded, or a real site's log shows one
    request during a replica test.
 3. **In the same step, the scrub.** A HAR and no trace; fakes made with a random salt that is thrown away; the raw file
    deleted once the scrubbed one has passed a replay; the search above run as the check.
    **Wrong if:** that search finds one known secret in a recording that was kept.
-4. **W-4: compare the structure on every run, before each write,** and stop when it differs; it costs no extra visit. The
-   scheduled read-only walk comes second, because it missed the new step.
-   **Wrong if:** a workflow sends a write from a page whose structure was not the recorded one.
+4. **W-4, in the `workflows` folder, from `structure.mjs`: compare the page after every step of every run,** and stop when
+   it differs; it costs no extra visit. The scheduled read-only walk comes second, because it missed the new step.
+   **Wrong if:** a workflow goes on from a page whose structure was not the recorded one.
 5. **By the page by default;** the network API only where the site publishes one for this.
    **Wrong if:** most of the first ten repairs are for a label that changed while the endpoint stayed the same.
 6. **One attempt.** A refused password or code, a block or a captcha ends the run with a card; no retry, no disguise.
