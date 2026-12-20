@@ -58,7 +58,7 @@ async function asSupervisor(w: World, method: string, route: string): Promise<nu
   return (await fetch(`http://${base}${route}`, { method, headers: { authorization: `Bearer ${apiToken}` } })).status;
 }
 
-test('a session started in a domain\'s folder carries it, whatever the request and the computer say (AC-3)', async () => {
+test('A-14 AC-3 (the API, not the page): a session started in a domain\'s folder carries it, whatever the request and the computer say', async () => {
   const w = await start(file('/srv/shop', '/srv'));
   try {
     const n = await w.node('idle', { accounts, results: { 'session.spawn': info({ cwd: '/srv/shop/site', domain: 'home' }) } });
@@ -77,7 +77,7 @@ test('a session started in a domain\'s folder carries it, whatever the request a
   } finally { await w.done(); }
 });
 
-test('without a domains file every worker is in the one built in (AC-2)', async () => {
+test('A-14 AC-2: without a domains file every worker is in the one built in', async () => {
   const w = await start();
   try {
     await w.node('idle', { accounts });

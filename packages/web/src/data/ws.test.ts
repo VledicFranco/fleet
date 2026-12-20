@@ -93,3 +93,13 @@ test('a suggestion that is being sent keeps its place among the others, and one 
   s.say({ t: 'suggestion', suggestion: suggestion(1, 'sent') });
   assert.deepEqual(shown(), [[2, 'pending'], [3, 'pending']]);
 });
+
+test('the page holds each session\'s domain and the domains\' names as the hub has them now; a hub without any leaves none (A-14)', async (t) => {
+  const p = await page(t);
+  const s = p.open(), bakery = { id: 'bakery', name: 'The bakery' };
+  s.say({ ...FLEET, sessions: [{ id: 's', domain: 'default' }], domains: [bakery] });
+  s.say({ t: 'session', session: { id: 's', domain: 'bakery' } });
+  assert.deepEqual([p.wsManager.getState().domains, p.wsManager.getState().sessions], [[bakery], [{ id: 's', domain: 'bakery' }]]);
+  s.say(FLEET);
+  assert.equal(p.wsManager.getState().domains, undefined);
+});

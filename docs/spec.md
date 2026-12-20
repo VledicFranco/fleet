@@ -360,8 +360,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `GET /api/domains` names, `DELETE /api/sessions/:id/domain` (the owner's only): what was recorded goes, and the file
   decides as for a new session. The conversation goes on, with all it has read. Nobody names a domain by hand.
 - **Shown:** `domains` and each session's `domain` in `GET /api/fleet` and `/ws`; to Lysica, in `fleet_status` and
-  `fleet_list_sessions`, once there are domains. **The page shows none of it yet** (A-14 is open until it does): not a
-  session's domain, nor a sentence for the events `session.domain` and `audit.domain`, nor the warnings and the way back.
+  `fleet_list_sessions`, once there are domains. **The page has both and shows neither yet** (A-14 is open until it does):
+  not a session's domain, nor the warnings and the way back; only the events `session.domain` and `audit.domain` have words there.
   **Not enforced yet:** a domain is a label until the walls (A-15).
 
 ### Arbitration

@@ -31,13 +31,13 @@ async function restartWith(domains: Array<Record<string, unknown>>): Promise<voi
 const domains = async () => Object.fromEntries((await fleet.state()).sessions.filter((s) => s.role === 'worker').map((s) => [s.name, s.domain]));
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
-test('without a domains file the hub has no domains, and a worker is in the one built in', async () => {
+test('A-14 AC-2: without a domains file the hub has no domains, and a worker is in the one built in', async () => {
   await fleet.readyWorker('alpha', 'bakery', { accountId: mine.id });
   expect((await fleet.state()).domains).toEqual([]);
   expect(await domains()).toEqual({ bakery: 'default' });
 });
 
-test('with two domains, every worker carries the one its folder is in', async () => {
+test('A-14 AC-3 (the API, not the page): with two domains, every worker carries the one its folder is in', async () => {
   await restartWith([
     { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'] },
     { id: 'band', name: 'The band', folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
@@ -79,7 +79,7 @@ test('the owner is told which conversations the file no longer has where they ar
   expect(await stays(), 'the other one is as it was').toHaveLength(1);
 });
 
-test('a file with a mistake: the hub names the line, opens no port, and starts once it is right', async () => {
+test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub names the line, opens no port, and starts once it is right', async () => {
   const right = fs.readFileSync(file(), 'utf8');
   fs.writeFileSync(file(), `{ "domains": [
   { "id": "bakery", "name": "The bakery", "folders": [{ "path": "/srv/shop" }] },

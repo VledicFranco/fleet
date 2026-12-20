@@ -95,7 +95,7 @@
 
 16. `GET /api/fleet` and `/ws` carry each session's `domain` and `domains: {id, name}[]`; `fleet_list_sessions` and
     `fleet_status` show both to Lysica. `GET /api/domains` (owner only: it names secrets she may not know of) has the whole
-    of it with the file's path and the warnings. The page shows none of it yet (Consequences).
+    of it with the file's path and the warnings. The page does not show a session's domain yet (Consequences).
 
 ## What the next tasks take from it
 | Task | It reads | It adds, as optional keys or fields |
@@ -147,9 +147,8 @@ warning of point 4, and behind walls that would open home's accounts and secrets
   it is; when that matters (A-15), the cure is a new session.
 - Putting the file right moves no session by itself: each is a call of its own, for the owner to make knowing what it has read.
 - **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too. The page (mission control,
-  ADR-017) is sent both and shows neither yet. Still to build there, with a test: the domain's name on each session once
-  there are domains, a sentence for `session.domain` and `audit.domain` (shown by their raw names until then), and the
-  warnings with the way back of point 15.
+  ADR-017) has both and shows neither yet. Still to build there, with a test: the domain's name on each session once there
+  are domains, and the warnings with the way back of point 15.
 - On Windows a folder on a mapped drive has two names, `Z:\work` and `\\server\share\work`, and nothing joins them: the file
   writes the one `FLEET_ROOTS` has, since a session runs only inside those. A session in the second one, on a computer whose
   roots have it, starts where `cmd.exe` cannot run, as before this ADR. One folder mounted twice in a container has two names

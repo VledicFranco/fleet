@@ -21,7 +21,7 @@ function problems(text: string | Buffer): string[] {
   }
 }
 
-test('domains.example.json is a file the hub takes, every list of it loaded (AC-1, AC-5)', () => {
+test('A-14 AC-1, AC-5: domains.example.json, with made-up domains, is a file the hub takes, every list of it loaded', () => {
   const example = fileURLToPath(new URL('../../domains.example.json', import.meta.url));
   const { file, domains } = loadDomains(example, dir);
   assert.equal(file, example);
@@ -98,7 +98,7 @@ test('every mistake of a file that reads is said at once, each with its line', (
   ]);
 });
 
-test('a folder in two domains is refused where the second one lists it (AC-4)', () => {
+test('A-14 AC-4: a folder in two domains is refused where the second one lists it', () => {
   assert.deepEqual(problems(`{ "domains": [
     { "id": "bakery", "name": "The bakery", "folders": [{ "path": "/srv/shop" }] },
     { "id": "home", "name": "Home", "folders": [
