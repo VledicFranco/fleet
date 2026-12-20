@@ -5,5 +5,6 @@ export { closeServer } from './http.ts';
 export { Features, type Feature } from './feature.ts';
 export { hubFeatures, type MemoryDeps, type Parts } from './features.ts';
 export type { LysicaDeps } from './lysica.ts';
+export type { PluginDeps } from './plugins.ts';
 export type { VaultDeps } from './vault.ts';
 export type { DatastoresDeps } from './datastores.ts';

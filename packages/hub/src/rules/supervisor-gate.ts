@@ -15,7 +15,7 @@ import type { FleetEvent } from '@fleet/protocol';
 const ACTS_ONLY = new Set([
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff',
   'fleet_probe_usage', 'fleet_kill', 'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
-  'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
+  'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel', 'board_pin', 'board_unpin',
 ]);
 /** Claude Code's own tools that read nothing from outside. */
 const BUILTIN_ACTS_ONLY = new Set(['TodoWrite']);
@@ -50,7 +50,8 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     const e = events[i];
     const d = (e.data ?? {}) as Record<string, unknown>;
     if (e.kind === 'hook.SessionStart' && FRESH.has(String(d.source ?? ''))) return taint;
-    if (e.kind === 'hook.PostToolUse') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
+    // A tool that failed was read as well: its error can be anybody's words.
+    if (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure') taint = meet(taint, toolIntegrity(String(d.tool ?? '')));
     if (e.kind === MEMORY_READ) taint = meet(taint, integrityOr(d.floor));
   }
   return 'untrusted';

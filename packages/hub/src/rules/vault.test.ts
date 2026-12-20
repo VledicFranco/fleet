@@ -48,6 +48,14 @@ test('a grant: each secret exists (400); the supervisor only those open to agent
   assert.equal(grantRefusal('supervisor', ['GONE', 'CLOSED'], entries)?.status, 400, 'an unknown name first');
 });
 
+test('what is kept for a plugin is granted to no session, not even by the owner (403)', () => {
+  const entries = ['plugin.c1.token', 'plugin-key.c1', 'plugins'].map((n) => entry(n, true));
+  for (const name of ['plugin.c1.token', 'plugin-key.c1']) {
+    for (const actor of ['human', 'supervisor'] as const) assert.equal(grantRefusal(actor, ['plugins', name], entries)?.status, 403, `${actor} ${name}`);
+  }
+  assert.equal(grantRefusal('human', ['plugins'], entries), null, 'a name that only looks like one is the owner\'s');
+});
+
 test('a tampered secret is granted to no one, the owner included, until the owner replaces it (409)', () => {
   const entries = [entry('OPEN', true), { ...entry('BENT', true), tampered: true as const }, { ...entry('BENT_CLOSED', false), tampered: true as const }];
   for (const actor of ['human', 'supervisor'] as const) {

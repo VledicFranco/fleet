@@ -2,12 +2,12 @@
 // (or a suggestion), keys, interrupt, answer, screen, events, wait, handoff, grant and auto-rotate (owner only). Every
 // supervisor write goes through arbitration first, and every write is audited.
 import crypto from 'node:crypto';
-import { keysToData, PERMISSION_MODES, type SessionInfo } from '@fleet/protocol';
+import { keysToData, keysWrittenDown, PendingPermission, PERMISSION_MODES, sameQuestion, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
-import { guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
+import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
+import { guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
@@ -115,8 +115,15 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
   r.route('DELETE', '/api/sessions/:id', async (c) => {
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'kill');
-    hub.audit(c.actor, 'kill', refs(s));
-    return hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+    // Told once it happened: a computer that did not answer stopped nothing, as far as anyone knows.
+    try {
+      const r = await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+      hub.audit(c.actor, 'kill', refs(s));
+      return r;
+    } catch (e) {
+      hub.audit(c.actor, 'kill', refs(s), { failed: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
   });
   r.route('POST', '/api/sessions/:id/forget', async (c) => {
     const s = mustSession(hub, c.params[0]);
@@ -145,11 +152,11 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       c.res.statusCode = 202;
       return { suggestion: sug };
     }
-    const refused = hub.submitRefusal(s);
-    if (refused) throw new HttpError(409, refused);
+    mustTakePrompt(hub, s);
     if (c.actor === 'human') hub.markHuman(s.id);
     const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text });
-    hub.audit(c.actor, 'prompt', refs(s), { text: text.slice(0, 2000), accepted: r.accepted });
+    // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3).
+    hub.audit(c.actor, 'prompt', refs(s), s.role === 'login' || s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r });
     return r;
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {
@@ -157,7 +164,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     guard(hub, c, s, 'act', 'keys');
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
     if (c.actor === 'human') hub.markHuman(s.id);
-    hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? c.body.keys : '[raw]' });
+    hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? keysWrittenDown(c.body.keys.map(String)) : '[raw]' });
     return hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
   });
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
@@ -170,8 +177,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'answer');
     const choice = Number(c.body.choice);
-    hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ?? null });
-    return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
+    // What was asked when whoever answers looked: another question may have come since, and this is no answer to it. The node
+    // looks once more as it types: what it knows is newer.
+    const said = PendingPermission.optional().safeParse(c.body.asked);
+    if (!said.success) throw new HttpError(400, 'asked is the pendingPermission as it was read: tool, summary and at');
+    const asked = said.data;
+    if (asked && !sameQuestion(asked, s.pendingPermission)) throw new HttpError(409, 'It no longer asks that: look at what it asks now');
+    hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
+    return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(asked ? { asked } : {}) });
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
   r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));

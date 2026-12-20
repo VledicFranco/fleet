@@ -10,6 +10,7 @@ import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
 import { memoryRoutes } from './memory.ts';
+import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
 import { Router } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
@@ -27,10 +28,11 @@ export interface Parts {
   tasks?: TaskRunner | null;
   vault?: VaultDeps;
   datastores?: DatastoresDeps & { start?(): void; close?(): Promise<void> };
+  plugins?: PluginDeps;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   return [
@@ -45,6 +47,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
+    // Only on the hub that holds the port: never two readers on one account (feature.ts).
+    { name: 'plugins', routes: (r) => pluginRoutes(r, hub, plugins), serve: () => plugins.host?.serve(), standby: (fatal) => { void plugins.host?.standby(fatal); }, close: () => plugins.host?.closed() },
   ];
 }
 

@@ -16,7 +16,7 @@ interface NodeConn {
   nodeId: string;
 }
 
-type Pending = Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
+type Pending = Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; taken?: (v: unknown) => void }>;
 
 export type NodeHello = Extract<NodeToHubMsg, { t: 'hello' }>;
 
@@ -84,7 +84,8 @@ export class NodeLinks {
         if (!waiting || !p) return;
         waiting.delete(msg.id);
         clearTimeout(p.timer);
-        if (msg.ok) p.resolve(msg.result); else p.reject(nodeError(msg.error ?? 'rpc failed'));
+        if (!msg.ok) { p.reject(nodeError(msg.error ?? 'rpc failed')); return; }
+        try { p.taken?.(msg.result); p.resolve(msg.result); } catch (e) { p.reject(e as Error); }
         return;
       }
       if (current) this.events.message(conn.nodeId, msg);
@@ -150,7 +151,11 @@ export class NodeLinks {
     }))).then((ids) => ids.filter((id): id is string => id !== null));
   }
 
-  async rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number): Promise<RpcResults[M]> {
+  /**
+   * `taken` is given the result as it comes off the wire, before the node's next message: a promise is heard only after
+   * every message of the same read, and what it held would then replace the newer state.
+   */
+  async rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs: number, taken?: (r: RpcResults[M]) => void): Promise<RpcResults[M]> {
     const wait = this.graceUntil - Date.now();
     if (wait > 0 && this.conns.get(nodeId)?.ws.readyState !== 1) await this.helloOf(nodeId, wait);
     const conn = this.conns.get(nodeId);
@@ -161,7 +166,7 @@ export class NodeLinks {
     const w = waiting;
     return new Promise<RpcResults[M]>((resolve, reject) => {
       const timer = setTimeout(() => { w.delete(id); reject(new HttpError(504, `node rpc ${method} timed out`)); }, timeoutMs);
-      w.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+      w.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, taken: taken as ((v: unknown) => void) | undefined });
       conn.ws.send(JSON.stringify({ t: 'rpc', id, method, params }));
     });
   }

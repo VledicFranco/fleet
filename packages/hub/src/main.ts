@@ -9,6 +9,7 @@ import { readHubEnv } from './config.ts';
 import { Hub } from './fleet/index.ts';
 import { attachKeeper } from './keeper/index.ts';
 import { openParts } from './parts.ts';
+import { strayed } from './plugins/index.ts';
 import { Db } from './store/index.ts';
 
 const config = readHubEnv(process.env, typeof process.send === 'function');
@@ -33,7 +34,7 @@ const stop = (why: string, code: number) => {
   stopping = true;
   if (why) console.log(`[fleet-hub] ${why}: shutting down`);
   // Nodes keep their sessions running and redial; browsers reconnect. Only the hub's own resources need closing.
-  features.stop();
+  features.stop(code !== 0);
   try { hub.closeAll(); } catch { /* best effort */ }
   void closeServer(server, DRAIN_MS).then(() => features.close(CLOSE_MS)).finally(() => {
     try { db.close(); } catch { /* already closed */ }
@@ -72,8 +73,10 @@ if (config.underKeeper) {
 }
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(sig, 0));
+// A plugin's error that nobody waited for is told under its name, and costs its call alone: never the hub, nor its words here.
 process.on('uncaughtException', (e) => {
+  if (strayed(e, true)) return;
   console.error('[fleet-hub] fatal error:', e);
   stop('fatal error', 1);
 });
-process.on('unhandledRejection', (e) => { console.error('[fleet-hub] unhandled rejection:', e); });
+process.on('unhandledRejection', (e) => { if (!strayed(e, false)) console.error('[fleet-hub] unhandled rejection:', e); });

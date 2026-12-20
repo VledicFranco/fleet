@@ -22,6 +22,9 @@ export class TermRelay {
   private readonly browsers = new Set<BrowserConn>();
   private readonly viewers = new Map<string, Set<BrowserConn>>();
 
+  /** What else a browser is told when it connects, after the fleet (a feature adds its own: ADR-017). */
+  readonly greetings: Array<() => HubToBrowser> = [];
+
   constructor(private readonly host: RelayHost, private readonly heartbeatMs: number) {}
 
   broadcast(m: HubToBrowser): void {
@@ -34,10 +37,12 @@ export class TermRelay {
     const b: BrowserConn = { ws, attached: new Map() };
     this.browsers.add(b);
     this.sendTo(b, { t: 'fleet', ...this.host.state() });
+    for (const greet of this.greetings) this.sendTo(b, greet());
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
       let m: BrowserToHubMsg;
       try { const p = BrowserToHub.safeParse(JSON.parse(data.toString())); if (!p.success) return; m = p.data; } catch { return; }
+      if (m.t === 'ping') { this.sendTo(b, { t: 'pong' }); return; }
       const s = this.host.session(m.sessionId);
       if (m.t === 'attach') void this.attach(b, m.sessionId);
       else if (m.t === 'detach') this.detach(b, m.sessionId);
@@ -85,7 +90,6 @@ export class TermRelay {
     }
   }
 
-  /** Hub shutdown: browsers show "reconnecting". */
   /** Hub shutdown (1001) or hand-over to a new hub (1012): browsers show "reconnecting" and redial. */
   closeAll(code: number, reason: string): void {
     for (const b of this.browsers) { try { b.ws.close(code, reason); } catch { /* gone */ } }

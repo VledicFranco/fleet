@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Actor, SessionInfo } from '@fleet/protocol';
+import { keysToData, keysWrittenDown, type Actor, type SessionInfo } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { apiRouter } from './features.ts';
@@ -33,6 +33,16 @@ const OWNER_ONLY = [
   'DELETE /api/vault/:name',
   'POST /api/vault/profiles/:nodeId/:name',
   'GET /api/datastores',
+  'GET /api/plugins',
+  'POST /api/plugins/connections',
+  'POST /api/plugins/connections/:id',
+  'DELETE /api/plugins/connections/:id',
+  'POST /api/plugins/connections/:id/again',
+  'POST /api/plugins/connections/:id/login',
+  'POST /api/plugins/login',
+  'POST /api/plugins/act/:plugin',
+  'POST /api/plugins/undo/:name',
+  'PUT /api/plugins/zone',
 ].sort();
 
 // The routes a session's vault token opens (ADR-010): this one alone. Every other route takes an actor's credential.
@@ -77,6 +87,39 @@ test('forget is arbitrated and audited: never the supervisor on a login or probe
   assert.deepEqual(refused.audits, [], 'a forget the node refused is not audited as done');
 });
 
+test('an answer that says what was asked is for that question alone; one that does not is as it always was', async () => {
+  const { hub, audits, rpcs } = stubHub({ state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'b.txt' } as SessionInfo['pendingPermission'] });
+  Object.assign(hub, { markHuman: () => {} });
+  const answer = async (asked?: object) => apiRouter(hub).match('POST', '/api/sessions/s1/answer')!.route.h({ ...ctx('human', ['s1']), body: { choice: 1, ...(asked ? { asked } : {}) } } as unknown as Ctx);
+  await assert.rejects(answer({ tool: 'Write', summary: 'a.txt' }), (e: unknown) => e instanceof HttpError && e.status === 409);
+  assert.deepEqual([audits, rpcs], [[], []], 'another question came meanwhile: nobody said yes to it');
+  await answer({ tool: 'Write', summary: 'b.txt' });
+  await answer();
+  assert.deepEqual(rpcs, ['session.answer', 'session.answer']);
+});
+
+test('keys are audited by their names, and text that was typed never: it can be a secret', () => {
+  assert.deepEqual(keysWrittenDown(['hunter2', 'enter', '1', 'toString']), ['[text]', 'enter', '[text]', '[text]']);
+  assert.equal(keysToData(['hunter2', 'enter', 'toString']), 'hunter2\rtoString');
+});
+
+test('what an answer allowed is audited by the question\'s brief: never the values given to a tool Fleet does not know', async () => {
+  const told: unknown[] = [];
+  const asks = async (pendingPermission: SessionInfo['pendingPermission']) => {
+    const { hub } = stubHub({ state: 'awaiting-permission', pendingPermission });
+    Object.assign(hub, { audit: (_a: string, _kind: string, _r: object, data: unknown) => { told.push(data); } });
+    await apiRouter(hub).match('POST', '/api/sessions/s1/answer')!.route.h({ ...ctx('human', ['s1']), body: { choice: 1, asked: pendingPermission } } as unknown as Ctx);
+  };
+  await asks({ tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '(text)', at: 'now' });
+  await asks({ tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '' });
+  await asks({ tool: 'Write', summary: 'b.txt' });
+  assert.deepEqual(told, [
+    { choice: 1, permission: { tool: 'mcp__browser__type', summary: '(text)', at: 'now' } },
+    { choice: 1, permission: { tool: 'mcp__browser__type', summary: '' } },
+    { choice: 1, permission: { tool: 'Write', summary: 'b.txt' } },
+  ]);
+});
+
 test('a prompt to a session the hub must not type into now is refused with the reason, and reaches no node', async () => {
   const { hub, audits, rpcs } = stubHub({ state: 'idle' });
   Object.assign(hub, { submitRefusal: () => 'Lysica is restarting to take her current charter; send it again in a moment', markHuman: () => {} });
@@ -84,4 +127,25 @@ test('a prompt to a session the hub must not type into now is refused with the r
   const c = { ...ctx('human', ['s1']), body: { text: 'hello' } } as unknown as Ctx;
   await assert.rejects(async () => hit.route.h(c), (e: unknown) => e instanceof HttpError && e.status === 409 && /restarting/.test(e.message));
   assert.deepEqual([audits, rpcs], [[], []]);
+});
+
+test('no words are typed into a question: a prompt and an accepted suggestion wait until the owner answered it', async () => {
+  for (const asks of [{ state: 'awaiting-permission' }, { state: 'gate', gate: 'trust' }] as const) {
+    const { hub, audits, rpcs } = stubHub(asks);
+    Object.assign(hub, { submitRefusal: () => null, markHuman: () => {} });
+    Object.assign(hub.db, { suggestion: () => ({ id: 1, sessionId: 's1', text: 'no, do not', status: 'pending' }) });
+    const refused = (e: unknown) => e instanceof HttpError && e.status === 409 && /answer that first/.test(e.message);
+    await assert.rejects(async () => apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!.route.h({ ...ctx('human', ['s1']), body: { text: 'no, do not' } } as unknown as Ctx), refused);
+    await assert.rejects(async () => apiRouter(hub).match('POST', '/api/suggestions/1/accept')!.route.h(ctx('human', ['1'])), refused);
+    assert.deepEqual([audits, rpcs], [[], []]);
+  }
+});
+
+test('a login\'s code is written nowhere, and a stop that failed is not told as done', async () => {
+  const told: Array<[string, unknown]> = [];
+  const { hub } = stubHub({ state: 'gate', gate: 'login', role: 'login' });
+  Object.assign(hub, { submitRefusal: () => null, markHuman: () => {}, audit: (_a: string, kind: string, _r: object, data: unknown) => { told.push([kind, data]); }, rpc: async (_n: string, method: string) => { if (method === 'session.kill') throw new HttpError(503, 'node is offline'); return { accepted: false }; } });
+  await apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!.route.h({ ...ctx('human', ['s1']), body: { text: 'the-code' } } as unknown as Ctx);
+  await assert.rejects(async () => apiRouter(hub).match('DELETE', '/api/sessions/s1')!.route.h(ctx('human', ['s1'])));
+  assert.deepEqual(told, [['prompt', { login: true }], ['kill', { failed: 'node is offline' }]]);
 });

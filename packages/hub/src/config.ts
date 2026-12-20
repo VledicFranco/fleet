@@ -1,4 +1,5 @@
-// The hub's configuration from the environment (docs/spec.md «Configuration»), read once, here and nowhere else. A value
+// The hub's configuration from the environment (docs/spec.md «Configuration»), read once. Its parts read their own keys in
+// parts.ts, from the `env` handed on here. A value
 // that makes no sense is said on stderr and replaced by its default; a limit on the supervisor is never lifted by a typo.
 import os from 'node:os';
 import path from 'node:path';

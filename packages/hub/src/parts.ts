@@ -6,12 +6,13 @@ import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
 import { localEmbedder, type LocalEmbedder } from '@fleet/embed';
 import { MemoryStore } from '@fleet/memory';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
-import type { Feature, Parts, VaultDeps } from './api/index.ts';
+import type { Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
+import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { TaskRunner } from './tasks/index.ts';
 import { SessionGrants } from './vault/index.ts';
 
@@ -27,16 +28,18 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
   const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, run: keeper };
   const { feed, local } = openMemory(hub, c, gemini);
+  const vault = openVault(hub, c);
   return {
     parts: {
       lysica,
       memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1) },
       // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
       tasks: new TaskRunner(hub, hub.db.tasks),
-      vault: openVault(hub, c),
+      vault,
       // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
+      plugins: openPlugins(hub, c, vault),
     },
     more: [{
       name: 'embedder',
@@ -91,4 +94,25 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
     complain(`the vault is not open: ${problem}`);
     return { vault: null, key: null, grants, problem };
   }
+}
+
+/** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */
+function openPlugins(hub: Hub, { env, release }: HubEnv, { vault }: VaultDeps): PluginDeps {
+  if (env.FLEET_PLUGINS === 'off') return { host: null, problem: 'plugins are switched off (FLEET_PLUGINS=off)' };
+  const log = (line: string) => say(`plugins: ${line}`);
+  // One stand-in for every provider, for tests. It is sent whatever a plugin would send, keys included: this computer's only.
+  let upstream = env.FLEET_PLUGIN_UPSTREAM || undefined;
+  if (upstream && !['127.0.0.1', 'localhost'].includes(URL.parse(upstream)?.hostname ?? '')) { complain('FLEET_PLUGIN_UPSTREAM is not an address of this computer: plugins are off'); return { host: null, problem: 'FLEET_PLUGIN_UPSTREAM is not an address of this computer' }; }
+  if (upstream) complain(`plugins talk to the stand-in at ${upstream}, never to a real provider (FLEET_PLUGIN_UPSTREAM)`);
+  const desk = new ReaderDesk({
+    candidates: () => [...hub.nodes.values()].filter((n) => n.online).map((n) => ({ nodeId: n.id, accountId: hub.pickAccount(n.id)?.id ?? null, windows: n.os.startsWith('win32') })),
+    ask: (nodeId, q, ms) => hub.rpc(nodeId, 'account.read', q, ms),
+    audit: (actor, { accountId, nodeId, ...data }) => hub.audit(actor, 'plugin.read', { accountId: String(accountId), nodeId: String(nodeId) }, data),
+  }, hub.db, { model: env.FLEET_READER_MODEL || 'haiku', log });
+  const host: PluginHost = new PluginHost({
+    plugins: PLUGINS, db: hub.db, vault, release, upstream, log, read: (request, who) => desk.read(request, who),
+    tell: hub.browserChannel(() => ({ t: 'plugins', plugins: host.state() })),
+    health: (plugin, connection, health) => hub.event({ kind: 'plugin.health', actor: 'system', sessionId: null, nodeId: null, accountId: null, data: { plugin, connection, health } }),
+  });
+  return { host };
 }

@@ -33,6 +33,9 @@ export class FeatureState<T> {
     this.db.prepare('DELETE FROM feature_state WHERE feature = ? AND key = ?').run(this.feature, key);
   }
 
+  /** Every key of the collection, the values that do not read included. */
+  clear(): void { this.db.prepare('DELETE FROM feature_state WHERE feature = ?').run(this.feature); }
+
   /** Every value of the collection that reads, by key. */
   all(): Map<string, T> {
     const out = new Map<string, T>();

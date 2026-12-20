@@ -12,8 +12,8 @@ export interface Feature {
    * `standby`; a rollback calls `serve` again.
    */
   serve?(): void;
-  /** Another hub holds the port. */
-  standby?(): void;
+  /** Another hub holds the port, or this one is stopping: `fatal`, by an error. */
+  standby?(fatal: boolean): void;
   /** The hub is stopping. Called once, after `standby` if it served. */
   stop?(): void;
   /** Last, once the server is closed. */
@@ -34,14 +34,14 @@ export class Features {
     for (const f of this.list) this.safely(f, 'serve', () => f.serve?.());
   }
 
-  standby(): void {
+  standby(fatal = false): void {
     if (!this.serving) return;
     this.serving = false;
-    for (const f of [...this.list].reverse()) this.safely(f, 'stand by', () => f.standby?.());
+    for (const f of [...this.list].reverse()) this.safely(f, 'stand by', () => f.standby?.(fatal));
   }
 
-  stop(): void {
-    this.standby();
+  stop(fatal = false): void {
+    this.standby(fatal);
     for (const f of [...this.list].reverse()) this.safely(f, 'stop', () => f.stop?.());
   }
 
