@@ -2,7 +2,7 @@
 //   - a list is checked whole before its first write, and running the same file again finishes one that stopped;
 //   - an update changes only what it names, and only an issue nobody touched since it was read;
 //   - a claim touches one line of the text, and of two agents who claim at once, one wins.
-import { BUILDER, HORIZONS, ID_FLOOR, LABELS, MANAGED, RESERVED, WIP_LIMIT, byId, claimFaults, collide, fields, footer, lintAll, markOf, nextId, publicFaults, refoot, render, titleIds, undone } from './model.mjs';
+import { BUILDER, HORIZONS, ID_FLOOR, LABELS, MANAGED, RESERVED, WIP_LIMIT, begunOn, byId, claimFaults, collide, fields, footer, lintAll, markOf, nextId, publicFaults, refoot, render, titleIds, undone } from './model.mjs';
 
 const ID = /^[A-Z]-\d+$/;
 /** The kinds a task may carry; `roadmap` and the horizon have their own place, `building` comes from a claim. */
@@ -68,6 +68,8 @@ function shaped(t, have, issues) {
   if (task.horizon != null && !HORIZONS.includes(task.horizon)) throw new Error(`horizon is one of ${HORIZONS.join(', ')}`);
   const odd = (task.labels ?? []).filter((l) => !KINDS.includes(l));
   if (odd.length) throw new Error(`labels are ${KINDS.join(', ')}, not ${odd.join(', ')} (the horizon is its own field)`);
+  const double = (task.ac ?? []).filter((a) => !old.ac?.includes(a) && (a.match(/\bshall\b/g) ?? []).length !== 1);
+  if (double.length) throw new Error(`a criterion says one thing, with one «shall»: ${double.map((a) => `«${a}»`).join(', ')}`);
   if (task.screen && !task.moves?.length) throw new Error('`screen` is said beside the tests it `moves`: name them, or say it in the outcome');
   const body = render({ ...task, id, builder: have ? footer(have.body).builder : null });
   if (render(fields(body)) !== body) throw new Error('has text that would be read back as something else (a line «## …» or «---», a «·» in touches, or a list item on several lines that starts with «- »)');
@@ -219,12 +221,15 @@ export function changer(hub, { say = console.log } = {}) {
 
   const unclaim = (i) => patch(i, { body: refoot(i.body, { builder: null }), labels: managed(i.labels).filter((l) => l !== 'building') });
 
-  function claim(ref, me) {
+  /** `branches`: what others have checked out or pushed; `seen`: the caller looked at the ones named after this task. */
+  function claim(ref, me, { branches = [], seen = false } = {}) {
     if (!BUILDER.test(me ?? '')) throw new Error('a claim is held under a plain name (letters, digits, dot, dash): --as <name>');
     const issues = hub.issues();
     const i = find(issues, ref);
     const faults = claimFaults(i, issues);
     if (faults.length) throw new Error(`${labelOf(i)} ${faults.join('; ')}`);
+    const begun = begunOn(i, branches);
+    if (begun.length && !seen) throw new Error(`${labelOf(i)} may be begun already, on ${begun.join(', ')}: look there first. Claim it with --seen only if that work is yours or given up`);
     stillAsRead(i);
     patch(i, { body: refoot(i.body, { builder: me }), labels: [...managed(i.labels), 'building'] });
     hub.sleep(RACE_MS);

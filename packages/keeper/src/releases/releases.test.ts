@@ -76,7 +76,7 @@ test('resolve refuses what is not a commit; a local branch\'s tip is its ref', a
   } finally { w.done(); }
 });
 
-test('what a release changes: the subjects it adds, newest first and cut, how many, and what it leaves out; null when unknown', async () => {
+test('O-10 AC-1: what a release changes: the subjects it adds, newest first and cut, how many, and what it leaves out; null when unknown', async () => {
   const w = world();
   try {
     const first = await w.releases.resolve('main');

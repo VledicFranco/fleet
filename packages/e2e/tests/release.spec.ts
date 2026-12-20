@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { HubInfo, SessionInfo } from '@fleet/protocol';
 import { Fleet, humanWindowPassed } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
-import { login } from '../src/ui.ts';
+import { login, openPanel } from '../src/ui.ts';
 
 let fleet: Fleet;
 let repo: TestRepo;
@@ -105,13 +105,14 @@ test('a release reaches the hub and the node with no request dropped and no sess
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'before the release' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: before the release');
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('hub-release')).toHaveText('source');
   await expect(page.getByTestId('ws-status')).toHaveText(/live/);
 
   const since = Math.max(0, ...(await fleet.state()).events.map((e) => e.id));
   const watched = watchPort(fleet.port);
   const watchedKept = watchKept(fleet.port, main);
-  // The owner's way: the dashboard's button, then the confirmation.
+  // The owner's way: the button beside the computers, then the confirmation.
   await page.getByTestId('release-go').click();
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('toast').filter({ hasText: `Releasing ${main.slice(0, 8)}` })).toBeVisible();
@@ -175,7 +176,7 @@ test('a hub release that will not start changes nothing, and the running hub nev
   expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')).toMatchObject({ online: true, release: main });
 });
 
-test('a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
+test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
     (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
     'a hub that dies once it has the port');
@@ -234,6 +235,7 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   expect(off.data.error).toMatch(/owner has not let the supervisor release/);
   expect((await fleet.api('POST', '/api/release/supervisor', { allow: true }, 'supervisor')).status, 'the switch is the owner\'s').toBe(403);
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('release-supervisor')).not.toBeChecked();
   await page.getByTestId('release-supervisor').check();
   await expect.poll(async () => (await hubInfo()).supervisor).toBe(true);
@@ -256,7 +258,7 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   expect((await fleet.api('POST', '/api/release', { ref: '--upload-pack=x' }, 'supervisor')).status, 'not a ref: refused by the hub').toBe(400);
 });
 
-test('Lysica hears once what a release that went live changed, as a note on her page, and can look it up', async ({ page }) => {
+test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, as a note on her page, and can look it up', async ({ page }) => {
   // It runs the older main still; the branch is cut from the newer one: what counts is what ran, not where it was cut.
   const before = (await hubInfo()).release!;
   expect(before).toBe(main);

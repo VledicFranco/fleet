@@ -12,6 +12,7 @@ How Claude Code (and any agent) is set up in this repository. Decided by the own
 | `.claude/rules/<area>.md` | when a file under its `paths:` is read or edited | the short checklist for those paths, linking to its standard |
 | `.claude/skills/auto-<name>/SKILL.md` | when its description matches the task, or on `/auto-<name>` | a procedure (ship, release, verify, review, build, read or change a roadmap task, add a component, close a session) |
 | `docs/standards/<topic>.md` | from a link | the why and the full detail |
+| [`building-fast.md`](building-fast.md) | before a large goal, from the README | how to order, split, check and land work fast with no loss of quality, the evidence for it, and the dated learnings each run adds to |
 | `.claude/agents/<name>.md` | when the main session consults the agent | who the agent is and its lane; it links to the rules, never restates them |
 | a hook (§3) | on its event, run by the harness | what must happen every time and a script can check |
 
@@ -39,6 +40,11 @@ their turn (CLAUDE.md), asked for before acting. Its `deny` list refuses, withou
   agents too);
 - `pkill` and `killall`: the owner's live Fleet may run on this machine, so test processes are ended only as CLAUDE.md
   ⛔ says (`kill <pid>`, and only your own run's).
+
+What is committed is public, so `G-PRIVATE-DATA` refuses, in any file that is not binary, private keys, the tokens of
+Anthropic, GitHub, Slack, Google, AWS and npm, the secret address of a calendar or a Slack channel, a linked WhatsApp
+device's keys, email addresses, home folders and time zones that place somebody. A stand-in for one is too short to be
+real (`xoxp-stand-in`), or the test puts it together while it runs.
 
 ## 3. Hooks
 A hook here is deterministic, never prompts, never performs or gates a ⛔ act, and writes only under `tmp/.cache/`.

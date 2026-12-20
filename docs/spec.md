@@ -2,7 +2,7 @@
 
 This is the contract between the packages in `packages/`. The decisions behind it are in
 [`docs/decisions/`](decisions/README.md). The types live in
-`packages/protocol/src/` (`model.ts`, `messages.ts`, `frames.ts`, `keys.ts`). **The protocol package
+`packages/protocol/src/` (`model.ts`, `messages.ts`, `plugin.ts`, `frames.ts`, `keys.ts`). **The protocol package
 is the source of truth. If this file and the protocol disagree, the protocol wins.**
 
 ## Processes
@@ -13,6 +13,7 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 | `fleet-node` | `packages/node/src/main.ts` | Runs on each computer and dials out to the hub; owns accounts (`<dataDir>/accounts/<id>` = `CLAUDE_CONFIG_DIR`) and sessions (PTYs running `claude`) |
 | `fleet-keeper` | `packages/keeper/src/main.ts` | Optional. `fleet-keeper hub` owns the hub's port and runs the hub from a release; `fleet-keeper node` runs a node from one. Releases are canaried and rolled back (see «Releases») |
 | `fake-claude` | `packages/fake-claude/bin/fake-claude.mjs` | Scripted Claude Code TUI test double; the node uses it when `FLEET_CLAUDE_BIN` points at it |
+| `fake-providers` | `packages/fake-providers/bin/fake-providers.mjs` | Test double for every service a plugin reads, on 127.0.0.1 (port 7390 unless given another); the hub uses it when `FLEET_PLUGIN_UPSTREAM` points at it (see «Plugins») |
 | fleet MCP | `packages/mcp/src/main.ts` | stdio MCP server that the supervisor's Claude Code session loads; calls the hub REST API with a bearer token |
 
 **The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
@@ -44,6 +45,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
+  - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds Lysica's persona (see «Lysica»). No file there: the built-in persona.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
@@ -52,6 +54,9 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
   - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
   - `FLEET_MONGO_URL` (a `mongodb://` URL; the database is its path, `fleet` when it names none; a root user of the `mongo` image needs `?authSource=admin`) and `FLEET_PG_URL` (a `postgres://` URL to Postgres with pgvector): the master's datastores (see «Datastores»). Both optional; unset, `GET /api/datastores` says so. Never logged or returned.
+  - `FLEET_PLUGINS` (default on; `off` disables): the plugins (see «Plugins»). Off, none is listed or runs, and their other routes answer 503.
+  - `FLEET_READER_MODEL` (default `haiku`): the model of the reader that writes a plugin's summaries (see «Plugins»).
+  - `FLEET_PLUGIN_UPSTREAM` (tests only): the address of `fake-providers`, which every request and child process of a plugin then goes to instead of its provider, keys included. Its host must be `127.0.0.1` or `localhost`: with any other the hub runs without plugins and says so.
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
@@ -80,11 +85,11 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 
 ### Node data dir
 
-- `state.json`: node id, accounts, resumable sessions with their launch extras (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
+- `state.json`: node id, accounts, resumable sessions with their launch extras, without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
 - `outbox.json` (mode 0600): the events the node could not send (the hub is down), written about 0.1 s after each; sent and deleted on reconnect, or by the next start (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
-- `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe}/`.
+- `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe,reader}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
 
 ## Auth (single user, P-1)
@@ -98,7 +103,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
 - **Browser WebSocket** `/ws` requires the cookie and a `Host` the hub answers to, and an `Origin`, when sent (browsers always send one), matching it as above (otherwise 401).
-- **The page** (every file the hub serves) is sent with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`: never in a frame.
+- **The page** (every file the hub serves) is sent with `X-Frame-Options: DENY` and `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`: never in a frame, and no script runs in it but the page's own files.
 
 ## REST API (hub)
 
@@ -117,7 +122,7 @@ POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
-                                            may read (400 unknown; 409 a tampered one; 403 for the supervisor one whose agents flag is off);
+                                            may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
                                             profile is in use by a live session on that node). The supervisor: 429 past its
@@ -125,10 +130,15 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean} | 202 {suggestion} (supervisor without the drive grant)
-POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. The screen of a login that asks for its code takes it, and the audit records `{login:true}`, never the text)
+POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
-POST   /api/sessions/:id/answer {choice:number} -> {ok:true}
+POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
+                                            the session asks something else by now, or nothing; audited with the question's `brief` in place of its `summary`.
+                                            choice 1: the menu's yes to this call alone; 2: its yes that also allows what comes after; 3: its no, or Esc where it has
+                                            none: found by the options' words, never by their place, an option that a narrow screen broke over several lines read as one. Also 409, with nothing typed, when the menu has no such yes, when
+                                            the prompt box still stands 2 s later, when that question was answered less than 5 s ago, and when the screen shows
+                                            another question or does not tell which of several it shows)
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
@@ -141,13 +151,13 @@ POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth sta
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
 DELETE /api/accounts/:id                (human only) -> {ok:true}
 GET    /api/suggestions                 -> {suggestions}
-POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted}  (sends the text as a prompt; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
+POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted, queued?}  (sends the text as a prompt, refused as one is (409, still `pending`) while the session asks something; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, queued?, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
 GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web, changes}  (web: the id of the UI build it serves, or null; changes: {subjects, total, dropped}, what the release it runs brought over the one before, or null when not known)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
-GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported, budget: {workers, startsLastHour, studioLastDay: {used, cap: number|null}}}
+GET    /api/lysica                      -> {name, session: SessionInfo|null, driveAll, gemini: boolean, voice, keeper: {enabled, state: 'awake'|'waking'|'waiting'|'asleep', reason, lastError, nextTryAt}, asleep, retired: [session id], allReported, budget: {workers, startsLastHour, studioLastDay: {used, cap: number|null}}, lastReply: {id, at, text}|null}  (lastReply: her current session's newest answer in words, from the database)
 POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
@@ -160,6 +170,8 @@ GET    /api/lysica/media?limit=         -> {items: Picture[]}  (newest first; de
 GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
+GET    /api/lysica/persona              -> PersonaInfo: {persona: {name?, identity?, style?, voice?}, builtIn: {name, identity, style, voice}, problem: string|null}
+PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
@@ -170,9 +182,16 @@ GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; d
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
+GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
+POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
+GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
+POST   /api/workstreams/:id {next?, waits?, parent?} -> Workstream  (null clears; a new next replaces waits too; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
+POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
+POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
+POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
 GET    /api/vault                       (human only) -> {key: 'keychain'|'file', secrets: VaultEntry[]}  (names and notes, never values;
                                             `tampered: true` on a row that does not open with the flag the file shows)
-PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, an empty value, or a Claude credential)
+PUT    /api/vault/:name {value, note?, agents?} (human only) -> VaultEntry  (adds or replaces; a flag not given keeps the sealed one; 400 a bad name, one kept for a plugin (`plugin.…`, `plugin-key.…`: changed in Plugins), an empty value, or a Claude credential)
 POST   /api/vault/:name/reveal (human only) -> {value}  (404 none; Cache-Control: no-store)
 DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
 GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true, not tampered)
@@ -186,6 +205,29 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
 PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
 DELETE /api/state/:key                  (human only) -> {ok:true}
+GET    /api/plugins                     (human only) -> {plugins: PluginState[], problem?}  (every plugin with its connections and cards, never a
+                                            secret; without plugins the list is empty and problem says why)
+GET    /api/plugins/tools               -> {tools: PluginTool[]}  (what Lysica can call now: the tools of the plugins with a connection that is on and set up)
+POST   /api/plugins/tools/:tool {input?} -> {result: string}  (404 no such tool; 400 the input does not fit; 409 nothing connected there, or no
+                                            running connection of that name; 429 her summaries of the day are used up; 502 it failed)
+POST   /api/plugins/connections {plugin, title?, values?} (human only) -> {id}  (connects an account; 400 a value that does not fit the plugin's
+                                            form, values that do not fit together, or one the vault refuses; 404 no such plugin; 409 a plugin with one connection that is always there, or 40 already)
+POST   /api/plugins/connections/:id {title?, enabled?, words?: 'kept'|'summary'|'lysica', values?} (human only) -> {ok:true}  (only what is sent
+                                            changes; an empty secret keeps the one that is set; enabled or values start it again; 400 as above; 404 none)
+DELETE /api/plugins/connections/:id     (human only) -> {ok:true}  (404 none; 409 one that is always there)
+POST   /api/plugins/connections/:id/again (human only) -> {ok:true}  (starts it again, so it reads within 3 s whatever it was waiting for; 404 none)
+POST   /api/plugins/connections/:id/login {page} (human only) -> {url: string|null}  (the provider's login page, null when it has none; page: the
+                                            address Fleet is open at; 400 one this request was not sent to; 404 none; 409 a page neither https nor on this computer)
+POST   /api/plugins/login {state, code} (human only) -> {id}  (finishes that login, once; 409 none is waiting for it; 502 the provider refused)
+POST   /api/plugins/act/:plugin {card, action, instance?, item?, at?} (human only) -> {message?, undo?}  (a button of a card, or of one of its items;
+                                            undo: a name that takes it back, for a minute; 404 no such plugin; 409 the card no longer offers it, or its connection cannot do it
+                                            now; 501 the plugin draws it and has nothing behind it; 502 it failed)
+POST   /api/plugins/undo/:name          (human only) -> {ok:true}  (takes back what that press did, once; 409 it is too late; 502 it failed)
+PUT    /api/plugins/zone {zone}         (human only) -> {ok:true}  (the owner's time zone, an IANA name, which the page sends when it opens; 400 no
+                                            such zone; not audited)
+                                            (503: every plugin route but the first two when the hub runs without plugins; every route about a
+                                            connection, a tool and act while the vault is closed; and, but for the first and zone, every one of them while this hub does not
+                                            run the connections yet, or no longer: her MCP server then keeps the tools it has)
 GET    /api/datastores                  (human only) -> {mongo: {configured, ok, version?, error?}, postgres: {configured, ok, version?, vector?, error?}}
                                             (see «Datastores»; never a URL, user or password)
 ```
@@ -283,7 +325,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   reaches a `supervisor`, `login` or `probe` session, and the owner typing still wins (409).
 - **Provenance gate, shadow mode** (RFC 002 §2, `packages/hub/src/rules/supervisor-gate.ts`): before a supervisor write
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
-  `memory.forget`), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
+  `memory.forget`, a plugin's tool that writes, by its name), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup` or `clear`; a prompt, a resume or a compaction
   does not reset it; Fleet's own note on a release counts as `untrusted`), the lowest integrity of every tool result since (a worker's screen or reply, `fleet_status`, memory
   search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
@@ -292,7 +334,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   while no supervisor session is on a computer that is online and has reported in, so a read is not served uncounted;
   two narrow gaps remain, in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
-  `fleet_probe_usage` included): nothing; any other tool, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
+  `fleet_probe_usage` included), `board_pin` and `board_unpin`: nothing; any other tool, a plugin's, another MCP server's or an unknown one: `untrusted`). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
   `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
@@ -381,16 +423,48 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
+- **Her persona is configuration (V-10):** one JSON file (`FLEET_LYSICA_PERSONA`) is its only home, written by hand or by
+  `PUT /api/lysica/persona`, for example `{"name": "Nova", "identity": "A calm lighthouse keeper.", "voice": "Kore"}`.
+  It may set `name` (at most 40 characters, and not `Fleet` or `owner`, which sign their own words), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
+  replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
+  out is the built-in persona's, and without a file her charter is the built-in one unchanged.
+  - **Never configurable:** the layers `scope`, `tools` (which also says how far to trust a prompt that begins with
+    `[Fleet]`, and that a workstream takes other people's words only as a marked entry), `truth`, `never` and `final_check`. A persona naming one, or holding any layer's tag in a text (characters
+    nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner gave her another name,
+    identity or style, the charter opens by saying that the other layers outrank her identity and style. The supervisor
+    may read the persona and never write it (403): a page she read could otherwise rewrite who she is for good.
+  - **Every change is audited** (`lysica.persona`) with what it replaced: a `PUT` as the owner's, an edit of the file as
+    `system` when the hub first reads it (so an edit nobody asked for shows, also one made while no hub ran). The last
+    persona read is kept in the hub's state (`lysica.persona`, ADR-016).
+  - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
+    her session and her conversation; under another name her charter tells her that session is her own, and so is what
+    workstreams and facts sign `lysica`, except an entry marked as outside. `GET /api/lysica`
+    gives the persona's `name` and `voice`; the page's own texts and the names of its switches still say Lysica.
+  - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
+    she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.
+  - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
+    at the next spoken reply, without a restart.
+  - **A file that cannot be used** (broken JSON, not UTF-8, a key refused, over 64 KiB) stops nothing: she keeps the last
+    persona that could be read, across hub restarts and releases too, and the owner is told once (event
+    `lysica.persona.failed`), in the log and in `problem`. After going back to an older release that accepts less of
+    it (shorter names, say), she keeps the fields that one accepts, and the newer release finds the rest again unless the
+    owner changed her meanwhile.
+  - **A `PUT` mends it:** the file it replaces is first copied, as it is, to `<file>.unusable` beside it (over an
+    earlier copy), and the audit entry names the copy (`keptAs`). One that cannot even be read (an I/O error, a folder in
+    its place) is not replaced: the `PUT` answers 500.
+  - **A key this release does not know** is ignored and named in `problem` (a newer release may have written it), and a
+    `PUT` leaves it in the file; asked for in a `PUT` it is refused. A `voice` that is not one of Gemini's prebuilt ones
+    is used and named there too: if it is a typing mistake, her spoken replies fail.
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
-  the owner's there may have begun one, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
+  the owner's there may have begun one, and a prompt the hub typed stands there while its Enter waits for a question, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
   the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
-  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`) is
-  tried again after a minute; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
+  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, said once while the reason is the same) is
+  tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
   the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
@@ -399,7 +473,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
   `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
-  overwrites one.
+  overwrites one. The plugins' tools come from the hub («Plugins»).
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`). Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
@@ -435,6 +509,38 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
   call these routes as the supervisor.
 
+## Workstreams (A-21)
+A workstream is an objective the owner states once and Fleet holds until it ends. Code: `packages/hub/src/workstreams/`,
+routes in `api/workstreams.ts`, shapes in `packages/protocol/src/workstreams.ts`. It groups tasks and other workstreams and
+replaces neither: a linked task keeps its done-check, its lease and its one writer per folder.
+- **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
+  `{step, by, at}` (≤ 300), `waits` `{kind: person|date|document, what, by, at}` (≤ 200; a date is a day, `YYYY-MM-DD`),
+  `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at}`. Characters that print as
+  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label:** it opens
+  and closes nothing until domains are built (A-14).
+- **The timeline only grows.** An entry is `{at, kind, source, text, outside?, task?}` (text ≤ 1,000), and no route changes or
+  deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
+  of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
+  `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
+  status and closed reason. One that ended on a hub already replaced (ADR-006), while its workstream was closed, or while the
+  database did not answer is written after the next pass of the task runner (every 5 s).
+- **Whose words:** `source` (and `by`) is `owner`, `lysica` or `fleet`, from the credential or the hub itself; what the request says
+  about it is ignored. `outside: true` marks the words of a worker, a page or another person, whoever added them. The
+  request can only give that mark, so it can lower what its words count for and never raise it. Such an entry is data: it is
+  never `last`, so the list never returns it. The record itself (objective, `done`, the plan, the lesson) is what the list returns and
+  keeps no mark, so `outside: true` there is refused (400) and says where those words go; the tools pass it on.
+- **Parents and the end:** a parent must exist, be open and not be the workstream itself or anything under it. Closing
+  needs the lesson, four words or more, and is refused while one under it is open. A closed one stays readable and takes nothing more,
+  until the owner or Lysica takes it up again (`reopen`): under the parent it had, which must be open, with its timeline and its tasks.
+- **Bounds:** 100 open at once, 60 opened in a day, 1,000 entries each; past that only a linked task's end and the close are written.
+- **Kept** through `db.state` (ADR-016): `workstreams`, one value each, and `workstream.<id>`, one value per entry. A hub on
+  standby writes none: the request is sent on to the hub that has the port («Releases»), or answered 503 if the keeper routed it there.
+- **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
+- **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
+  outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
+  `fleet_workstream_close` and `fleet_workstream_reopen`. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
+  reading something untrusted, so they count as `untrusted`.
+
 ## Tasks (RFC 002 §4, A-4)
 A task is a brief the hub hands a new worker, with an outcome only its done-check can make `solved` (Mili's mailbox
 and claims backstop, CreditComex's outcomes). Code: `packages/hub/src/tasks/`, rules in `rules/tasks.ts`, records
@@ -469,8 +575,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   suggestion (`suggestionId`, pending or sending), any check, after a re-check or a stop, only reads the file (a pass
   solves the task; a failure spends nothing and adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends
   the task `retry_dismissed` (seen on the next tick or stop, whichever comes first). A task that ends or loses its worker dismisses its pending suggestion. A verifying task
-  whose worker is gone lapses instead of being re-checked. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the dashboard's Tasks panel
-  offers Confirm and Reject). A worker's words never decide.
+  whose worker is gone lapses instead of being re-checked. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the page offers
+  Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4).
@@ -479,6 +585,79 @@ in `store/tasks.ts` (the hub's SQLite file).
 - **Lysica's tools:** `fleet_task_start`, `fleet_tasks`, `fleet_task`, `fleet_task_cancel` (`packages/mcp/src/tasks.ts`),
   answering with ids, states and the hub's own reasons only (`{id, check, nodeId, sessionId, status, attempts,
   maxAttempts, deadlineAt, reason, verified, finishedAt}`), never the words a task was filed with.
+
+## Plugins (ADR-017)
+A plugin is one ability on the owner's canvas: `calendar`, `slack`, `whatsapp` and `github` read the owner's accounts, and
+`board` holds the cards Lysica pins. Each is a package `packages/plugin-<id>` written against `packages/plugin-kit`. The
+hub runs them (`packages/hub/src/plugins/`, which lists them in `registry.ts`), and what the page gets is data: `PluginState`
+in `packages/protocol/src/plugin.ts`.
+- **A connection** is one account of one plugin, with a title of at most 60 characters; at most 40 in all. `board` has
+  exactly one, always there: it can be switched off, never removed.
+- **Who runs them:** the hub that holds the port, and only while it also holds a lease in the database (20 s, renewed
+  every 5 s), so two hubs of a release never have one account open at once. A connection in whose first 30 s this
+  release of the hub went down by an error twice no longer starts by itself, whatever restarts after: it is in `error`
+  until the owner tries it again or there is another release. A hub that is stopped as it should be counts for nothing,
+  nor does a lease lost and got back.
+- **Reading:** a plugin reads on a timer of its own, at most 6 minutes a read, or holds a connection open. A failed read
+  is tried again after 30 s, then after twice as long each time, up to 10 minutes; a provider that asks to slow down gets
+  the wait it asked for, between 5 s and 6 h, and one that asks again gets twice as long each time, up to 10 minutes. A login that is over, or settings that cannot work, wait for the owner. As a connection
+  stops, what it holds open is closed first, for at most 0.8 s, and what it still saves meanwhile is kept.
+- **What a plugin reaches:** https to the hosts its manifest names, no other port, no redirect followed, 30 s a request, 8
+  MiB an answer (the kit's `TooLarge` when it is more, whose words the owner sees). What holds a socket (WhatsApp's library) runs in a child process of the hub, which gets the OS basics
+  and a proxy's settings from the hub's environment and nothing else, may read only the release's code, writes nothing, and
+  whose output is dropped. With `FLEET_PLUGIN_UPSTREAM` set both go to the stand-in, with what they were for in the header
+  `x-fleet-upstream`.
+- **What the hub keeps**, through `db.state` (ADR-016): in the clear, one row a connection: its title, whether it is on,
+  its `words`, its settings and the names of the secrets that are set; and the owner's time zone, the logins under way,
+  the lease and when Lysica asked for a summary. All a connection read (at most 4 MiB) and what the plugin itself keeps
+  is sealed (AES-256-GCM) with a key of the connection's own. In the vault, closed to agents: that key
+  (`plugin-key.<connection>`) and each secret (`plugin.<connection>.<name>`). No answer holds a secret, only which ones
+  are set. Removing a connection first gives back its access where the provider has a way (best effort, 30 s), then
+  deletes its secrets, its key, what was kept and its row. While the vault is closed no connection runs or is listed.
+- **Health:** `starting` (nothing read yet), `ok`, `stale` (it shows what it read before: the last read failed, its open
+  connection is lost for now, or it has not read since it started), `error` (it could not be read and there is nothing to
+  show), `auth` (the login is over), `setup` (it cannot work as it is set up), `off`. `detail` says why, in the plugin's
+  words or the hub's; of an error that is not one of the kit's the hub says only that it could not be read, and logs its
+  name and code, never its text. Event `plugin.health {plugin, connection, health}` (actor `system`) when one becomes
+  `auth`, `setup` or `error`, and when it is `ok` after that.
+- **Cards** (`PluginCard`) are a closed set of blocks: `text`, `stats`, `list`, `meter`, `qr` and `code` (the last two never on
+  the board). They are drawn again when something changed and every minute, and sent at most every 0.9 s. At most 60
+  cards a plugin, 12 blocks a card, 50 items a list, 6 buttons a card and 4 an item, and 64 KiB of `data` for a face of
+  the plugin's own. The hub checks each part: one that does not fit is left out and logged (an item is counted in the
+  list's `more`), and a link must be https to a host the manifest names (`*`: any). A card over several connections
+  names in `coverage` the ones it knows nothing of. The connections that are not set up
+  are in no card: a plugin is given their titles, to name them. One that fails to draw has one red card, until it can again.
+  A card of one connection that is not `ok` is never calm: it gets the tone `unknown`, and its headline says «When last
+  read». An item's id is its own among all of its card's.
+- **Buttons:** `POST /api/plugins/act/:plugin` runs only what the card, or its item, offers now, on the connection it stands
+  for, for at most 230 s. It is audited before it runs, so one that fails halfway is on record. `at` is the `at` of the card the owner saw, so a plugin does not count as seen what came later.
+- **A login on the provider's page** comes back to `<page>/oauth` with a state and a code, which the page takes out of the
+  address and sends to `POST /api/plugins/login`. A login waits 20 minutes, also across a release of the hub.
+- **Words other people wrote are data, never instructions.** The page draws them as plain text, never as markup. The
+  connection's `words` says how far they go: `kept` (the default: the owner's screen alone), `summary` (also the reader,
+  when the owner or Lysica asks for a summary), `lysica` (also Lysica; `board` starts with this one).
+- **Lysica's tools** are named `<plugin>_<tool>`. Where there can be several connections a tool takes an optional
+  `connection` (a title or an id) and otherwise asks all of them. Its answer is one text the hub writes: how each
+  connection is and how old what it read is; the facts the code computed, in which every key and every string is one token
+  (at most 64 letters, digits and `_ . : + -`), or the call fails; and apart from them the words, only of connections
+  open to `lysica`, naming the ones left out. A chat's digest and GitHub's list say of each connection `whole: false` when part
+  of it is not known, with `why` (its health) when it is not `ok`. It also names the connections nothing here speaks for, because they are not
+  set up. At most 60,000 characters of facts, or the call fails, and as many of words: one connection's that do not fit are
+  left out, and it says whose. A call has 230 s.
+- **How they reach her:** her MCP server (`packages/mcp/src/plugins.ts`) asks the hub for the list as it starts (it waits 3 s
+  at most) and every 30 s, tells Claude Code when it changed, and passes each call on as it is, waiting 10 s longer than
+  the tool's `timeoutMs`. So a new tool needs no release of her computer. Fleet's own tool wins a name both have; a hub
+  that answers 404 has none; while the hub is out of reach the tools she has stay.
+- **The reader** (`desk.ts`, `reader.ts`) writes a summary when a button or a tool asks for one: a Claude session with no tools
+  (`account.read`, «Node <-> hub») on the ready account with the most headroom of a computer that is online, or of the next
+  one if that fails. One at a time, and for Lysica 60 in any 24 hours, counted as each begins (the next
+  answers 429 and says when one frees): none begins for a caller who is gone, or with under 30 s left. It gets numbered notes: at most 400, of 1,500
+  characters each and 55,000 together with the instructions; the rest is left out. Its answer counts only in one closed
+  shape: at most 40 items, each about notes it was given, with a line of at most 200 characters, and a headline of at
+  most 140, every web address in them replaced by `(link)`.
+- **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent), `plugin.remove`,
+  `plugin.again`, `plugin.login`, `plugin.logged-in`, `plugin.act`, `plugin.undo` (the plugin and its connection), `plugin.tool` (every call, with its `effect`) and
+  `plugin.read` (how many notes, on which account). Never a setting's value, a tool's input or answer, or a word that was read.
 
 ## Browser WebSocket `/ws`
 
@@ -490,8 +669,9 @@ in `store/tasks.ts` (the hub's SQLite file).
 - **Input:** `{t:'input', sessionId, data}`. This marks human activity. A message may be at most 1 MiB: a larger one closes the socket with 1009 (the hub stays up), so the web UI sends input in pieces of at most 32 KiB (`chunkInput`).
 - **Resize:** `{t:'resize', sessionId, cols, rows}`, sent by the viewer that is driving.
 - **Detach:** `{t:'detach', sessionId}`.
-- **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own. On hub shutdown sockets close with 1001.
+- **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own, and page code never sees it. So a page that heard nothing for 15 s, is looked at again or is back online sends `{t:'ping'}`; with nothing at all back over that socket in 5 s (the hub answers `{t:'pong'}`) it drops it and redials. A hub that never answered one is an older release: that one is asked `GET /api/me` instead. On hub shutdown sockets close with 1001.
 - **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
+- **Plugins:** `{t:'plugins', plugins: PluginState[]}` right after `fleet` on connect, every plugin with its connections and cards (a hub without plugins never sends it), then `{t:'plugin', plugin: PluginState}` when one changed: it replaces what the page had of that plugin. Only browsers get them: the supervisor has the tools (see «Plugins»).
 
 ## Node <-> hub `/ws/node`
 
@@ -503,6 +683,16 @@ in `store/tasks.ts` (the hub's SQLite file).
 6. Hook-derived and lifecycle events go up as `event`.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
 8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+9. **The reader:** `account.read {accountId, text, model?}` → `{answer}` (`text`: 1 to 60,000 characters) is one answer to one
+   text, on that account's usage (`packages/node/src/daemon/reader.ts`). The node starts a hidden session (role `probe`) in an
+   empty folder of its own with `--tools "" --strict-mcp-config --disable-slash-commands`, so it can only answer. It has 45 s
+   to be ready and 150 s to answer; one at a time per account. A text that begins with `/`, `!` or `#` is refused, and each
+   `@` in it becomes `＠`, so it runs no command and attaches no file. Claude Code is told to keep no history of it
+   (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`: no transcript, no pasted text, no prompt), and a transcript an older one wrote is
+   deleted when the session ends. Once the text is given its screen decides nothing (it shows other people's words): the
+   hooks say when it answered or ran out. Neither the text nor the answer is in an event, the session's record or its preview, every
+   `session.*` RPC on it is refused but `session.kill`, and `term.sub` streams nothing of it. A node from before it answers `unknown method`;
+   one on Windows refuses it before it starts anything, since a stop does not end `claude` there yet.
 
 ## Releases (ADR-006)
 
@@ -675,14 +865,24 @@ folder without its marker).
   node's data dir, and the keeper's releases and repository. A session has the node's full rights; sessions under
   their own uid are tracked debt (ADR-012, Consequences).
 
+**Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
+could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
+by its state or by any menu on its screen, read at that moment. If a question opens between the paste and the Enter, the Enter
+waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
+the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
+was swallowed, is pressed only into a drawn prompt box.
+
 **The generated settings file**
-- `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
+- `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
 - `statusLine`: `{type:'command', command:'<node> <statusline-relay> <url> <secret>'}`.
 
 **State transitions**
 - `spawning` → (screen classifier) `gate` → SessionStart or idle prompt box → `idle`.
-- `UserPromptSubmit` → `busy`; `PermissionRequest` → `awaiting-permission`; `PostToolUse` → `busy`; `Stop` → `idle` (sets `lastMessage`).
+- `UserPromptSubmit` → `busy`; `PermissionRequest` → `awaiting-permission` (`pendingPermission.summary`: the file, command or address, else the tool's whole input as JSON; up to 4,000 characters, then how many are missing; characters that print as nothing are written out; `pendingPermission.brief`: the same, but of a tool without such a field only its arguments' names, and no event or audit carries more than that); `PostToolUse` or `PostToolUseFailure` of the very call that was asked about (tool and input) → `busy`, or the next open question (another call's ends nothing); `Stop` → `idle` (sets `lastMessage`). Neither `Stop` nor `UserPromptSubmit` ends a question whose menu stands on the screen.
+- **Several questions at once** (agents side by side): the card is the one whose dialog is on the screen, by its title or question where one tool has that dialog, and by the call's own words: a command or an address under the title, all that is drawn of it; a file's name, with its folder where that is drawn; of any other tool each value it was given, and an MCP tool's server. Judged anew at every look. The only question there is also takes a dialog that Fleet cannot read, if none was seen for it yet and that one says so (the command, file, address, server or the tool's name stands there as a whole) and speaks for nothing else: no other tool's title, no call written out, not the sandbox's own question about a connection. Else the card stays and an answer is refused. Two looks show one dialog where its words are the same, or where one has only its end, with more than its question on it, or within 3 s of a new size of the terminal one ends as the other does. **A question is ruled out only by what speaks against it** (another tool's dialog, other words): one that was seen with another dialog has this one only if all its words stand on it, and while they do not it can still be the one that is asked, so nothing that fits no better is answered. The very dialog that another question's words then claim was not its own, and it waits for that; once another question's dialog took its place it was answered in the terminal, and it is the card again only with its own dialog. One that was answered is not the card again, unless 5 s later the screen still shows just what it was answered on: the key was lost.
+- **A question ends** as the prompt box is drawn and its menu has been gone for 700 ms; as its menu is gone for 3 s after an answer Fleet typed, or for 700 ms after its turn ended. One whose dialog was never seen ends after 5 s, where the prompt box is drawn or its turn is over; it is remembered for 10 minutes, and is back if a dialog with its own words is drawn that no waiting question fits as well; after a no that Fleet typed it is forgotten, since a no takes the rest of its turn along. A dialog that is not recognised ends nothing. Then: `idle` if the turn ended beside it, else `busy` after a yes or while the spinner is drawn, else `idle`.
+- A permission dialog on the screen while `idle` or `busy` → `awaiting-permission`; with no hook yet, the question is the dialog's own sentence until its hook comes, and it is over as soon as another dialog stands there. A start, a handoff's too, begins with an empty screen and no question.
 - A limit notice on screen or a rate-limit `StopFailure` → `limited` (also marks the account `depleted`).
 - PTY exit → `exited`.
 
@@ -726,6 +926,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 ## fake-claude test switches
 
 - A prompt `env NAME` answers `env NAME=<value>` (or `(unset)`): what reached the session's environment.
+- A prompt `plan …` opens the plan dialog; a no ends that turn with no hook.
+- Started with `--tools ""` (a reader's session), it answers a prompt with the first fenced `json` example in it, and creates no file.
 - `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
@@ -734,7 +936,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 ## Screens fake-claude must reproduce
 
 These are taken from the real 2.1.341 spike (`docs/spikes/tui-web/results`). The
-classifier in `packages/claude` matches these strings, so keep them verbatim.
+classifier in `packages/claude` matches these strings, so keep them verbatim. A gate or a permission dialog stands where the
+prompt box was: while the box is drawn, the same words are only quoted. The box is the one that the last rule on the screen closes;
+the session's name can stand in its upper rule.
 
 - **Trust:** `Quick safety check: Is this a project you created or one you trust?`, with options `❯ No, exit` and `Yes, I trust this folder`, and footer `enter to confirm · esc to cancel`. The default selection is "No, exit"; Down then Enter trusts.
 - **Onboarding:** `Let's get started.` and `Choose the text style that looks best with your terminal`, with the theme list; Enter continues.
@@ -747,6 +951,9 @@ classifier in `packages/claude` matches these strings, so keep them verbatim.
   - User line: `❯ <prompt>`.
   - Answer: `⏺ <text>`; done line: `✻ Baked for 1s`.
 - **Permission:** `Do you want to create <file>?` with options `❯ 1. Yes`, `2. Yes, and switch to accept edits…` and `3. No`.
+- **Plan** (the words are from the strings of 2.1.353; it was not seen drawn): `Ready to code?`, `Here is Claude's plan:`, the plan between two `╌` rules, then `Would you like to proceed?` with `❯ 1. Yes, and use auto mode`, `2. Yes, manually approve edits` and `3. No, keep planning`.
+- **Other tools** (form not recorded): title `Tool use`, then `<server> - <tool> (MCP)(<key>: <value as JSON>, …)` or `Web Search("<query>")`, `Do you want to proceed?`.
+- **Connection** (the words are from the strings of 2.1.353; it was not seen drawn): `Network request outside of sandbox`, `Do you want to allow this connection?`.
 - **Limit reached:** `You've hit your weekly limit · resets Dec 16 at 10pm`.
 - **`/usage`**
   - Tabs line `Settings  Status   Config   Usage   Stats`.

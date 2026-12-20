@@ -1,0 +1,247 @@
+// The canvas (ADR-017, UX.md rule 13): the zones and cards of scene.ts where layout.ts put them, drawn with React Flow
+// over the whole screen. It pans and zooms without an end, and shows more the nearer the owner is: zones as tiles, then
+// names and states, then everything. The camera frames it all when the page opens and follows it until the owner moves it,
+// by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything».
+import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
+import { ui } from '../data/index.ts';
+import { CardView } from './cards.tsx';
+import { distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
+import type { Card, Zone } from './scene.ts';
+
+type LysicaNode = Node<{ face: ReactNode }, 'lysica'>;
+type ZoneNode = Node<{ zone: Zone; side: Position }, 'zone'>;
+type CardNode = Node<{ card: Card }, 'card'>;
+type AnyNode = LysicaNode | ZoneNode | CardNode;
+
+const ZONE_ICON: Record<Zone['kind'], IconName> = { computer: 'computer', life: 'heart', board: 'board', machine: 'gauge' };
+/** Where a zone's line leaves her, and where it ends. */
+const FACING: Record<Side, [from: Position, to: Position]> = { east: [Position.Right, Position.Left], west: [Position.Left, Position.Right], north: [Position.Top, Position.Bottom], south: [Position.Bottom, Position.Top] };
+/** On a tall screen all of them run down between the two columns, and each turns off to the head of its zone. */
+const line = (side: Side, shape: Shape): [from: Position, to: Position] => (shape === 'tall' ? [Position.Bottom, FACING[side === 'north' ? 'west' : side][1]] : FACING[standsOn(side, shape)]);
+
+/** Takes the camera to a zone or a card: for what is drawn inside React Flow. */
+const GoTo = createContext<(id: string) => void>(() => undefined);
+
+/** Where a handle is, said outright: the boxes have fixed sizes, so React Flow never has to measure one before it draws a line. */
+function handle(type: 'source' | 'target', position: Position, box: { w: number; h: number }, beside = box.h / 2): NodeHandle {
+  const x = position === Position.Left ? 0 : position === Position.Right ? box.w : box.w / 2;
+  const y = position === Position.Top ? 0 : position === Position.Bottom ? box.h : beside;
+  return { type, position, id: position, x, y, width: 1, height: 1 };
+}
+
+const LysicaView = memo(function LysicaView({ data }: NodeProps<LysicaNode>) {
+  return <div className="mission-lysica" data-testid="map-lysica">{data.face}{Object.values(FACING).map(([from]) => <Handle key={from} id={from} type="source" position={from} isConnectable={false} />)}</div>;
+});
+
+function ZoneActions({ zone }: { zone: Zone }) {
+  const button = (icon: IconName, label: string, run: () => void, testId: string) => <button className="icon-btn" onClick={run} aria-label={label} title={label} data-testid={testId}><Icon name={icon} size={16} /></button>;
+  if (zone.node) return zone.node.online ? button('plus', `New session on ${zone.title}`, () => ui.open({ kind: 'new-session', nodeId: zone.node!.id }), `zone-new-${zone.title}`) : null;
+  if (zone.kind === 'life') return button('plus', 'Connect an account', () => navigate('/plugins'), 'zone-connect');
+  return zone.kind === 'machine' ? button('plus', 'Add a Claude account', () => ui.open({ kind: 'add-account' }), 'zone-add-account') : null;
+}
+
+/** The marks a tile has room for; how many more there are is said in a number. */
+const DOTS = 12;
+
+const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
+  const { zone, side } = data;
+  const goTo = useContext(GoTo);
+  const cards = zone.cards.filter((c) => c.kind !== 'invite');
+  const open = zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
+  const says = zone.node && !zone.node.online ? 'offline' : TONE_WORDS[zone.tone];
+  return (
+    <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
+      <Handle id={side} type="target" position={side} isConnectable={false} />
+      <header className="zone-head">
+        <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</button>
+        {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
+        <ToneIcon tone={zone.tone} size={17} label={says} />
+        <ZoneActions zone={zone} />
+      </header>
+      <button className="zone-far" onClick={() => goTo(id)} aria-label={`${zone.title}: ${says}, ${cards.length}. Go nearer`} data-testid={`zone-tile-${zone.title}`}>
+        <span className="zone-far-mark"><Icon name={ZONE_ICON[zone.kind]} size={84} />{(zone.tone === 'needs-you' || zone.tone === 'broken') && <ToneIcon tone={zone.tone} size={56} label="" />}</span>
+        <b>{zone.title}</b>
+        <span className="zone-dots">{cards.slice(0, DOTS).map((c) => <ToneIcon key={c.id} tone={c.tone} size={26} label="" />)}{cards.length > DOTS && <small>+{cards.length - DOTS}</small>}</span>
+      </button>
+    </section>
+  );
+});
+
+const CardNodeView = memo(function CardNodeView({ data }: NodeProps<CardNode>) { return <CardView card={data.card} />; });
+
+// Defined once, outside every component: a new object here would make React Flow mount every node again.
+const NODE_TYPES: NodeTypes = { lysica: LysicaView, zone: ZoneView, card: CardNodeView };
+const MAX_ZOOM = 2;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const shallow = (a: object, b: object): boolean => {
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>, keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => Object.is(x[k], y[k]) || (Array.isArray(x[k]) && Array.isArray(y[k]) && x[k].length === y[k].length && x[k].every((v, i) => Object.is(v, (y[k] as unknown[])[i]))));
+};
+
+/** The nodes of this drawing, each the very object of the one before while nothing about it changed: only what changed is drawn again. */
+function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, arranging: boolean, drag: { id: string; x: number; y: number } | null): AnyNode[] {
+  const before = useRef(new Map<string, AnyNode>());
+  return useMemo(() => {
+    const next = new Map<string, AnyNode>();
+    const put = (n: AnyNode, what: object, wasWhat: (o: AnyNode) => object) => {
+      const was = before.current.get(n.id);
+      const same = was && was.type === n.type && was.position.x === n.position.x && was.position.y === n.position.y && was.width === n.width && was.height === n.height && was.draggable === n.draggable && shallow(what, wasWhat(was));
+      next.set(n.id, same ? was : n);
+    };
+    const base = (id: string, b: Box) => ({ id, position: { x: b.x, y: b.y }, width: b.w, height: b.h, measured: { width: b.w, height: b.h }, draggable: false, selectable: false, focusable: false });
+    put({ ...base('lysica', placed.lysica), type: 'lysica', data: { face }, handles: Object.values(FACING).map(([from]) => handle('source', from, placed.lysica)) }, { face }, (o) => ({ face: (o as LysicaNode).data.face }));
+    const at = new Map(placed.zones.map((z) => [z.id, z]));
+    for (const zone of zones) {
+      const z = at.get(zone.id);
+      if (!z) continue;
+      const side = line(zone.side, shape)[1];
+      const moved = drag?.id === zone.id ? { ...z, x: drag.x, y: drag.y } : z;
+      put({ ...base(zone.id, moved), draggable: arranging, type: 'zone', data: { zone, side }, handles: [handle('target', side, z, shape === 'tall' ? FRAME.top / 2 : undefined)] }, { ...zone, side }, (o) => ({ ...(o as ZoneNode).data.zone, side: (o as ZoneNode).data.side }));
+      const boxes = new Map(z.cards.map((c) => [c.id, c]));
+      for (const card of zone.cards) put({ ...base(card.id, boxes.get(card.id)!), parentId: zone.id, type: 'card', data: { card }, handles: [] }, card, (o) => (o as CardNode).data.card);
+    }
+    before.current = next;
+    return [...next.values()];
+  }, [zones, placed, shape, face, arranging, drag]);
+}
+
+export interface CanvasHandle {
+  /** Frames everything, and follows it again. */
+  fit(): void;
+  /** Brings one card to the middle, near enough to read all of it, or a whole zone, near enough to read its names. */
+  show(id: string): void;
+  zoom(by: 'in' | 'out'): void;
+}
+
+/** The camera, inside React Flow: frames everything until the owner moves it, and tells the wrapper how near they are. */
+const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Room; moved: React.MutableRefObject<boolean>; wrapper: React.RefObject<HTMLElement>; onDistance(d: Distance): void }>(function Camera({ placed, shape, room, moved, wrapper, onDistance }, ref) {
+  const flow = useReactFlow();
+  const before = useRef<Distance>('mid');
+  const near = useViewportStore((s) => (before.current = distance(s.transform[2], before.current)));
+  useLayoutEffect(() => onDistance(near), [near, onDistance]);
+
+  const opened = useRef(false);
+  /** Where the last press of nearer or farther is going: the next one, before it is there, goes on from that and not from half-way. */
+  const aim = useRef({ zoom: 0, until: 0 });
+  const frame = (duration: number) => void flow.setViewport(viewOf(placed.bounds, room), { duration: still() ? 0 : duration });
+  const { x, y, w, h } = placed.bounds;
+  const drawn = useRef(shape);
+  useLayoutEffect(() => {
+    // The screen was turned: every zone has another place now, and what the owner had in view is not there any more.
+    if (drawn.current !== shape) moved.current = false;
+    drawn.current = shape;
+    if (moved.current || !room.width) return;
+    frame(opened.current ? 320 : 0);
+    opened.current = true;
+  }, [x, y, w, h, room, shape]);
+
+  useImperativeHandle(ref, () => ({
+    fit: () => { moved.current = false; frame(320); },
+    show: (id) => {
+      const zone = placed.zones.find((z) => z.id === id || z.cards.some((c) => c.id === id));
+      const card = zone?.cards.find((c) => c.id === id);
+      const box = id === 'lysica' ? placed.lysica : zone && (card ? { x: zone.x + card.x, y: zone.y + card.y, w: card.w, h: card.h } : zone);
+      if (!box) return;
+      moved.current = true;
+      void flow.setViewport(viewOf(box, room, box === zone ? { max: 1 } : { min: 0.9, max: 1.05 }), { duration: still() ? 0 : 320 });
+    },
+    zoom: (by) => {
+      moved.current = true;
+      const from = performance.now() < aim.current.until ? aim.current.zoom : flow.getZoom();
+      const zoom = Math.min(MAX_ZOOM, Math.max(farthest(placed.bounds, room), by === 'in' ? from * 1.25 : from / 1.25)), duration = still() ? 0 : 180;
+      aim.current = { zoom, until: performance.now() + duration };
+      void flow.zoomTo(zoom, { duration });
+    },
+  }));
+
+  // Whoever walks the cards with the keyboard is never left looking at something else.
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el) return;
+    const onFocus = (e: FocusEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest('.react-flow__node') || !t.matches(':focus-visible')) return;
+      // The browser has scrolled the canvas to it already, which React Flow undoes: the camera is what moves.
+      el.querySelector('.react-flow')?.scrollTo(0, 0);
+      const a = t.getBoundingClientRect(), b = el.getBoundingClientRect();
+      const left = b.x + room.left, top = b.y + room.top, width = room.width - room.left - room.right, height = room.height - room.top - room.bottom;
+      if (a.left >= left && a.top >= top && a.right <= left + width && a.bottom <= top + height) return;
+      const v = flow.getViewport();
+      moved.current = true;
+      // To the middle, or with its head at the top when it is larger than the view.
+      void flow.setViewport({ ...v, x: v.x + (a.width > width ? left - a.left : left + width / 2 - a.left - a.width / 2), y: v.y + (a.height > height ? top - a.top : top + height / 2 - a.top - a.height / 2) });
+    };
+    el.addEventListener('focusin', onFocus);
+    return () => el.removeEventListener('focusin', onFocus);
+  }, [flow, room, wrapper, moved]);
+  return null;
+});
+
+export interface CanvasProps {
+  zones: Zone[]; placed: Placed; shape: Shape; face: ReactNode;
+  /** The page's own controls over the canvas: what they cover is kept free when everything is framed. */
+  covered: Pick<Room, 'top' | 'right' | 'bottom' | 'left'>;
+  /** When what is shown was last true, or null while it is live. */
+  lost: string | null;
+  arranging: boolean;
+  onPlace(zone: string, at: { x: number; y: number }): void;
+}
+
+export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, covered, lost, arranging, onPlace }, ref) {
+  const wrapper = useRef<HTMLDivElement>(null);
+  const camera = useRef<CanvasHandle>(null);
+  const hold = useMemo<CanvasHandle>(() => ({ fit: () => camera.current?.fit(), show: (id) => camera.current?.show(id), zoom: (by) => camera.current?.zoom(by) }), []);
+  useImperativeHandle(ref, () => hold, [hold]);
+  const moved = useRef(false);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  // React Flow says nothing of a drag whose zone went away under it: it is over.
+  if (drag && !placed.zones.some((z) => z.id === drag.id)) setDrag(null);
+  // Only the stylesheet reacts to it: a zoom draws no card again.
+  const [near, setNear] = useState<Distance>('mid');
+  useLayoutEffect(() => {
+    const el = wrapper.current!;
+    const read = () => setSize((s) => (s.width === el.clientWidth && s.height === el.clientHeight ? s : { width: el.clientWidth, height: el.clientHeight }));
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const { top, right, bottom, left } = covered;
+  const room = useMemo<Room>(() => ({ ...size, top, right, bottom, left }), [size, top, right, bottom, left]);
+  const nodes = useNodes(zones, placed, shape, face, arranging, drag);
+  const edges = useMemo<Edge[]>(() => zones.map((z) => {
+    const [from, to] = line(z.side, shape);
+    return { id: `e:${z.id}`, ...(shape === 'tall' ? { type: 'smoothstep', pathOptions: { offset: 0, borderRadius: 12 } } : {}), zIndex: z.tone === 'needs-you' ? 1 : 0, source: 'lysica', target: z.id, sourceHandle: from, targetHandle: to, className: `mission-edge edge-${z.tone}`, focusable: false, selectable: false, ariaLabel: `${z.title}: ${TONE_WORDS[z.tone]}` };
+  }), [zones, shape]);
+
+  /** What a drag does, with the arrow keys, for the zone the keyboard stands in. */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const step = ({ ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] } as Record<string, [number, number]>)[e.key];
+    const z = arranging && step ? placed.zones.find((p) => p.id === (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id) : undefined;
+    if (!z) return;
+    e.preventDefault();
+    onPlace(z.id, { x: z.x + step[0] + (z.side === 'west' ? z.w : 0), y: z.y + step[1] });
+  };
+
+  return (
+    <div ref={wrapper} onKeyDown={onKeyDown} className={`mission-canvas${arranging ? ' arranging' : ''}`} data-testid="fleet-map" data-distance={near} data-shape={shape} data-lost={lost !== null} role="group" aria-label="Mission control">
+      <GoTo.Provider value={hold.show}><ReactFlow<AnyNode, Edge> nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} forceColorMode="dark" minZoom={farthest(placed.bounds, room)} maxZoom={MAX_ZOOM}
+        panOnDrag panOnScroll zoomOnPinch zoomOnScroll={false} zoomOnDoubleClick={false} panActivationKeyCode={null} zoomActivationKeyCode={['Meta', 'Control']}
+        nodesDraggable={arranging} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false} disableKeyboardA11y
+        deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} paneDragThreshold={4} nodeDragThreshold={4}
+        onMoveStart={(e) => { if (e) moved.current = true; }}
+        onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
+        onNodeDragStop={(_, n) => {
+          setDrag(null);
+          const z = placed.zones.find((p) => p.id === n.id);
+          if (z) onPlace(n.id, { x: Math.round(n.position.x) + (z.side === 'west' ? z.w : 0), y: Math.round(n.position.y) });
+        }}>
+        <Camera ref={camera} placed={placed} shape={shape} room={room} moved={moved} wrapper={wrapper} onDistance={setNear} />
+      </ReactFlow></GoTo.Provider>
+    </div>
+  );
+});

@@ -6,7 +6,7 @@ import type { Gemini, Media } from '@fleet/gemini';
 import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
 import { HttpError } from '../errors.ts';
 import { LYSICA_ASLEEP, LYSICA_RETIRED, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
-import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore } from '../lysica/index.ts';
+import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore, type PersonaFile } from '../lysica/index.ts';
 import { geminiBilled } from '../rules/index.ts';
 import { DRIVE_ALL, limitParam, refs, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
@@ -15,10 +15,15 @@ export interface LysicaDeps {
   /** Null when the hub has no GEMINI_API_KEY: her studio and voice answer 503, everything else works. */
   gemini: Gemini | null;
   media: MediaStore | null;
+  /** Her voice unless her persona sets one. */
   voice: string;
+  /** The owner's persona file (V-10; api/persona.ts); absent only in tests that build the routes alone. */
+  persona?: Pick<PersonaFile, 'read' | 'write'>;
   /** What keeps her awake; null only in tests that build the routes alone. */
   keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh' | 'allReported'> | null;
 }
+
+export const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
 
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
 
@@ -60,6 +65,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   const retired = () => readList(hub.db.setting(LYSICA_RETIRED));
   const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true, retired());
   const media = () => need(deps.media, "Lysica's media");
+  const persona = () => ({ name: LYSICA_NAME, voice: deps.voice, ...deps.persona?.read().persona });
   /** Keeps a picture: bytes that are not one are the caller's fault (415) when uploaded, Gemini's (502) when painted. */
   const keep = (m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor: string }): MediaInfo => {
     try { return media().save(m); } catch (e) {
@@ -100,14 +106,19 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     try { return await call(pay); } finally { held?.done(); }
   };
 
-  r.route('GET', '/api/lysica', () => ({
-    name: LYSICA_NAME, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
-    gemini: !!deps.gemini, voice: deps.voice, keeper: deps.keeper?.status() ?? OFF,
-    asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-    retired: [...retired()],
-    allReported: deps.keeper?.allReported() ?? true,
-    budget: hub.budget.usage(),
-  }));
+  r.route('GET', '/api/lysica', () => {
+    const session = her(), { name, voice } = persona();
+    return {
+      name, session, driveAll: hub.db.setting(DRIVE_ALL) === 'true',
+      gemini: !!deps.gemini, voice, keeper: deps.keeper?.status() ?? OFF,
+      asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
+      retired: [...retired()],
+      allReported: deps.keeper?.allReported() ?? true,
+      budget: hub.budget.usage(),
+      // From the database: a busy fleet pushes it out of the recent events the page holds.
+      lastReply: session && hub.db.lastReply(session.id),
+    };
+  });
 
   // She is kept awake by the hub (ADR-008); this is the owner's "now, please": it wakes her if they put her to sleep and
   // skips the keeper's back-off.
@@ -209,14 +220,14 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
 
   r.route('POST', '/api/lysica/speech', async (c) => {
     const words = text(c.body.text, 'text', MAX_SPEECH);
-    const out = await gem(gemini().speak({ text: words, voice: deps.voice }));
+    const out = await gem(gemini().speak({ text: words, voice: persona().voice }));
     return sendBytes(c, out.mimeType, out.data, false);
   }, true);
 
   r.route('POST', '/api/lysica/transcribe', async (c) => {
     const mimeType = baseType(str(c.body.mimeType, 'mimeType'));
     if (!AUDIO_TYPES[mimeType]) throw new HttpError(415, `a recording is one of ${Object.keys(AUDIO_TYPES).join(', ')}`);
-    const names = [LYSICA_NAME, 'Fleet', 'Claude', ...[...hub.sessions.values()].map((s) => s.name), ...[...hub.nodes.values()].map((n) => n.name)];
+    const names = [persona().name, 'Fleet', 'Claude', ...[...hub.sessions.values()].map((s) => s.name), ...[...hub.nodes.values()].map((n) => n.name)];
     const said = await gem(gemini().transcribe({ audio: { mimeType, data: decode(c.body.audio, 'audio') }, names: [...new Set(names)] }));
     return { text: said };
   }, true);

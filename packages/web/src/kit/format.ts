@@ -17,13 +17,42 @@ export function clockTime(iso: string): string {
   return Number.isNaN(t.getTime()) ? iso : t.toLocaleTimeString();
 }
 
-/** `/Users/me/Repositories/x` -> `~/Repositories/x` (best effort: any /Users/<name> or /home/<name> prefix). */
+/** `/Users/me/Repositories/x` -> `~/Repositories/x` (best effort: any home folder's prefix, a Windows computer's too). */
 export function shortPath(p: string): string {
-  return p.replace(/^\/(?:Users|home)\/[^/]+/, '~');
+  return p.replace(/^(?:\/(?:Users|home)\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)/, '~');
 }
 export function baseName(p: string): string {
-  return p.replace(/\/+$/, '').split('/').pop() || p;
+  const windows = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(p);
+  return p.replace(windows ? /[\\/]+$/ : /\/+$/, '').split(windows ? /[\\/]/ : '/').pop() || p;
 }
+
+const DAY_MS = 86_400_000;
+const dayOf = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** A moment or a whole day (`2026-12-25`) as the owner would say it, in the time zone they are in: «14:30», «tomorrow», «Fri 18:00», «3 Jan». */
+export function whenText(v: string, now = new Date(), locale?: string): string {
+  const day = isDay(v);
+  const d = new Date(day ? `${v}T00:00:00` : v); // a day has no zone: it is that day wherever the owner is
+  if (Number.isNaN(d.getTime())) return v;
+  const away = dayOf(d) - dayOf(now);
+  const time = day ? '' : timeOfDay(v, locale);
+  const which = away === 0 ? (day ? 'today' : '') : away === 1 ? 'tomorrow' : away === -1 ? 'yesterday'
+    : Math.abs(away) < 7 ? d.toLocaleDateString(locale, { weekday: 'short' })
+      : d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return [which, time].filter(Boolean).join(' ');
+}
+
+/** A moment, a stretch of one day, or one that ends on another, which is then named: «10:00–9:00» reads as nothing. */
+export function spanText(at: string | undefined, until: string | undefined, now = new Date(), locale?: string): string {
+  if (!at) return until ? `by ${whenText(until, now, locale)}` : '';
+  const from = whenText(at, now, locale);
+  if (!until || until === at) return from;
+  if (!isDay(at) && !isDay(until) && new Date(at).toDateString() === new Date(until).toDateString()) return `${from}–${timeOfDay(until, locale)}`;
+  return `${from} – ${whenText(until, now, locale)}`;
+}
+
+export const timeOfDay = (iso: string, locale?: string): string => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;

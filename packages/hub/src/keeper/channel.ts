@@ -26,7 +26,10 @@ const PING_MS = 2000;
  */
 const SECRET_READ = '/api/vault/session';
 
-export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
+/** Told when this hub takes the public port, and when another hub does. */
+export interface PortWatcher { serve(): void; standby(): void }
+
+export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess, watcher?: PortWatcher): { ready(port: number): void } {
   let standby = false;
   let nextId = 1;
   const pending = new Map<number, { resolve: (v: { release: string; current: boolean }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
@@ -93,15 +96,18 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         standby = false;
         routedHere = new WeakSet();
         hub.activate();
+        watcher?.serve();
         break;
       case 'standby':
         standby = true;
+        // First what is still coming: sent on, no ability that now stands by is asked for it.
         for (const res of open) {
           if (res.headersSent) continue;
           res.setHeader('connection', 'close');
           // Flowing and not complete: the API waits for its body and has done nothing for it yet (it reads the body first).
           if (res.req.readableFlowing && !res.req.complete && isForActive(res.req)) sendOn(res.req, res);
         }
+        watcher?.standby(); // before its peers are handed over: the new hub's pollers are starting
         hub.standby();
         break;
       case 'health?':

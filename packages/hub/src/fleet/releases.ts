@@ -96,7 +96,7 @@ export class ReleaseDesk {
   /** Asks the keeper for a release of `ref`; it answers once the ref is resolved, and the rest is reported as events. */
   async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
     if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');
-    if (actor !== 'human' && !this.supervisorMay) throw new HttpError(403, 'the owner has not let the supervisor release (the switch is on the fleet page)');
+    if (actor !== 'human' && !this.supervisorMay) throw new HttpError(403, 'the owner has not let the supervisor release (the switch is in the Computers panel)');
     // The owner may go past a rollout under way (a fix, or back); the supervisor waits for it.
     if (this.rollout?.state === 'running' && actor !== 'human') throw new HttpError(409, `the nodes are still moving to ${short(this.rollout.release)}`);
     // A new hub closes every terminal for a moment (1012, then a redial): not under the owner's fingers.

@@ -6,19 +6,16 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import { AnswerButton, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
+import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, speechStep, type History, type Spoken } from './her.ts';
+import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
 import { useLysica, useManifest } from './useLysica.ts';
-import { Recorder, Speaker } from './voice.ts';
-
-const speaker = new Speaker((t) => lysicaApi.speech(t));
-const recorder = new Recorder();
+import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 
 export function LysicaView() {
   const fleet = useFleet();
@@ -53,7 +50,7 @@ export function LysicaView() {
     return () => { moved = true; clearTimeout(timer); ctl.abort(); };
   }, [sid, retry]);
   const shown = historyView(hist, sid ?? '');
-  useEffect(() => () => { speaker.stop(); recorder.cancel(); }, []);
+  useVoice();
 
   const items = useMemo(() => threadFrom([...shown.events, ...fleet.events.filter((e) => e.sessionId === sid)]), [shown.events, fleet.events, sid]);
   // A message shows as "sending…" until her session says it received it.
@@ -68,21 +65,14 @@ export function LysicaView() {
 
   // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
   // load of her history (speechBaseline).
-  const spoken = useRef<Spoken | null>(null);
   const lastId = lastReplyId(items);
   const historyLast = useMemo(() => lastReplyId(threadFrom(shown.events)), [shown.events]);
   useEffect(() => { markSeen(lastId); }, [lastId]);
-  useEffect(() => {
-    // Once her history settled (loaded, or failed: she still speaks what comes next).
-    const step = speechStep(spoken.current, shown.key, speechBaseline(shown.load, historyLast, lastId), lastId);
-    spoken.current = step.next;
-    if (!step.speak) return;
-    const reply = items.find((i) => i.id === lastId);
-    if (reply?.kind === 'her') {
-      if (/\b(done|finished|shipped|listo|terminad)/i.test(reply.text)) burst();
-      if (voiceOn && status?.gemini) void speaker.say(speechChunks(speechText(reply.text)));
-    }
-  }, [lastId, shown.load, shown.key, historyLast]);
+  // Once her history settled (loaded, or failed: she still speaks what comes next).
+  useSaid(items, lastId, {
+    key: shown.key, from: speechBaseline(shown.load, historyLast, lastId), aloud: voiceOn && !!status?.gemini,
+    onNew: (text) => { if (/\b(done|finished|shipped|listo|terminad)/i.test(text)) burst(); },
+  });
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;
@@ -95,15 +85,10 @@ export function LysicaView() {
   });
 
   const say = async (text: string) => {
-    if (!sid) return;
-    speaker.unlock();
-    speaker.stop();
+    const drop = () => setPending((p) => p.filter((x) => x !== text));
     setLastTouch(Date.now());
     setPending((p) => [...p, text]);
-    try {
-      const r = await lysicaApi.say(sid, text);
-      if (r.accepted === false) ui.toast('warn', 'She did not pick that up', 'She may be busy or waiting on a question; try again in a moment.');
-    } catch (e) { setPending((p) => p.filter((x) => x !== text)); throw e; }
+    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) { drop(); throw e; }
   };
   const fail = (e: string) => ui.toast('err', e);
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
@@ -153,7 +138,7 @@ export function LysicaView() {
           <div className="lys-legion" data-testid="lys-legion">
             <h3><Icon name="bot" /> Her legion <span className="count">{workers.length}</span></h3>
             {workers.slice(0, 8).map((w) => (
-              <a key={w.id} href={`#/session/${encodeURIComponent(w.id)}`} className="lys-worker"><span className="ellipsis">{w.name}</span><StateBadge state={w.state} gate={w.gate} /></a>
+              <a key={w.id} href={`#/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} /></a>
             ))}
           </div>
         )}
@@ -174,19 +159,20 @@ export function LysicaView() {
                 <Icon name="shield" />
                 {s.gate === 'trust'
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
-                    <button className="btn btn-primary btn-small" onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</button></>
+                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
                   : <><span>She needs you in her terminal ({s.gate ?? 'a question'}).</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest} onAnswer={(c) => void lysicaApi.answer(s.id, c).catch((e) => fail(errorText(e)))} />}
+            {tab === 'chat' && <Thread key={s.id} items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
-            {tab === 'chat' && (
-              <Composer onSend={say} onStop={() => void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e)))} busy={busy} disabled={s.state === 'gate' || s.state === 'limited'}
-                voice={!!status?.gemini} recorder={recorder} manifest={manifest} onError={fail} />
-            )}
           </>
+        )}
+        {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
+        {tab === 'chat' && (
+          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e))); }} busy={busy} disabled={!s || !takesOrders(s)} away={!s}
+            voice={!!status?.gemini} manifest={manifest} onError={fail} />
         )}
       </section>
     </div>
@@ -223,7 +209,7 @@ function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | 
     <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
       <h2>{asleep ? 'Lysica is asleep' : stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
       {asleep ? <p data-testid="lys-keeper-reason">You put her to sleep. Fleet will not start her again until you wake her.</p> : stuck
-        ? <p className="callout" data-testid="lys-keeper-reason">{keeper?.reason}{keeper?.lastError ? <><br /><span className="muted small">{keeper.lastError}</span></> : null}</p>
+        ? (keeper?.reason || keeper?.lastError) && <p className="callout" data-testid="lys-keeper-reason"><span>{keeper?.reason}{keeper?.lastError ? <><br /><span className="muted small">{keeper.lastError}</span></> : null}</span></p>
         : <p className="lys-waking-line"><i className="lys-spinner" aria-hidden="true" /> Fleet keeps her awake: she starts on the account with the most headroom and follows your accounts as they run out.</p>}
       <p className="muted small">She commands your Claude Code agents for you: starts workers on any of your computers, keeps an eye on them, answers what
         they ask and moves them when an account runs out. She can paint and look at pictures, search the web, and talk with you out loud.</p>

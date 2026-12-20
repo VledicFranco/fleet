@@ -19,7 +19,7 @@
 import path from 'node:path';
 import { builtinModules } from 'node:module';
 import { readImports, headerComment } from './imports.mjs';
-import { PACKAGES } from './fca-map.mjs';
+import { levelsOf } from './fca-map.mjs';
 
 const P = path.posix;
 export const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx)$/;
@@ -55,7 +55,7 @@ const declared = (pkg, name) => DEP_FIELDS.some((f) => pkg?.[f] && Object.hasOwn
  * repo = { packages: { <dir>: packageJson|null }, rootPkg, files: { <rel>: text } } with files under packages/<dir>/.
  * @returns {Array<{ file: string, line: number, rule: string, message: string }>}
  */
-export function fcaFindings(repo, map = PACKAGES) {
+export function fcaFindings(repo, map = levelsOf(Object.keys(repo.packages))) {
   const out = [];
   const add = (file, line, rule, message) => out.push({ file, line, rule, message });
   const dirs = Object.keys(repo.packages);

@@ -6,7 +6,7 @@ import type { Actor, FleetEvent } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
 import { TaskStore } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
-import { apiRouter } from './server.ts';
+import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
 function setup(withTasks = true) {
@@ -22,7 +22,7 @@ function setup(withTasks = true) {
   } as unknown as Hub;
   const store = new TaskStore(new DatabaseSync(':memory:'));
   const runner = withTasks ? new TaskRunner(hub, store, { log: () => {} }) : null;
-  return { r: apiRouter(hub, undefined, undefined, runner), audits, store };
+  return { r: apiRouter(hub, { tasks: runner }), audits, store };
 }
 const ctx = (actor: Actor, path: string, params: string[] = [], body: Record<string, unknown> = {}) =>
   ({ actor, params, body, url: new URL(`http://x${path}`), res: { on() {} } }) as unknown as Ctx;

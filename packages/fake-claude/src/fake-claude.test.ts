@@ -238,6 +238,35 @@ test('permission dialog: approve creates the file', async () => {
   } finally { await s.kill(); }
 });
 
+test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on in the chosen mode, a no brings the box back with no hook at all', async () => {
+  const configDir = tmp('fc-plan-');
+  const cwd = tmp('fc-plancwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('plan'))] });
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    await s.type('plan fill the table');
+    await s.type('\r');
+    await s.waitFor(/Would you like to proceed\?/);
+    await s.waitFor(/esc to cancel/);
+    assert.match(s.screen(), /Ready to code\?[^]*Here is Claude's plan:[^]*fill the table[^]*❯ 1\. Yes, and use auto mode\n +2\. Yes, manually approve edits\n +3\. No, keep planning/);
+    assert.doesNotMatch(s.screen(), /for shortcuts/, 'it stands in the place of the prompt box');
+    assert.deepEqual((await waitHook('plan', 'PermissionRequest'))[0].body.tool_input, { plan: 'fill the table' });
+    await s.type('3');
+    await s.waitFor(/User rejected Claude's plan/);
+    await s.waitFor(/\? for shortcuts/);
+    await sleep(200);
+    assert.equal(hooksFor('plan', 'Stop').length + hooksFor('plan', 'PostToolUse').length, 0);
+    await s.type('plan fill it twice');
+    await s.type('\r');
+    await s.waitFor(/Would you like to proceed\?/);
+    await s.type('1');
+    await s.waitFor(/⏺ Plan approved/);
+    await s.waitFor(/⏵⏵ auto mode on/);
+    assert.equal((await waitHook('plan', 'PostToolUse'))[0].body.tool_name, 'ExitPlanMode');
+  } finally { await s.kill(); }
+});
+
 test('limit reached: limit text + StopFailure, no Stop', async () => {
   const configDir = tmp('fc-limit-');
   const cwd = tmp('fc-limitcwd-');

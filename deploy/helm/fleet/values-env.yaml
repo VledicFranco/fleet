@@ -13,6 +13,7 @@ hub:
     FLEET_KEEPER_WATCH_MS: "1000"
     FLEET_LYSICA_KEEP: "off"
     FLEET_MEMORY_EMBED: "off"
+    FLEET_PLUGIN_UPSTREAM: http://127.0.0.1:7390
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1536Mi }

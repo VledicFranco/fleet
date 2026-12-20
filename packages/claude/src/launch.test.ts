@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildClaudeEnv, isDefaultConfigDir } from './launch.ts';
+import { buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir } from './launch.ts';
 
 test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-bearing env is stripped', () => {
   const env = buildClaudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'y', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: '/elsewhere', GEMINI_API_KEY: 'g' }, '/data/accounts/acc_1', {}, '/home/me');
@@ -31,6 +31,27 @@ test('the default ~/.claude dir runs with CLAUDE_CONFIG_DIR unset (its login is 
   assert.equal(isDefaultConfigDir('/home/me/.claude-work', '/home/me'), false);
   const env = buildClaudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/home/me/.claude' }, '/home/me/.claude', {}, '/home/me');
   assert.equal('CLAUDE_CONFIG_DIR' in env, false);
+});
+
+test('a sealed launch can only answer: its whole line, with no tool, no MCP server and no slash command', () => {
+  // All that Fleet's reader gives besides (packages/node/src/daemon/account-book.ts, managed-session.ts).
+  const i = { sessionId: 'x', resume: false, name: 'reader-a', model: 'haiku', permissionMode: null, settingsFile: '/s.json' };
+  const args = buildClaudeArgs({ ...i, sealed: true });
+  assert.deepEqual(args, [
+    '--session-id', 'x', '-n', 'reader-a', '--settings', '/s.json', '--model', 'haiku',
+    '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
+  ]);
+  const asked = { mcpConfigFile: '/m.json', appendSystemPrompt: 'p', allowedTools: ['Bash'] };
+  assert.deepEqual(buildClaudeArgs({ ...i, ...asked, sealed: true }), args, 'a caller that asks for tools as well gets none');
+  // «No tool» is the empty word by itself: left out, the next flag would be read as the list, or every tool would stay.
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  // With --strict-mcp-config only servers named by --mcp-config count, so without one there is none, the account's own included.
+  for (const never of ['--mcp-config', '--allowedTools', '--allowed-tools', '--add-dir', '--permission-mode', '--dangerously-skip-permissions', '--resume', '--continue']) assert.ok(!args.includes(never), never);
+});
+
+test('any other launch keeps its tools, its servers and its commands', () => {
+  const i = { sessionId: 'x', resume: false, settingsFile: '/s.json', mcpConfigFile: '/m.json', allowedTools: ['mcp__fleet'] };
+  for (const sealed of [undefined, false]) assert.deepEqual(buildClaudeArgs({ ...i, sealed }), ['--session-id', 'x', '--settings', '/s.json', '--mcp-config', '/m.json', '--allowedTools', 'mcp__fleet']);
 });
 
 test('findExecutable resolves PATH lookups and explicit paths, and reports a missing binary', async () => {

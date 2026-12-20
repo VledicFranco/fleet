@@ -1,0 +1,95 @@
+// The page's socket against one made here: a dead one is found by asking over it, never by asking the hub another way, and
+// old state never passes for live. A hub from before `ping` is still only asked over http.
+import { mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+class Socket extends EventTarget {
+  static readonly OPEN = 1;
+  static all: Socket[] = [];
+  readyState = 1;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  constructor() { super(); Socket.all.push(this); }
+  send(d: string): void { this.sent.push((JSON.parse(d) as { t: string }).t); }
+  close(): void { this.readyState = 3; }
+  say(m: object): void { this.onmessage?.({ data: JSON.stringify(m) }); }
+}
+const FLEET = { t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [] };
+
+async function page(t: { after(f: () => void): void }) {
+  const asked: string[] = [];
+  let hub = 200;
+  const on = new EventTarget();
+  Object.assign(globalThis, { WebSocket: Socket, location: { protocol: 'http:', host: 'x' }, window: on, document: Object.assign(new EventTarget(), { hidden: false }), fetch: async (u: string) => { asked.push(u); return { status: hub }; } });
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  const { wsManager } = await import('./ws.ts');
+  Socket.all = [];
+  wsManager.start();
+  t.after(() => { wsManager.stop(); mock.timers.reset(); });
+  const open = (greets = true) => { const s = Socket.all.at(-1)!; s.onopen!(); if (greets) s.say(FLEET); return s; };
+  return { asked, wsManager, open, sick: () => { hub = 502; }, look: () => document.dispatchEvent(new Event('visibilitychange')), wait: async (ms: number) => { for (let i = 0; i < ms; i += 500) { mock.timers.tick(500); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); } } };
+}
+
+test('a socket that died without a word: looked at again, five seconds later the page says the hub is away, and dials anew', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  assert.deepEqual(s.sent, ['ping'], 'asked once as it opens, to know that this hub answers');
+  s.say({ t: 'pong' });
+  p.look();
+  assert.deepEqual(s.sent, ['ping', 'ping']);
+  await p.wait(4500);
+  assert.equal(p.wsManager.getState().connected, true);
+  await p.wait(1000);
+  assert.equal(p.wsManager.getState().connected, false, 'the hub itself would have answered over http');
+  assert.ok(p.wsManager.getState().asOf);
+  await p.wait(1500);
+  assert.equal(Socket.all.length, 2);
+  // The old one waking up says nothing to anybody.
+  p.open();
+  s.say({ ...FLEET, sessions: [{ id: 'old' }] });
+  assert.deepEqual(p.wsManager.getState().sessions, []);
+});
+
+test('a quiet socket is asked by itself after a while, and any word over it is an answer', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  s.say({ t: 'pong' });
+  await p.wait(18_000);
+  assert.deepEqual(s.sent, ['ping', 'ping']);
+  s.say({ t: 'hub', hub: null });
+  await p.wait(14_000);
+  assert.equal(p.wsManager.getState().connected, true);
+  assert.equal(p.asked.length, 0);
+});
+
+test('a socket that never greeted is dead; a hub that greets and never answers is an older one, asked over http', async (t) => {
+  const p = await page(t);
+  p.open(false);
+  p.look();
+  await p.wait(5000);
+  assert.equal(p.wsManager.getState().connected, false);
+  await p.wait(1500);
+  p.open();
+  p.asked.length = 0;
+  p.look();
+  await p.wait(6000);
+  assert.deepEqual([p.wsManager.getState().connected, p.asked], [true, ['/api/me']]);
+  p.sick();
+  p.look();
+  await p.wait(500);
+  assert.equal(p.wsManager.getState().connected, false);
+});
+
+test('a suggestion that is being sent keeps its place among the others, and one that was answered goes', async (t) => {
+  const p = await page(t);
+  const s = p.open(), suggestion = (id: number, status: string) => ({ id, sessionId: 's', text: String(id), status, createdAt: '' });
+  const shown = () => p.wsManager.getState().suggestions.map((x) => [x.id, x.status]);
+  s.say({ ...FLEET, suggestions: [suggestion(1, 'pending'), suggestion(2, 'pending')] });
+  s.say({ t: 'suggestion', suggestion: suggestion(1, 'sending') });
+  assert.deepEqual(shown(), [[1, 'sending'], [2, 'pending']]);
+  s.say({ t: 'suggestion', suggestion: suggestion(3, 'pending') });
+  s.say({ t: 'suggestion', suggestion: suggestion(1, 'sent') });
+  assert.deepEqual(shown(), [[2, 'pending'], [3, 'pending']]);
+});

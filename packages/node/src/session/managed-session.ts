@@ -1,14 +1,24 @@
 // One Claude Code process in a PTY, with its screen mirror and its state (RFC §4.1): start and resume, a stop that
 // takes everything it started along, prompts as bracketed pastes acknowledged by UserPromptSubmit, and the state
-// machine (signals.ts) fed by hooks and by the screen classifier. The trust gate is answered only on the owner's word.
+// machine (signals.ts, and questions.ts for what it asks) fed by hooks and by the screen classifier. The trust gate is
+// answered only on the owner's word.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SessionBrowser, SessionInfo, Usage } from '@fleet/protocol';
+import type { Asked, RpcResults, SessionBrowser, SessionInfo, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
-import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
+import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
-import { exitCodeOf, hookOutcome, screenOutcome } from './signals.ts';
+import { DIALOG_GONE_MS, Questions } from './questions.ts';
+import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
+
+/** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
+const HELD_ENTER_MS = 10 * 60_000;
+/** How long an answer waits for a dialog whose hook came before it was drawn. */
+const DRAWN_MS = 2000;
+const NO_SUCH_YES = { 1: 'It asks to choose, and no option there is a yes to this alone: answer in its terminal', 2: 'It asks to choose, and no option there says not to ask again: answer in its terminal' };
+/** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
+const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
 
 /** The trust dialog's cursor (❯) is on the accept option. */
 const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this folder/;
@@ -43,6 +53,8 @@ export interface LaunchExtras {
   /** Its browser (ADR-010): the host adds the `playwright` server at each start, built for the code that runs then. */
   browser?: SessionBrowser;
   vault?: VaultGrant;
+  /** A reader (ADR-017 §10): it can only answer, and what is said in it stays on this node. */
+  sealed?: boolean;
 }
 
 /** One start's MCP config, prompt, allowed tools and the variables only this session gets. */
@@ -50,6 +62,7 @@ export interface ResolvedLaunch {
   mcpConfig?: Record<string, unknown>;
   appendSystemPrompt?: string;
   allowedTools?: string[];
+  sealed?: boolean;
   env: Record<string, string>;
 }
 
@@ -59,8 +72,12 @@ export class ManagedSession {
   pty: PtyProcess | null = null;
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
+  /** What it asks, and what its screen shows of that. */
+  private questions = new Questions();
   private lastPreviewAt = 0;
   private promptSubmits = 0;
+  /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
+  private given = false;
   private lastAutoTrust = 0;
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
@@ -79,6 +96,8 @@ export class ManagedSession {
    * target account asks again for a folder the owner already trusted on the source account.
    */
   autoTrustOnce = false;
+  /** A sealed session's last whole answer; any other's is in info.lastMessage. */
+  answer: string | null = null;
   private autoTrustReason = 'folder already trusted by the owner on the previous account';
 
   constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}) {
@@ -86,6 +105,10 @@ export class ManagedSession {
   }
 
   get id(): string { return this.info.id; }
+  /** A reader of other people's words: its screen is nobody's to open. */
+  get sealed(): boolean { return this.extras.sealed === true; }
+  /** Calls `fn` with all it prints, until what this returns is called. A sealed one is nobody's to watch. */
+  watch(fn: Parameters<TerminalMirror['onChunk']>[0]): (() => void) | null { return this.sealed ? null : this.mirror.onChunk(fn); }
 
   /** The next start uses these (a revive with what the hub sends now: ADR-008). Not while running. */
   relaunchWith(extras: LaunchExtras): void {
@@ -138,6 +161,7 @@ export class ManagedSession {
       mcpConfigFile,
       appendSystemPrompt: launch.appendSystemPrompt,
       allowedTools: launch.allowedTools,
+      sealed: launch.sealed,
     });
     this.stopping = false;
     this.stopPromise = null;
@@ -149,6 +173,9 @@ export class ManagedSession {
       throw new Error(`could not start ${claudeFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.pty = p;
+    // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
+    this.questions = new Questions();
+    this.mirror.write(WIPE);
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {
@@ -181,6 +208,7 @@ export class ManagedSession {
     }
     this.stopping = true;
     this.replacing = !!opts.replacing;
+    this.waiters.notify(); // an Enter that is still held never comes (pressWhenFree)
     this.stopPromise = stopPty(p).then(() => undefined, () => undefined);
     return this.stopPromise;
   }
@@ -196,8 +224,9 @@ export class ManagedSession {
 
   set(patch: Partial<SessionInfo>): void {
     const prev = this.info.state;
-    this.info = { ...this.info, ...patch, updatedAt: now() };
-    if (patch.state && patch.state !== prev) {
+    const at = now(), turned = patch.state !== undefined && patch.state !== prev;
+    this.info = { ...this.info, ...patch, updatedAt: at, ...(turned ? { stateAt: at } : {}) };
+    if (turned) {
       this.stateChangedAt = Date.now();
       this.host.event(this, 'session.state', { from: prev, to: patch.state });
     }
@@ -216,26 +245,90 @@ export class ManagedSession {
     this.pty.write(data);
   }
 
-  /** Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. */
-  async submit(text: string): Promise<{ accepted: boolean }> {
-    if (!this.pty) throw new Error('session is not running');
-    const before = this.promptSubmits;
-    const settled = () => this.promptSubmits > before || this.info.state === 'limited' || this.info.state === 'exited';
+  /**
+   * Types a choice into the permission dialog that is open. Never blind: with none open the digit would land in the prompt, and
+   * with another one open the owner would allow what they never read.
+   */
+  async answerPermission(choice: number, asked?: Asked): Promise<void> {
+    await this.classify();
+    await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
+    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
+    if (refused) throw new Error(refused);
+    const key = answerKey(choice, this.lastClass?.options ?? []);
+    if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
+    this.write(key);
+    this.questions.answer(choice !== 3, Date.now());
+  }
+
+  /** Why nothing may be typed into it, as last read. */
+  private asking(): string | null { return this.questions.refusesPrompt(this.info); }
+
+  /** Whether an Enter can do no more than send what stands in the prompt, as last read. A sealed one can ask nothing, and is not read. */
+  private enterIsSafe(): boolean {
+    return !this.asking() && (this.sealed || this.lastClass?.box === true);
+  }
+
+  /** The screen as it is this moment, not as it was when it was last read: what is typed next must not answer a question. */
+  private async asks(): Promise<string | null> {
+    await this.classify();
+    return this.asking();
+  }
+
+  /**
+   * The Enter of words that stand in `p`'s prompt while a question is open: pressed once the prompt box is back, which is looked at
+   * again just before, and into `p` alone (after a handoff another process runs here, and those words are not in its prompt).
+   */
+  private async pressWhenFree(p: PtyProcess): Promise<void> {
+    let until = Date.now() + HELD_ENTER_MS;
+    const gone = () => this.pty !== p || this.stopping || this.disposed;
+    do {
+      await this.classify();
+      if (this.enterIsSafe() && !gone()) { p.write(KEYS.enter); return; }
+      // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.
+      if (this.asking()) until = Date.now() + HELD_ENTER_MS;
+    } while (!gone() && (await this.waiters.wait(() => gone() || this.enterIsSafe(), until - Date.now()) || this.asking()));
+    // Whoever sent it was told never to send it again: this is all that says it never arrived.
+    this.host.event(this, 'session.submit.undelivered', { reason: gone() ? 'its claude stopped before the question was answered' : `its prompt box was not seen again for ${HELD_ENTER_MS / 60_000} minutes` });
+  }
+
+  /**
+   * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
+   * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them.
+   */
+  async submit(text: string): Promise<RpcResults['session.submit']> {
+    const open = await this.asks(), p = this.pty;
+    if (!p) throw new Error('session is not running');
+    if (open) throw new Error(open);
+    const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
+    const taken = () => this.promptSubmits > before;
+    const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
-    // suggestion again (hub errors.ts, unsent); writes after the paste stay guarded with `this.pty?.`.
+    // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
-    this.pty.write(bracketedPaste(text));
+    this.given = true;
+    p.write(bracketedPaste(text));
     await sleep(250);
-    this.pty?.write(KEYS.enter);
+    if (await this.asks() && this.pty === p) {
+      // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
+      // or a new Claude Code could stop every prompt.)
+      void this.pressWhenFree(p);
+      return { accepted: false, queued: true };
+    }
+    p.write(KEYS.enter);
     await this.waiters.wait(settled, 4000);
-    if (!settled() && this.pty && this.info.state === 'idle') {
-      // Still idle, no UserPromptSubmit: the Enter was swallowed. Confirm once more (Enter on an empty input is a no-op).
+    const swallowed = () => !settled() && this.pty === p && this.info.state === 'idle';
+    if (swallowed()) await this.classify();
+    if (swallowed() && this.enterIsSafe()) {
+      // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
+      // (/resume) it would take the marked entry.
       this.host.event(this, 'session.submit.retry', {});
-      this.pty.write(KEYS.enter);
+      p.write(KEYS.enter);
       await this.waiters.wait(settled, 6000);
     }
-    return { accepted: this.promptSubmits > before };
+    if (taken()) return { accepted: true };
+    // Typed while it works: it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
+    return { accepted: false, ...(working && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
   }
 
   /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle. */
@@ -250,6 +343,7 @@ export class ManagedSession {
   resize(cols: number, rows: number): void {
     this.pty?.resize(cols, rows);
     this.mirror.resize(cols, rows);
+    if (cols !== this.info.cols || rows !== this.info.rows) { this.questions.resized(Date.now()); this.scheduleClassify(); }
     this.set({ cols, rows });
   }
 
@@ -262,11 +356,24 @@ export class ManagedSession {
   handleHook(p: Record<string, unknown>): void {
     const o = hookOutcome(this.info, p);
     if (!o) return;
+    if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.promptTaken) this.promptSubmits++;
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
-    if (o.patch) this.set(o.patch);
-    if (o.limited !== null) this.markLimited(o.limited);
+    this.questions.hook(o, Date.now());
+    const patch = this.withCard(o.patch ?? {});
+    if (Object.keys(patch).length) this.set(patch);
+    if (o.limited !== null) this.markLimited(this.sealed ? 'Usage limit reached' : o.limited);
+    // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
+    if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
     this.host.event(this, `hook.${String(p.hook_event_name)}`, o.data);
+  }
+
+  /** `patch`, and over the state it says what the session asks: while a question waits, it waits for that. */
+  private withCard(patch: Partial<SessionInfo>): Partial<SessionInfo> {
+    const { state = this.info.state, ...rest } = patch, was = this.info.pendingPermission ?? null;
+    const card = state === 'busy' || state === 'idle' || state === 'awaiting-permission' ? this.questions.card : null;
+    if (card) return this.info.state === 'awaiting-permission' && was === card ? rest : { ...rest, state: 'awaiting-permission', pendingPermission: card };
+    return { ...patch, ...(state === 'awaiting-permission' ? { state: this.questions.next } : {}), ...(was ? { pendingPermission: null } : {}) };
   }
 
   handleStatusline(j: Record<string, unknown>): void {
@@ -297,16 +404,19 @@ export class ManagedSession {
     this.classifyTimer = setTimeout(() => { this.classifyTimer = null; void this.classify(); }, 120);
   }
 
-  lastClass: ScreenClass | null = null;
+  /** The screen as last read. */
+  get lastClass(): ScreenClass | null { return this.questions.screen; }
 
   private async classify(): Promise<void> {
     await this.mirror.flush();
-    if (this.disposed) return;
+    // «Weekly limit reached» in somebody's message is not Claude Code's notice.
+    if (this.disposed || (this.sealed && this.given)) return;
     const text = this.mirror.screenText();
     const c = classifyScreen(text);
-    this.lastClass = c;
-    const { patch, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
+    if (this.questions.see(c, Date.now())) setTimeout(() => this.scheduleClassify(), DIALOG_GONE_MS);
+    const { patch: seen, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
     if (limited !== null) this.markLimited(limited);
+    const patch = this.withCard(seen);
     // Fleet-owned scratch sessions (login/probe) run in dirs Fleet created: trust them automatically.
     // Handoffs carry the owner's earlier trust decision over to the new account (once).
     // Never press Enter blind: the dialog defaults to "No, exit" and an early keystroke can be dropped while
@@ -324,11 +434,12 @@ export class ManagedSession {
     const t = Date.now();
     if (t - this.lastPreviewAt > 800 || Object.keys(patch).length) {
       this.lastPreviewAt = t;
-      patch.preview = this.mirror.preview(12);
+      if (!this.extras.sealed) patch.preview = this.mirror.preview(12);
     } else {
       setTimeout(() => this.scheduleClassify(), 900);
     }
     if (Object.keys(patch).length) this.set(patch);
+    else this.waiters.notify(); // a dialog that came or went is news even where the state stays
   }
 
   /** A limit notice stays on screen after the user moves on; screenOutcome re-triggers only on a new notice. */
@@ -343,6 +454,7 @@ export class ManagedSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.waiters.notify();
     if (this.classifyTimer) clearTimeout(this.classifyTimer);
     this.classifyTimer = null;
     this.mirror.dispose();

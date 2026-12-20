@@ -40,7 +40,7 @@ repository is public, §4 who changes what).
 
 ## 3. File it
 Write the tasks as a JSON file in the scratchpad (the fields are in `roadmap.md` §6; the ID from `roadmap.mjs next-id
-<letter>`; `"from": <number>` when an idea becomes the task, so no twin is left behind), then:
+<letter>`, counting up from it when the file has several of one letter; `"from": <number>` when an idea becomes the task, so no twin is left behind), then:
 ```bash
 node tools/roadmap/roadmap.mjs apply <file> --dry-run   # show this to the owner: titles, epics, blockers
 node tools/roadmap/roadmap.mjs apply <file>             # on their yes: one yes covers the list shown

@@ -17,13 +17,20 @@ export const KEYS = {
 } as const;
 export type KeyName = keyof typeof KEYS;
 
-export function keysToData(keys: string[]): string {
-  return keys.map((k) => (k in KEYS ? KEYS[k as KeyName] : k)).join('');
-}
+const named = (k: string): k is KeyName => Object.hasOwn(KEYS, k);
 
-/** Bracketed paste wrapper: multi-line text is inserted as one paste, not submitted line by line. */
+export function keysToData(keys: string[]): string {
+  return keys.map((k) => (named(k) ? KEYS[k] : k)).join('');
+}
+/** The same for the audit log: text that was typed can be a secret, so only the names of keys are written down. */
+export const keysWrittenDown = (keys: string[]): string[] => keys.map((k) => (named(k) ? k : '[text]'));
+
+/**
+ * Bracketed paste wrapper: multi-line text is inserted as one paste, not submitted line by line. Escape characters are
+ * taken out: one that spells the end marker would end the paste early, and what follows it would be typed as keys.
+ */
 export function bracketedPaste(text: string): string {
-  return `\x1b[200~${text}\x1b[201~`;
+  return `\x1b[200~${text.replace(/[\x1b\x9b]/g, '')}\x1b[201~`;
 }
 
 /**

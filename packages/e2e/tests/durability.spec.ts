@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openSession, expectScreen } from '../src/ui.ts';
+import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -19,6 +19,7 @@ test('node restart: the session comes back with its conversation (claude --resum
   await expect.poll(async () => (await fleet.session('survivor')).lastMessage).toBe('Echo: remember me');
   const pidBefore = (await fleet.session('survivor')).pid;
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/online/i);
   await fleet.stopNode('beta');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
@@ -55,6 +56,7 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   expect(st.nodes.find((n) => n.name === 'beta')?.online).toBe(false);
   expect(st.accounts.map((a) => a.name)).toContain('beta-acct');
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
   await fleet.startNode('beta');
   await expect.poll(async () => (await fleet.session('survivor'))?.state, { timeout: 20_000 }).toBe('idle');

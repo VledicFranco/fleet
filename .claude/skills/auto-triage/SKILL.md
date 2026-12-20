@@ -15,26 +15,28 @@ The shape and the rules: [`roadmap.md`](../../../docs/standards/roadmap.md) (§5
 will do distracts, gets duplicated and hides what matters.
 
 ## 1. Read (all of it, now)
-`node tools/roadmap/roadmap.mjs lint`, `list` and `waves`; `gh issue list --state open --limit 200` for issues that
-are neither roadmap nor idea (a bug, a chore).
+`node tools/roadmap/roadmap.mjs lint`, `list`, `ready` and `waves`, then the text of what you judge (`export <ID> <ID> …`; an
+idea, whose text is free, with `show <number>`);
+`gh issue list --state open --limit 200 --search "-label:roadmap -label:idea"` for the rest (a bug, a chore).
 
 ## 2. A verdict for each item
 | Verdict | When |
 |---|---|
 | **Do now** | It protects the owner's accounts, credentials or running sessions (P-1…P-5, process hygiene), unblocks the daily use of Fleet, or is the task that unblocks the most others |
 | **Shape** | An idea worth committing to, or a task moving up: it becomes a task with its epic, acceptance and blockers (`/auto-roadmap-add`, `/auto-roadmap-edit`) |
-| **Defer** | Useful at a stage that has not arrived: `later`, with the signal that revives it in its text |
-| **Close** | Nobody needs it, it no longer applies after a decision, or it is a `later` task untouched for ninety days whose epic already says it |
+| **Keep** | It is right where it is: its horizon, its blockers and its text still hold |
+| **Defer** | Useful at a stage that has not arrived: `later`, with «Revive when …» in its «Pointers» |
+| **Close** | Nobody needs it, it no longer applies after a decision, or it is a `later` task untouched for ninety days (`list` says so) whose epic already says it |
 | **Merge** | It duplicates another item: keep one, and say which |
 
 - **Every idea leaves the inbox** with one of: shape, merge or close. None is parked.
 - Name the north-star test each item moves (`docs/vision.md`: Talk, See, Act, Decide, Own, Extend, Reuse) and whether
   it takes screen time from the owner. One that moves none and protects nothing is Defer or Close.
 - Never deferred: the scope rules, the actor decided by the credential, secrets out of the repository.
-- **Links are checked like facts:** a blocker that is no longer needed is removed; a task in a later wave than its
-  horizon allows is raised; an epic whose acceptance holds is proposed for closing.
-- **Horizons:** `now` holds only what is ready and fits beside what is being built (five at most); recommending
-  «Do now» starts nothing: the owner names what to build.
+- **Links are checked like facts:** a blocker that is no longer needed is removed; a `now` task in wave 2 or
+  later is raised (its blocker is the real `now`); an epic whose acceptance holds is proposed for closing.
+- **Horizons:** `now` holds only what is shaped and would be built next; how many are built at once is the claim's limit,
+  not a limit on `now`. Recommending «Do now» starts nothing: the owner names what to build.
 
 ## 3. Output and what happens next
 One table: item → verdict → one-line reason, shortest first, with the changes it implies as a list the owner can

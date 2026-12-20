@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 import type { HubInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
-import { login } from '../src/ui.ts';
+import { login, openPanel } from '../src/ui.ts';
 
 let fleet: Fleet;
 let repo: TestRepo;
@@ -119,6 +119,7 @@ test('a release that leaves the UI as it was asks no page to reload', async ({ p
   await expect.poll(async () => (await hubInfo()).release, { timeout: 90_000 }).toBe(next);
   expect((await hubInfo()).web).toBe(before);
   await expect(page.getByTestId('ws-status')).toHaveText(/live/, { timeout: 20_000 });
+  await openPanel(page, 'computers');
   await expect(page.getByTestId('hub-release')).toHaveText(next.slice(0, 8));
   await expect(page.getByTestId('new-release')).toHaveCount(0);
   await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
