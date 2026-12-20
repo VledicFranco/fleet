@@ -131,8 +131,9 @@ export function render(t) {
 /** What in a text must not be public (a closed issue is as public as an open one), or would write to a person. */
 export function publicFaults(text) {
   const found = privateDataFindings('', text).map((e) => e.replace(/^:\d+: /, ''));
-  const code = /^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1|(`+)[^\n]*?\2/gm; // GitHub notifies nobody from inside code
-  const called = [...text.replace(code, '').matchAll(/(?:^|[^a-z\d@])(@[a-z\d][\w-]*)/gi)].map((m) => m[1]);
+  // GitHub notifies nobody from inside code: a fence on lines of its own, or a span between equal runs of backticks.
+  const code = /^ {0,3}(`{3,}|~{3,})[^`\n]*\n[\s\S]*?^ {0,3}\1[`~]*[ \t]*$|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gm;
+  const called = [...text.replace(code, ' ').matchAll(/(?:^|[^a-z\d@])(@[a-z\d][\w-]*)/gi)].map((m) => m[1]);
   return [...[...new Set(found)].map((what) => `holds private text (the repository is public): ${what}`), ...(called.length ? [`would notify ${called.join(', ')} on GitHub: put it in backticks`] : [])];
 }
 

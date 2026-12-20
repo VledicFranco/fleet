@@ -45,8 +45,8 @@ test('a now task in shape passes; each missing part is named', () => {
   bad({ labels: ['roadmap', 'now', 'building'] }, /names nobody/);
   bad({ body: render(task({ builder: 'tree-a' })) }, /not labelled `building`/);
   bad({ body: render(task({ left: `ask @${'somebody'}, @${'somebody/team'}` })) }, /would notify/);
-  for (const said of ['.@x', '-@x', 'cc/@x', '_@x_', '(@x)', 'a ~~~ @x ~~~']) bad({ body: render(task({ left: `so ${said}` })) }, /would notify @x/);
-  assert.deepEqual(lintIssue(issue(2, 'H-9: x', { body: render(task({ left: '`npm test -w @fleet/hub`, me@example.com and\n```\n@x\n```' })) })), [], 'code and addresses notify nobody');
+  for (const said of ['.@x', '-@x', 'cc/@x', '_@x_', '(@x)', 'a ~~~ @x ~~~', '`a @x``', 'use`a`@x', 'b\n```c``` @x\n\n```\nd\n```']) bad({ body: render(task({ left: `so ${said}` })) }, /would notify @x/);
+  assert.deepEqual(lintIssue(issue(2, 'H-9: x', { body: render(task({ left: '`npm test -w @fleet/hub`, ``a ` @x``, me@example.com and\n```sh\n@x\n```' })) })), [], 'code and addresses notify nobody');
 });
 
 test('later and next tasks need only an outcome, a horizon and an epic; an open question may wait for the owner', () => {

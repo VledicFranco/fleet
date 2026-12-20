@@ -230,6 +230,8 @@ test('apply: a list that makes an idea a task can be run again, wherever it stop
     w.fake.edit(5, { body: w.at(5).body.replace('Fine.', 'Better.') });
     w.change.apply([...file, task('H-14')]);
     assert.match(w.at(5).body, /Better\./);
+    w.fake.edit(5, { labels: ['roadmap'] });
+    refused(w, () => w.change.apply(file), /#5 is not an idea/);
   }
 });
 

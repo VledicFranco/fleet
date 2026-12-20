@@ -148,6 +148,7 @@ test('close: as not planned, with why; never what is being built, has open tasks
 test('close --done: an epic whose outcome holds is closed as done, and frees what waited for it', () => {
   const w = world([...seed(), { title: 'B-2: proof', labels: ['roadmap', 'epic', 'next'], body: body('B-2') }, { title: 'H-12: c', labels: ['roadmap', 'now'], body: body('H-12'), parent: 1, blockedBy: [6] }]);
   assert.doesNotMatch(w.run(['ready']).out, /H-12/);
+  refused(w, () => w.change.close('H-12', 'built', { done: true }), /H-12 is no epic: a task is closed by the commit/);
   w.run(['close', 'B-2', 'f', '--done'], { f: 'its three criteria hold' });
   assert.deepEqual([w.at(6).reason, w.at(6).comments], ['COMPLETED', ['Closed as done: its three criteria hold']]);
   assert.match(w.run(['ready']).out, /H-12/);

@@ -123,7 +123,7 @@ export function changer(hub, { say = console.log } = {}) {
       if (t.from !== undefined && have.labels.includes('idea')) {
         const faults = publicFaults(saidAs(have));
         if (faults.length) return fail(`the idea #${at} ${faults.join('; ')}: take it out on GitHub first`);
-      } else if (t.from !== undefined && have.title !== want.title) return fail(`#${at} is not an idea: to change a task give its \`number\`; if an earlier run of this file made it one, take it out of the file`);
+      } else if (t.from !== undefined && (have.title !== want.title || (!whole(have) && have.body.trim() !== want.body.trim()))) return fail(`#${at} is not an idea: to change a task give its \`number\`; if an earlier run of this file made it one, take it out of the file`);
       for (const id of titleIds(want.title)) {
         const taken = byId(after, id);
         if (!taken && (RESERVED.includes(id[0]) || Number(id.slice(2)) < (ID_FLOOR[id[0]] ?? 1))) return fail(`${id} is not a free task ID: next-id gives one`);
@@ -289,6 +289,7 @@ export function changer(hub, { say = console.log } = {}) {
     const n = numberIn(ref);
     const i = n ? issues.find((x) => x.number === n) ?? hub.issue(n) : find(issues, ref);
     if (i.state !== 'OPEN') throw new Error(`${labelOf(i)} is already closed`);
+    if (done && !i.labels.includes('epic')) throw new Error(`${labelOf(i)} is no epic: a task is closed by the commit that finishes it (Closes #${i.number})`);
     const open = issues.filter((x) => x.state === 'OPEN');
     const refs = (xs) => xs.map(labelOf).join(', ');
     const children = open.filter((x) => x.parent === i.number);

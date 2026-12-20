@@ -74,8 +74,8 @@
 - **Every idea as a full task now:** `later` stays thin on purpose; specifying it today would be building ahead of need.
 
 ## Consequences
-- On 2026-12-20 the 28 open issues were rewritten in the new shape, and the owner's list became epics B-9 to B-15 and
-  their tasks: 108 open issues, `lint` green. The A-n tasks ADR-007 listed as «not yet issues» are issues now.
+- On 2026-12-20 the 28 open issues were rewritten in the new shape, and the owner's list became epics B-9 to B-16 and
+  their tasks: 115 open issues, `lint` green. The A-n tasks ADR-007 listed as «not yet issues» are issues now.
 - Claiming a task is one more thing the owner says yes to; it is named in the ask to build, so it adds no question.
 - The shape is checked only when someone runs `roadmap.mjs lint`: an issue edited by hand on GitHub can drift until
   the next triage. `apply` refuses to write over an issue whose shape it would lose; a claim changes one line and keeps the
