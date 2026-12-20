@@ -1,14 +1,15 @@
 // Counts the cards asked of the owner and the acts done without asking, from what the hub already knows: its sessions,
 // suggestions, tasks and events (docs/spec.md «The measure»). A card counts once, when it has waited GRACE_MS for the
 // owner, or at once when the owner answers it sooner; one that Lysica, a rotation or Claude Code settles before that was
-// never the owner's. The owner's answer is a record of it, or their keystrokes in that session's terminal just before the
-// question ended: that a session counts as the owner's for a while (humanIsActive) says nothing of this question. The questions already counted and still open are kept on the hub's file as hashes, so a restart or
+// never the owner's. The owner's answer is a record of it, or an answering key typed in that session's terminal: that a
+// session counts as the owner's for a while (humanIsActive) says nothing of this question. A permission stays on record
+// as asked while the command it allowed runs, so an answer is taken when it is given, not when the question ends. The questions already counted and still open are kept on the hub's file as hashes, so a restart or
 // a release does not count them again; a question is judged only while its computer is linked and has reported, which
 // also keeps a hub that does not serve yet (a canary) or no longer does (standby) from counting.
 import { createHash } from 'node:crypto';
-import type { Actor, FleetEvent, SessionInfo } from '@fleet/protocol';
+import { keysToData, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { RECALL_DAYS, type Hub } from '../fleet/index.ts';
-import { ANSWERED, sessionAsk, unaskedAct } from '../rules/index.ts';
+import { ANSWERED, answersByKey, HER_REQUESTS, sessionAsk, unaskedAct } from '../rules/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { MeasureBook } from './book.ts';
 
@@ -16,14 +17,12 @@ const GRACE_MS = 30_000;
 const TICK_MS = 5_000;
 /** How long a folder question that ended waits for the record of the owner's trust, which comes after it. */
 const LATE_MS = 10_000;
-/** A question that ends this soon after the owner typed in its session was answered by that. */
-const TYPED_MS = 10_000;
 
 export interface MeasureWatchOptions { graceMs?: number; tickMs?: number; now?: () => number }
 
 interface Ask { nodeId: string; sessionId: string | null; kind: string }
-/** A question not counted yet: since when it waits, when the owner last typed at it, and when it ended, if they did. */
-interface Waiting extends Ask { since: number; typed: number | null; ended: number | null }
+/** A question not counted yet: since when it waits, whether Lysica answered it, and when it ended, if it did. */
+interface Waiting extends Ask { since: number; hers: boolean; ended: number | null }
 
 /** Opaque and short: what was asked is never written to the file. */
 const hash = (...parts: string[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
@@ -35,7 +34,7 @@ const isString = (v: unknown): string => { if (typeof v !== 'string') throw new 
 
 export class MeasureWatch {
   readonly book: MeasureBook;
-  /** The questions counted and still open: hash → its computer. */
+  /** The questions settled (counted, or answered by Lysica) and still open: hash → its computer. */
   private readonly counted: FeatureState<string>;
   private readonly waiting = new Map<string, Waiting>();
   private timer: NodeJS.Timeout | null = null;
@@ -82,7 +81,7 @@ export class MeasureWatch {
     for (const [key, ask] of open) {
       if (counted.has(key)) continue;
       const w = this.waiting.get(key);
-      if (!w || w.ended !== null) this.waiting.set(key, { ...ask, since: now, typed: null, ended: null });
+      if (!w || w.ended !== null) this.waiting.set(key, { ...ask, since: now, hers: false, ended: null });
       else if (now - w.since >= this.grace) this.count(key, w);
     }
     for (const [key, w] of this.waiting) {
@@ -90,22 +89,23 @@ export class MeasureWatch {
       if (w.ended === null) {
         // Its computer went away: the question did not end, and starts waiting again when it is back.
         if (!this.hub.reported.has(w.nodeId)) this.waiting.delete(key);
-        // Answered in the session's own terminal: no record says so, but the owner was typing there.
-        else if (w.typed !== null && now - w.typed < TYPED_MS) this.count(key, w);
         else w.ended = now;
       } else if (now - w.ended >= LATE_MS) this.waiting.delete(key);
     }
   }
 
-  /** A computer that will not report any more: unknown, or away for longer than the hub remembers its sessions. */
+  /**
+   * A computer away for longer than the hub remembers its sessions. Read from the file, where the hub it is linked to keeps
+   * it: during a release that may be the other one.
+   */
   private gone(nodeId: string, now: number): boolean {
-    const n = this.hub.nodes.get(nodeId);
-    return !n || (!n.online && now - Date.parse(n.lastSeen) > RECALL_DAYS * 86_400_000);
+    const n = this.hub.db.nodes().find((x) => x.id === nodeId);
+    return n !== undefined && now - Date.parse(n.lastSeen) > RECALL_DAYS * 86_400_000;
   }
 
   private count(key: string, ask: Pick<Ask, 'nodeId'>): void {
     this.waiting.delete(key);
-    this.counted.set(key, ask.nodeId);
+    if (ask.nodeId) this.counted.set(key, ask.nodeId);
     this.book.add('cards', 1, this.now());
   }
 
@@ -146,18 +146,31 @@ export class MeasureWatch {
     if (unaskedAct(e)) this.book.add('acts', 1, this.now());
     if (e.kind === 'audit.suggest' || e.kind === 'task.suspended') this.lookNow();
     if (e.actor !== 'human') return;
-    if (e.sessionId && (e.kind === 'audit.keys' || e.kind === 'audit.interrupt')) this.typedIn(e.sessionId);
+    // Keys sent as raw data are recorded as '[raw]', without saying which.
+    const keys = e.kind === 'audit.interrupt' || (e.kind === 'audit.keys' && (!Array.isArray(e.data.keys) || e.data.keys.some((k) => answersByKey(keysToData([String(k)])))));
+    if (keys) this.typedIn(e.sessionId);
     this.answered(e);
   });
 
-  /** A computer did what Lysica asked of it (HER_REQUESTS; the rest are counted from their record). */
-  private readonly onActed = (actor: Actor): void => this.safely(() => { if (actor === 'supervisor') this.book.add('acts', 1, this.now()); });
+  /** A computer did what Lysica asked of it: an act (the rest of them are counted from their record), and maybe her answer. */
+  private readonly onActed = (actor: Actor, action: string, sessionId: string): void => this.safely(() => {
+    if (actor !== 'supervisor') return;
+    if ((HER_REQUESTS as readonly string[]).includes(action)) this.book.add('acts', 1, this.now());
+    // Settled without a card, unless the owner answers it after all (hers did not take). A handoff can end minutes later,
+    // when the session may ask something else.
+    if (action !== 'handoff') for (const [key, w] of this.typeable(sessionId)) { w.hers = true; this.counted.set(key, w.nodeId); }
+  });
 
-  private readonly onTyped = (sessionId: string): void => this.safely(() => this.typedIn(sessionId));
+  private readonly onTyped = (sessionId: string, data: string): void => this.safely(() => { if (answersByKey(data)) this.typedIn(sessionId); });
 
-  /** The owner typed in a session: at what it asks now, if it asks something keys can answer. */
-  private typedIn(sessionId: string): void {
-    for (const w of this.waiting.values()) if (w.sessionId === sessionId && w.ended === null && TYPEABLE.has(w.kind)) w.typed = this.now();
+  /** The owner typed an answer in a session: what it asks counts now. After Lysica's own answer, keys are about the work. */
+  private typedIn(sessionId: string | null | undefined): void {
+    for (const [key, w] of this.typeable(sessionId)) if (!w.hers) this.count(key, w);
+  }
+
+  /** What a session asks now that keys can answer, not counted yet. */
+  private typeable(sessionId: string | null | undefined): Array<[string, Waiting]> {
+    return [...this.waiting].filter(([, w]) => w.sessionId === sessionId && w.ended === null && TYPEABLE.has(w.kind));
   }
 
   /** The owner answered: the one question it answers counts now, if it had not yet. */

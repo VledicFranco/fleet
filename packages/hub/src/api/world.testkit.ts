@@ -41,7 +41,7 @@ export async function world(shared?: string, release: string | null = null, vaul
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number; session?: Partial<SessionInfo> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -55,7 +55,7 @@ export async function world(shared?: string, release: string | null = null, vaul
       if (m.t === 'welcome') {
         welcomed = true;
         const inventory = () => {
-          ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
+          ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [{ ...info(state), ...o.session }] }));
           resolve({ calls, held, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });

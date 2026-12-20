@@ -33,7 +33,7 @@ export class MeasureBook {
 
   constructor(db: Db) {
     this.kept = db.state('measure.weeks', parseWeek);
-    this.clock = db.state('measure.clock', parseSpans);
+    this.clock = db.state('measure.looked', parseSpans);
   }
 
   /** This week's row, made when there is none: from here on an empty count is a true zero, not a week without data. */
@@ -51,7 +51,7 @@ export class MeasureBook {
   /** A page was looked at for the last `ms`: adds what no other page reported already. */
   looked(ms: number, now = Date.now()): void {
     let fresh = 0;
-    this.clock.update('looked', (counted) => { const r = addLooked(ms, now, counted ?? []); fresh = r.fresh; return r.counted; });
+    this.clock.update('spans', (counted) => { const r = addLooked(ms, now, counted ?? []); fresh = r.fresh; return r.counted; });
     if (fresh > 0) this.add('lookedMs', fresh, now);
   }
 

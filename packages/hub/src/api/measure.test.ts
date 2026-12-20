@@ -168,7 +168,8 @@ test('the owner being about is no answer: a limit a rotation ends, a folder Flee
     assert.equal(c.cards(), 1, 'one limit, whatever the words');
 
     await now('awaiting-permission', asks('ls'));
-    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['Up'] })).status, 200);
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['up'] })).status, 200);
+    w.hub.bus.emit('typed', 's-n1', '\x1b[I'); // the terminal says it has the focus
     n.close();
     await sleep(100);
     c.later(31_000);
@@ -195,6 +196,52 @@ test('one answer of the owner is one card: not the question Lysica had just answ
     assert.equal(c.cards(), 1);
     c.m.stop();
   } finally { await w.done(); }
+});
+
+test('a command that runs for long keeps its question on record: it was settled when it was answered, by whoever did', async () => {
+  const w = await world();
+  const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
+  const n = await w.node('busy');
+  await sleep(50);
+  w.db.setSetting(DRIVE_ALL, 'true');
+  const c = watching(w);
+  const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); n.session('awaiting-permission', asks(what)); await sleep(50); c.later(3_000); };
+  await ask('npm test');
+  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
+  c.later(300_000);
+  await ask('npm run build');
+  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] }, supervisor)).status, 200);
+  await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['esc'] }); // the owner stops the work: no answer
+  c.later(300_000);
+  assert.deepEqual([c.cards(), c.week().acts], [0, 1], 'Lysica answered both');
+
+  await sleep(250); // past this hub's typing window
+  await ask('npm run e2e');
+  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 9 }, supervisor)).status, 200);
+  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
+  assert.equal(c.cards(), 1, 'hers did not take: the owner answered');
+  await ask('npm run verify');
+  await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['down', 'enter'] });
+  assert.equal(c.cards(), 2, 'typed, and the command runs on');
+  c.later(300_000);
+  assert.equal(c.cards(), 2);
+
+  await sleep(250);
+  await ask('npm ci');
+  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
+  c.m.stop();
+  await w.done(true);
+  const next = await world(w.dir);
+  try {
+    const again = watching(next);
+    // Its first report is the question itself, as a real computer's is.
+    const back = await next.node('awaiting-permission', { session: asks('npm ci') });
+    await sleep(50);
+    again.later(60_000);
+    assert.equal(again.cards(), 2, 'a restart of the hub meanwhile does not forget who answered');
+    back.close();
+    again.m.stop();
+  } finally { await next.done(); }
 });
 
 test('an act counts when its computer did it, not when it refused or was away', async () => {
@@ -283,11 +330,24 @@ test('a release: the hub that does not serve counts no cards', async () => {
   const next = await world(old.dir); // its canary: it recalls the question, but no computer is linked to it
   try {
     const [serving, canary] = [watching(old), watching(next)];
+    // A computer the canary has never heard of: what the serving hub keeps about it is not the canary's to drop.
+    const fresh = await old.node('busy', { nodeId: 'n2' });
+    await sleep(50);
+    fresh.session('gate', { gate: 'trust' });
+    await sleep(50);
+    for (let i = 0; i < 4; i++) { serving.later(31_000); canary.later(31_000); }
+    assert.equal(serving.cards(), 2);
+    fresh.session('busy');
+    await sleep(50);
+    n.session('busy');
+    await sleep(50);
+    n.session('awaiting-permission', asks('ls again'));
+    await sleep(50);
     canary.later(120_000);
-    assert.equal(canary.cards(), 0);
+    assert.equal(canary.cards(), 2);
     old.hub.standby();
     serving.later(120_000);
-    assert.equal(serving.cards(), 0);
+    assert.equal(serving.cards(), 2);
     serving.m.stop(); canary.m.stop();
   } finally { await old.done(true); await next.done(); }
 });

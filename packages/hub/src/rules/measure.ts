@@ -66,5 +66,11 @@ export function sessionAsk(s: SessionInfo): { kind: 'permission' | 'limited' | '
   return null;
 }
 
+/**
+ * Whether terminal input answers a question on the screen: a choice's number, Enter, Esc, Shift+Tab or Ctrl+C. Moving the
+ * highlight does not, nor does what a terminal sends by itself (that it has the focus, which terminal it is).
+ */
+export const answersByKey = (data: string): boolean => /^(?:\d|\r|\x03|\x1b(?:\[Z)?)+$/.test(data);
+
 /** The question each of the owner's recorded answers answers. */
 export const ANSWERED: Record<string, string> = { 'audit.answer': 'permission', 'audit.trust': 'trust', 'audit.handoff': 'limited' };

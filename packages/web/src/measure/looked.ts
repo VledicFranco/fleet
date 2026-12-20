@@ -5,40 +5,48 @@ import type { MeasureInfo, MeasureWeek } from '../data/index.ts';
 /** With no touch, key or pointer for this long, nobody is taken to be looking any more. */
 export const IDLE_MS = 120_000;
 
+/** A report to send: how long, and up to when that was. */
+export interface Due { seconds: number; to: number }
+
 /**
- * The time of looking not reported yet. A stretch starts when the page comes into view or is used, and ends when the page
- * is hidden or IDLE_MS after the last sign of the owner. `due` says how much there is; `sent` drops it once the hub has
- * it, so a report the hub missed goes with the next one.
+ * The stretch of looking not reported yet. It starts when the page comes into view or is used, and ends when the page is
+ * hidden or IDLE_MS after the last sign of the owner. While it runs, a report the hub missed goes with the next one
+ * (`sent` says the hub has it). Its last report, given by whatever ends it, is given once: the hub takes a report as the
+ * time just before it, so repeated later, when only the answer to it was lost, it would count twice.
  */
 export class Looked {
   private visible = false;
   private from: number | null = null;
   private sign = 0;
-  /** All the stretches that ended, and how much of all the looking the hub has. */
-  private ended = 0;
-  private reported = 0;
 
-  show(now: number): void { this.visible = true; this.touch(now); }
+  show(now: number): Due | null { this.visible = true; return this.touch(now); }
 
-  touch(now: number): void {
-    if (!this.visible) return;
-    if (this.from !== null && now - this.sign > IDLE_MS) this.end(now);
-    this.from ??= now;
+  touch(now: number): Due | null {
+    if (!this.visible) return null;
+    const last = now - this.sign > IDLE_MS ? this.due(now) : null;
+    // A start ahead of now is from before the clock was set back.
+    if (this.from === null || this.from > now) this.from = now;
     this.sign = now;
+    return last;
   }
 
-  hide(now: number): void { this.visible = false; this.end(now); }
-
-  due(now: number): { seconds: number; upTo: number } | null {
-    const upTo = this.ended + this.running(now);
-    return upTo > this.reported ? { seconds: (upTo - this.reported) / 1000, upTo } : null;
+  hide(now: number): Due | null {
+    const last = this.due(now);
+    this.visible = false;
+    this.from = null;
+    return last;
   }
 
-  sent(upTo: number): void { this.reported = Math.max(this.reported, upTo); }
+  due(now: number): Due | null {
+    if (this.from === null) return null;
+    const { from } = this;
+    const end = this.sign + IDLE_MS;
+    if (now > end) this.from = null;
+    const to = Math.min(now, end);
+    return to > from ? { seconds: (to - from) / 1000, to } : null;
+  }
 
-  private running(now: number): number { return this.from === null ? 0 : Math.max(0, Math.min(now, this.sign + IDLE_MS) - this.from); }
-
-  private end(now: number): void { this.ended += this.running(now); this.from = null; }
+  sent(to: number): void { if (this.from !== null && to > this.from) this.from = to; }
 }
 
 export function lookedText(seconds: number): string {
