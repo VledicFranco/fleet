@@ -2,6 +2,7 @@
 // a body becomes an event, and which vault entries are senders.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { NewOutsideEvent, type VaultEntry } from '@fleet/protocol';
 import type { EventDoor } from '../events/index.ts';
 import { WebhookSource } from './index.ts';
@@ -89,4 +90,22 @@ test('a vault entry webhook.<origin> is a sender; one open to agents, changed ou
   entries = []; // deleting the entry ends the sender
   assert.equal(source.receive('ci', signed(), body), 'refused');
   assert.deepEqual(new WebhookSource(null).origins(), []);
+});
+
+test('a refusal opens the same secrets and computes one signature, whoever it was for: what takes time is the same', (t) => {
+  const entry = (name: string, agents = false): VaultEntry => ({ name, note: '', agents, updatedAt: '' });
+  const opened: string[] = [];
+  const vault = { list: () => { opened.push('list'); return [entry('webhook.ci'), entry('webhook.open', true), entry('webhook.weak')]; }, get: (name: string) => { opened.push(name); return name === 'webhook.weak' ? 'hunter2' : secret; } };
+  const source = new WebhookSource(vault, () => now);
+  source.start({ offer: () => 'kept' });
+  const hmac = t.mock.method(crypto, 'createHmac');
+  const random = t.mock.method(crypto, 'randomBytes');
+  const bad = [signed({ key: Buffer.alloc(32, 8) }), signed({ at: now - 3_600_000 }), { id: '', timestamp: '', signature: '' }];
+  for (const origin of ['nobody', 'ci', 'open', 'weak']) for (const headers of bad) {
+    opened.length = 0;
+    hmac.mock.resetCalls();
+    random.mock.resetCalls();
+    assert.equal(source.receive(origin, headers, body), 'refused');
+    assert.deepEqual([opened, hmac.mock.callCount(), random.mock.callCount()], [['list', 'webhook.ci', 'webhook.open', 'webhook.weak'], 1, 1], `${origin} ${headers.id}`);
+  }
 });

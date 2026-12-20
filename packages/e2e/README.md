@@ -25,14 +25,14 @@ WebSocket with the owner token; `src/ui.ts` holds the browser helpers (open the 
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
 supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, let a signed webhook reach
-Lysica, and leave no process behind.
+Lysica, also while a release changes the hub, and leave no process behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `tests/*.spec.ts` (one
 file per area: platform, sessions, rotation, durability, supervisor, ux, vault, events, hygiene, release, release-sessions, live), `playwright.config.ts`.
 
 ## Verification
-It is the verification: 79 tests (`live.spec.ts` aside) on one worker; `tools/ci-local.sh` runs it before anything
+It is the verification: 86 tests (`live.spec.ts` aside) on one worker; `tools/ci-local.sh` runs it before anything
 reaches main, and GitHub's CI again after.
 
 ## Observability
