@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sleep } from '../util.ts';
+import { DIALOG_GONE_MS } from './questions.ts';
 import { bash, BOX, CONNECTS, creates, dialog, longAgo, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, until, uses, whole } from './typed.testkit.ts';
 
 type Typed = ReturnType<typeof typed>;
@@ -147,6 +148,78 @@ test('the only question there is takes the answer to a dialog that Fleet cannot 
   await menu(two);
   await sleep(200);
   for (const w of [seen, two]) { await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
+});
+
+test('a dialog whose top comes into view only later, as in a terminal that grows, is still its question\'s', async (t) => {
+  const long = Array.from({ length: 120 }, (_, i) => `echo "line ${i} of a file that is written as a heredoc"`).join('\n'), mail = { tool_name: 'mcp__mail__send', tool_input: { to: 'Ana', body: long } };
+  const all: Array<[object, string]> = [[PLANNED, plans('Fill the table')], [bash(long), runs(`${long.split('\n').slice(0, 8).join('\n')}\n…`)], [mail, uses(`mail - Send (MCP)(to: "Ana", body: "${long.slice(0, 40).replaceAll('"', '\\"')}…")`)]];
+  for (const [call, screen] of all) for (const late of [false, true]) {
+    const w = typed(t);
+    if (late) { w.draw(tall(screen)); await menu(w); }
+    w.hook('PermissionRequest', call);
+    if (!late) { w.draw(tall(screen)); await menu(w); }
+    const said = card(w);
+    w.draw(screen);
+    await until(() => w.s.lastClass?.dialog.text !== '');
+    await sleep(150);
+    assert.deepEqual(card(w), said);
+    await answer(w, 1);
+    assert.equal(w.written.length, 1);
+  }
+  // Once the prompt box stood there, another dialog that begins the same is another question.
+  const w = typed(t);
+  w.hook('PermissionRequest', bash(long));
+  w.draw(tall(runs(long)));
+  await menu(w);
+  w.draw(BOX);
+  await until(() => w.s.lastClass?.box === true);
+  w.draw(runs(`${long.split('\n')[0]}\nrm -rf build`));
+  await menu(w);
+  await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
+  assert.deepEqual(w.written, []);
+});
+
+test('a question that was taken for another one\'s dialog waits for its own; one that holds its dialog keeps it beside a question that cannot have it', async (t) => {
+  const FLOW = { tool_name: 'Workflow', tool_input: { script: 'export const meta = {}' } }, asksYou = { tool_name: 'AskUserQuestion', tool_input: { question: 'Which colour?' } };
+  const other = whole('A question', 'Which colour?', '', 'Choose one', ['Yes', 'No']), flow = whole('Run a dynamic workflow?', 'It will spin up several agents: 1. Review', '', '', ['Yes, run it', 'View raw script', 'No']);
+  const w = typed(t);
+  w.draw(other);
+  await menu(w);
+  w.hook('PermissionRequest', FLOW);
+  await sleep(150);
+  w.hook('PermissionRequest', asksYou); // late: it was this one's dialog
+  await asks(w, JSON.stringify(asksYou.tool_input));
+  await answer(w, 1);
+  await until(() => w.s.lastClass?.box === true);
+  await sleep(DIALOG_GONE_MS + 300); // longer than a question whose dialog was seen is still asked
+  w.draw(flow);
+  await asks(w, JSON.stringify(FLOW.tool_input));
+  await answer(w, 1);
+  assert.deepEqual(w.written, ['1', '1']);
+  const held = typed(t);
+  held.hook('PermissionRequest', bash('npm test'));
+  held.draw(whole('Shell', '$ npm test', '', 'Do you want to proceed?', ['Yes', 'No']));
+  await menu(held);
+  held.hook('PermissionRequest', bash('ls'));
+  await sleep(150);
+  assert.equal(card(held)[1], 'npm test');
+  await answer(held, 1);
+  assert.deepEqual(held.written, ['1']);
+});
+
+test('a short command takes no yes to a payment whose hook is late, though its letters stand in what the payment says', async (t) => {
+  const w = typed(t), pays = whole('Tool use', 'bank - Pay (MCP)(to: "Ana")\nPays the bills', '', 'Do you want to proceed?', ['Yes', 'No']);
+  w.draw(pays);
+  await asks(w, 'Do you want to proceed?');
+  w.hook('PermissionRequest', bash('ls'));
+  await sleep(150);
+  await assert.rejects(w.s.answerPermission(1, { tool: 'Bash', summary: 'ls' }), /no longer asks that/);
+  const after = typed(t);
+  after.hook('PermissionRequest', bash('ls'));
+  after.draw(pays);
+  await menu(after);
+  await assert.rejects(answer(after, 1), /^Error: It asks for more than one thing at once/);
+  assert.deepEqual([w.written, after.written], [[], []]);
 });
 
 test('a command that was answered in the terminal takes no yes to a dialog that has only a part of it, or speaks of it', async (t) => {

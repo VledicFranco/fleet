@@ -131,6 +131,28 @@ test('words she did not take mark nothing read: her answer comes back for the ne
   await p.close();
 });
 
+test('the hub is gone while the owner talks or writes to her: the microphone can still be shut, and the line stays until they leave it', async () => {
+  remembers(90, 'All green.');
+  const p = await open();
+  const lost = (is: boolean) => p.show(createElement(Dock, { lost: is }));
+  await wait(50);
+  await p.tap('lys-mic');
+  await lost(true);
+  assert.deepEqual([recorder.recording, p.props('lys-mic')['aria-label'], p.props('lys-mic').disabled], [true, 'Stop and send', false]);
+  recorder.cancel();
+  await wait(50);
+  assert.equal(p.text('lys-input'), null, 'nobody is in the line');
+  await lost(false);
+  await p.focus('lys-input');
+  await p.fire('lys-input', 'onChange', { target: { value: 'and then' } });
+  await lost(true);
+  assert.deepEqual([p.props('lys-input').value, p.props('lys-input').disabled], ['and then', false]);
+  await p.focus(null);
+  await wait(400);
+  assert.equal(p.text('lys-input'), null);
+  await p.close();
+});
+
 for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {
   test(`she comes to ask for her base camp: «Let her in» of her ${where} takes no tap until it stood there a moment`, async () => {
     remembers(80, 'All green.');

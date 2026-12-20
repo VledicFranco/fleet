@@ -195,19 +195,29 @@ const PATH = /^(?:~|\.{0,2}[\\/]|[A-Za-z]:[\\/]).{0,1000}$/;
 const parts = (tool: string): string[] => /^mcp__(.+?)__(.+)$/.exec(tool)?.slice(1) ?? ['', tool];
 /** Whether the dialog names this server. Of a server's own name Claude Code keeps in the tool's name only what is a letter or a digit in English. */
 const hosts = (all: string, server: string): boolean => { const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, ''); return server !== '' && plain(all).includes(plain(server)); };
+/** Whether some of these, one right after the other, are this together: a whole, and never a part of a longer one. */
+const together = (pieces: string[], whole: string): boolean => whole !== '' && pieces.some((_, i) => { let s = ''; return pieces.slice(i).some((p) => (s += p) === whole); });
+/** A call written out, as the dialogs of most tools begin: `Web Search("query")`, `server - tool (MCP)(key: "value")`. */
+const CALL = /\(MCP\)\(|^[^"'`(]+\((?:["'[{)]|[\w-]+:(?:["'[{\d-]|true|false|null))/;
 /** What the sandbox asks by itself, for no call. */
 const NO_CALL = /^Networkrequestoutsideofsandbox|allowthisconnection\?/;
 
 /**
  * Whether a dialog that `asksFor` finds nothing in can still be this call's, where no other one is asked: Claude Code may draw it in a way that Fleet does
- * not know. No, where it speaks for something else: another tool's title, what no call asks, an MCP tool or a call written out with other values. And a
- * command, a file or an address is always on its own dialog.
+ * not know. No, where it speaks for something else: another tool's title, what no call asks, an MCP tool or a call written out. And a command, a file, an
+ * address or the name of a server is always on its own dialog, as a whole: «ls» is no part of «Pays the bills».
  */
 export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: AskedCall): boolean {
-  const all = close(c.dialog.said.join('')), words = close(summary), [server, name] = parts(tool);
-  if ((c.dialog.tool && c.dialog.tool !== tool) || NO_CALL.test(all)) return false;
-  if (OWN_DIALOG.test(tool)) return all.includes(ON_FILES.test(tool) ? endsOf(words).at(-1)! : words.slice(0, START));
-  return server ? hosts(all, server) && !all.includes('(MCP)(') : !all.includes('(MCP)') && !all.includes(`${name}(`);
+  const { said } = c.dialog, words = close(summary), [server, name] = parts(tool), all = close(said.join(''));
+  // (A command can look like a call itself.)
+  const lines = said.map(close), others = SHELL.test(tool) ? lines.filter((l) => !words.includes(l.replace(/^\$/, ''))) : lines;
+  if ((c.dialog.tool && c.dialog.tool !== tool) || NO_CALL.test(all) || others.some((_, i) => CALL.test(others.slice(i).join('')))) return false;
+  const pieces = (sign: RegExp, s = said.join(' ')) => s.split(sign).filter(Boolean);
+  if (server) return together(pieces(/[^a-z0-9]+/, said.join(' ').toLowerCase()), server.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if (others.join('').includes('(MCP)') || all.includes(`${name}(`)) return false;
+  if (ON_FILES.test(tool)) { const sign = /[\s\\/"'`(),:?]+/; return together(pieces(sign), pieces(sign, summary.split(/[\\/]/).at(-1)!).join('')); }
+  if (tool === 'WebFetch') return together(pieces(/\s+/), words);
+  return !OWN_DIALOG.test(tool) || together(lines, words) || together(lines, `$${words}`);
 }
 
 /**

@@ -258,12 +258,17 @@ test('a dialog that Fleet cannot read can be the only question\'s, unless it spe
   assert.deepEqual([asksFor(classifyScreen(flow), { tool: 'Workflow', summary: '{"script":"…"}' }), asksFor(classifyScreen(flow), { tool: 'WebSearch', summary: '{}', values: ['hotels'] })], [1, null]);
   for (const [screen, tool, summary] of [
     [RUN('Runs it', '$ npm test', 'Shell'), 'Bash', 'npm test'], [RUN('src/a.md', '', 'New file'), 'Write', '/w/src/a.md'], [RUN('Which one?', '', 'A question'), 'AskUserQuestion', '{}'],
-    [RUN('Diseño wants to read a list', '', 'Tool use'), 'mcp__Dise_o__get', '{"id":"abc"}'],
+    [RUN('Diseño wants to read a list', '', 'Tool use'), 'mcp__Dise_o__get', '{"id":"abc"}'], [RUN('greet() { echo "hi"; }', '', 'Shell'), 'Bash', 'greet() { echo "hi"; }'],
+    [RUN('https://example.com/a', '', 'Open'), 'WebFetch', 'https://example.com/a'],
   ]) assert.equal(may(screen, tool, summary), true, tool);
   for (const [screen, tool, summary] of [
     [RUN('Runs it', '', 'Shell'), 'Bash', 'npm test'], [RUN('src/b.md', '', 'New file'), 'Write', '/w/src/a.md'], [flow, 'AskUserQuestion', '{}'], [pay, 'Workflow', '{}'], [pay, 'mcp__shop__pay', '{"to":"Bob"}'],
     [pay, 'mcp__bank__pay', '{"to":"Bob"}'], [RUN('Web Search("hotels")', '', 'Tool use'), 'WebSearch', '{"query":"trains"}'], [connects, 'Workflow', '{}'], [connects, 'Bash', 'npm test'],
     [connects.replace('Network request outside of sandbox', 'Sandbox'), 'AskUserQuestion', '{}'],
+    // Never a part of a word, or of a line; and no call that another tool's dialog writes out.
+    [RUN('bank - Pay (MCP)(to: "Ana")', 'Pays the bills', 'Tool use'), 'Bash', 'ls'], [RUN('Pays the bills', '', 'Bank'), 'Bash', 'ls'], [RUN('ls', '', 'bank - Pay (MCP)'), 'Bash', 'ls'], [RUN('cat x && npm test', '', 'Shell'), 'Bash', 'npm test'],
+    [RUN('src/data.md', '', 'New file'), 'Write', '/w/a.md'], [RUN('https://example.com/pay', '', 'Open'), 'WebFetch', 'https://example.com/'], [RUN('A digital thing', '', 'Bank'), 'mcp__git__push', '{}'],
+    [RUN('Web Search("hotels")', '', 'Tool use'), 'Workflow', '{}'], [RUN('Skill(deploy)', '', 'Tool use'), 'Skill', '{}'],
   ]) assert.equal(may(screen, tool, summary), false, `${tool} ${summary}`);
 });
 

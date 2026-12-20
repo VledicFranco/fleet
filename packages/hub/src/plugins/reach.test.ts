@@ -16,7 +16,7 @@ const said: string[] = [];
 const server = http.createServer((req, res) => {
   const to = String(req.headers[UPSTREAM_HEADER]);
   if (req.url?.startsWith('/child/said')) { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { said.push(`${to} ${b}`); res.end('{}'); }); return; }
-  if (req.url?.startsWith('/child')) { res.write('{"a":1}\n{"a"'); setTimeout(() => res.end(':2}\n'), 20); return; }
+  if (req.url?.startsWith('/child')) { res.write('{"a":1}\n{"a"'); setTimeout(() => res.end(':2}\n')); return; }
   if (req.url === '/big') { const part = Buffer.alloc(1 << 20); for (let i = 0; i < 9; i++) res.write(part); res.end(); return; }
   if (req.url === '/moved') { res.writeHead(302, { location: 'https://elsewhere.example/' }); res.end(); return; }
   res.end(`${req.method} ${to} ${req.url} ${req.headers.authorization}`);

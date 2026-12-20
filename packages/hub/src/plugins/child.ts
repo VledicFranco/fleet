@@ -75,6 +75,7 @@ export function runChild(entry: URL, on: On, log: (line: string) => void): Child
 /** The stand-in's child: what it says arrives as lines of JSON, what the plugin sends is posted to it. */
 export function standInChild(entry: URL, on: On, upstream: string): Child {
   const gone = new AbortController();
+  let over = false;
   const name = entry.pathname.split('/').slice(-4).join('/'); // plugin-x/src/adapter/file.ts
   const id = Math.random().toString(36).slice(2);
   const at = (what: string) => `${upstream.replace(/\/$/, '')}/${what}?id=${id}`;
@@ -89,10 +90,11 @@ export function standInChild(entry: URL, on: On, upstream: string): Child {
         for (const l of lines) if (l.trim()) on.message(JSON.parse(l));
       }
     } catch { /* it went away */ }
-    if (!gone.signal.aborted) { gone.abort(); on.exit(); }
+    // What the plugin said before that is on its way still, and arrives.
+    if (!over) { over = true; on.exit(); }
   })();
   return {
-    send: (m) => { void fetch(at('child/said'), { method: 'POST', headers, body: JSON.stringify(m), signal: gone.signal }).catch(() => undefined); },
-    kill: () => gone.abort(),
+    send: (m) => { if (!over) void fetch(at('child/said'), { method: 'POST', headers, body: JSON.stringify(m), signal: gone.signal }).catch(() => undefined); },
+    kill: () => { over = true; gone.abort(); },
   };
 }
