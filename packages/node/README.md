@@ -48,7 +48,7 @@ end of the keeper channel) ← `main.ts`.
 ## Verification
 `npm --workspace @fleet/node test`: the state machine, when a restart may happen and the canary's verdict
 (`session/signals.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
-what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`);
+what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
