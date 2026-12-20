@@ -103,6 +103,10 @@ test('the dev override publishes the stores on loopback only, never on the maste
   assert.equal(masterDev.networks.default, undefined, 'the override leaves the master network alone');
 });
 
+test('the path of the owner\'s domains file reaches the hub as it is written', () => {
+  assert.ok(master.services.hub.environment.includes('FLEET_DOMAINS'), 'dropped, a path that leads nowhere would start a hub without domains');
+});
+
 test("the hub's page is published on 127.0.0.1 by default", () => {
   const ports = master.services.hub.ports;
   assert.equal(ports.length, 1);

@@ -16,7 +16,7 @@ import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefus
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { dropTemps, now, safely } from '../util.ts';
+import { dropTemps, now, realPath, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
@@ -81,7 +81,7 @@ export class Daemon implements RpcTarget {
   private recovered = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
-    this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
+    this.roots = cfg.roots.map((r) => realPath(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
     this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
     this.accounts = new AccountBook({

@@ -1,8 +1,9 @@
 // Which domain each worker's session is in (ADR-021). The hub decides it from the folder its computer resolved, and writes
-// it over whatever the computer reports. Once a session is in a domain of the file that is recorded (ADR-016) and stays,
-// whatever the file says later, for as long as the session is on record: a handoff, a revive and a restart keep the
-// conversation, so they keep its domain. One in DEFAULT_DOMAIN is not recorded: it joins when the file first lists its
-// folder. A hub on standby works domains out and writes nothing; it reads the records again when it serves.
+// it over whatever the computer reports. Once its computer has reported a session in a domain of the file, that is recorded
+// (ADR-016) and stays, whatever the file says later, for as long as the session is on record: a handoff, a revive and a
+// restart keep the conversation, so they keep its domain. Only the owner undoes a record, one a mistake in the file made
+// (`fromFile`). One in DEFAULT_DOMAIN is not recorded: it joins when the file first lists its folder. A hub on standby works
+// domains out and writes nothing; it reads the records again when it serves.
 import { DEFAULT_DOMAIN, type DomainBrief, type NewFleetEvent, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import type { Db, FeatureState } from '../store/index.ts';
 import type { DomainsConfig } from './file.ts';
@@ -17,6 +18,8 @@ export interface DomainsFleet {
   /** On standby: the database is another hub's to write. */
   readonly handingOver: boolean;
   event(e: Omit<NewFleetEvent, 'at'>): unknown;
+  /** The open pages hear of a session that changed here, not on its computer. */
+  showSession(s: SessionInfo): void;
 }
 
 interface Kept { domain: string; nodeId: string; at: string }
@@ -46,13 +49,21 @@ export class SessionDomains {
   /** Writes a session's domain on it, in place of what it came with: a worker's, and nobody else's (Lysica works for all). */
   mark(s: SessionInfo): void {
     if (s.role !== 'worker') { delete s.domain; return; }
-    const node = this.fleet.nodes.get(s.nodeId);
-    s.domain = this.kept.get(s.id)?.domain ?? domainOf(this.config.domains, { cwd: s.cwd, node: node?.name, os: node?.os });
+    s.domain = this.kept.get(s.id)?.domain ?? this.byFile(s);
   }
 
-  /** Records the domain a marked session is in, the first time it is in one of the file. */
+  /** The domain the file, as this hub read it, gives a session's folder. */
+  private byFile(s: SessionInfo): string {
+    const node = this.fleet.nodes.get(s.nodeId);
+    return domainOf(this.config.domains, { cwd: s.cwd, node: node?.name, os: node?.os });
+  }
+
+  /**
+   * Records the domain a marked session is in, the first time it is in one of the file. Not while its computer is away: it
+   * may come back under another name, and the file may be put right before it does.
+   */
   keep(s: SessionInfo): void {
-    if (!s.domain || s.domain === DEFAULT_DOMAIN || this.kept.has(s.id) || this.fleet.handingOver) return;
+    if (!s.domain || s.domain === DEFAULT_DOMAIN || this.kept.has(s.id) || this.fleet.handingOver || !this.fleet.nodes.get(s.nodeId)?.online) return;
     const k = { domain: s.domain, nodeId: s.nodeId, at: new Date().toISOString() };
     this.stored.set(s.id, k);
     this.kept.set(s.id, k);
@@ -60,9 +71,29 @@ export class SessionDomains {
   }
 
   /**
-   * This hub serves now: what it only remembers (a computer that is away) is recorded too, and the log says what the file
-   * names that Fleet has never seen. It never throws: a full disk must not stop a hand-over, and a session's next report
-   * records it.
+   * The owner's way back from a mistake in the file: what is recorded of the session goes, and the file decides again, as if
+   * it were new. Its conversation goes on, with all it has read.
+   */
+  fromFile(s: SessionInfo): void {
+    this.forget(s.id);
+    this.mark(s);
+    this.keep(s);
+    this.fleet.showSession(s);
+  }
+
+  /** In sentences, the sessions whose recorded domain is not the one the file gives their folder now. */
+  differing(): string[] {
+    return [...this.fleet.sessions.values()].flatMap((s) => {
+      const kept = this.kept.get(s.id)?.domain;
+      const now = this.byFile(s);
+      return kept === undefined || kept === now ? [] : [`the session ${s.name} stays in ${kept}, and its folder ${s.cwd} is now in ${now}: if ${kept} was a mistake, DELETE /api/sessions/${s.id}/domain lets the file decide`];
+    });
+  }
+
+  /**
+   * This hub serves now: the sessions of computers whose link a hand-over never closed are recorded (no report will come for
+   * them), and the log says what the file names that Fleet has never seen. It never throws: a full disk must not stop a
+   * hand-over, and a session's next report records it.
    */
   serving(): void {
     for (const w of nameWarnings(this.config.domains, this.names())) console.error(`[fleet-hub] ${this.config.file}: ${w}`);
@@ -76,8 +107,8 @@ export class SessionDomains {
 
   /** A session was removed: its record goes with it. */
   forget(sessionId: string): void {
+    if (!this.fleet.handingOver) this.stored.delete(sessionId); // first: when it cannot be written, nothing changed
     this.kept.delete(sessionId);
-    if (!this.fleet.handingOver) this.stored.delete(sessionId);
   }
 
   /** A computer said all the sessions it has: the records of any other go. */

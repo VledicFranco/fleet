@@ -23,6 +23,7 @@ test('a domain says what it is: an id that stays, a name to show, and no key Fle
   assert.match(problems([{ id: 'a', name: ' ' }]).join(), /^domains\.0\.name: /);
   assert.match(problems([{ id: 'a', name: 'A', secrts: ['x'] }]).join(), /^domains\.0: .*'secrts'/);
   assert.match(problems([], { domain: [] }).join(), /'domain'/);
+  assert.match(two({ path: '/srv/x', nod: 'laptop' }, { path: '/srv/y' }).join(), /^domains\.0\.folders\.0: .*'nod'/, 'taken, the folder would be the domain\'s on every computer');
   assert.match(problems(undefined).join(), /^domains: /);
 });
 
@@ -32,6 +33,8 @@ test('a folder is a full path to the folder itself', () => {
   for (const path of ['code', '~/code', '$HOME/code', '%USERPROFILE%\\code', 'C:code', '']) assert.match(said(path), /^domains\.0\.folders\.0\.path: a folder is a full path/, path);
   for (const path of ['/home/me/../other', 'C:\\code\\.\\x']) assert.match(said(path), /without \. or \.\./, path);
   assert.match(said('/home/me/code/*'), /without \*/);
+  for (const path of ['//nas/work', '//home/me']) assert.equal(said(path), 'domains.0.folders.0.path: a folder starts with one /; one on a server is "\\\\\\\\server\\\\share" in JSON', path);
+  assert.equal(said(JSON.parse('"\\\\\\\\server\\\\share"') as string), '', 'as it says to write it');
   for (const path of [JSON.parse('"D:\\bakery"'), JSON.parse('"C:/code\\new"')] as string[]) assert.match(said(path), /^domains\.0\.folders\.0\.path: a folder has no control characters: in JSON each \\ of a path is written \\\\/, JSON.stringify(path));
 });
 

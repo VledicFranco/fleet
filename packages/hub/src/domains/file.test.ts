@@ -36,7 +36,7 @@ test('domains.example.json is a file the hub takes, every list of it loaded (AC-
 test('no file at the default place is no domains; one the owner named must be there', () => {
   const empty = fs.mkdtempSync(path.join(dir, 'none-'));
   assert.deepEqual(loadDomains(undefined, empty), { file: null, domains: [] });
-  assert.deepEqual(loadDomains('', empty), { file: null, domains: [] }, 'an empty variable is an unset one (compose passes it so)');
+  assert.deepEqual(loadDomains('', empty), { file: null, domains: [] }, 'an empty variable (a line FLEET_DOMAINS= in .env) is an unset one');
   assert.throws(() => loadDomains(path.join(empty, 'mine.json'), empty), /mine\.json: FLEET_DOMAINS names this file, and it is not there/);
   fs.mkdirSync(path.join(empty, 'domains.json'));
   assert.throws(() => loadDomains(undefined, empty), DomainsRefused, 'something there that cannot be read is not «no file»');

@@ -53,7 +53,7 @@ a vault grant and a browser through the daemon with a stub PTY: that session's e
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
-(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling, inside the roots (`daemon/folders.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
 

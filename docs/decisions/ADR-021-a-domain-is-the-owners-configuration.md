@@ -1,8 +1,8 @@
 # ADR-021 · A domain is described in one JSON file the hub reads when it starts, and a session belongs to the domain of its folder
 
-- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept; the owner has not read it yet)
+- **Status:** Proposed (the owner has not read it yet; their yes, with its date and their words, goes here before this reaches `main`)
 - **Date:** 2026-12-20
-- **Decided by:** an agent, for roadmap task A-14 (#270)
+- **Decided by:** the owner, when accepted; designed by an agent for roadmap task A-14 (#270)
 
 ## Context
 - The owner lives several lives (jobs, side businesses, the home). The walls (A-15), the map (H-16), connections (E-5),
@@ -37,11 +37,13 @@
 3. **A mistake stops the start.** The hub prints `<file>:<line>: <what>` for every problem it finds (a syntax error hides
    the rest) and exits with `HUB_EXIT_REFUSED` before it opens a port or its database. Its keeper then tries the same release
    again, at most 30 s apart, until the file is right, and never goes back to an older one. A key Fleet does not know, a key
-   written twice, a `\` of a path not written `\\` and a `FLEET_DOMAINS` that names no file are mistakes. No file at the
-   default path is not.
+   written twice, a `\` of a path not written `\\`, a folder that starts with `//` and a `FLEET_DOMAINS` that names no file
+   are mistakes. No file at the default path is not.
 4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a folder that its computer, asked when it
-   is connected, does not have or resolves to another path. All of them, as of now, are in `GET /api/domains`; the log of a
-   hub that starts to serve has the computers and accounts it has never seen (no computer is connected yet to be asked).
+   is connected, does not have or resolves to another path, one written as no computer Fleet knows writes paths (`/c/code`
+   when all run Windows; nobody is asked), and a session on record in another domain than the file gives its folder now.
+   All of them, as of now, are in `GET /api/domains`; the log of a hub that starts to serve has the computers and accounts
+   it has never seen (no computer is connected yet to be asked).
    Tools and channels have no registry yet: their names are kept and not checked.
 5. **It is read once, when the hub starts.** A change takes effect at the next start, all of it at once.
 
@@ -56,6 +58,8 @@
    are compared in one form, and case is ignored on Windows and macOS (by the system the computer reports). In the file
    itself case never tells two folders apart, so that whether it is right does not depend on which computers were seen.
 10. Links are not followed in the file: it holds the real path, and a link gets the warning of point 4 with the path to write.
+    So does a Windows short name (`BAKERY~1`): the computer gives every folder in the one spelling the disk has
+    (`fs.realpathSync.native`; the plain one leaves short names). A folder on a server is `\\server\share`, never `//server/share`.
 
 **A session**
 
@@ -64,17 +68,22 @@
 12. **No domain's folder: `default`**, the built-in domain that has what no domain lists. Without a file that is
     everything, as today (AC-2). `default` is not in the file, nor in the lists of domains.
 13. Only workers have one. Lysica works for all domains, and login and probe sessions for none: theirs is absent.
-14. **The domain follows the conversation.** Once a session is in a domain of the file the hub records it
-    (`db.state('domains.sessions')`: session id → `{domain, nodeId, at}`, with one `session.domain` event) and it stays,
+14. **The domain follows the conversation.** Once its computer has reported a session in a domain of the file the hub records
+    it (`db.state('domains.sessions')`: session id → `{domain, nodeId, at}`, with a `session.domain` event) and it stays,
     whatever the file says later, through a handoff, a revive and a resume; a fork, when Fleet has one, takes its parent's. A new conversation
-    (a task's next worker too) follows the file as it is. A session in `default` is not recorded: it joins a domain when the file first lists its folder.
+    (a task's next worker too) follows the file as it is. A session in `default` is not recorded: it joins a domain when the
+    file first lists its folder; while its computer is away that is shown and not recorded, since the computer may come back
+    under another name.
     The record goes when the session is removed. A hub on standby records nothing.
+15. **Only the owner undoes a record,** one a mistake in the file made: `DELETE /api/sessions/:id/domain` (owner only, audited
+    `domain {from, to}`) drops it, and the file decides as for a new session. It names no domain: which one a session has
+    always comes from the file and its folder, or A-15 would hold a session to folders its own is not among.
 
 **What is shown**
 
-15. `GET /api/fleet` and `/ws` carry each session's `domain` and `domains: {id, name}[]`; `fleet_list_sessions` and
+16. `GET /api/fleet` and `/ws` carry each session's `domain` and `domains: {id, name}[]`; `fleet_list_sessions` and
     `fleet_status` show both to Lysica. `GET /api/domains` (owner only: it names secrets she may not know of) has the whole
-    of it with the file's path and the warnings.
+    of it with the file's path and the warnings. The page shows none of it yet (Consequences).
 
 ## What the next tasks take from it
 | Task | It reads | It adds, as optional keys or fields |
@@ -104,12 +113,22 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
   nobody sees until A-15 needs it.
 - **The session's domain kept by the node,** as its browser and spawn id are: an older node would lose it, and a wall's word
   should not come from the side it walls in.
+- **A record nobody can undo:** simpler, but the natural way to write the file, one domain at a time and the broad folder
+  first, would leave every session of that moment in the wrong domain until it is removed, its conversation with it.
 - **Worked out from the folder each time:** nothing to store, but an edit of the file would move a running conversation, with
   all it has read, to the other side of a wall. A Kubernetes object never changes namespace either.
 
 ## Consequences
 - Nothing is enforced yet: until A-15 a domain is a label, and the file is as safe as `secrets.json` beside it. A worker running as
   the same user on the hub's computer can edit it.
+- A session that ran in the wrong domain has read what that domain may read. Taking the record back moves the conversation as
+  it is; when that matters (A-15), the cure is a new session.
+- Putting the file right moves no session by itself: each is a call of its own, for the owner to make knowing what it has read.
+- **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too, and the page is being rewritten
+  on another branch. That branch takes, with a test: the domain's name on each session once there are domains, a sentence
+  for `session.domain` and `audit.domain` (shown by their raw names until then), and the warnings with the way back of point 15.
+- On Windows a folder on a mapped drive is the server's (`Z:\work` is `\\server\share\work`): the file writes it so, and a new
+  session there starts in that path, which `cmd.exe` does not take as a current folder.
 - A mistake in the file keeps the hub down at its next start, which may be hours after the edit. AC-1 asks for that; nothing
   checks a file before then.
 - The keeper is not released with the hub: until it is updated too, a refused file still sends the hub back to an older
@@ -118,7 +137,8 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
 - A new computer name (a host name that changes with the network) loses its `node` folders, with a warning: set
   `FLEET_NODE_NAME` on a computer the file names.
 
-**Wrong if:** a session's domain differs from what the file said when its conversation started (or first had its folder);
+**Wrong if:** a session's domain differs from what the file said when its computer first reported it in a listed folder, or
+when the owner last took its record back; one folder has two spellings in what a computer reports;
 whether a file is refused depends on which computers are connected; a file with a mistake ends, with a keeper of this
 release, in an older hub running; or A-15, H-16, E-5 or A-18 has to change, not add to, `Domain`, `DomainsFile` or
 `SessionInfo.domain`.

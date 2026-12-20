@@ -40,6 +40,8 @@ export const DomainFolder = z.object({
     // "D:\bakery" is JSON for D:, a backspace and "akery": it would be a folder no computer has, and nobody would see why.
     .refine((p) => !/[\u0000-\u001f]/.test(p), 'a folder has no control characters: in JSON each \\ of a path is written \\\\')
     .refine((p) => p.startsWith('/') || WINDOWS.test(p), 'a folder is a full path, such as /home/me/code or C:\\code, without ~ or variables')
+    // On Windows this would be the server's folder `\\server\share` in a spelling no computer reports, elsewhere /server/share.
+    .refine((p) => !p.startsWith('//'), 'a folder starts with one /; one on a server is "\\\\\\\\server\\\\share" in JSON')
     .refine((p) => !p.split(/[\\/]/).some((part) => part === '.' || part === '..'), 'a folder is written without . or ..')
     .refine((p) => !p.includes('*'), 'a folder is written without *: it has everything inside it'),
   /** Only on the computer of this name (its FLEET_NODE_NAME); left out, on every computer that has the path. */
@@ -95,6 +97,9 @@ export interface DomainsReport {
   /** The file this hub read when it started; null: there was none. */
   file: string | null;
   domains: Domain[];
-  /** In sentences, what the file names and this Fleet does not have now, and folders that are a link or are not there. */
+  /**
+   * In sentences: what the file names and this Fleet does not have now, folders that are a link, are not there or can be on no
+   * computer of Fleet, and the sessions on record in another domain than the file gives their folder now.
+   */
   warnings: string[];
 }

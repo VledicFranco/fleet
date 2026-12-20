@@ -1,11 +1,15 @@
 // A worker's domain through its life (A-14, ADR-021): the hub's word over the computer's and the request's, kept through an
-// edited file, handoffs, restarts and releases, and who may read what the file says.
+// edited file, handoffs, restarts and releases, taken back by the owner, and who may read what the file says.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DomainsFile, type FleetState, type SessionInfo } from '@fleet/protocol';
+import { WebSocket } from 'ws';
+import { DomainsFile, type DomainsReport, type FleetState, type SessionInfo } from '@fleet/protocol';
 import type { DomainsConfig } from '../domains/index.ts';
+import { domainRoutes } from './domains.ts';
+import { Router, type Ctx } from './router.ts';
+import { NO_VAULT } from './vault.ts';
 import { arrived, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -39,10 +43,19 @@ async function callInFlight(w: World, n: Awaited<ReturnType<World['node']>>): Pr
   void w.hub.rpc('n1', 'workdirs.list', { query: '' }, 60_000).catch(() => undefined);
   await arrived(n, 'workdirs.list');
 }
-async function get(w: World, route: string): Promise<{ status: number; body: unknown }> {
+async function asOwner(w: World, method: string, route: string): Promise<{ status: number; body: unknown }> {
   const { base, cookie } = await owner(w);
-  const r = await fetch(`http://${base}${route}`, { headers: { cookie } });
+  const r = await fetch(`http://${base}${route}`, { method, headers: { cookie } });
   return { status: r.status, body: await r.json() };
+}
+const get = (w: World, route: string) => asOwner(w, 'GET', route);
+/** What `GET /api/domains` warns of. */
+const warned = async (w: World) => ((await get(w, '/api/domains')).body as DomainsReport).warnings;
+/** The request as the supervisor sends it. */
+async function asSupervisor(w: World, method: string, route: string): Promise<number> {
+  const { base } = await owner(w);
+  const { apiToken } = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string };
+  return (await fetch(`http://${base}${route}`, { method, headers: { authorization: `Bearer ${apiToken}` } })).status;
 }
 
 test('a session started in a domain\'s folder carries it, whatever the request and the computer say (AC-3)', async () => {
@@ -102,21 +115,102 @@ test('a conversation stays in its domain when the file changes, also on another 
   } finally { await r.done(); }
 });
 
-test('a session in no domain joins one when the file first lists its folder, also while its computer is away, and then stays', async () => {
+test('a record of a session no hub lists any more goes when its computer says what it has; another computer\'s stays', async () => {
+  const w = await start(file('/w', '/srv'));
+  await w.done(true);
+  const r = await start(file('/w', '/srv'), w.dir);
+  try {
+    const at = '2026-01-01T00:00:00.000Z';
+    for (const [id, nodeId] of [['s-ghost', 'n1'], ['s-else', 'n2']]) r.db.state('domains.sessions', (v) => v).set(id, { domain: 'bakery', nodeId, at });
+    r.hub.activate(); // it reads the records when it serves
+    await r.node('idle', { accounts });
+    await reported(r);
+    await until('the record to go', () => !records(r).some(([id]) => id === 's-ghost'));
+    assert.deepEqual(records(r), [['s-else', 'bakery'], ['s-n1', 'bakery']]);
+  } finally { await r.done(); }
+});
+
+test('a mistake in the file is taken back: the hub names the sessions it left where the file no longer has them, and the owner lets the file decide', async () => {
+  const w = await start(file('/srv/shop', '/w'));
+  await w.node('idle', { accounts });
+  await reported(w);
+  assert.equal(domainOf(w), 'home');
+  await w.done(true);
+  const r = await start(file('/w', '/srv'), w.dir); // the file put right
+  const said = 'the session w stays in home, and its folder /w is now in bakery: if home was a mistake, DELETE /api/sessions/s-n1/domain lets the file decide';
+  try {
+    assert.ok((await warned(r)).includes(said), 'also while its computer is away');
+    const n = await r.node('idle', { accounts });
+    n.send({ t: 'session', session: info({ id: 's-lysica', role: 'supervisor' }) });
+    await listed(r, 's-lysica');
+    assert.equal(domainOf(r), 'home', 'nothing moves by itself');
+    assert.ok((await warned(r)).includes(said));
+
+    assert.equal(await asSupervisor(r, 'DELETE', '/api/sessions/s-n1/domain'), 403);
+    assert.equal((await asOwner(r, 'DELETE', '/api/sessions/s-none/domain')).status, 404);
+    assert.equal((await asOwner(r, 'DELETE', '/api/sessions/s-lysica/domain')).status, 409, 'she works for every domain');
+    assert.equal(domainOf(r), 'home');
+
+    const { base, cookie } = await owner(r);
+    const page = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    const shown: unknown[] = [];
+    page.on('message', (raw) => { const m = JSON.parse(String(raw)) as { t: string; session?: SessionInfo }; if (m.t === 'session') shown.push(m.session?.domain); });
+    await new Promise((resolve) => page.once('message', resolve)); // it has the fleet's state: from here on it hears every change
+    const back = await asOwner(r, 'DELETE', '/api/sessions/s-n1/domain');
+    assert.deepEqual([back.status, (back.body as SessionInfo).domain], [200, 'bakery']);
+    await until('the open page to hear it', () => shown.includes('bakery'));
+    page.close();
+    assert.deepEqual([domainOf(r), records(r)], ['bakery', [['s-n1', 'bakery']]]);
+    assert.ok(!(await warned(r)).some((x) => x.includes('stays in')));
+    const acts = r.db.recentEvents(500).filter((e) => e.kind === 'audit.domain');
+    assert.deepEqual(acts.map((e) => [e.sessionId, e.actor, e.data]), [['s-n1', 'human', { from: 'home', to: 'bakery' }]], 'audited once, the refused ones not');
+    assert.deepEqual(joined(r).sort(), [['s-n1', 'bakery', 'system'], ['s-n1', 'home', 'system']]);
+  } finally { await r.done(true); }
+
+  const last = await start(file('/srv/shop', '/srv'), w.dir);
+  try {
+    assert.equal(domainOf(last), 'bakery', 'what the owner let the file decide is on record like any other');
+    assert.equal(((await asOwner(last, 'DELETE', '/api/sessions/s-n1/domain')).body as SessionInfo).domain, 'default');
+    assert.deepEqual(records(last), [], 'in no domain\'s folder now: it joins the next one that lists it');
+  } finally { await last.done(); }
+});
+
+test('a session in no domain joins one when the file first lists its folder, and stays once its computer has reported it there', async () => {
   const w = await start(file('/srv', '/home/me'));
   await w.node('idle', { accounts });
   await reported(w);
   assert.deepEqual([domainOf(w), records(w)], ['default', []]);
   await w.done(true);
   const r = await start(file('/w', '/srv'), w.dir);
-  assert.deepEqual(records(r), [], 'a hub only started (a release on trial) writes nothing');
   r.hub.resumePending(); // main.ts: it serves
-  assert.deepEqual([domainOf(r), records(r)], ['bakery', [['s-n1', 'bakery']]]);
+  assert.deepEqual([domainOf(r), records(r)], ['bakery', []], 'shown while its computer is away, and not on record yet');
+  await r.node('idle', { accounts });
+  await reported(r);
+  assert.deepEqual(records(r), [['s-n1', 'bakery']]);
   await r.done(true);
   const last = await start(file('/srv', '/w'), w.dir);
   try {
     assert.equal(domainOf(last), 'bakery');
   } finally { await last.done(); }
+});
+
+test('a computer that comes back under another name: its sessions are in the domain of the name it has now', async () => {
+  const on = (band: string, bakery: string): DomainsConfig => ({ file: '/etc/domains.json', ...DomainsFile.parse({ domains: [
+    { id: 'band', name: 'The band', folders: [{ path: '/w', node: band }] },
+    { id: 'bakery', name: 'The bakery', folders: [{ path: '/w', node: bakery }] },
+  ] }) });
+  const w = await start();
+  await w.node('idle', { accounts, hello: { name: 'desktop' } });
+  await reported(w);
+  await w.done(true);
+  const r = await start(on('desktop', 'laptop'), w.dir);
+  try {
+    r.hub.resumePending();
+    assert.equal(domainOf(r), 'band', 'by the name Fleet last knew');
+    await r.node('idle', { accounts, hello: { name: 'laptop' } });
+    await reported(r);
+    assert.deepEqual([domainOf(r), records(r)], ['bakery', [['s-n1', 'bakery']]]);
+  } finally { await r.done(); }
 });
 
 test('a release: a hub on standby writes no domain, and the one that serves reads what the other wrote', async () => {
@@ -132,6 +226,10 @@ test('a release: a hub on standby writes no domain, and the one that serves read
     n.send({ t: 'session', session: info({ id: 's-late', cwd: '/w/late' }) });
     await listed(old, 's-late');
     assert.deepEqual([domainOf(old, 's-late'), records(old)], ['bakery', [['s-n1', 'bakery'], ['s-new', 'bakery']]], 'worked out, not written');
+    assert.equal((await asOwner(old, 'DELETE', '/api/sessions/s-n1/domain')).status, 503, 'nor taken back here: the other hub has the records');
+    n.send({ t: 'session.removed', sessionId: 's-new' });
+    await listed(old, 's-new', false);
+    assert.deepEqual(records(old), [['s-n1', 'bakery'], ['s-new', 'bakery']], 'nor deleted');
     next.hub.activate();
     assert.deepEqual([domainOf(next), domainOf(next, 's-new')], ['bakery', 'bakery'], 'decided by the hub that had them first');
     next.hub.standby();
@@ -165,19 +263,66 @@ test('a release taken back after the links closed: a session heard of only on st
 });
 
 test('domains that cannot be saved do not stop a hub from taking the port', async () => {
-  const w = await start(file('/srv', '/w'));
-  await w.node('idle', { accounts });
-  await reported(w);
-  await w.done(true);
-  const r = await start(file('/w', '/srv'), w.dir);
+  const w = await start(file('/w', '/srv'));
   try {
-    r.db.state('domains.sessions', (v) => v).delete('s-n1');
-    const stored = (r.hub.domains as unknown as { stored: { set(): void } }).stored;
-    stored.set = () => { throw new Error('database is locked'); };
-    r.hub.activate();
-    assert.equal(r.hub.handingOver, false);
-    assert.equal(domainOf(r), 'bakery');
-  } finally { await r.done(); }
+    const n = await w.node('idle', { accounts, hold: ['workdirs.list'] });
+    await reported(w);
+    await callInFlight(w, n);
+    w.hub.standby();
+    w.db.state('domains.sessions', (v) => v).delete('s-n1');
+    const stored = (w.hub.domains as unknown as { stored: { set(): void } }).stored;
+    let tried = 0;
+    stored.set = () => { tried++; throw new Error('database is locked'); };
+    w.hub.activate();
+    assert.deepEqual([tried, w.hub.handingOver, domainOf(w)], [1, false, 'bakery']);
+  } finally { await w.done(); }
+});
+
+test('a hub that starts to serve logs the computers and accounts its file names and Fleet has never seen', async (t) => {
+  const w = await start({ file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'band', name: 'The band', folders: [{ path: '/w', node: 'laptop' }], accounts: ['nobody'], secrets: ['shop'] }] }) });
+  try {
+    const log = t.mock.method(console, 'error', () => undefined);
+    w.hub.resumePending();
+    assert.deepEqual(log.mock.calls.map((c) => c.arguments.join(' ')), [
+      '[fleet-hub] /etc/domains.json: band has a folder on the computer laptop, and no computer of Fleet has that name',
+      '[fleet-hub] /etc/domains.json: band has the account nobody, and Fleet has none of that name',
+    ]);
+    log.mock.restore();
+  } finally { await w.done(); }
+});
+
+test('a folder is warned of when its computer refuses it, not when the computer is slow, gone or too old to be asked', async () => {
+  const domains = { file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/w', node: 'n1' }] }] }) };
+  const refusing = async (said: string) => {
+    const w = await start(domains);
+    try {
+      const n = await w.node('idle', { accounts, refuse: { 'workdirs.resolve': said } });
+      await reported(w);
+      const warnings = await warned(w);
+      assert.equal(n.calls.filter((c) => c.method === 'workdirs.resolve').length, 1, 'it was asked');
+      return warnings;
+    } finally { await w.done(); }
+  };
+  assert.deepEqual(await refusing('cwd does not exist: /w'), ['bakery has the folder /w on n1, which runs no session there: cwd does not exist: /w']);
+  assert.deepEqual(await refusing('unknown method workdirs.resolve'), [], 'a computer of an older release');
+
+  const w = await start(domains);
+  try {
+    const n = await w.node('idle', { accounts, hold: ['workdirs.resolve'] });
+    await reported(w);
+    const r = new Router();
+    domainRoutes(r, w.hub, NO_VAULT, 50);
+    const ask = async () => (await r.match('GET', '/api/domains')!.route.h({} as Ctx) as DomainsReport).warnings;
+    assert.deepEqual(await ask(), [], 'it took too long');
+    assert.equal(n.held.length, 1, 'and had been asked');
+    const gone = warned(w);
+    await until('the second question', () => n.held.length === 2);
+    n.close();
+    assert.deepEqual(await gone, [], 'its link closed');
+    await until('the computer to be away', () => !w.hub.linkedNodes().includes('n1'));
+    assert.deepEqual(await warned(w), [], 'and away, it is not asked');
+    assert.equal(n.held.length, 2);
+  } finally { await w.done(); }
 });
 
 test('what the file says is the owner\'s to read, with what Fleet does not have now', async () => {
@@ -191,13 +336,11 @@ test('what the file says is the owner\'s to read, with what Fleet does not have 
     assert.deepEqual(body, { ...domains, warnings: [
       'home has the account nobody, and Fleet has none of that name',
       'the vault is not open, so the secrets were not checked',
-      'bakery has the folder /srv/shop, which on n1 is a link to /mnt/shop: write that one, or its sessions are in another domain',
-      'home has the folder /w, which on n1 is a link to /mnt/shop: write that one, or its sessions are in another domain',
+      'bakery has the folder /srv/shop, which on n1 is /mnt/shop (a link, or a short name): write that one, or its sessions are in another domain',
+      'home has the folder /w, which on n1 is /mnt/shop (a link, or a short name): write that one, or its sessions are in another domain',
     ] });
     assert.deepEqual(n.calls.filter((c) => c.method === 'workdirs.resolve').map((c) => c.params.cwd), ['/srv/shop', '/w']);
-    const { base } = await owner(w);
-    const { apiToken } = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string };
-    assert.equal((await fetch(`http://${base}/api/domains`, { headers: { authorization: `Bearer ${apiToken}` } })).status, 403, 'it names secrets Lysica may not know of');
-    assert.equal((await fetch(`http://${base}/api/fleet`, { headers: { authorization: `Bearer ${apiToken}` } })).status, 200);
+    assert.equal(await asSupervisor(w, 'GET', '/api/domains'), 403, 'it names secrets Lysica may not know of');
+    assert.equal(await asSupervisor(w, 'GET', '/api/fleet'), 200);
   } finally { await w.done(); }
 });

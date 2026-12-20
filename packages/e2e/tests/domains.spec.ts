@@ -1,5 +1,6 @@
 // Domains (A-14, ADR-021): the owner's lives described in one file. Every worker carries the domain of its folder and keeps
-// it through a restart, another account and an edited file; a file with a mistake stops the start and names the line.
+// it through a restart, another account and an edited file, until the owner lets the file decide again; a file with a mistake
+// stops the start and names the line.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -67,6 +68,17 @@ test('a conversation stays in its domain: on another account, and when the file 
   expect(await joined(), 'each joined once').toEqual(['bakery', 'band']);
 });
 
+test('the owner is told which conversations the file no longer has where they are, and lets it decide again for one', async () => {
+  const bakery = await fleet.session('bakery');
+  const stays = async () => (await fleet.ok<DomainsReport>('GET', '/api/domains')).warnings.filter((w) => w.includes(' stays in '));
+  expect(await stays()).toHaveLength(2);
+  expect((await stays()).join()).toContain(`DELETE /api/sessions/${bakery.id}/domain`);
+  expect((await fleet.api('DELETE', `/api/sessions/${bakery.id}/domain`, undefined, 'supervisor')).status).toBe(403);
+  await fleet.ok('DELETE', `/api/sessions/${bakery.id}/domain`);
+  expect(await domains()).toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+  expect(await stays(), 'the other one is as it was').toHaveLength(1);
+});
+
 test('a file with a mistake: the hub names the line, opens no port, and starts once it is right', async () => {
   const right = fs.readFileSync(file(), 'utf8');
   fs.writeFileSync(file(), `{ "domains": [
@@ -92,5 +104,5 @@ test('a file with a mistake: the hub names the line, opens no port, and starts o
   fs.writeFileSync(file(), right);
   await fleet.startHub();
   await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
-  expect(await domains()).toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
+  expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default' });
 });

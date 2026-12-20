@@ -1,5 +1,5 @@
 // Small helpers the whole node shares (a leaf: it imports no other part of the node): sleep, ISO time, random ids and
-// secrets, atomic JSON writes, predicate waiters, and the path containment check for workdir roots.
+// secrets, atomic JSON writes, predicate waiters, and a folder's one spelling and the containment check for workdir roots.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +43,12 @@ export class Waiters {
     for (const e of [...this.list]) if (e.pred()) { clearTimeout(e.t); this.list = this.list.filter((x) => x !== e); e.resolve(true); }
   }
 }
+
+/**
+ * The one spelling of a path that exists: links followed and, on Windows, as the disk has it. The plain `fs.realpathSync`
+ * leaves a short name there as it is (`BAKERY~1`), and so gives one folder two spellings.
+ */
+export const realPath = (p: string): string => fs.realpathSync.native(p);
 
 export function isWithin(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);

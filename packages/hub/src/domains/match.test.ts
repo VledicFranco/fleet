@@ -42,7 +42,7 @@ test('what the file names and Fleet does not have is warned of; secrets only whe
 });
 
 test('a folder is asked of the connected computers: a link names the folder to write, a missing one is said once', async () => {
-  const computer = (name: string, os = 'linux x64') => ({ id: `id-${name}`, name, os }) as NodeInfo;
+  const computer = (name: string, os = 'linux x64', online = true) => ({ id: `id-${name}`, name, os, online }) as NodeInfo;
   const asked: string[] = [];
   const answers: Record<string, Awaited<ReturnType<AskFolder>>> = {
     'id-desktop /home/me': { cwd: '/home/me' }, 'id-desktop /home/me/code/bakery': { cwd: '/mnt/disk/bakery' }, 'id-desktop /work': { refused: 'cwd does not exist: /work' },
@@ -52,10 +52,35 @@ test('a folder is asked of the connected computers: a link names the folder to w
   const ask: AskFolder = async (nodeId, path) => { asked.push(`${nodeId} ${path}`); return answers[`${nodeId} ${path}`] ?? null; };
   assert.deepEqual(await folderWarnings(domains, [computer('desktop'), computer('mac', 'darwin arm64'), computer('pc', 'win32 x64')], ask), [
     'home has the folder C:\\Users\\me, and no computer connected now runs sessions there',
-    'bakery has the folder /home/me/code/bakery, which on desktop is a link to /mnt/disk/bakery: write that one, or its sessions are in another domain',
+    'bakery has the folder /home/me/code/bakery, which on desktop is /mnt/disk/bakery (a link, or a short name): write that one, or its sessions are in another domain',
     'bakery has the folder /work on desktop, which runs no session there: cwd does not exist: /work',
   ]);
   assert.ok(!asked.includes('id-pc /home/me') && !asked.some((a) => a.startsWith('id-mac /work')), 'only the computers it may be on');
-  assert.deepEqual(await folderWarnings(domains, [computer('desktop')], async () => null), [], 'a computer that did not answer says nothing of a folder');
+  const both = [computer('desktop'), computer('pc', 'win32 x64')];
+  assert.deepEqual(await folderWarnings(domains, both, async () => null), [], 'a computer that did not answer says nothing of a folder');
+  asked.length = 0;
+  assert.deepEqual(await folderWarnings(domains, [computer('desktop', 'linux x64', false), computer('pc', 'win32 x64', false)], ask), []);
+  assert.deepEqual(asked, [], 'one that is away is not asked');
   assert.deepEqual(await folderWarnings(domains, [], ask), []);
+});
+
+test('a folder written as no computer of Fleet writes one is warned of, also while they are away', async () => {
+  const computer = (name: string, os: string, online: boolean) => ({ id: `id-${name}`, name, os, online }) as NodeInfo;
+  const { domains: wrong } = DomainsFile.parse({ domains: [
+    { id: 'bakery', name: 'The bakery', folders: [{ path: '/c/code/bakery' }, { path: '/mnt/c/till', node: 'pc' }, { path: 'C:\\code\\shop' }] },
+    { id: 'band', name: 'The band', folders: [{ path: 'D:\\band', node: 'laptop' }, { path: '/srv/band', node: 'gone' }] },
+  ] });
+  const ask: AskFolder = async (_nodeId, path) => ({ cwd: path });
+  for (const online of [true, false]) {
+    assert.deepEqual(await folderWarnings(wrong, [computer('pc', 'win32 x64', online)], ask), [
+      'bakery has the folder /c/code/bakery, and every computer of Fleet writes its folders like C:\\code',
+      'bakery has the folder /mnt/c/till, and pc writes its folders like C:\\code',
+    ], `online: ${online}`);
+    assert.deepEqual(await folderWarnings(wrong, [computer('laptop', 'darwin arm64', online)], ask), [
+      'bakery has the folder C:\\code\\shop, and every computer of Fleet writes its folders like /home/me/code',
+      'band has the folder D:\\band, and laptop writes its folders like /home/me/code',
+    ], `online: ${online}`);
+  }
+  assert.deepEqual(await folderWarnings(wrong.slice(0, 1), [computer('pc', 'win32 x64', true), computer('laptop', 'linux x64', false)], ask),
+    ['bakery has the folder /mnt/c/till, and pc writes its folders like C:\\code'], 'the one that may have it is only away');
 });

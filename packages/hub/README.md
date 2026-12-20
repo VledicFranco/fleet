@@ -51,13 +51,13 @@ ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the superv
 live session per browser profile per node). The credential decides the actor (`auth/`): the cookie and owner token are
 the owner, the API token is always the supervisor; a session's vault token (`vault/`) opens `GET /api/vault/session/:name`
 and nothing else. Which of the owner's domains a folder is in (`domains/match.ts`: the deepest one around it) and that a
-session stays in it whatever the file says later (`domains/sessions.ts`).
+session stays in it whatever the file says later, unless the owner lets the file decide again (`domains/sessions.ts`).
 
 ## Inside
 Components behind their `index.ts`, in one direction: `errors.ts` and `rules/` ← `store/` (with `grants.ts`, sessions' vault
 grants, `profiles.ts`, the browser profiles on record, and `budget.ts`, what the supervisor spent), `auth/`, `domains/` (the owner's
 domains, ADR-021: `json.ts` a JSON text with the line of everything in it, `file.ts` the file read or refused, `match.ts`
-a folder's domain, `sessions.ts` each session's, recorded once, `warnings.ts` what the file names that Fleet does not
+a folder's domain, `sessions.ts` each session's, recorded once its computer reports it, `warnings.ts` what the file names that Fleet does not
 have) ← `lysica/` (her
 charter, finding her session, what keeps her awake, the words she is told a release in, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
@@ -91,15 +91,15 @@ stays open to agents), a browser profile refused while held, and no value or tok
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`); a folder's domain and the
-warnings (`domains/match.test.ts`); a session's domain through handoffs, restarts, an edited file and a release, and who
-may read the file's contents (`api/domains.test.ts`).
+warnings (`domains/match.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
+release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`), canary releases under `fleet-keeper` (`release.spec.ts`) and the domains (`domains.spec.ts`).
 
 ## Observability
 Every event nodes report and every audited write is in SQLite (`/api/audit`, `/api/sessions/:id/events`) and streamed to
-browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`; a release's steps are `release.*` events and the owner's or supervisor's request is `audit.release`. The
+browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`, and the owner taking that back `audit.domain`; a release's steps are `release.*` events and the owner's or supervisor's request is `audit.release`. The
 process logs to stderr with a `[fleet-hub]` prefix: where the vault key lives (never the key), a datastore going up or down (never its URL), socket errors, dropped peers, failed requests (a 500
 is a hub bug and is logged with its stack).
 

@@ -106,10 +106,14 @@ restarted this way stops its sessions first and resumes them when it starts agai
 
 | Volume (compose project `fleet-master` / `fleet-node`) | Holds |
 |---|---|
-| `fleet-hub-data` → `/data` | `repo/` (the release repository), `keeper/` (releases, `hub.json`), `hub/` (`fleet.db`, `memory.db`, `secrets.json`, `vault.db` and its key `vault.key`, the embedding model) |
+| `fleet-hub-data` → `/data` | `repo/` (the release repository), `keeper/` (releases, `hub.json`), `hub/` (`fleet.db`, `memory.db`, `secrets.json`, `vault.db` and its key `vault.key`, the embedding model, and `domains.json` if you write one) |
 | `fleet-node-data` → `/data` | `repo/`, `keeper/` (releases, `node-<name>.json`), `node/` (`state.json`, each account's `CLAUDE_CONFIG_DIR` with its login, browser profiles) |
 | `fleet-mongo-data`, `fleet-pg-data` | MongoDB's and Postgres's databases |
 | `FLEET_WORK` (a host folder) | the sessions' work, at `/work` |
+
+Your domains ([`docs/spec.md`](../../docs/spec.md) «Domains») go in the hub's volume, and it reads them when it starts:
+`docker compose -p fleet-master cp domains.json hub:/data/hub/domains.json`, then `docker compose -p fleet-master restart hub`.
+`FLEET_DOMAINS` in `.env` names another path, inside the container: one that is not there stops the hub's start.
 
 `docker compose … down` keeps the volumes; **`down -v` deletes them**: the vault, every account's login, the
 releases and the databases. The vault's key sits in the same volume as the vault (no OS keychain in a container): it

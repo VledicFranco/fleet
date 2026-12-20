@@ -181,6 +181,7 @@ export class Hub {
   }
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
+  showSession(s: SessionInfo): void { this.broadcast({ t: 'session', session: s }); }
 
   /** Something about nodes, accounts or sessions changed (the Lysica keeper listens). */
   private changed(): void { this.bus.emit('changed'); }
@@ -247,7 +248,7 @@ export class Hub {
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
   }
 
-  /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions it recalled. */
+  /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions on links it still has. */
   resumePending(): void { this.rotation.resumePending(); this.domains.serving(); }
 
   /** The ids of the nodes linked to this hub right now. */
