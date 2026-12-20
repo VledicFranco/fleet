@@ -50,7 +50,7 @@ export const builtInPersona = (name: string, voice: string): Required<Persona> =
 
 /** Told to a renamed commander: fleet_status shows her own session under its own name, and workstreams and facts sign her
  *  words `lysica`; she would take both for another agent. */
-const OWN_SESSION = `Fleet lists your own session as "${LYSICA_NAME}", and signs what you keep in memory and workstreams "lysica": both are you, not another agent.`;
+const OWN_SESSION = `Fleet lists your own session as "${LYSICA_NAME}", and signs what you keep in memory and workstreams "lysica": both are you, not another agent. An entry marked outside is still somebody else's words.`;
 
 /** The text of one layer. The owner's identity says who she is; her name and what she is for are said for them. */
 function textOf(l: Layer, p: Persona): string {
@@ -86,6 +86,8 @@ const FIXED = LAYERS.filter((l) => !Object.hasOwn(LIMITS, l));
 const LAYER_TAG = new RegExp(`<\\s*(?:/\\s*)?(${LAYERS.join('|')})\\b`, 'i');
 /** Characters nobody sees (a zero-width space, a soft hyphen): looked past when a text is judged, kept in it (emoji use them). */
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Who else signs in Fleet: its notes begin with [Fleet], a timeline is signed fleet and owner. She would read theirs as her own. */
+const TAKEN = /^[^\p{L}\p{N}]*(fleet|owner|the owner)[^\p{L}\p{N}]*$/iu;
 
 /** Why a persona is refused, in words for the owner. */
 export class PersonaRefused extends Error {}
@@ -134,6 +136,7 @@ function fieldText(key: keyof Persona, raw: unknown): string {
     : /(?![\n\t])[\p{Cc}\p{Cs}]/u.test(text) ? 'has a control character'
     : tag ? `has the tag of a layer (<${tag[1]}>): a persona cannot open or close one`
     : key === 'name' && /[^\S ]/.test(text) ? 'must be one line'
+    : key === 'name' && TAKEN.test(seen) ? 'is how Fleet or the owner signs: she would take their words for her own'
     : key === 'voice' && !/^[A-Za-z][A-Za-z0-9-]*$/.test(text) ? 'must be the name of a Gemini voice, such as Leda'
     : null;
   if (why) throw new PersonaRefused(`"${key}" ${why}`);

@@ -393,7 +393,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   offline grace) only after it said so (`node.update.restarting`), for 5 minutes at most.
 - **Her persona is configuration (V-10):** one JSON file (`FLEET_LYSICA_PERSONA`) is its only home, written by hand or by
   `PUT /api/lysica/persona`, for example `{"name": "Nova", "identity": "A calm lighthouse keeper.", "voice": "Kore"}`.
-  It may set `name` (at most 40 characters), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
+  It may set `name` (at most 40 characters, and not `Fleet` or `owner`, which sign their own words), `identity` (who she is) and `style` (how she speaks, at most 4000 each: they
   replace those two layers of her charter) and `voice` (her spoken replies; else `FLEET_LYSICA_VOICE`). What it leaves
   out is the built-in persona's, and without a file her charter is the built-in one unchanged.
   - **Never configurable:** the layers `scope`, `tools` (which also says how far to trust a prompt that begins with
@@ -406,7 +406,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     persona read is kept in the hub's state (`lysica.persona`, ADR-016).
   - **Her session is always named `Lysica`**, whatever she is called: the keeper finds her by that name, so a rename keeps
     her session and her conversation; under another name her charter tells her that session is her own, and so is what
-    workstreams and facts sign `lysica`. `GET /api/lysica`
+    workstreams and facts sign `lysica`, except an entry marked as outside. `GET /api/lysica`
     gives the persona's `name` and `voice`; the page's own texts and the names of its switches still say Lysica.
   - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
     she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.

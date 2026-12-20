@@ -6,7 +6,7 @@ worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
-**Landed since and counted:** O-10 (UC-25). The spikes S-15, S-16 and S-18 are in [`spikes/`](spikes/).
+**Landed since and counted:** O-10 (UC-25), A-21 and the hub's half of V-10 (UC-5 and UC-26, still in part). The spikes S-15, S-16 and S-18 are in [`spikes/`](spikes/).
 
 **How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20).
 The heading ends with the state: **works**, **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
@@ -48,8 +48,8 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 
 ### UC-5 · Several long matters at once · part
 - «Keep the trip, the claim and the release moving.» → each with its steps and smaller matters; one card when one is stuck.
-- **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`), and nothing above a task.
-  **Missing:** A-21 (silent on what closing a parent does to its children), V-13, H-13, E-3, U-10. **Owner:** A-12 (UC-6).
+- **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`); since A-21, workstreams
+  and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`). **Missing:** V-13, H-13, E-3, U-10. **Owner:** A-12 (UC-6).
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
@@ -202,9 +202,9 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 
 ### UC-26 · Who she is · part
 - «Be called something else, and be less formal.» → that name, voice, look and manner everywhere.
-- **Today:** her voice and model are settings (`packages/hub/src/main.ts:64-65`); her name and character are code
-  (`persona.ts`), and 32 of the page's source files name her. **Missing:** V-10, V-11, which start from a file or pictures,
-  not from talking to her.
+- **Today:** her voice and model are settings (`packages/hub/src/main.ts:64-65`); since V-10's hub half her
+  name, character, style and voice come from one file the owner can change (`persona.spec.ts`); 32 of the page's source files
+  still name her. **Missing:** the page half of V-10, a neutral default, V-11, and changing her by talking to her.
 - **Passes when** `[free]` a hub started with another persona file shows and speaks only that name, and one without a file
   uses a neutral default.
 

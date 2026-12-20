@@ -26,16 +26,18 @@ const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.ki
 
 test('A-21 AC-1: a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
   const w = await world();
-  const opened = await call(w, 'lysica', '', { objective: 'Renew the passports', done: 'both are in the drawer', domain: 'household' });
-  assert.equal(opened.status, 200);
-  assert.deepEqual((await call(w, 'owner', '/1')).body.entries, [], 'it starts with an empty timeline');
-  await call(w, 'owner', '/1/entries', { kind: 'decision', text: 'We go to the office in person' });
-  await call(w, 'lysica', '/1/entries', { kind: 'event', text: 'The appointment is booked' });
-  await call(w, 'lysica', '/1', { next: 'Take the photos', waits: { kind: 'date', what: '2027-01-15' } });
-  const before = (await call(w, 'owner', '/1')).body;
-  assert.deepEqual([before.total, before.workstream.next?.step, before.workstream.waits?.what], [3, 'Take the photos', '2027-01-15']);
-  assert.ok(before.entries.every((e) => Math.abs(Date.now() - Date.parse(e.at)) < 60_000), 'each with its time');
-  await w.done(true);
+  let before!: Answer['body'];
+  try {
+    const opened = await call(w, 'lysica', '', { objective: 'Renew the passports', done: 'both are in the drawer', domain: 'household' });
+    assert.equal(opened.status, 200);
+    assert.deepEqual((await call(w, 'owner', '/1')).body.entries, [], 'it starts with an empty timeline');
+    await call(w, 'owner', '/1/entries', { kind: 'decision', text: 'We go to the office in person' });
+    await call(w, 'lysica', '/1/entries', { kind: 'event', text: 'The appointment is booked' });
+    await call(w, 'lysica', '/1', { next: 'Take the photos', waits: { kind: 'date', what: '2027-01-15' } });
+    before = (await call(w, 'owner', '/1')).body;
+    assert.deepEqual([before.total, before.workstream.next?.step, before.workstream.waits?.what], [3, 'Take the photos', '2027-01-15']);
+    assert.ok(before.entries.every((e) => Math.abs(Date.now() - Date.parse(e.at)) < 60_000), 'each with its time');
+  } finally { await w.done(true); }
   const r = await world(w.dir);
   try {
     const after = (await call(r, 'owner', '/1')).body;

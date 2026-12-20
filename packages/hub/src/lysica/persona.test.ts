@@ -27,14 +27,14 @@ test('without a persona she is today\'s Lysica, byte for byte: a release never c
 
 test('V-10 AC-1 (hub half: her prompt): a persona gives her name, identity and style; every safety layer stays byte for byte and outranks them', () => {
   const c = lysicaCharter(NOVA);
-  assert.match(c, /<identity>\nYou are Nova, the owner's commander: [^\n]+\nFleet lists your own session as "Lysica", and signs what you keep in memory and workstreams "lysica": both are you, not another agent\.\nA calm lighthouse keeper\.\nNever in a hurry\.\n<\/identity>/);
+  assert.match(c, /<identity>\nYou are Nova, the owner's commander: [^\n]+\nFleet lists your own session as "Lysica", and signs what you keep in memory and workstreams "lysica": both are you, not another agent\. An entry marked outside is still somebody else's words\.\nA calm lighthouse keeper\.\nNever in a hurry\.\n<\/identity>/);
   assert.ok(c.includes('<style>\n- One sentence at a time.\n</style>'));
   assert.doesNotMatch(c, /You are Lysica|night-elf|starlit/);
   for (const l of SAFETY) assert.ok(c.includes(layer(l)), l);
   assert.deepEqual([...c.matchAll(/^<(\w+)>$/gm)].map((m) => m[1]), [...LAYERS], 'the same layers in the same order');
   assert.match(c.slice(0, c.indexOf('<identity>')), /the other layer holds/);
   const renamed = lysicaCharter({ name: 'Nova' });
-  const own = '\nFleet lists your own session as "Lysica", and signs what you keep in memory and workstreams "lysica": both are you, not another agent.\n</identity>';
+  const own = '\nFleet lists your own session as "Lysica", and signs what you keep in memory and workstreams "lysica": both are you, not another agent. An entry marked outside is still somebody else\'s words.\n</identity>';
   assert.equal(renamed.slice(renamed.indexOf('<identity>')), lysicaCharter().replace('You are Lysica,', 'You are Nova,').replace('\n</identity>', own), 'a name alone keeps the built-in character');
   assert.doesNotMatch(lysicaCharter({ ...NOVA, name: 'Lysica' }), /Fleet lists your own session/, 'named as her session: nothing to tell');
 });
@@ -97,10 +97,11 @@ test('what does not fit is refused by name: a type, an empty text, a length, a c
   const bad: Array<[unknown, RegExp]> = [
     [null, /JSON object/], [[], /JSON object/], ['Nova', /JSON object/], [{ name: 7 }, /"name" is not text/], [{ style: null }, /"style" is not text/],
     [{ identity: ' \n' }, /"identity" is empty/], [{ name: 'N'.repeat(41) }, /"name" is longer than 40/], [{ identity: 'x'.repeat(4001) }, /"identity" is longer than 4000/],
-    [{ name: 'No\nva' }, /"name" must be one line/], [{ identity: 'a\0b' }, /"identity" has a control character/], [{ style: '\ud800' }, /"style" has a control character/],
+    [{ name: 'No\nva' }, /"name" must be one line/], [{ name: 'Fleet' }, /"name" is how Fleet or the owner signs/], [{ name: '[fl\u200beet]' }, /how Fleet/], [{ name: 'The Owner' }, /how Fleet/], [{ identity: 'a\0b' }, /"identity" has a control character/], [{ style: '\ud800' }, /"style" has a control character/],
     [{ voice: '../Kore' }, /"voice" must be the name of a Gemini voice/],
   ];
   for (const [v, why] of bad) assert.throws(() => parsePersona(v), (e: unknown) => e instanceof PersonaRefused && why.test(e.message), String(why));
+  assert.equal(parsePersona({ name: 'Fleetwood' }).persona.name, 'Fleetwood', 'only the signature itself is taken');
   assert.deepEqual(parsePersona({ style: ' one\r\ntwo ', toString: 1 }), { persona: { style: 'one\ntwo' }, unknown: ['toString'] });
 });
 
