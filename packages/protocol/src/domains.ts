@@ -37,6 +37,8 @@ export function folderKey(path: string, ignoreCase: boolean): string {
 /** A folder of a domain, with everything inside it but what is listed deeper in another domain (the deepest one has it). */
 export const DomainFolder = z.object({
   path: z.string().max(1000)
+    // "D:\bakery" is JSON for D:, a backspace and "akery": it would be a folder no computer has, and nobody would see why.
+    .refine((p) => !/[\u0000-\u001f]/.test(p), 'a folder has no control characters: in JSON each \\ of a path is written \\\\')
     .refine((p) => p.startsWith('/') || WINDOWS.test(p), 'a folder is a full path, such as /home/me/code or C:\\code, without ~ or variables')
     .refine((p) => !p.split(/[\\/]/).some((part) => part === '.' || part === '..'), 'a folder is written without . or ..')
     .refine((p) => !p.includes('*'), 'a folder is written without *: it has everything inside it'),

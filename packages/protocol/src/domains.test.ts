@@ -32,6 +32,7 @@ test('a folder is a full path to the folder itself', () => {
   for (const path of ['code', '~/code', '$HOME/code', '%USERPROFILE%\\code', 'C:code', '']) assert.match(said(path), /^domains\.0\.folders\.0\.path: a folder is a full path/, path);
   for (const path of ['/home/me/../other', 'C:\\code\\.\\x']) assert.match(said(path), /without \. or \.\./, path);
   assert.match(said('/home/me/code/*'), /without \*/);
+  for (const path of [JSON.parse('"D:\\bakery"'), JSON.parse('"C:/code\\new"')] as string[]) assert.match(said(path), /^domains\.0\.folders\.0\.path: a folder has no control characters: in JSON each \\ of a path is written \\\\/, JSON.stringify(path));
 });
 
 test('one folder in two domains is refused, however it is written; one inside another domain\'s is not', () => {

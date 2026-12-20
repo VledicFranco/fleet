@@ -37,10 +37,12 @@
 3. **A mistake stops the start.** The hub prints `<file>:<line>: <what>` for every problem it finds (a syntax error hides
    the rest) and exits with `HUB_EXIT_REFUSED` before it opens a port or its database. Its keeper then tries the same release
    again, at most 30 s apart, until the file is right, and never goes back to an older one. A key Fleet does not know, a key
-   written twice and a `FLEET_DOMAINS` that names no file are mistakes. No file at the default path is not.
+   written twice, a `\` of a path not written `\\` and a `FLEET_DOMAINS` that names no file are mistakes. No file at the
+   default path is not.
 4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a folder that its computer, asked when it
-   is connected, does not have or resolves to another path. They are in the hub's log at the start and, as of
-   now, in `GET /api/domains`. Tools and channels have no registry yet: their names are kept and not checked.
+   is connected, does not have or resolves to another path. All of them, as of now, are in `GET /api/domains`; the log of a
+   hub that starts to serve has the computers and accounts it has never seen (no computer is connected yet to be asked).
+   Tools and channels have no registry yet: their names are kept and not checked.
 5. **It is read once, when the hub starts.** A change takes effect at the next start, all of it at once.
 
 **A domain and its folders**
