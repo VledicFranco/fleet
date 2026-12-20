@@ -338,10 +338,13 @@ export function nextId(issues, letter) {
   return `${letter}-${Math.max((ID_FLOOR[letter] ?? 1) - 1, ...used) + 1}`;
 }
 
-/** The branches named after a task («h9-cards», «worktree-h-9», «h9_cards»): somebody may have begun it, claimed or not. */
+/** The branches named after a task («h9-cards», «worktree-h-9», «h9_cards»): somebody may have begun it, claimed or not.
+ *  A retry's ending («a17-memory-r2», «-r4-r2», «-r4-1») is a new attempt at the same work, never task R-2. Retries
+ *  count one digit and R tasks start at R-10 (ID_FLOOR), so «landing-r12» is still R-12's. */
 export function begunOn(i, branches) {
   const ids = titleIds(i.title).map((id) => id.replace('-', '[-_]?'));
-  return ids.length ? branches.filter((b) => new RegExp(`(^|[^a-z0-9])(${ids.join('|')})([^a-z0-9]|$)`, 'i').test(b)) : [];
+  const named = new RegExp(`(^|[^a-z0-9])(${ids.join('|')})([^a-z0-9]|$)`, 'i');
+  return ids.length ? branches.filter((b) => named.test(b.replace(/(-r[1-9](-\d+)?)+$/i, ''))) : [];
 }
 
 /** The issue that carries an ID, open or closed. */

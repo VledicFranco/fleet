@@ -130,9 +130,10 @@ where: run the same file again and it finishes, with no twin, and leaves what it
 **What `claim` promises:** it changes one line of the issue, then waits a few seconds and looks again; of two agents who
 claimed at the same moment, one is told to pick another task. It is never a lock on files: Law 9's worktree is.
 **Work nobody claimed:** name your branch after the task (`h9-decision-cards`). `ready`, `show` and `claim` read the branches
-this clone knows, of the last two weeks, unmerged or checked out in a worktree, and say when one carries a task's ID. Look
-at it first: work that goes on is left alone; work that is yours or was given up is claimed with `--seen`,
-once the task is `now`.
+this clone knows, of the last two weeks, unmerged or checked out in a worktree, and say when one carries a task's ID. A
+trailing `-r1` to `-r9` is read as a retry, never an ID: a branch for R-1 to R-9 never ends with its ID
+(`worktree-r2-home`). Look at it first: work that goes on is left alone; work that is yours or was given up is claimed
+with `--seen`, once the task is `now`.
 
 It needs `gh`. Reading uses the active account; writing uses gh's login for the account that owns the repository, or
 refuses. It is not a gate: gates and hooks use no network.
