@@ -8,7 +8,8 @@ import { Workstreams } from './store.ts';
 
 const ENDS: ReadonlySet<string> = new Set(['task.solved', 'task.residual', 'task.canceled']);
 
-export function followTasks(hub: Hub): void {
+/** Listens from now on; what it returns ends that. */
+export function followTasks(hub: Hub): () => void {
   const workstreams = new Workstreams(hub.db);
   const write = (f: () => void): void => {
     // On standby the database is the new hub's (ADR-006), and so are the tasks: its runner's next pass finds this end.
@@ -18,6 +19,9 @@ export function followTasks(hub: Hub): void {
       console.error('[fleet-hub] a workstream could not record the end of its task (tried again):', err instanceof Error ? err.message : err);
     }
   };
-  hub.bus.on('event', (e: FleetEvent) => { if (ENDS.has(e.kind)) write(() => workstreams.finished(Number(e.data?.task))); });
-  hub.bus.on('tasks.ticked', () => write(() => workstreams.catchUp()));
+  const heard = (e: FleetEvent): void => { if (ENDS.has(e.kind)) write(() => workstreams.finished(Number(e.data?.task))); };
+  const ticked = (): void => write(() => workstreams.catchUp());
+  hub.bus.on('event', heard);
+  hub.bus.on('tasks.ticked', ticked);
+  return () => { hub.bus.off('event', heard); hub.bus.off('tasks.ticked', ticked); };
 }

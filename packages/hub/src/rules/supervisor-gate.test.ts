@@ -29,6 +29,8 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'resume' })]), 'untrusted', 'a resume keeps the context');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'compact' })]), 'untrusted', 'so does a compaction');
   assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), ev('hook.UserPromptSubmit')]), 'principal', '/clear empties it');
+  assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'WebFetch' })]), 'untrusted', 'what a failed tool answered was read too');
+  assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'mcp__fleet__fleet_kill' })]), 'principal');
   const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
   assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
   const served = (floor: string) => ev('memory.read', { floor });

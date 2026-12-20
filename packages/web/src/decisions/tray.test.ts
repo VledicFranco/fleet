@@ -1,0 +1,109 @@
+// The tray over time (UX.md rule 2): no tap meant for one card answers another, also when the tray empties in between.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import type { PluginState, SessionInfo } from '@fleet/protocol';
+import { calls, draw, newPage, wait } from '../page.testkit.ts';
+import { decisions, Decisions, type PluginActs } from './index.ts';
+
+const session = (name: string, asks: string | null, at = '2026-01-01T00:00:01Z') => ({
+  id: name, name, nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: at, state: asks ? 'awaiting-permission' : 'busy', pendingPermission: asks ? { tool: 'Bash', summary: asks, at } : null,
+}) as unknown as SessionInfo;
+const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
+/** As Mission draws it: there for as long as no panel covers the canvas. */
+const tray = (sheet: boolean, ...sessions: SessionInfo[]) => withChat(sheet, [], ...sessions);
+const withChat = (sheet: boolean, plugins: PluginState[], ...sessions: SessionInfo[]) => {
+  const items = decisions({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
+  return createElement(Decisions, { items, count: items.length, lost: false, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
+};
+const sent = () => calls.map((c) => (c.body.asked as { summary: string }).summary);
+beforeEach(newPage);
+
+for (const [name, sheet] of [['the sheet on a phone', true], ['beside the canvas', false]] as const) {
+  test(`${name}: one session asks twice in a row, and a second tap does not answer what nobody read`, async () => {
+    const p = await draw(tray(sheet, session('api', 'npm test')));
+    await wait(500);
+    // The pointer is on the tray before it presses.
+    await p.fire('needs-you', 'onPointerEnter');
+    await p.tap('quick-approve');
+    await wait(150);
+    await p.show(tray(sheet, session('api', null)));
+    assert.match(p.text('needs-you') ?? '', /npm test/, 'the answered card stays, though nothing waits now');
+    await p.tap('quick-approve');
+    await wait(150);
+    await p.show(tray(sheet, session('api', 'rm -rf build', '2026-01-01T00:00:02Z')));
+    for (let at = 300; at < 1500; at += 100) {
+      await p.tap('quick-approve');
+      assert.deepEqual(sent(), ['npm test'], `a tap ${at} ms after the first`);
+      await wait(100);
+    }
+    await wait(50);
+    await p.tap('quick-approve');
+    assert.deepEqual(sent(), ['npm test', 'rm -rf build']);
+    await p.close();
+  });
+}
+
+test('a tray that went from under the pointer forgets that the owner was there: what comes next stands in the fixed order', async () => {
+  const p = await draw(tray(false, session('api', 'npm test')));
+  await p.fire('needs-you', 'onPointerEnter');
+  await p.show(tray(false, session('api', null)));
+  await wait(1000);
+  assert.equal(p.text('needs-you'), null);
+  const late = session('web', 'ls', '2026-01-01T00:00:09Z'), early = session('api', 'npm test');
+  await p.show(tray(false, late));
+  await p.show(tray(false, late, early));
+  assert.match(p.text('needs-you') ?? '', /npm test.*ls/s);
+  await p.close();
+});
+
+test('a tray that appears by itself takes no tap at first, and one with nothing left goes', async () => {
+  const p = await draw(tray(true, session('api', null)));
+  assert.equal(p.text('needs-you'), null);
+  await wait(2000);
+  await p.show(tray(true, session('api', 'npm test')));
+  await wait(100);
+  await p.tap('quick-approve');
+  assert.deepEqual(sent(), [], 'the tap was on its way to the canvas');
+  await p.show(tray(true, session('api', null)));
+  await wait(1000);
+  assert.equal(p.text('needs-you'), null);
+  await p.close();
+  const after = await draw(tray(true, session('api', 'npm test')));
+  await after.tap('quick-approve');
+  assert.deepEqual(sent(), [], 'nor when a panel that lay over it closes');
+  await after.close();
+});
+
+test('whatever moves the cards holds them, also before the browser told of it: a reply of hers that comes or goes below the sheet', async () => {
+  const p = await draw(tray(true, session('api', 'npm test'), session('web', 'rm -rf build', '2026-01-01T00:00:02Z')));
+  await wait(500);
+  for (const [down, told] of [[-114, false], [0, true]] as const) {
+    await p.lay('quick-approve', { offsetTop: down }, told);
+    await p.tap('quick-approve');
+    await wait(400);
+    await p.tap('quick-approve');
+    assert.deepEqual(sent(), []);
+    await wait(500);
+  }
+  await p.tap('quick-approve');
+  assert.deepEqual(sent(), ['npm test']);
+  await p.close();
+});
+
+test('a chat that never rests holds its own card, not the permission beside it', async () => {
+  const chat = (n: number) => [{ id: 'whatsapp', info: { title: 'WhatsApp', icon: 'chat', fields: [] }, instances: [{ id: 'w', title: 'me', health: 'ok' }], cards: [{
+    id: 'waiting', instance: 'w', title: 'WhatsApp', tone: 'needs-you', at: String(n), blocks: [{ type: 'list', items: [{ id: 'fam', title: 'Family', tone: 'needs-you', detail: `message ${n}`, at: '1', actions: [{ id: 'fine', label: 'It is fine' }] }] }],
+  }] }] as unknown as PluginState[];
+  const at = (n: number) => withChat(false, chat(n), session('api', 'npm test'));
+  const p = await draw(at(0));
+  await wait(500);
+  for (let n = 1; n <= 6; n++) {
+    await p.show(at(n));
+    assert.deepEqual([p.props('need-fine')['aria-disabled'], p.props('quick-approve')['aria-disabled']], [true, undefined], `message ${n}`);
+    await wait(300);
+  }
+  await p.tap('quick-approve');
+  assert.deepEqual(sent(), ['npm test']);
+  await p.close();
+});

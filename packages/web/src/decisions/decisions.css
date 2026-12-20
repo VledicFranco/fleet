@@ -1,21 +1,43 @@
-/* Decision cards (decisions/Decisions.tsx): what waits for the owner, at the head of the fleet page. Amber means
-   "needs you", red "out of usage"; each card also says it in words. On a phone the answers go under the text, full
-   width, so one thumb reaches them. */
-.decisions { margin-bottom: 20px; }
-.decisions h2 { color: var(--warn); margin-bottom: 10px; }
-.decision-list { display: flex; flex-direction: column; gap: 8px; }
-.decision { display: flex; align-items: center; gap: 12px; padding: 11px 14px; margin: 0; border-color: rgba(242, 184, 75, .45); background: linear-gradient(90deg, rgba(242, 184, 75, .1), rgba(255, 255, 255, .03)); }
-.decision-limited { border-color: rgba(255, 107, 107, .5); background: linear-gradient(90deg, rgba(255, 107, 107, .1), rgba(255, 255, 255, .03)); }
-.decision-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(242, 184, 75, .16); color: var(--warn); }
-.decision-limited .decision-icon { background: rgba(255, 107, 107, .16); color: var(--err); }
-.decision-body { flex: 1; min-width: 0; }
-.decision-body p { margin: 0; }
-.decision-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.decision-what b { margin-right: 4px; }
-.decision-options { flex: none; display: flex; gap: 6px; }
-@media (max-width: 700px) {
-  .decision { flex-wrap: wrap; }
-  .decision-what { white-space: normal; }
-  .decision-options { width: 100%; }
-  .decision-options .btn { flex: 1; min-height: 40px; }
+/* The tray of what needs the owner (decisions/Decisions.tsx). Beside the canvas on a wide screen; on a small one a sheet
+   above the dock that shows the first thing and opens to all of them, its answers full width so one thumb reaches them.
+   Everything here is amber, for it needs the owner; what it is, each card says in words. */
+.tray { position: fixed; z-index: 21; top: 68px; right: 16px; width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: 18px; border: 1px solid rgba(242, 184, 75, .45); background: rgb(20, 19, 23); box-shadow: 0 24px 60px -28px #000; overflow: hidden; animation: fade .2s var(--ease) both; }
+.tray:not(.open):not(.tray-sheet) { width: auto; }
+.tray-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 14px; cursor: pointer; }
+.tray-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 16px; }
+.tray-list { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; overflow: auto; overscroll-behavior: contain; }
+.decision { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 8px 10px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); }
+.decision-icon { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(242, 184, 75, .15); color: var(--warn); }
+.decision-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.4; }
+/* What an answer allows is shown whole. What a person or a model wrote may be long: its first lines, and the rest where
+   the card opens. */
+.decision-what { overflow-wrap: anywhere; }
+.decision-permission .decision-what { white-space: pre-wrap; }
+:is(.decision-plugin:not(.decision-asks), .decision-task) .decision-what { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.decision-what b { font-weight: 600; }
+.decision-plugin .decision-what b { display: block; }
+.decision-asks .decision-what { white-space: pre-line; }
+.decision-what time { margin-right: 7px; font-size: 12px; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+.decision-what span { color: #c3c9da; }
+.decision-gist { font-size: 12px; color: var(--violet); }
+.decision-gist .icon { vertical-align: -2px; margin-right: 4px; }
+.decision-go { width: 30px; height: 30px; margin: -2px -4px 0 0; }
+.decision-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.decision-options .btn { flex: 1 1 auto; min-height: 32px; }
+/* One loud button at a time: the first thing's. */
+.decision:not(:first-child) .btn-primary { color: var(--accent); background: rgba(255, 142, 99, .14); box-shadow: none; }
+.decision:not(:first-child) .btn-primary:hover { background: rgba(255, 142, 99, .24); }
+
+/* Where it stands is mission.css's (.mission-foot). */
+.tray-sheet { flex: 0 1 auto; min-height: 120px; max-height: min(62vh, 62dvh); }
+.tray-sheet:not(.open) .tray-head { position: absolute; z-index: 1; top: 4px; right: 4px; min-width: 44px; padding: 0 10px; gap: 5px; }
+.tray-sheet:not(.open) .tray-list { padding: 8px; }
+.tray-sheet:not(.open) .decision { border-color: transparent; background: none; padding: 4px 4px 2px; }
+.tray-sheet:not(.open) .decision-what { padding-right: 84px; -webkit-line-clamp: 3; }
+/* The count stands beside the first line: what is long goes on under it. */
+.tray-sheet:not(.open) :is(.decision-permission, .decision-trust, .decision-limited) .decision-what { padding-right: 0; }
+.tray-sheet:not(.open) :is(.decision-permission, .decision-trust, .decision-limited) .decision-what::before { content: ''; float: right; width: 84px; height: 26px; }
+.tray-sheet:not(.open) .decision-body .small, .tray-sheet:not(.open) .decision-go { display: none; }
+@media (pointer: coarse) {
+  .decision-go { margin: -9px -9px 0 0; }
 }

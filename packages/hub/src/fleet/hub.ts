@@ -163,6 +163,15 @@ export class Hub {
 
   private broadcast(m: HubToBrowser): void { this.relay.broadcast(m); }
 
+  /**
+   * A feature's own line to the browsers (ADR-017), never to the supervisor: `greeting` is sent to each browser when it
+   * connects, and the returned function sends to all of them now.
+   */
+  browserChannel(greeting: () => HubToBrowser): (m: HubToBrowser) => void {
+    this.relay.greetings.push(greeting);
+    return (m) => this.broadcast(m);
+  }
+
   event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
     const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
     this.broadcast({ t: 'event', event: ev });
@@ -380,14 +389,13 @@ export class Hub {
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
     const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
-    return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
-      if (wentIn && (r as RpcResults['session.submit']).accepted) wentIn();
+    return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
+      wentIn?.((r as RpcResults['session.submit']).accepted);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
-      } finally { if (held) this.caps.release(held); } // never held forever by a listener that throws
-      return r;
-    }, (e: unknown) => {
+      } finally { if (held) this.caps.release(held); held = null; } // never held forever by a listener that throws
+    }).catch((e: unknown) => {
       if (held) this.caps.failed(held, e instanceof HttpError && e.unsent, () => this.placeFreed(nodeId));
       throw e;
     });

@@ -75,6 +75,23 @@ test('status says what the live release changed, for when the owner asks (O-10),
   }
 });
 
+test('a question is told her once, whole, and answered with all that was read of it', async () => {
+  const asked = { tool: 'mcp__browser__type', summary: '{"text":"hello"}', brief: '(text)', at: 'now' };
+  const calls: Array<[string, string, unknown]> = [];
+  const { tools, server } = fakeServer();
+  const c = stubClient(calls, () => ({ status: 200, data: { ok: true } }));
+  Object.assign((await c.fleet()).sessions[0], { state: 'awaiting-permission', pendingPermission: asked });
+  registerFleetTools(server as never, c);
+  const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+  assert.deepEqual(st.sessions[0].pendingPermission, { tool: asked.tool, summary: asked.summary, at: 'now' });
+  assert.ok(!(await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'now' })).isError);
+  assert.deepEqual(calls, [['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
+  // A refusal is a result of hers as well: it repeats nothing that the worker asks.
+  const late = await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'before' });
+  assert.equal(late.isError, true);
+  assert.doesNotMatch(late.content[0].text, /hello|browser/);
+});
+
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {
   let auth = '';
   const srv = http.createServer((req, res) => { auth = req.headers.authorization ?? ''; res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'human is typing in this session' })); });

@@ -1,11 +1,12 @@
-// One session's page: its live terminal, the composer and key bar, one-click answers (permission, trust), the
-// grant (what Lysica may do) and account controls, its browser and granted secrets, and the session's events.
-import { useState } from 'react';
-import type { SessionInfo } from '@fleet/protocol';
-import { KEYS, NOTE_FROM_FLEET, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, post, useDraft, wsManager, ui } from '../data/index.ts';
-import { baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, useFleet } from '../kit/index.ts';
+// One session's page: what it asks (Asks.tsx), its live terminal, the composer and key bar, the grant (what Lysica may do)
+// and account controls, its browser and granted secrets, and the session's events.
+import { useEffect, useRef, useState } from 'react';
+import type { RpcResults, SessionInfo } from '@fleet/protocol';
+import { KEYS, NOTE_FROM_FLEET, promptRefusal, type KeyName } from '@fleet/protocol/browser';
+import { del, errorText, post, useDraft, wsManager } from '../data/index.ts';
+import { baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
+import { Asks } from './Asks.tsx';
 import { TerminalPane } from './Terminal.tsx';
 
 const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
@@ -26,12 +27,16 @@ const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }
 export function SessionView({ id }: { id: string }) {
   const fleet = useFleet();
   const s = fleet.sessions.find((x) => x.id === id);
+  // A login's session goes once the account is in: there is nothing more to see here (a toast says it is ready).
+  const was = useRef(s);
+  if (s) was.current = s;
+  const loggedIn = !s && was.current?.role === 'login' && fleet.accounts.find((a) => a.id === was.current!.accountId)?.status === 'ready';
+  useEffect(() => { if (loggedIn) closePanel(); }, [loggedIn]);
   if (!s) {
     return (
       <div className="card empty">
         <b>{fleet.loaded ? 'This session is gone' : 'Loading…'}</b>
         {fleet.loaded && <p className="muted">It was removed from the list, or its computer has not reconnected yet.</p>}
-        <a className="btn" href="#/"><Icon name="back" /> Back to the fleet</a>
       </div>
     );
   }
@@ -40,52 +45,28 @@ export function SessionView({ id }: { id: string }) {
   const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId);
   const suggestions = fleet.suggestions.filter((x) => x.sessionId === s.id);
   const events = fleet.events.filter((e) => e.sessionId === s.id).slice(-60).reverse();
-  const base = `/api/sessions/${encodeURIComponent(s.id)}`;
+  const online = node?.online ?? false;
+  // Words sent now would answer what it asks.
+  const asks = promptRefusal(s);
   return (
     <div className={`session-view st-${s.state}`}>
-      <Header s={s} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
 
-      {s.state === 'gate' && s.gate === 'trust' && (
-        <div className="banner banner-gate" data-testid="gate-banner">
-          <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></div>
-          <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
-          <div className="row gap wrap">
-            <button className="btn btn-primary" onClick={() => void run(() => post(`${base}/trust`))} data-testid="trust-folder"><Icon name="check" /> Yes, trust this folder</button>
-            <button className="btn" onClick={() => void run(() => del(base))}>No, stop the session</button>
-          </div>
+      {!online && s.state !== 'exited' && (
+        <div className="banner" data-testid="session-offline">
+          <div><ToneIcon tone="unknown" label="" /> <b>{node?.name ?? 'Its computer'} is offline.</b> This is how the session was; it can be answered again when its computer is back.</div>
         </div>
       )}
-      {s.state === 'gate' && s.gate !== 'trust' && (
-        <div className="banner banner-gate" data-testid="gate-banner">
-          <div><Icon name="login" /> <b>{s.role === 'login' ? 'Finish the login in the terminal below' : 'Claude Code is waiting at a setup screen'}</b></div>
-          <div className="muted small">{s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
-        </div>
-      )}
-      {(s.state === 'limited' || s.limitHit) && (
-        <div className="banner banner-warn" data-testid="limit-banner">
-          <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account?.name ?? s.accountId}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
-          <div className="row gap wrap">
-            <button className="btn btn-primary" disabled={others.length === 0} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</button>
-            {others.length === 0 && <span className="muted small">No other account on {node?.name ?? 'this computer'} yet. Add one from the fleet page.</span>}
-          </div>
-        </div>
-      )}
-      {s.state === 'awaiting-permission' && <PermissionPanel s={s} />}
-      {suggestions.length > 0 && (
-        <div className="card suggestions">
-          <h3><Icon name="bot" /> Lysica suggests</h3>
-          {suggestions.map((x) => <SuggestionRow key={x.id} id={x.id} text={x.text} sending={x.status === 'sending'} />)}
-        </div>
-      )}
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} others={others.length} suggestions={suggestions} asks={asks} />
 
       <div className="session-main">
         <div className="session-term">
           <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${s.name}`} />
           <KeyBar sessionId={s.id} />
-          <Composer key={s.id} sessionId={s.id} disabled={s.state === 'exited'} />
+          <Composer key={s.id} s={s} asks={asks} />
         </div>
         <aside className="session-side">
-          <div className="card">
+          <div className={`card session-answer${s.lastMessage || s.lastPrompt ? '' : ' none'}`}>
             <h3>Last answer</h3>
             <pre className="last-message-full" data-testid="session-last-message">{s.lastMessage ?? ''}</pre>
             {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
@@ -113,11 +94,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
 }
 
-async function run(fn: () => Promise<unknown>): Promise<void> {
-  try { await fn(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
-}
-
-function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName: string; accountName: string; others: { id: string; label: string }[] }) {
+function Header({ s, online, suggestions, nodeName, accountName, others }: { s: SessionInfo; online: boolean; suggestions: number; nodeName: string; accountName: string; others: { id: string; label: string }[] }) {
   const [handoffTo, setHandoffTo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,12 +105,16 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const worker = s.role === 'worker';
+  // On a phone what is seldom changed stays behind one button: the answer and the prompt box come first.
+  const small = useMedia('(max-width: 700px)');
+  const fold = (controls: JSX.Element) => (small
+    ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> Settings</summary>{controls}</details>
+    : controls);
   return (
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <a className="back" href="#/" data-testid="back-to-fleet"><Icon name="back" size={14} /> Fleet</a>
-          <h2 className="row gap wrap"><span data-testid="session-name">{s.name}</span> <StateBadge state={s.state} gate={s.gate} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          <h2 className="row gap wrap"><span data-testid="session-name">{s.name}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
             <span><Icon name="user" size={13} /><b data-testid="session-account">{accountName}</b></span>
@@ -153,7 +134,7 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
             ) : null}
           </div>
         </div>
-        <div className="controls">
+        {fold(<div className="controls">
           {worker && (
             <label className="control" title="observe: Lysica can read this session and suggest prompts. drive: she can also type and answer for you.">
               <span><Icon name="bot" size={13} /> Lysica may</span>
@@ -184,51 +165,11 @@ function Header({ s, nodeName, accountName, others }: { s: SessionInfo; nodeName
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); navigate('/'); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
+            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); closePanel(); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
           )}
-        </div>
+        </div>)}
       </div>
       {error && <div className="error" data-testid="ctl-error">{error}</div>}
-    </div>
-  );
-}
-
-function PermissionPanel({ s }: { s: SessionInfo }) {
-  const [error, setError] = useState<string | null>(null);
-  const answer = async (choice: number) => {
-    setError(null);
-    try { await post(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice }); } catch (e) { setError(errorText(e)); }
-  };
-  return (
-    <div className="banner banner-perm" data-testid="permission-panel">
-      <div><Icon name="alert" /> <b>Claude wants permission</b>{s.pendingPermission ? <>: <code>{s.pendingPermission.tool}</code> {s.pendingPermission.summary}</> : null}</div>
-      <div className="row gap wrap">
-        <button className="btn btn-primary" onClick={() => void answer(1)} data-testid="perm-1"><Icon name="check" /> Approve</button>
-        <button className="btn" onClick={() => void answer(2)} data-testid="perm-2">Approve and stop asking for edits</button>
-        <button className="btn btn-danger" onClick={() => void answer(3)} data-testid="perm-3">Deny</button>
-      </div>
-      {error && <div className="error">{error}</div>}
-    </div>
-  );
-}
-
-function SuggestionRow({ id, text, sending }: { id: number; text: string; sending: boolean }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const act = async (what: 'accept' | 'dismiss') => {
-    setError(null);
-    setBusy(true);
-    try { await post(`/api/suggestions/${id}/${what}`); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-  };
-  const off = busy || sending;
-  return (
-    <div className="suggestion" data-testid="suggestion">
-      <pre>{text}</pre>
-      <div className="row gap">
-        <button className="btn btn-primary btn-small" disabled={off} onClick={() => void act('accept')} data-testid="suggestion-accept"><Icon name="send" size={13} /> {sending ? 'Sending…' : 'Send it'}</button>
-        <button className="btn btn-small" disabled={off} onClick={() => void act('dismiss')} data-testid="suggestion-dismiss">Dismiss</button>
-      </div>
-      {error && <div className="error">{error}</div>}
     </div>
   );
 }
@@ -247,18 +188,28 @@ function KeyBar({ sessionId }: { sessionId: string }) {
   );
 }
 
-function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolean }) {
-  const [text, setText, putBack] = useDraft(sessionId);
+/** What became of the words that were sent, until it is settled. */
+type Sent = { text: string; how: 'queued' | 'unsure' };
+
+function Composer({ s, asks }: { s: SessionInfo; /** Why nothing can be sent now; what is written stays. */ asks: string | null }) {
+  const [text, setText, putBack] = useDraft(s.id);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
   const [busy, setBusy] = useState(false);
+  const disabled = s.state === 'exited';
+  // Claude reads it in the end, or the session is over: nothing is left to say.
+  const read = sent !== null && (disabled || s.lastPrompt?.trim() === sent.text.trim());
+  useEffect(() => { if (read) setSent(null); }, [read]);
   const send = async () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || asks) return;
     setBusy(true);
     setError(null);
+    setSent(null);
     setText(''); // before the answer: leaving the page meanwhile must not bring a sent prompt back as a draft
     try {
-      const r = await post<{ accepted?: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, { text });
-      if (r && r.accepted === false) setError('The prompt was typed in, but Claude did not pick it up. It may be busy or waiting on a question above.');
+      const r = await post<RpcResults['session.submit']>(`/api/sessions/${encodeURIComponent(s.id)}/prompt`, { text });
+      // A login's code is no prompt: nothing ever says it was read.
+      if (!r.accepted && s.role !== 'login' && s.gate !== 'login') setSent({ text, how: r.queued ? 'queued' : 'unsure' });
     } catch (e) {
       putBack(text, e);
       setError(errorText(e));
@@ -269,11 +220,13 @@ function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolea
   return (
     <div className="composer-wrap">
       <div className="composer">
-        <textarea rows={2} value={text} disabled={disabled} placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
+        <textarea rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
-        <button className="btn btn-primary" disabled={disabled || busy || !text.trim()} onClick={() => void send()} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
+        <button className="btn btn-primary" disabled={disabled || busy || asks !== null || !text.trim()} title={asks ?? undefined} onClick={() => void send()} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
       </div>
+      {asks && <div className="muted small" role="status" data-testid="composer-waits">{asks}.{text.trim() ? ' What you wrote stays here.' : ''}</div>}
+      {sent && !asks && <div className="muted small" role="status" data-testid="composer-sent">{sent.how === 'queued' ? 'Claude is working and reads it when it is done.' : 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.'}</div>}
       {error && <div className="error" data-testid="composer-error">{error}</div>}
     </div>
   );

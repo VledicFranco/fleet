@@ -1,0 +1,107 @@
+// The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
+// Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
+import { test, expect } from '@playwright/test';
+import type { SessionInfo } from '@fleet/protocol';
+import { Fleet } from '../src/harness.ts';
+import { login } from '../src/ui.ts';
+
+let fleet: Fleet;
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  await fleet.loggedInAccount('alpha', 'main');
+  for (const name of ['api', 'site', 'notes']) await fleet.readyWorker('alpha', name);
+  const { id } = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
+  const until = (is: (s: SessionInfo) => boolean, what: string) => fleet.waitFor((st) => st.sessions.some((s) => s.id === id && is(s)), 30_000, what);
+  await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
+  if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${id}/trust`);
+  await until((s) => s.state === 'idle', 'Lysica ready');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+
+test('her words move the open sheet while a finger is on its way to it, and so does closing them: that tap answers nothing', async ({ browser }) => {
+  const her = await fleet.session('Lysica');
+  const asking = (st: { sessions: SessionInfo[] }) => st.sessions.filter((s) => s.pendingPermission);
+  for (const name of ['api', 'site', 'notes']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${name}-moved.txt` });
+  await fleet.waitFor((st) => asking(st).length === 3, 20_000, 'three permissions');
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.getByTestId('needs-you-toggle').tap();
+  const yes = page.getByTestId('needs-you').getByTestId('quick-approve');
+  await expect(yes).toHaveCount(3);
+  const middle = async () => { const b = (await yes.first().boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  /** In the page, so that no clock of this test's is in it: once her words are there (or gone), in that frame and a moment later, what answers at `at` is pressed, and every Approve where it stands now. */
+  const pressAs = (there: boolean, at: { x: number; y: number }) => page.evaluate(({ there, at }) => {
+    const w = window as unknown as { pressed: number };
+    w.pressed = 0;
+    const press = () => {
+      document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>('[data-testid^="quick-"]')?.click();
+      for (const b of document.querySelectorAll<HTMLElement>('[data-testid="quick-approve"]')) b.click();
+      w.pressed++;
+    };
+    new MutationObserver((_, seen) => {
+      if (!document.querySelector('[data-testid="lys-dock-last"]') === there) return;
+      seen.disconnect();
+      press();
+      setTimeout(press, 120);
+    }).observe(document.body, { childList: true, subtree: true });
+  }, { there, at });
+  const twice = () => expect.poll(() => page.evaluate(() => (window as unknown as { pressed: number }).pressed), { timeout: 20_000 }).toBe(2);
+  await expect(yes.first(), 'it has stood there long enough to be read').not.toHaveAttribute('aria-disabled', 'true');
+  const stood = await middle();
+  await pressAs(true, stood);
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour' });
+  await twice();
+  await expect(page.getByTestId('lys-dock-last')).toContainText('four');
+  await expect(yes.first()).not.toHaveAttribute('aria-disabled', 'true');
+  const pushed = await middle();
+  expect(stood.y - pushed.y, 'four lines of hers push the sheet up').toBeGreaterThan(60);
+  await page.screenshot({ path: test.info().outputPath('phone-sheet-pushed.png'), animations: 'disabled' });
+  // A second tap on the × of her words finds the sheet, which has come down into their place.
+  await pressAs(false, pushed);
+  await page.getByTestId('lys-dock-dismiss').tap();
+  await twice();
+  await page.waitForTimeout(1500);
+  expect(asking(await fleet.state()), 'nothing that nobody read was answered').toHaveLength(3);
+  // And once it stands, one ordinary tap answers one.
+  await yes.first().tap();
+  for (const s of asking(await fleet.waitFor((st) => asking(st).length === 2, 20_000, 'one of them answered'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+  await fleet.waitFor((st) => asking(st).length === 0, 20_000, 'all answered');
+  await ctx.close();
+});
+
+test('she asks in her own panel on a short phone: the question and its answers are whole in sight, a long one opens at its beginning, and the line to her comes back', async ({ browser }) => {
+  const her = await fleet.session('Lysica');
+  const asks = async (text: string) => {
+    await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text });
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.pendingPermission), 20_000, `she asks about ${text.slice(0, 30)}`);
+  };
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.goto(`${new URL(page.url()).origin}/#/lysica`);
+  await expect(page.getByTestId('lys-input')).toBeVisible();
+  const yes = page.getByTestId('lys-allow'), box = page.getByTestId('lys-permission');
+  /** How much of an element its scrolling box shows, from 0 to 1. */
+  const inSight = (testId: string) => page.getByTestId(testId).evaluate((e) => {
+    const r = e.getBoundingClientRect(), b = e.closest('.lys-ask')!.getBoundingClientRect();
+    return Math.max(0, Math.min(r.bottom, b.bottom, innerHeight) - Math.max(r.top, b.top, 0)) / r.height;
+  });
+  await asks('create file hers-1.txt');
+  await expect(box).toBeVisible();
+  await expect.poll(() => inSight('lys-allow')).toBeGreaterThan(0.95);
+  expect(await inSight('lys-asked')).toBeGreaterThan(0.95);
+  await page.screenshot({ path: test.info().outputPath('phone-she-asks.png'), animations: 'disabled' });
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
+  await yes.tap();
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'allowed, and done');
+  await expect(page.getByTestId('lys-input')).toBeVisible();
+  await asks(`create file ${'deeper/'.repeat(60)}hers-2.txt`);
+  await expect(box).toBeVisible();
+  expect(await box.evaluate((e) => [e.scrollTop, e.scrollHeight > e.clientHeight]), 'too long for the screen, from its beginning').toEqual([0, true]);
+  await yes.scrollIntoViewIfNeeded();
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
+  await yes.tap();
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');
+  await ctx.close();
+});

@@ -1,6 +1,6 @@
-// Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper), re-read when
-// her session changes or when a Lysica event or audit entry arrives (the keeper waiting, failing or waking her, the drive
-// switch), so a page never shows a stale "waking up".
+// Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper, her last answer),
+// re-read when her session changes, when the hub is back, and when a Lysica event, an audit entry of hers (the keeper
+// waiting, failing or waking her, the drive switch) or an answer arrives, so a page never shows a stale "waking up".
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { lysicaApi, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
@@ -11,9 +11,9 @@ export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | nul
   const fleet = useFleet();
   const [status, setStatus] = useState<LysicaStatus | null>(null);
   const s = herSession(fleet.sessions, fleet.nodes, status?.retired);
-  const lastLysicaEvent = fleet.events.filter((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.')).at(-1)?.id ?? 0;
+  const lastLysicaEvent = fleet.events.findLast((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.') || (e.kind === 'hook.Stop' && e.sessionId === s?.id))?.id ?? 0;
   const refresh = useCallback(() => { void lysicaApi.status().then(setStatus, () => undefined); }, []);
-  useEffect(refresh, [refresh, s?.id, s?.state === 'exited', lastLysicaEvent]);
+  useEffect(refresh, [refresh, s?.id, fleet.connected, lastLysicaEvent]);
   // While she is not running, ask again every few seconds: the keeper's state moves on its own (back-off, waking).
   useEffect(() => {
     if (s) return;

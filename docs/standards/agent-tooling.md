@@ -41,6 +41,11 @@ their turn (CLAUDE.md), asked for before acting. Its `deny` list refuses, withou
 - `pkill` and `killall`: the owner's live Fleet may run on this machine, so test processes are ended only as CLAUDE.md
   ⛔ says (`kill <pid>`, and only your own run's).
 
+What is committed is public, so `G-PRIVATE-DATA` refuses, in any file that is not binary, private keys, the tokens of
+Anthropic, GitHub, Slack, Google, AWS and npm, the secret address of a calendar or a Slack channel, a linked WhatsApp
+device's keys, email addresses, home folders and time zones that place somebody. A stand-in for one is too short to be
+real (`xoxp-stand-in`), or the test puts it together while it runs.
+
 ## 3. Hooks
 A hook here is deterministic, never prompts, never performs or gates a ⛔ act, and writes only under `tmp/.cache/`.
 Every hook is in `.claude/settings.json` (no skill or agent declares hooks) and of type `command`, and its command is

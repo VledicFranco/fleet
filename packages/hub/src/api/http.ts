@@ -36,9 +36,10 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
   }
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
   const fresh = path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file));
+  // Only the page's own code runs: what a plugin, an agent or a message wrote is never a script here (ADR-017 §6).
   // Never in a frame: without a password a page on another port of this computer (the same site to the cookie) could
   // frame the fleet under a decoy and have the owner click through it (ADR-013).
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300', 'x-frame-options': 'DENY', 'content-security-policy': "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" });
   // The file can vanish mid-read (a rebuild of packages/web/dist): end this response, keep the hub up.
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }

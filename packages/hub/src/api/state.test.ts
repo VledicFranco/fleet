@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { WebSocket } from 'ws';
 import { Hub } from '../fleet/index.ts';
 import { arrived, owner, sleep, world } from './world.testkit.ts';
 
@@ -31,6 +32,21 @@ test('a restarted hub lists an away computer\'s sessions and accounts, offline; 
   try {
     assert.equal(last.hub.sessions.size + last.hub.accounts.size, 0, 'forgotten on disk too');
   } finally { await last.done(); }
+});
+
+test('a question is told whole while its computer is here, and kept on disk without what may not be written down', async () => {
+  const w = await world();
+  const n = await w.node('busy');
+  n.session('awaiting-permission', { pendingPermission: { tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '(text)', at: 'now' } });
+  await sleep(50);
+  assert.equal(w.hub.sessions.get('s-n1')?.pendingPermission?.summary, '{"text":"hunter2"}');
+  n.session('awaiting-permission', { pendingPermission: { tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '(text)', at: 'now' }, lastMessage: 'written later, with what waits' });
+  await sleep(50);
+  await w.done(true);
+  const r = await world(w.dir);
+  try {
+    assert.deepEqual([r.hub.sessions.get('s-n1')?.pendingPermission, r.hub.sessions.get('s-n1')?.lastMessage], [{ tool: 'mcp__browser__type', summary: '(text)', at: 'now' }, 'written later, with what waits']);
+  } finally { await r.done(); }
 });
 
 test('a session recalled as out of usage is still rotated when its computer first reports it so', async () => {
@@ -131,6 +147,21 @@ test('after a rollback the hub drops what the new one saw removed', async () => 
   old.hub.activate();
   assert.equal(old.hub.sessions.size, 0);
   await old.done();
+});
+
+test('a page that asks its socket for a word gets one on it', async () => {
+  const w = await world();
+  try {
+    const { base, cookie } = await owner(w);
+    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    const said: string[] = [];
+    ws.on('message', (d) => { said.push((JSON.parse(String(d)) as { t: string }).t); });
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ t: 'ping' }));
+    for (let i = 0; i < 100 && !said.includes('pong'); i++) await sleep(20);
+    assert.deepEqual(said, ['fleet', 'pong']);
+    ws.close();
+  } finally { await w.done(); }
 });
 
 test('what the page keeps: the owner\'s only, checked, and there after a restart', async () => {

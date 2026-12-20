@@ -1,0 +1,16 @@
+{
+  "name": "@fleet/fake-providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "One stand-in for every service a plugin reads (Google, Slack, GitHub, WhatsApp), with a made-up week in it.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fake-providers": "./bin/fake-providers.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  }
+}

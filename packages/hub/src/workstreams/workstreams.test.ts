@@ -181,7 +181,7 @@ test('a list is bounded and says how many there are; so is how many can be open,
 test('A-21 AC-2: a task is linked by its id, and its end is written once, by Fleet, from the task\'s record and not from the event', () => on((ws, db) => {
   const bus = new EventEmitter();
   const hub = { db, bus, handingOver: false };
-  followTasks(hub as unknown as Hub);
+  const stop = followTasks(hub as unknown as Hub);
   const ticked = () => bus.emit('tasks.ticked');
   const ended = (task: unknown, kind = 'task.solved') => bus.emit('event', { kind, data: { task, reason: 'PLANTED' } } as unknown as FleetEvent);
   for (const _ of [1, 2, 3]) ws.open(trip, 'human');
@@ -226,6 +226,8 @@ test('A-21 AC-2: a task is linked by its id, and its end is written once, by Fle
   delete locked.state;
   ticked();
   assert.equal(ws.timeline(3).entries.at(-1)?.text, `Task ${c} ended: solved`, 'and is written once the database answers');
+  stop();
+  assert.deepEqual(['event', 'tasks.ticked'].map((e) => bus.listenerCount(e)), [0, 0]);
 }));
 
 test('two hubs that share the database during a release and write the same end at the same moment leave one entry', () => on((ws, db) => {

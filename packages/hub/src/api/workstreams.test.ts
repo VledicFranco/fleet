@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import type { FleetEvent, Workstream, WorkstreamEntry } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { FINAL } from '../rules/index.ts';
-import { followTasks } from '../workstreams/index.ts';
+import { Features } from './feature.ts';
+import { hubFeatures } from './features.ts';
 import { arrived, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -22,6 +23,8 @@ async function call(w: World, as: 'owner' | 'lysica', p: string, body?: Record<s
 }
 /** The stand-in computer's inventory reached the hub: it is listed, with its accounts. */
 const listed = (w: World) => until('the computer to be listed', () => w.hub.sessions.has('s-n1'));
+/** The abilities of `w`'s hub, started as main.ts starts them: the tasks hear a worker stop, the workstreams a task end. */
+const started = (w: World): Features => { const f = new Features(hubFeatures(w.hub, { tasks: w.tasks })); f.start(); return f; };
 const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.kind.startsWith('audit.workstream.')).reverse();
 
 test('A-21 AC-1: a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
@@ -158,7 +161,7 @@ test('a hub replaced by a new release writes nothing, and the new one has it all
 test('a task the runner ends is on its workstream\'s timeline', async () => {
   const w = await world(undefined, null, undefined, {}, { tasks: true });
   try {
-    followTasks(w.hub);
+    const features = started(w);
     await w.node('idle', { results: { 'workdirs.resolve': { cwd: '/movers' } } });
     await listed(w);
     const { task } = await w.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd: '/movers', done: { kind: 'owner' } }, 'supervisor');
@@ -169,6 +172,8 @@ test('a task the runner ends is on its workstream\'s timeline', async () => {
     assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [['task_started', 'lysica', task.id], ['task_finished', 'fleet', task.id]]);
     assert.deepEqual(workstream.tasks, [task.id]);
     assert.equal(w.db.tasks.get(task.id)?.status, 'canceled', 'the task is as it was');
+    features.stop();
+    assert.equal(w.hub.bus.listenerCount('tasks.ticked'), 0, 'a hub that stops follows no more');
   } finally { await w.done(); }
 });
 
@@ -176,8 +181,7 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
   const old = await world(undefined, null, undefined, {}, { tasks: true });
   const next = await world(old.dir, null, undefined, {}, { tasks: true });
   try {
-    for (const w of [old, next]) followTasks(w.hub);
-    old.tasks!.start(); // it listens for the worker's stop
+    for (const w of [old, next]) started(w);
     const at = new Date().toISOString();
     const worker = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/movers', role: 'worker', state: 'busy', createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' };
     const node = await old.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], hold: ['session.check'], refuse: { 'workdirs.resolve': 'unknown method workdirs.resolve' }, results: { 'session.spawn': worker } });

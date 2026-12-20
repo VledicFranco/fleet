@@ -1,9 +1,17 @@
-// Why a session needs the owner right now (UX.md: the page is ordered by attention). Pure.
+// What a session is doing, in plain words, and why it needs the owner right now. Pure. The tray of what needs the owner,
+// the state a card is drawn in (tone.tsx) and the counts all ask this one rule, so they cannot disagree.
 import type { SessionInfo } from '@fleet/protocol';
 import { shortPath } from './format.ts';
 
-/** Why a session needs the owner right now, or null. Drives the "Needs you" strip and card accents. */
-export function attention(s: SessionInfo, suggestions: number): { kind: 'permission' | 'trust' | 'gate' | 'limited' | 'suggestion'; text: string } | null {
+const WORDS: Record<SessionInfo['state'], string> = {
+  spawning: 'starting', gate: 'at a setup screen', idle: 'idle', busy: 'working', 'awaiting-permission': 'needs approval', limited: 'out of usage', exited: 'exited',
+};
+export const stateWords = (s: Pick<SessionInfo, 'state' | 'gate'>): string =>
+  (s.state !== 'gate' ? WORDS[s.state] : s.gate === 'trust' ? 'asks about its folder' : s.gate === 'login' ? 'asks to log in' : WORDS.gate);
+
+/** Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing. */
+export function attention(s: SessionInfo, suggestions: number, online: boolean): { kind: 'permission' | 'trust' | 'gate' | 'limited' | 'suggestion'; text: string } | null {
+  if (!online) return null;
   if (s.state === 'awaiting-permission') return { kind: 'permission', text: s.pendingPermission ? `Wants to use ${s.pendingPermission.tool}: ${s.pendingPermission.summary}` : 'Waiting for a permission answer' };
   if (s.state === 'limited') return { kind: 'limited', text: s.limitHit?.message ?? 'Usage limit reached on its account' };
   if (s.state === 'gate' && s.gate === 'trust') return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
@@ -11,3 +19,6 @@ export function attention(s: SessionInfo, suggestions: number): { kind: 'permiss
   if (suggestions > 0) return { kind: 'suggestion', text: `${suggestions} suggestion${suggestions === 1 ? '' : 's'} from Lysica waiting` };
   return null;
 }
+
+/** A session open to log an account in: it can be continued. */
+export const isLoginOpen = (s: SessionInfo): boolean => s.role === 'login' && s.state !== 'exited';

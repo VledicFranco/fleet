@@ -10,7 +10,7 @@ import { ReleaseNews, type NewsState } from './news.ts';
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; failSubmit?: Error; submitted?: boolean; refreshQuietMs?: number; persona?: () => Persona } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; failSubmit?: Error; submitted?: boolean; queued?: true; refreshQuietMs?: number; persona?: () => Persona } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
@@ -55,7 +55,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       if (method === 'session.kill' && opts.failKill) throw opts.failKill instanceof Error ? opts.failKill : new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
-      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: opts.submitted ?? true }; }
+      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: opts.submitted ?? true, queued: opts.queued }; }
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;

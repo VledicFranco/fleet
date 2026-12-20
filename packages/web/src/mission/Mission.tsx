@@ -1,0 +1,134 @@
+// Mission control, the page itself (ADR-017, UX.md rules 1 and 13): the canvas over the whole screen, and on it only what
+// must stay in reach wherever the canvas is: the state of everything in one line, what needs the owner (while no panel is
+// open), the line to talk to Lysica, and the camera. Every other page is a panel over it (app/Panel.tsx); the canvas makes
+// room for a narrow one.
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useLocal } from '../data/index.ts';
+import { useActiveTasks, useFleet, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
+import { Dock, LysicaFace, useLysica } from '../lysica/index.ts';
+import { mend, openLink, press } from '../plugins/index.ts';
+import { Canvas, type CanvasHandle } from './Canvas.tsx';
+import { arrange, type Memory, type Room, type Shape } from './layout.ts';
+import { countTones, liveOf, sceneOf } from './scene.ts';
+import { usePlaces } from './places.ts';
+import { NoComputers, Onboarding } from './Setup.tsx';
+import { Controls, Status } from './Status.tsx';
+
+/** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
+const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SHEET = 144, SIDE_PANEL = 468;
+
+export type Cover = 'none' | 'side' | 'all';
+export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
+
+export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }>(function Mission({ cover, dock }, ref) {
+  const fleet = useFleet();
+  const tasks = useActiveTasks();
+  const lost = useLost();
+  useTick(30_000);
+  const low = useMedia('(max-height: 480px) and (min-aspect-ratio: 1/1)');
+  const shape: Shape = useMedia('(max-aspect-ratio: 1/1)') ? 'tall' : low ? 'low' : 'wide';
+  const small = useMedia('(max-width: 1000px)');
+  const canvas = useRef<CanvasHandle>(null);
+  // The button for it is not on a small screen (mission.css): nor is the mode, or nobody could leave it.
+  const roomy = useMedia('(min-width: 701px)') && shape !== 'low';
+  const [moving, setArranging] = useState(false);
+  const arranging = moving && roomy;
+  useEffect(() => { if (!roomy) setArranging(false); }, [roomy]);
+  useEffect(() => {
+    if (!arranging) return;
+    const done = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setArranging(false); };
+    window.addEventListener('keydown', done);
+    return () => window.removeEventListener('keydown', done);
+  }, [arranging]);
+  const [trayOpen, setTrayOpen] = useLocal('tray', true);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const face = useMemo(() => <LysicaFace />, []);
+  const first = useRef<HTMLDivElement>(null);
+  const [firstHeight, setFirstHeight] = useState(0);
+  useLayoutEffect(() => setFirstHeight(first.current?.offsetHeight ?? 0));
+
+  const { sessions, suggestions: waits, accounts, nodes, hub, plugins } = fleet;
+  const suggestions = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const x of waits) m.set(x.sessionId, (m.get(x.sessionId) ?? 0) + 1);
+    return m;
+  }, [waits]);
+  const { status } = useLysica();
+  const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, ...live, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, live, shape]);
+
+  // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
+  // (a page opened over the canvas, another tab) or ask for everything again.
+  const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { if (cover !== 'none') tidy(); }, [cover]);
+  useEffect(() => {
+    const away = () => { if (document.visibilityState === 'hidden') tidy(); };
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, []);
+  const memory = useMemo<Record<Shape, Memory>>(() => ({ wide: new Map(), tall: new Map(), low: new Map() }), [tidied]);
+  const { origins, arranged, place, reset } = usePlaces(shape, zones);
+  const placed = useMemo(() => arrange(zones, shape, memory[shape], origins), [zones, shape, origins, memory]);
+
+  const online = useMemo(() => new Set(nodes.filter((n) => n.online).map((n) => n.id)), [nodes]);
+  const items = useMemo(() => decisions({
+    online, sessions: [...live.hers, ...live.work], logins: live.logins, suggestions, tasks, accounts, plugins,
+  }), [online, live, suggestions, tasks, accounts, plugins]);
+  // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
+  const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
+  const inTray = inDock ? items.filter((d) => d !== inDock) : items;
+  const sheAsks = items.some((d) => d.sessionId !== undefined && d.sessionId === live.her?.id);
+  const waiting = waitingCount(items, plugins);
+  const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
+
+  const at = useRef<Partial<Record<Tone, string>>>({});
+  const next = useCallback((tone: Tone) => {
+    const ids = [...(sheAsks && tone === 'needs-you' ? ['lysica'] : []), ...zones.flatMap((z) => z.cards.filter((c) => c.tone === tone && c.kind !== 'invite').map((c) => c.id))];
+    if (!ids.length) { if (tone === 'needs-you') { setTrayOpen(true); setSheetOpen(true); } return; }
+    const id = ids[(ids.indexOf(at.current[tone] ?? '') + 1) % ids.length];
+    at.current[tone] = id;
+    canvas.current?.show(id);
+  }, [zones, sheAsks, setTrayOpen]);
+  const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);
+  // A panel on a small screen takes all of it.
+  const hidden = cover === 'all' || (cover === 'side' && small);
+  // The keys move the camera only while its canvas can be seen.
+  useImperativeHandle(ref, () => ({
+    fit: () => { if (!hidden) fit(); }, zoom: (by) => { if (!hidden) canvas.current?.zoom(by); }, next: () => { if (!hidden) next('needs-you'); },
+  }), [fit, next, hidden]);
+
+  const setup = nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
+  // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
+  const tray = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0 && cover === 'none';
+  const open = small ? sheetOpen : trayOpen;
+  // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
+  const sheet = small && !low;
+  const now: Pick<Room, 'top' | 'right' | 'bottom' | 'left'> = {
+    top: BAR + (setup ? firstHeight + EDGE : 0), left: EDGE,
+    right: cover === 'side' && !small ? SIDE_PANEL : tray && !small && open ? TRAY : EDGE,
+    bottom: (dock ? DOCK : EDGE) + (tray && sheet ? SHEET : 0),
+  };
+  // Under a panel that covers it all the canvas keeps its view: it is where the owner left it when they come back.
+  const covered = useRef(now);
+  if (!hidden) covered.current = now;
+
+  if (!fleet.loaded) return <div className="center muted" role="status">Loading…</div>;
+  return (
+    <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
+      <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} covered={covered.current} lost={lost} arranging={arranging}
+        onPlace={place} />
+      <Status counts={counts} lost={lost} connected={fleet.connected} onNext={next} />
+      {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}
+      {/* In the first steps the tray's sheet has the place they would have. */}
+      {!hidden && !(setup && tray && sheet) && (
+        <Controls onFit={fit} onZoom={(by) => canvas.current?.zoom(by)} arranging={arranging} arranged={arranged}
+          onArrange={() => setArranging((v) => !v)} onReset={reset} />
+      )}
+      <div className="mission-foot">
+        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
+        {dock && <Dock lost={lost !== null} />}
+      </div>
+    </div>
+  );
+});

@@ -5,6 +5,7 @@
 // the database with the one that replaced it (ADR-006) and writes nothing.
 import { AccountInfo, SessionInfo, type NodeInfo } from '@fleet/protocol';
 import type { Db, FeatureState } from '../store/index.ts';
+import { writtenDown } from '../rules/index.ts';
 
 /** Changes that only refresh a session's preview or message are written together this much later. */
 const SAVE_MS = 1000;
@@ -68,10 +69,13 @@ export class Recall {
   session(prev: SessionInfo | undefined, s: SessionInfo): void {
     // Login and usage-check sessions do not outlive their node's restart: nothing to remember.
     if (!this.writes() || (s.role !== 'worker' && s.role !== 'supervisor')) return;
-    if (!prev || weighty(prev) !== weighty(s)) { this.dirty.delete(s.id); this.storedSessions.set(s.id, s); return; }
+    if (!prev || weighty(prev) !== weighty(s)) { this.dirty.delete(s.id); this.store(s); return; }
     this.dirty.set(s.id, s);
     if (!this.timer) { this.timer = setTimeout(() => this.flush(), SAVE_MS); this.timer.unref(); }
   }
+
+  /** Its question is stored without what may not be written down: its computer tells it whole when it is back, and answers none before. */
+  private store(s: SessionInfo): void { this.storedSessions.set(s.id, s.pendingPermission ? { ...s, pendingPermission: writtenDown(s.pendingPermission) } : s); }
 
   account(prev: AccountInfo | undefined, a: AccountInfo): void {
     this.unseen.delete(a.id);
@@ -112,7 +116,7 @@ export class Recall {
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    try { if (this.writes()) for (const s of this.dirty.values()) this.storedSessions.set(s.id, s); } catch (e) { this.failed(e); }
+    try { if (this.writes()) for (const s of this.dirty.values()) this.store(s); } catch (e) { this.failed(e); }
     this.dirty.clear();
   }
 

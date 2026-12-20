@@ -1,16 +1,21 @@
-// The app shell: opening the fleet (no password: the page asks the hub for its cookie on its own, ADR-013), the top
-// bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and the global dialogs. It owns
-// the hub socket's life (started once the page holds its cookie).
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, authAfterFailedCheck, errorText, get, loadSaved, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
-import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
-import { Dashboard } from '../dashboard/index.ts';
-import { SessionView } from '../session/index.ts';
+// The app shell: opening the fleet (no password: the page asks the hub for its cookie on its own, ADR-013), the canvas
+// that is always there (mission/) with the top bar over it, the page the address names in a panel over both, keyboard
+// shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, onUnauthorized, pluginsApi, wsManager, ui, useUi } from '../data/index.ts';
+import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, rotationToastDetail, type IconName, type Route } from '../kit/index.ts';
+import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
-import { VaultView } from '../vault/index.ts';
+import { ComputersPanel } from '../computers/index.ts';
+import { ListView } from '../list/index.ts';
+import { LysicaView } from '../lysica/index.ts';
+import { Mission, type Cover, type MissionHandle } from '../mission/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
-import { AddAccountDialog } from '../accounts/index.ts';
-import { DriveWarning, LysicaOrb, LysicaView } from '../lysica/index.ts';
+import { CardPanel, Connections, finishLogin } from '../plugins/index.ts';
+import { SessionView } from '../session/index.ts';
+import { VaultView } from '../vault/index.ts';
+import { Panel } from './Panel.tsx';
+import { LostNote, Notes, pageKeys, pageOfKey, TopBar } from './TopBar.tsx';
 
 /** `refused`: the hub answered, but this page cannot hold the owner's cookie (`why` says what to do). */
 type Auth = { state: 'checking' | 'in' | 'unreachable' } | { state: 'refused'; why: string };
@@ -115,55 +120,78 @@ function useFleetMoments(): void {
   }, [fleet.loaded, fleet.events, fleet.accounts, fleet.sessions]);
 }
 
+interface Page { title: string; icon: IconName; size: 'side' | 'wide'; key: string; body: ReactNode }
+
+/** The page the address names: what it is called, how much room it needs, and what is in it. */
+function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
+  switch (route.name) {
+    case 'fleet': return null;
+    case 'session': return { title: 'Session', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
+    case 'lysica': return { title: 'Lysica', icon: 'moon', size: 'wide', key: 'lysica', body: <LysicaView /> };
+    case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView /> };
+    case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
+    case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };
+    case 'accounts': return { title: 'Claude accounts', icon: 'user', size: 'side', key: 'accounts', body: <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} /> };
+    case 'computers': return { title: 'Computers', icon: 'computer', size: 'side', key: 'computers', body: <ComputersPanel nodes={fleet.nodes} hub={fleet.hub ?? null} /> };
+    case 'plugins': return { title: 'Plugins', icon: 'plug', size: 'side', key: 'plugins', body: <Connections connect={route.connect} edit={route.edit} /> };
+    case 'card': return {
+      title: fleet.plugins.find((p) => p.id === route.plugin)?.info?.title ?? 'Card', icon: 'board', size: 'side', key: `${route.plugin}/${route.instance}/${route.card}`,
+      body: <CardPanel plugin={route.plugin} instance={route.instance} card={route.card} />,
+    };
+  }
+}
+
+/** What a panel or a dialog covers is out of reach for a key and a screen reader too: a focus nobody sees is a trap. */
+const under = (covered: boolean): object => (covered ? { inert: '' } : {});
+
+const typing = (t: HTMLElement | null): boolean => !!t && (t.matches('input, textarea, select') || t.isContentEditable);
+
 function Shell() {
   const route = useRoute();
   const fleet = useFleet();
   const { dialog } = useUi();
+  const mission = useRef<MissionHandle>(null);
+  const small = useMedia('(max-width: 1000px)');
   useFleetMoments();
+  useBackCloses(dialog !== null, ui.close);
 
   useEffect(() => { document.body.dataset.route = route.name; }, [route.name]);
   useEffect(() => {
+    void finishLogin();
+    // The hub reads days and free time as the owner does: where this page is open.
+    void pluginsApi.zone(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => { /* a hub without plugins */ });
+  }, []);
+  useEffect(() => {
+    const act: Record<string, () => void> = {
+      n: () => ui.open({ kind: 'new-session' }), a: () => ui.open({ kind: 'add-account' }), f: closePanel, '?': () => ui.open({ kind: 'shortcuts' }),
+      0: () => mission.current?.fit(), '+': () => mission.current?.zoom('in'), '=': () => mission.current?.zoom('in'), '-': () => mission.current?.zoom('out'), '.': () => mission.current?.next(),
+      '/': () => document.querySelector<HTMLElement>('[data-testid="lys-input"]')?.focus(),
+    };
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.open({ kind: 'new-session' }); return; }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey || ui.get().dialog) return;
-      if (e.key === 'n') { e.preventDefault(); ui.open({ kind: 'new-session' }); }
-      else if (e.key === 'a') { e.preventDefault(); ui.open({ kind: 'add-account' }); }
-      else if (e.key === 'f') navigate('/');
-      else if (e.key === 'l') navigate('/audit');
-      else if (e.key === 'y') navigate('/lysica');
-      else if (e.key === 'v') navigate('/vault');
-      else if (e.key === '?') ui.open({ kind: 'shortcuts' });
+      if (typing(e.target as HTMLElement | null) || e.metaKey || e.ctrlKey || e.altKey || ui.get().dialog) return;
+      const page = pageOfKey(e.key);
+      if (page) { navigate(`/${page}`); return; }
+      if (Object.hasOwn(act, e.key)) { e.preventDefault(); act[e.key](); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const page = pageOf(route, fleet);
+  const cover: Cover = !page ? 'none' : page.size === 'wide' ? 'all' : 'side';
+  const modal = page !== null && (cover === 'all' || small);
   return (
     <div className="app">
-      <header className="topnav">
-        <a className="brand" href="#/"><Logo /> <span>Fleet</span></a>
-        <nav>
-          <a href="#/" className={route.name === 'fleet' ? 'active' : ''} data-testid="nav-fleet">Fleet</a>
-          <a href="#/lysica" className={`nav-lysica${route.name === 'lysica' ? ' active' : ''}`} data-testid="nav-lysica"><i className="nav-moon" />Lysica</a>
-          <a href="#/vault" className={route.name === 'vault' ? 'active' : ''} data-testid="nav-vault">Vault</a>
-          <a href="#/audit" className={route.name === 'audit' ? 'active' : ''} data-testid="nav-audit">Audit</a>
-        </nav>
-        <DriveWarning />
-        <NewRelease />
-        <span className={`conn ${fleet.connected ? 'conn-on' : 'conn-off'}`} data-testid="ws-status"><i className="dot" />{fleet.connected ? 'live' : 'reconnecting…'}</span>
-        <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session" aria-label="New session"><Icon name="plus" /> <span className="wide-only">New session</span> <Kbd>N</Kbd></button>
-        <button className="icon-btn wide-only" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><Icon name="keyboard" /></button>
-      </header>
-      <main className="content" key={route.name === 'session' ? `s-${route.id}` : route.name}>
-        {route.name === 'fleet' && <Dashboard />}
-        {route.name === 'session' && <SessionView key={route.id} id={route.id} />}
-        {route.name === 'audit' && <AuditView />}
-        {route.name === 'lysica' && <LysicaView />}
-        {route.name === 'vault' && <VaultView />}
-      </main>
-      {route.name !== 'lysica' && route.name !== 'fleet' && <LysicaOrb />}
+      <div {...under(modal || dialog !== null)}>
+        <Safe name="the canvas" instead={(again) => <div className="center"><Undrawn what="The canvas" again={again} /></div>}>
+          <Mission ref={mission} cover={cover} dock={cover === 'none' || (cover === 'side' && !small)} />
+        </Safe>
+        <TopBar route={route} notes={modal ? null : <Notes />} />
+      </div>
+      {page && <div {...under(dialog !== null)}><Panel key={page.key} title={page.title} icon={page.icon} size={page.size} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
+        <Safe name={`the page «${page.title}»`} instead={(again) => <Undrawn what={`«${page.title}»`} again={again} />}>{page.body}</Safe>
+      </Panel></div>}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
@@ -172,29 +200,30 @@ function Shell() {
   );
 }
 
-/**
- * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
- * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose an open dialog (the
- * prompt boxes keep their text: useDraft).
- */
-function NewRelease() {
-  const fleet = useFleet();
-  if (!staleBuild(PAGE_BUILD, fleet.hub?.web)) return null;
-  return (
-    <span className="new-release" role="status" data-testid="new-release" title="Fleet was updated since this page loaded. Reload to use the new version.">
-      <Icon name="sparkles" /> Fleet was updated
-      <button onClick={() => reloadIntoHub()} data-testid="new-release-reload">Reload</button>
-    </span>
-  );
-}
-
 function Shortcuts() {
-  const rows: Array<[string, string]> = [['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['A', 'Add an account'], ['F', 'Fleet'], ['L', 'Audit log'], ['Y', 'Lysica'], ['V', 'Vault: secrets and browser profiles'], ['Space', 'Hold to talk to Lysica (on her page)'], ['⌘↵', 'Send a prompt / start a session'], ['Esc', 'Close a dialog'], ['?', 'This list']];
+  const rows: Array<[string, string]> = [
+    ['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['/', 'Ask Lysica'], ['Space', 'Hold to talk to Lysica'], ['.', 'The next thing that needs you'], ['0', 'Show everything'], ['+ −', 'Nearer, farther'],
+    ['F', 'Back to the canvas'], ...pageKeys(), ['A', 'Add a Claude account'], ['⌘↵', 'Send a prompt / start a session'], ['F6', 'Leave the terminal'], ['Esc', 'Close'], ['?', 'This list'],
+  ];
   return (
     <Modal title="Keyboard shortcuts" icon="keyboard" onClose={() => ui.close()}>
       <ul className="shortcuts">{rows.map(([k, v]) => <li key={k}><Kbd>{k}</Kbd><span>{v}</span></li>)}</ul>
       <p className="fineprint">Single-letter shortcuts are off while you type or while the terminal has focus.</p>
     </Modal>
+  );
+}
+
+/** In place of what could not be drawn. The rest of the page goes on. */
+function Undrawn({ what, again }: { what: string; again: () => void }) {
+  return (
+    <div className="card notice-card" role="alert" data-testid="undrawn">
+      <h2>{what} could not be drawn</h2>
+      <p className="muted">That is a fault in Fleet's page; your sessions go on. The browser's console names it.</p>
+      <div className="row gap wrap">
+        <button className="btn btn-primary" type="button" onClick={again}>Try again</button>
+        <button className="btn" type="button" onClick={() => window.location.reload()}>Load the page again</button>
+      </div>
+    </div>
   );
 }
 

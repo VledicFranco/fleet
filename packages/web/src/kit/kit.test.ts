@@ -4,6 +4,7 @@ import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { attention } from './attention.ts';
 import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, shortPath } from './format.ts';
+import { steady } from './moved.ts';
 
 const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
 const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at: '2026-01-01T00:00:00.000Z', kind, data, nodeId: null, sessionId: null, accountId: null, actor: 'system' }) as FleetEvent;
@@ -17,12 +18,16 @@ test('paths and times read as the owner would say them', () => {
 });
 
 test('attention orders what needs the owner: permission, limit, trust, setup, suggestions', () => {
-  assert.equal(attention(session({ state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'a.txt' } }), 0)?.kind, 'permission');
-  assert.equal(attention(session({ state: 'limited' }), 3)?.kind, 'limited');
-  assert.match(attention(session({ state: 'gate', gate: 'trust' }), 0)?.text ?? '', /trust ~\/repo/);
-  assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0), null, 'a login session at its login screen is doing its job');
-  assert.equal(attention(session({}), 2)?.kind, 'suggestion');
-  assert.equal(attention(session({}), 0), null);
+  assert.equal(attention(session({ state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'a.txt' } }), 0, true)?.kind, 'permission');
+  assert.equal(attention(session({ state: 'limited' }), 3, true)?.kind, 'limited');
+  assert.match(attention(session({ state: 'gate', gate: 'trust' }), 0, true)?.text ?? '', /trust ~\/repo/);
+  assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0, true), null, 'a login session at its login screen is doing its job');
+  assert.equal(attention(session({}), 2, true)?.kind, 'suggestion');
+  assert.equal(attention(session({}), 0, true), null);
+});
+
+test('nothing on a computer that is away can be answered: it asks for nothing', () => {
+  assert.equal(attention(session({ state: 'awaiting-permission' }), 2, false), null);
 });
 
 test('events are sentences with a tone and one detail', () => {
@@ -52,6 +57,12 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
   assert.match(eventText({ ...ev({ withdrawn: true }), kind: 'audit.suggestion.unknown' } as FleetEvent), /; its task had ended$/);
 });
 
+test('a prompt that was typed and never sent says so, and why; a press taken back has words too', () => {
+  const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
+  assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
+  assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
+});
+
 test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {
   const sha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(eventText(event('release.switched', { release: sha })), 'Switched to the new hub; watching it');
@@ -70,4 +81,14 @@ test('a rotation the session cap blocked is toasted as the cap, not as usage', (
   assert.match(rotationToastDetail(ev({ reason: 'anything', cap: 2 })), /session cap/);
   assert.equal(rotationToastDetail(ev({ reason: 'every other account with headroom is at its session cap' })), 'No other account on that computer has headroom.', 'decided by data.cap, never by the wording');
   assert.equal(rotationToastDetail(ev({})), 'No other account on that computer has headroom.');
+});
+
+test('steady: what is read keeps its place, what is new waits behind it, and what is over stays until it is let go', () => {
+  const show = (before: Parameters<typeof steady<string>>[0], now: string[], keep: number) => steady(before, now, (x) => x, keep);
+  const words = (rows: ReturnType<typeof show>) => rows.map((r) => `${r.item}${r.gone ? ' gone' : ''}`);
+  const one = show([], ['b', 'c'], 1);
+  assert.deepEqual(words(show(one, ['a', 'b', 'c'], 1)), ['b', 'a', 'c'], 'a more urgent one does not push out the one being read');
+  assert.deepEqual(words(show(one, ['c'], 1)), ['b gone', 'c'], 'the next does not move up under the finger');
+  assert.deepEqual(words(show(one, ['a', 'c', 'b'], Infinity)), ['b', 'c', 'a'], 'opened: each where it stood');
+  assert.deepEqual(words(show(one, ['a', 'c', 'b'], 0)), ['a', 'c', 'b'], 'nobody is there: the order given');
 });

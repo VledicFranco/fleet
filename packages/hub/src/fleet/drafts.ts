@@ -59,10 +59,15 @@ export class Drafts {
   /** Keys that did not reach the session's computer: an Enter among them sent nothing. */
   lost(id: string): void { this.guarded(() => { if (!this.h.standingBy() && this.has(id)) this.mark(id, 0); }); }
 
-  /** The hub types a prompt into this session. Call what this returns once it went in: no key since, the box is empty. */
-  sending(id: string): () => void {
+  /**
+   * The hub types a prompt into this session. Call what this returns with whether it went in. It did: no key since, the box is empty. Nothing
+   * says so: it waits for its Enter (a question opened before it) or for her turn's end, or opened a menu, and the box may hold it until a prompt goes in.
+   */
+  sending(id: string): (wentIn: boolean) => void {
     const before = this.keys.get(id);
-    return () => { if (this.keys.get(id) === before) this.empty(id); };
+    return (wentIn) => {
+      if (!wentIn) { if (!this.h.standingBy()) this.mark(id, Date.now() + FORGET_MS); } else if (this.keys.get(id) === before) this.empty(id);
+    };
   }
 
   has(id: string): boolean { return this.draft(id) !== null; }
@@ -70,7 +75,7 @@ export class Drafts {
   private heard(id: string, e: FleetEvent): void {
     switch (e.kind) {
       case 'hook.PermissionRequest': this.asked.set(id, true); return;
-      case 'hook.PostToolUse': case 'hook.Stop': case 'audit.answer': this.asked.set(id, false); return;
+      case 'hook.PostToolUse': case 'hook.PostToolUseFailure': case 'hook.Stop': case 'audit.answer': this.asked.set(id, false); return;
       // Claude Code started anew has an empty box; a compaction, in the middle of a conversation, leaves it as it is.
       case 'hook.SessionStart': if (e.data?.source !== 'compact') { this.asked.set(id, false); this.empty(id); } return;
       // This one may have been queued long ago, with another half written since: then the last key was no Enter.

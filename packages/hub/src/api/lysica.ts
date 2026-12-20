@@ -23,6 +23,8 @@ export interface LysicaDeps {
   keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh' | 'allReported'> | null;
 }
 
+export const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
+
 const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
 
 const MAX_PROMPT = 8000;
@@ -104,14 +106,19 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     try { return await call(pay); } finally { held?.done(); }
   };
 
-  r.route('GET', '/api/lysica', () => ({
-    name: persona().name, session: her(), driveAll: hub.db.setting(DRIVE_ALL) === 'true',
-    gemini: !!deps.gemini, voice: persona().voice, keeper: deps.keeper?.status() ?? OFF,
-    asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-    retired: [...retired()],
-    allReported: deps.keeper?.allReported() ?? true,
-    budget: hub.budget.usage(),
-  }));
+  r.route('GET', '/api/lysica', () => {
+    const session = her(), { name, voice } = persona();
+    return {
+      name, session, driveAll: hub.db.setting(DRIVE_ALL) === 'true',
+      gemini: !!deps.gemini, voice, keeper: deps.keeper?.status() ?? OFF,
+      asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
+      retired: [...retired()],
+      allReported: deps.keeper?.allReported() ?? true,
+      budget: hub.budget.usage(),
+      // From the database: a busy fleet pushes it out of the recent events the page holds.
+      lastReply: session && hub.db.lastReply(session.id),
+    };
+  });
 
   // She is kept awake by the hub (ADR-008); this is the owner's "now, please": it wakes her if they put her to sleep and
   // skips the keeper's back-off.

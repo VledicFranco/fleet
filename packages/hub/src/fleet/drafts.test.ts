@@ -45,13 +45,30 @@ test('Enter that picks an old message to write again leaves it in the box', () =
 test('a prompt the hub typed took whatever stood in the box with it, unless a key came meanwhile', () => {
   const t = drafts();
   t.type('\u001b'); // the page's key bar: interrupt her
-  t.d.sending('her')();
+  t.d.sending('her')(true);
   assert.equal(t.has(), false);
   t.type('half');
   const wentIn = t.d.sending('her');
   t.type(' a message');
-  wentIn();
+  wentIn(true);
   assert.equal(t.has(), true);
+});
+
+test('a prompt the hub typed that nothing says went in may stand in the box until one goes in, or Claude Code starts anew', () => {
+  for (const [kind, data] of [['UserPromptSubmit', {}], ['SessionStart', { source: 'clear' }]] as const) {
+    const t = drafts();
+    t.d.sending('her')(false);
+    assert.equal(t.has(), true);
+    t.hook('Stop');
+    t.hook('PostToolUse');
+    assert.equal(t.has(), true);
+    t.hook(kind, data);
+    assert.equal(t.has(), false, kind);
+  }
+  const t = drafts();
+  t.at.standby = true;
+  t.d.sending('her')(false);
+  assert.equal(t.kept.size, 0, 'standing by, the file is the new hub\'s');
 });
 
 test('idle, she takes a message at once: a background agent\'s report a while after Enter is not it', (c) => {

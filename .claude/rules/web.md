@@ -4,14 +4,18 @@ paths:
   - "packages/mcp/**"
 ---
 # The web UI and the supervisor's tools
-- [`packages/web/UX.md`](../../packages/web/UX.md) holds the design rules and their sources: sessions are the page
-  (a live map on a wide screen), what needs the owner is a decision card answered in one tap, forms are dialogs with
-  working defaults, nothing is said twice. A UI change that breaks one
-  says why in the commit and updates UX.md.
-- Components: `data` ← `kit` ← views (`dashboard`, `session`, `new-session`, `accounts`, `audit`, `lysica`, `vault`, `decisions`, `map`) ← `app`; a view
-  imports another only through its `index.ts`. Views never call `fetch` or open a socket: `data/` does.
+- [`packages/web/UX.md`](../../packages/web/UX.md) holds the design rules and their sources: the canvas is the page and is
+  always there, every other view is a panel over it with its own address, what needs the owner is a decision card answered
+  in one tap, forms are dialogs with working defaults, nothing is said twice. A UI change that breaks one says why in the
+  commit and updates UX.md.
+- Components: `data` ← `kit` ← views (`mission`, `decisions`, `plugins`, `lysica`, `list`, `session`,
+  `new-session`, `accounts`, `computers`, `audit`, `vault`) ← `app`; a view imports another only through its `index.ts`.
+  `mission` is the canvas with what is fixed over it; a plugin's own card comes in through `plugins/registry.ts`.
+  Views never call `fetch` or open a socket: `data/` does.
 - The browser bundle imports runtime helpers from `@fleet/protocol/browser` and types with `import type`.
-- Every view is driven by an e2e test (`packages/e2e/tests/ux.spec.ts`, `sessions.spec.ts`); pure rules (`kit/`) get unit
-  tests. Screenshots the tests write are for review: look at them, and never commit one with personal data.
+- Every view is driven by an e2e test (`packages/e2e/tests/mission.spec.ts`, `plugins.spec.ts`, `ux.spec.ts`,
+  `sessions.spec.ts`, …); pure rules (`kit/`, `mission/layout.ts`) get unit tests. Screenshots the tests write are
+  for review: look at them, and never commit one with personal data.
 - `@fleet/mcp`: every tool calls a hub route as the supervisor; it never widens its own permissions. A new tool goes
-  on an existing route (or a new one with its spec line first) and in `tools.test.ts`.
+  on an existing route (or a new one with its spec line first) and in `tools.test.ts`. A plugin's tool is written in
+  its package: the hub lists it and `plugins.ts` relays it.
