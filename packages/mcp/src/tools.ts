@@ -47,7 +47,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     // A hub from before outside events has no such route: the count is then left out, and the rest stands.
     const [st, eventsWaiting] = await Promise.all([c.fleet(), c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, () => undefined)]);
     return {
-      release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout } : undefined,
+      release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout, changes: st.hub.changes ?? null } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),

@@ -13,7 +13,8 @@ when the two disagree, this package wins.
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
   - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between
-    `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; the
+    `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; what a
+    release changes (`ReleaseChanges`, at most `RELEASE_SUBJECTS` subjects); the
     limits each side times the other by (`RELEASE_PREPARE_MS`, `RELEASE_ANSWER_MS`); a node's exit codes for its
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
   - what happened outside Fleet and waits for a decision (`src/events.ts`, E-1, ADR-020): `NewOutsideEvent` as a source

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FleetEvent } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
 import { conversationTaint, gateModeOf, lowest, supervisorVerdict, toolIntegrity } from './supervisor-gate.ts';
 
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
@@ -30,6 +30,8 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'resume' })]), 'untrusted', 'a resume keeps the context');
   assert.equal(conversationTaint([fresh, read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'compact' })]), 'untrusted', 'so does a compaction');
   assert.equal(conversationTaint([read('mcp__fleet__fleet_read_screen'), ev('hook.SessionStart', { source: 'clear' }), ev('hook.UserPromptSubmit')]), 'principal', '/clear empties it');
+  const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
+  assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
   const served = (floor: string) => ev('memory.read', { floor });
   assert.equal(conversationTaint([fresh, served('model'), read('mcp__fleet__memory_facts')]), 'model');
   assert.equal(conversationTaint([fresh, served('untrusted'), read('mcp__fleet__memory_facts')]), 'untrusted', 'a fact kept from an untrusted conversation carries it on');

@@ -188,6 +188,7 @@ body[data-route='lysica'] .particles { opacity: .55; }
 .act-paint i, .act-look i { color: var(--lys-rose); }
 .act-stop i { color: var(--err); }
 .lys-note { align-self: center; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
+.lys-note[open] { border-radius: 14px; } .lys-told { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 .lys-ask { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .08); }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }

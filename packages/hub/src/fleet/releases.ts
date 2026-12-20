@@ -5,9 +5,10 @@
 // keeper rolled it back, or it could not update), and stops at the first failure. The owner may release again while
 // the nodes are moving; the supervisor may not. A hub replaced by a new one stops its rollout without a word, and picks
 // it up again if the new hub is rolled back (nodes already moved are skipped).
-import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
+import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, ReleaseChanges, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, nodeUpdateWaitMs, rolloutPlan } from '../rules/index.ts';
+import type { ReleaseNews } from './news.ts';
 
 /** The hub's keeper, as the release desk uses it. */
 export interface KeeperPort {
@@ -17,6 +18,8 @@ export interface KeeperPort {
 export interface ReleaseHost {
   /** The id of the web UI build this hub serves (`@fleet/web`'s webBuildId), read each time; none in tests. */
   webBuild?(): string | null;
+  /** What Lysica is to hear of each release. */
+  news: Pick<ReleaseNews, 'live' | 'back' | 'behind' | 'changesOf'>;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   nodes(): NodeInfo[];
@@ -35,6 +38,7 @@ const NODE_RESTART_MS = 5 * 60_000;
 export const SUPERVISOR_RELEASES = 'release.supervisor';
 const short = (r: string | null) => (r ? r.slice(0, 12) : 'source');
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 export class ReleaseDesk {
   keeper: KeeperPort | null = null;
@@ -64,7 +68,7 @@ export class ReleaseDesk {
   }
 
   info(): HubInfo {
-    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout, web: this.host.webBuild?.() ?? null };
+    return { release: this.release, keeper: this.keeper !== null, releasing: this.releasing, branch: this.branch, supervisor: this.supervisorMay, rollout: this.rollout, web: this.host.webBuild?.() ?? null, changes: this.host.news.changesOf(this.release) };
   }
 
   get supervisorMay(): boolean { return this.host.setting(SUPERVISOR_RELEASES) === 'true'; }
@@ -83,6 +87,12 @@ export class ReleaseDesk {
     return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && n.state === 'updating') ? r.release : null;
   }
 
+  /** The rollout has this node still to finish: moving now, or waiting for its turn (Lysica's computer goes last). */
+  awaitsUpdate(nodeId: string): boolean {
+    const r = this.rollout;
+    return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && (n.state === 'updating' || n.state === 'pending'));
+  }
+
   /** Asks the keeper for a release of `ref`; it answers once the ref is resolved, and the rest is reported as events. */
   async request(ref: string, actor: Actor): Promise<{ release: string; current: boolean }> {
     if (!this.keeper) throw new HttpError(503, 'this hub does not run under fleet-keeper, so it cannot release (start it with npm run hub:keeper)');
@@ -97,13 +107,15 @@ export class ReleaseDesk {
   /** A step of a release the keeper runs (preparing, starting, switched, failed, rolled-back). */
   keeperEvent(kind: string, data: Record<string, unknown>): void {
     this.releasing = kind === 'preparing' || kind === 'starting' || kind === 'switched';
+    if (kind === 'rolled-back') this.host.news.back(text(data.release), text(data.to), text(data.reason) ?? 'its keeper did not say');
     this.host.event({ kind: `release.${kind}`, actor: 'system', data });
     this.host.changed(this.info());
   }
 
   /** This hub's release is final: move the nodes to it. */
-  committed(release: string, previous: string | null): void {
+  committed(release: string, previous: string | null, changes?: ReleaseChanges): void {
     this.releasing = false;
+    this.host.news.live(release, previous, changes);
     if (!this.announced) {
       this.announced = true;
       this.host.event({ kind: 'release.committed', actor: 'system', data: { release, previous } });
@@ -166,6 +178,7 @@ export class ReleaseDesk {
       this.host.changed(this.info());
       if (!outcome.ok) {
         r.state = 'failed';
+        this.host.news.behind(release, n.name, outcome.detail);
         this.host.event({ kind: 'release.rollout.failed', nodeId: n.id, actor: 'system', data: { release, node: n.name, reason: outcome.detail } });
         this.host.changed(this.info());
         return;
