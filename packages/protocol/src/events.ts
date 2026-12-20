@@ -61,10 +61,16 @@ export const EventState = z.enum(['waiting', ...EVENT_OUTCOMES]);
 export type EventState = z.infer<typeof EventState>;
 
 /**
- * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>` or `card:7`. Never a sentence,
- * so it can be shown apart from outside text. The hub checks that a workstream is there; the others it takes as said.
+ * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>` or `board:<id>`. Never a
+ * sentence, so it can be shown apart from outside text. The hub checks a workstream; the others it takes as said.
  */
 export const EventRef = z.string().regex(/^[a-z]{1,20}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'a reference is <what>:<id>, such as workstream:3 or task:12');
+
+/**
+ * How `carded` says where, in the same words for Lysica's charter, her tool and the hub's refusal of `card:`. Whoever
+ * builds decision cards (B-1) takes this out, and the refusal with it.
+ */
+export const CARDED_FOR_NOW = 'Until decision cards exist, a board card that asks the owner (board_pin, a line with needsOwner) is written as board:<id>, and card: is kept for decision cards.';
 
 /** The outcomes that say the event went somewhere, and so must say where. */
 const NEEDS_REF: ReadonlySet<string> = new Set<EventOutcome>(['attached', 'started', 'carded']);

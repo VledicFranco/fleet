@@ -94,7 +94,7 @@ what one accepts (whose words, which parent, when it may end, how long), pure; `
 `follow.ts` writes the end of a linked task on them, when it happens and again after every pass of the task runner, for one that ended
 on a hub already replaced. Its routes are `api/workstreams.ts`.
 
-`events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there: `port.ts` what a source implements,
+`events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
 decided; its records are `store/outside.ts`. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`.

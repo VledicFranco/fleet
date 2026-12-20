@@ -2,7 +2,8 @@
 
 - **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept; the owner has not read it yet)
 - **Date:** 2026-12-20
-- **Decided by:** an agent, for task E-1 (issue #277). It amends ADR-013 (§7 below), which the owner accepted: the part to read first
+- **Decided by:** an agent, for task E-1 (issue #277). Two parts touch what the owner accepted, and are the ones to read first:
+  §7, which amends ADR-013, and the first of the Consequences, on how far the «Wrong if» of ADR-017 holds here
 
 ## Context
 - What happens outside Fleet reaches Lysica today only if the owner tells her or she goes looking. Mail, a work chat, a bug
@@ -70,14 +71,17 @@
    - The plugin gains one optional, pure function: the events in what it just read, each with the provider's own id as its
      key. It is never handed the door, since a plugin never acts by itself (ADR-017 §5).
    - One source, `plugin`, in the hub's `plugins/`, offers them. Its origins are the connections, by id.
-   - The words come along only from a connection open to `lysica`. From any other come the kind, the key, the time and a line
-     of Fleet's own.
+   - The words come along only from a connection open to `lysica`. From any other come the kind, the time, a line of Fleet's
+     own, and the key as its SHA-256, as the door keeps one it has to clean: a mail's Message-ID is text its sender chose.
    - To settle then: what a connection read is sealed and deleted with it, while an event lies in clear and outlives it.
 4. **Five outcomes** beside `waiting`: `ignored`, `noted`, `attached`, `started`, `carded`. The last three must say where:
-   `workstream:3`, `task:12`, `session:<id>`, `card:7`. A workstream must be there (404). **The others are not checked**:
-   decision cards (B-1) are not built, and whoever builds them adds theirs. A `card` here is one of those, never a card that a
-   plugin draws (ADR-017 §6). Who decided comes from the credential. A decision can be changed, each change is in the log,
-   and what the owner decided Lysica cannot change (409), as a human typing wins. None goes back to `waiting`.
+   `workstream:3`, `task:12`, `session:<id>`, `board:<id>`. A workstream must be there (404). `attached` goes to a workstream
+   and nothing else (400), and to one that is open (409): nobody looks again at one that ended. **The others are not checked.**
+   Until decision cards exist, a board card that asks the owner (`board_pin`, a line with `needsOwner`) is written as
+   `board:<id>`, and `card:` is kept for decision cards. Till then `card:` is refused (400) in those same words
+   (`CARDED_FOR_NOW`), which whoever builds them (B-1) takes out. Who decided comes from the credential. A decision can be
+   changed, each change is in the log, and what the owner decided Lysica cannot change (409), as a human typing wins. None
+   goes back to `waiting`. The same decision sent again changes nothing and is not checked again.
 5. **Kept how long:** a table of its own in `fleet.db`, unique on source and key, so two hubs or two deliveries keep one. A
    waiting event is never removed. A decided one goes after 90 days, or when 5,000 newer ones were decided. Its key is
    forgotten with it.
@@ -142,6 +146,10 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
   with limits.
 
 ## Consequences
+- **How far ADR-017 holds here.** It ends «Wrong if: … a message written by someone else ever causes a write nobody asked
+  for». What a plugin read still never starts work by itself; an event may (`started`), by Lysica's decision, logged and
+  within her limits, because the owner asked for it in their goal list of 2026-12-20 («Start a bug fix as soon as someone
+  reports»).
 - A new source is a folder and one element of a list. E-2 gets records it can match: a source, a kind, a domain, a payload.
 - **Until E-2, an event can wait for hours.** Nothing on the page shows the queue either: the owner asks Lysica.
 - **Until A-2, no gate stands between an event's words and Lysica's tools.** The provenance gate only records what it would

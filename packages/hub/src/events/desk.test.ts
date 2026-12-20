@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
+import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
@@ -163,7 +163,7 @@ test('E-1 AC-2: each of the five outcomes is recorded with who and where, and lo
   const b = bench();
   try {
     new Workstreams(b.db).open({ objective: 'Sell the car', done: 'it is sold' }, 'human');
-    const cases = [['ignored'], ['noted'], ['attached', 'workstream:1'], ['started', 'task:12'], ['carded', 'card:7']] as const;
+    const cases = [['ignored'], ['noted'], ['attached', 'workstream:1'], ['started', 'task:12'], ['carded', 'board:trip-budget']] as const;
     cases.forEach((_, i) => b.sensor.door!.offer('door', opened(`k${i}`)));
     b.log.length = 0;
     cases.forEach(([outcome, ref], i) => {
@@ -177,17 +177,40 @@ test('E-1 AC-2: each of the five outcomes is recorded with who and where, and lo
   } finally { b.close(); }
 });
 
-test('an event goes only to a workstream that is there, and one refused is as it was', () => {
+test('an event goes only to a workstream that is there and open, and one refused is as it was', () => {
   const b = bench();
   try {
     b.sensor.door!.offer('door', opened('k'));
+    b.sensor.door!.offer('door', opened('late'));
     b.log.length = 0;
-    const attach = (ref: string) => () => b.one.triage(1, { outcome: 'attached', ref }, 'supervisor');
-    assert.throws(attach('workstream:1'), (e) => status(404)(e) && /there is no workstream 1/.test((e as Error).message));
-    assert.throws(attach('workstream:passports'), status(400));
+    const attach = (ref: string, id = 1) => () => b.one.triage(id, { outcome: 'attached', ref }, 'supervisor');
+    const refuses = (code: number, why: string) => (e: unknown) => status(code)(e) && (e as Error).message === why;
+    const streams = new Workstreams(b.db);
+    assert.throws(attach('workstream:1'), refuses(404, 'there is no workstream 1'));
+    streams.open({ objective: 'Renew the passports', done: 'both are in the drawer' }, 'supervisor');
+    // The second is what a looser reading takes for the first workstream.
+    for (const ref of ['workstream:passports', 'workstream:0x1', 'workstreams:1', 'task:1', 'board:passports']) assert.throws(attach(ref), refuses(400, 'a workstream is written with its number, such as workstream:3'), ref);
+    assert.throws(() => b.one.triage(1, { outcome: 'noted', ref: 'workstream:2' }, 'supervisor'), status(404), 'whatever the outcome');
     assert.deepEqual([b.one.get(1).state, b.log], ['waiting', []]);
-    new Workstreams(b.db).open({ objective: 'Renew the passports', done: 'both are in the drawer' }, 'supervisor');
-    assert.equal(attach('workstream:1')().state, 'attached');
+    const attached = attach('workstream:1')();
+    assert.equal(attached.state, 'attached');
+
+    streams.close(1, { lesson: 'The office opens only on Mondays.' }, 'supervisor');
+    const lines = b.log.length;
+    assert.deepEqual(attach('workstream:1')(), attached, 'an answer that was lost is given again, though the workstream ended since');
+    assert.throws(attach('workstream:1', 2), refuses(409, 'workstream 1 is closed'));
+    assert.deepEqual([b.one.get(2).state, b.log.length], ['waiting', lines]);
+    assert.equal(b.one.triage(2, { outcome: 'noted', ref: 'workstream:1' }, 'supervisor').state, 'noted', 'a note may still name it');
+  } finally { b.close(); }
+});
+
+test('until decision cards exist, card: is refused with what to write in its place', () => {
+  const b = bench();
+  try {
+    b.sensor.door!.offer('door', opened('k'));
+    assert.throws(() => b.one.triage(1, { outcome: 'carded', ref: 'card:7' }, 'supervisor'), (e) => status(400)(e) && (e as Error).message === CARDED_FOR_NOW);
+    assert.match(CARDED_FOR_NOW, /board_pin, a line with needsOwner\) is written as board:<id>/);
+    assert.equal(b.one.get(1).state, 'waiting');
   } finally { b.close(); }
 });
 

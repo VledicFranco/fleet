@@ -25,7 +25,8 @@ when the two disagree, this package wins.
   - what happened outside Fleet and waits for a decision (`src/events.ts`, E-1, ADR-020): `NewOutsideEvent` as a source
     hands it over, `OutsideEvent` as listed and `WholeOutsideEvent` with its payload, `EventTriage` and its answer
     `TriagedEvent`, the queue (`OutsideEventList`, `EventSourceInfo`), the names (`EventSourceId`, `EventKind`,
-    `EventRef`) and `EVENT_LIMITS`. Not `FleetEvent`, the log of what Fleet did;
+    `EventRef`), `EVENT_LIMITS`, and how `carded` is written until decision cards exist (`CARDED_FOR_NOW`). Not `FleetEvent`,
+    the log of what Fleet did;
   - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);

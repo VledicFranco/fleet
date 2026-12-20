@@ -102,8 +102,8 @@ test('a question is told her once, whole, and answered with all that was read of
   const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
   assert.deepEqual(st.sessions[0].pendingPermission, { tool: asked.tool, summary: asked.summary, at: 'now' });
   assert.ok(!(await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'now' })).isError);
-  // The status asked how many outside events wait (ADR-020); the answer is the one write.
-  assert.deepEqual(calls.filter(([method]) => method !== 'GET'), [['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
+  // The first is the status asking how many outside events wait (ADR-020): the answer itself is one request.
+  assert.deepEqual(calls, [['GET', '/api/events?limit=0', undefined], ['POST', '/api/sessions/s1/answer', { choice: 1, asked }]]);
   // A refusal is a result of hers as well: it repeats nothing that the worker asks.
   const late = await tools.get('fleet_answer_permission')!({ session: 'builder', choice: 1, at: 'before' });
   assert.equal(late.isError, true);

@@ -234,8 +234,9 @@ GET    /api/datastores                  (human only) -> {mongo: {configured, ok,
 GET    /api/events?state=&source=&limit=  -> OutsideEventList {waiting, sources, events}  (those that wait, oldest first, or another `state`, latest decided
                                             first; without payloads; at most 50, and limit=0 for the count alone; 400 no such state)
 GET    /api/events/:id                  -> WholeOutsideEvent  (with its payload; 404 none)
-POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, or attached, started or carded
-                                            without a ref; 404 no such event or workstream; 409 Lysica on one the owner decided; 503 on standby)
+POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, attached, started or carded
+                                            without a ref, attached to no workstream, or a `card:`; 404 no such event or workstream; 409 Lysica
+                                            on one the owner decided, or attached to a closed workstream; 503 on standby)
 POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}  (see «Outside events»; 401 not accepted, 413 past 64 KiB, 400 not a
                                             JSON object, 429 too many wait, with Retry-After, 503 on standby)
 ```
@@ -683,10 +684,11 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
-  `session:<id>`, `card:7`). A workstream must be there (404); the others are not checked. `card:` is a decision card (B-1),
-  never one a plugin draws. Who decided is the credential's. A decision can be changed, never back to
-  waiting, and the owner's never by Lysica. A decided event goes after 90 days or once 5,000 newer ones were decided; a
-  waiting one never.
+  `session:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
+  (409); the others are not checked. Until decision cards exist, a board card that asks the owner (`board_pin`, a line with
+  `needsOwner`) is written as `board:<id>`, and `card:` is kept for decision cards: the hub refuses it for now (400). Who
+  decided is the credential's. A decision can be changed, never back to waiting, and the owner's never by Lysica; the same one
+  sent again changes nothing. A decided event goes after 90 days or once 5,000 newer ones were decided; a waiting one never.
 - **Logged** by id and source, never with a word from outside: `event.kept` (actor `system`) and `audit.event.triage` `{event,
   source, outcome, ref?}`. Triage does not pass the provenance gate: what Lysica does about an event does, and the gate only
   records for now (`gate.shadow`): until A-2 enforces it, nothing is held, and what stands between an event's words and her tools is

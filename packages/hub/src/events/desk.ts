@@ -4,15 +4,14 @@
 // `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
 // (ADR-006), so its sources are stopped and it writes nothing.
 import crypto from 'node:crypto';
-import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
+import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { idOf, Workstreams } from '../workstreams/index.ts';
+import { Workstreams } from '../workstreams/index.ts';
 import type { EventDoor, EventOriginInfo, EventSource, Offered } from './port.ts';
 import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 
 const DAY_MS = 86_400_000;
-const WORKSTREAM = 'workstream:';
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class EventDesk {
@@ -114,15 +113,25 @@ export class EventDesk {
     if (this.hub.handingOver) throw new HttpError(503, 'another hub has taken over: ask again');
     const was = this.get(id);
     if (!mayDecide(actor, was)) throw new HttpError(409, 'the owner decided this event');
-    // 404 when there is no such workstream. Tasks, sessions and cards are taken as they are said (ADR-020 §4).
-    if (t.ref?.startsWith(WORKSTREAM)) new Workstreams(this.hub.db).get(idOf(t.ref.slice(WORKSTREAM.length), 'a workstream'));
-    // The same decision by the same hand again (an answer that was lost) changes nothing.
+    // The same decision by the same hand again (an answer that was lost) changes nothing, also once its workstream ended.
     if (was.state !== t.outcome || was.decided?.by !== actor || was.decided.ref !== t.ref) {
+      this.checkRef(t);
       this.hub.db.outside.decide(id, { state: t.outcome, by: actor, at: this.now().toISOString(), ref: t.ref });
       this.hub.audit(actor, 'event.triage', {}, { event: id, source: was.source, outcome: t.outcome, ...(t.ref ? { ref: t.ref } : {}) });
       this.prune();
     }
     return TriagedEvent.parse(this.get(id));
+  }
+
+  /** Refuses a place that cannot take the event. Tasks, sessions and board cards are taken as they are said (ADR-020 §4). */
+  private checkRef({ outcome, ref = '' }: EventTriage): void {
+    if (ref.startsWith('card:')) throw new HttpError(400, CARDED_FOR_NOW);
+    const attached = outcome === 'attached';
+    if (!attached && !ref.startsWith('workstream:')) return;
+    const id = /^workstream:([1-9]\d*)$/.exec(ref)?.[1];
+    if (!id) throw new HttpError(400, 'a workstream is written with its number, such as workstream:3');
+    const { closed } = new Workstreams(this.hub.db).get(Number(id));
+    if (attached && closed) throw new HttpError(409, `workstream ${id} is closed`);
   }
 
   private prune(): void {
