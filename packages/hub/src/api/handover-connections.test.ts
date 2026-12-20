@@ -184,27 +184,29 @@ test('a connection routed to the hub while it stood by is, once it has the port 
   } finally { await k.close(); await w.done(); }
 });
 
-test('a request on a connection kept open since before the switch is answered by the new hub: a wait, a read, a prompt and a large body', async () => {
+test('a request on a connection kept open since before the switch is answered by the new hub: a wait, a read, a prompt, a workstream and a large body', async () => {
   const t = await twoHubs();
   try {
     await until('the hub being replaced to have n1', () => t.old.hub.linkedNodes().includes('n1'));
-    // Four connections, idle at the switch, as fetch keeps them (the page's and the MCP tools' client).
-    await Promise.all([1, 2, 3, 4].map(() => t.ask('/api/me')));
+    // Five connections, idle at the switch, as fetch keeps them (the page's and the MCP tools' client).
+    await Promise.all([1, 2, 3, 4, 5].map(() => t.ask('/api/me')));
     await sleep(1); // fetch takes a connection back on the event loop's next turn: without this it would open new ones
     t.k.release();
     assert.deepEqual(t.old.hub.linkedNodes(), [], 'n1 has left the hub that was replaced');
-    const [wait, read, prompt, large] = await Promise.all([
+    const [wait, read, prompt, workstream, large] = await Promise.all([
       t.ask('/api/sessions/s-n1/wait', { until: 'idle', timeoutMs: 60_000 }),
       t.ask('/api/fleet?of=a/b'),
       t.ask('/api/sessions/s-n1/prompt', { text: 'hello' }),
+      t.ask('/api/workstreams', { objective: 'Renew the passports', done: 'both are in the drawer' }),
       t.ask('/api/lysica/none', { picture: 'x'.repeat(16 << 20) }),
     ]);
     assert.deepEqual([wait.status, wait.body.timedOut], [200, false], 'the replaced hub would hold it: no node can end a wait there');
     assert.deepEqual((read.body.nodes as Array<{ id: string; online: boolean }>).map((n) => [n.id, n.online]), [['n1', true]], 'the replaced hub would call n1 offline');
     assert.equal(prompt.status, 200, JSON.stringify(prompt.body));
     assert.equal(t.n1.calls.filter((c) => c.method === 'session.submit').length, 1, 'sent once');
+    assert.deepEqual([workstream.status, (await t.ask('/api/workstreams')).body.total], [200, 1], 'the replaced hub would refuse to write it (503)');
     assert.equal(large.status, 404, 'read whole before its connection was closed, and answered');
-    assert.deepEqual([wait, read, prompt, large].map((r) => r.sentOn), [true, true, true, true], 'each came on a kept connection, and was sent on');
+    assert.deepEqual([wait, read, prompt, workstream, large].map((r) => r.sentOn), [true, true, true, true, true], 'each came on a kept connection, and was sent on');
   } finally { await t.done(); }
 });
 
