@@ -524,8 +524,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her working memory (A-17):** whenever Claude Code starts her conversation (`startup`, `clear`, `compact`,
   `resume`, `fork`) her computer asks the hub for the *digest* and the SessionStart hook puts it in the conversation before
   her first prompt. Code: `packages/hub/src/digest/`. No other session gets one.
-  - **What is in it,** in this order, each with a limit of its own: what waits for the owner, the outside events that wait for her
-    (by id, source and when each arrived, the oldest first: never their kind or summary, which the sender wrote), what the owner last said to her, the open workstreams, the tasks running
+  - **What is in it,** in this order, each with a limit of its own: what waits for the owner, what the owner last said to her, the
+    outside events that wait for her (by id, source and when each arrived, the oldest first: never their kind or summary, which the
+    sender wrote), the open workstreams, the tasks running
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from

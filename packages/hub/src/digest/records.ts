@@ -65,7 +65,8 @@ export function digestSections(r: Records): Section[] {
     return { title, items: also.length ? newestFirst([...items, ...also]) : items, total: all.length + also.length, most, rest, ...(r.memory ? {} : { away: NO_MEMORY }) };
   };
   return [
-    // Every kind the tray shows (web decisions/decide.ts): her cards first, what the plugins found last, as it ranks them.
+    // Every kind the tray shows (web decisions/decide.ts), though not in its order: the tray puts a blocked session first
+    // and every plugin line last; here her own cards come first, as ADR-022's port for decision cards (H-9) puts them.
     { title: 'Waiting for the owner', most: 10, rest: 'fleet_status and fleet_tasks show them, board_list the board\'s cards', items: [
       ...newestFirst(r.cards.map(card)), ...r.accounts.map((a) => account(a, r.nodeName)),
       ...newestFirst([...r.suggestions.map(suggestion), ...suspended.map((t) => task(t, r.nodeName)), ...r.sessions.map((s) => session(s.session, s.since, r.nodeName))]),
