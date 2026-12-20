@@ -16,7 +16,7 @@ test('session-start: says where the branch stands, the CI verdict and the live F
   assert.match(lines[1], /^- Branch main in \/w\/mine: 2 ahead \/ 0 behind origin\/main as of the last fetch; 3 uncommitted/);
   assert.match(lines[2], /pass, 4 min ago/);
   assert.match(lines[3], /pid 4242.*never kill by pattern/);
-  assert.match(lines[4], /gh issue list --label roadmap.*ADR-005/);
+  assert.match(lines[4], /roadmap\.mjs ready.*ADR-005/);
   const none = summaryLines({ branch: null, ahead: null, behind: null, dirty: 0, ci: null, liveNode: null, nextAdr: 'ADR-001', hooksPath: false });
   assert.match(none.join('\n'), /has not run on HEAD's tree/);
   assert.match(none.join('\n'), /hooks are off/);
