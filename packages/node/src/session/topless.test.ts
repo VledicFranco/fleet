@@ -66,7 +66,8 @@ test('after a yes the next dialog of the same tool is not taken for the one that
     w.draw(tall(pays('Bob'), 8));
     await until(() => w.s.lastClass?.menu === true && w.s.lastClass.dialog.text === '');
     // Nothing on it says that it is not the first one, whose key was lost.
-    for (const choice of [1, 3]) await assert.rejects(answer(w, choice), /^Error: It asks for nothing now/);
+    for (const choice of [1, 3]) await assert.rejects(answer(w, choice), late ? /^Error: It asks for nothing now/ : /^Error: It asks for more than one thing at once/);
+    if (!late) assert.equal(card(w)[1], '{"to":"Bob"}', 'the card is the one that waits');
     w.hook('PostToolUse', PAY);
     if (late) { await until(() => card(w)[1] === 'Do you want to proceed?'); w.hook('PermissionRequest', bob); }
     await asks(w, '{"to":"Bob"}');
