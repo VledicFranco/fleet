@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SpawnParams } from '@fleet/protocol';
+import type { SessionInfo, SpawnParams } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
 import { hello } from '../link/index.ts';
 import { loadState, saveState } from '../store/index.ts';
@@ -124,6 +124,37 @@ test('a stop while git works: the spawn fails, its worktree is taken away before
   assert.equal(git(repo, 'branch', '--format=%(refname:short)'), 'main');
   assert.match(await s, /node is shutting down/);
   assert.equal(started.length, 0);
+}));
+
+test('a started node stopped while git works: the last run\'s sessions stay saved, and the data dir is let go only once git\'s leftovers are gone', () => fixture(async ({ repo, dir, d, spawn }) => {
+  const data = path.join(dir, 'data');
+  const file = path.join(data, 'state.json');
+  fs.mkdirSync(data);
+  const acc = { id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc_1'), status: 'ready' as const, usage: null, adopted: false };
+  const old = { id: 's-old', nodeId: 'node_t', accountId: 'acc_1', name: 'old', cwd: repo, role: 'worker', state: 'exited' } as SessionInfo;
+  saveState(file, { nodeId: 'node_t', accounts: [acc], sessions: [{ info: old }] });
+  d.accounts.refresh = async () => acc;
+  fs.rmSync(path.join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude')); // an empty file is no program to ask its version of
+  await d.start();
+  const lock = (d as unknown as { lock: { held: boolean; release(): void } }).lock;
+  const release = lock.release.bind(lock);
+  let atRelease = -1;
+  lock.release = () => { atRelease = worktrees(repo); release(); };
+  // A checkout whose filter says it started, then takes 20 s: the stop comes in the middle of it.
+  const mark = path.join(dir, 'mark');
+  const slow = path.join(dir, 'slow.mjs');
+  fs.writeFileSync(slow, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(mark)}, '');\nsetTimeout(() => {}, 20_000);\n`);
+  fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'filter');
+  git(repo, 'config', 'filter.slow.smudge', [process.execPath, slow].map((p) => `"${p.replaceAll('\\', '/')}"`).join(' '));
+  const s = spawn({ name: 'one', worktree: true }).then(() => 'started', (e: Error) => e.message);
+  for (let i = 0; i < 400 && !fs.existsSync(mark); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(worktrees(repo), 1, 'half made');
+  await d.shutdown();
+  assert.match(await s, /node is shutting down/);
+  assert.deepEqual([atRelease, lock.held], [0, false]);
+  assert.deepEqual(loadState(file).sessions.map((x) => x.info.id), ['s-old'], 'neither lost, nor joined by the one that never ran');
 }));
 
 test('not a repository: the spawn fails and nothing starts in the shared folder', () => fixture(async ({ repo, started, spawn }) => {
