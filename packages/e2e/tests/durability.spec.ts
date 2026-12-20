@@ -1,4 +1,6 @@
 // Durability v1 (RFC §4.1): node restart resumes conversations; hub restart is transparent to nodes.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login, openSession, expectScreen } from '../src/ui.ts';
@@ -66,6 +68,22 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   await expect.poll(async () => (await fleet.session('survivor')).lastMessage, { timeout: 15_000 }).toBe('Echo: half a thought');
   await page.reload();
   await expect(page.getByTestId('composer')).toHaveValue('');
+});
+
+test('hub down and node killed outright (every Windows stop): a turn that ended meanwhile is on the timeline', async () => {
+  const s = await fleet.session('survivor');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 3000' });
+  await fleet.stopHub();
+  const outbox = path.join(fleet.nodes.get('beta')!.dataDir, 'outbox.json');
+  await expect.poll(() => fs.existsSync(outbox) && fs.readFileSync(outbox, 'utf8').includes('hook.Stop'), { timeout: 20_000 }).toBe(true);
+  await fleet.stopNode('beta', 'SIGKILL');
+  await fleet.startHub();
+  const stops = async () => (await fleet.ok<{ events: Array<{ kind: string }> }>('GET', `/api/sessions/${s.id}/events?limit=300`)).events.filter((e) => e.kind === 'hook.Stop').length;
+  const before = await stops();
+  await fleet.startNode('beta');
+  await expect.poll(stops, { timeout: 25_000 }).toBe(before + 1);
+  await expect.poll(async () => (await fleet.session('survivor')).state, { timeout: 20_000 }).toBe('idle');
+  expect(fs.existsSync(outbox)).toBe(false);
 });
 
 test('crash: node killed with SIGKILL -> its claude children do not linger; restart resumes', async () => {

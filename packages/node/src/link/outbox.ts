@@ -1,19 +1,23 @@
 // What the node sends the hub. Straight down the link when it is up. Events raised while it is down (startup
 // resume, a hub restart) are queued, at most 1000, oldest dropped first, and flushed on reconnect; other messages
 // are dropped, because the inventory sent on reconnect carries the current state. What waits is
-// written to <data>/outbox.json with the node's state (it quotes prompts and replies: mode 0600), and what a stop leaves
-// there is sent by the next start (ADR-016).
+// in <data>/outbox.json a moment later (it quotes prompts and replies: mode 0600), since a node may be killed outright (on
+// Windows every stop is), and the next start sends it (ADR-016).
 import fs from 'node:fs';
 import type { NodeToHub } from '@fleet/protocol';
 import { writeJsonAtomic } from '../util.ts';
 import type { HubLink } from './hub-link.ts';
 
 const MAX_QUEUED = 1000;
+/** Events queued within this are written together. */
+const SAVE_MS = 100;
 
 export class Outbox {
   private pending: NodeToHub[] = [];
+  private timer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly link: () => Pick<HubLink, 'connected' | 'send'> | null, private readonly file: string) {}
+  /** `mayWrite`: this daemon holds the data dir (one that lost the race for it writes nothing there). */
+  constructor(private readonly link: () => Pick<HubLink, 'connected' | 'send'> | null, private readonly file: string, private readonly mayWrite: () => boolean) {}
 
   /** At the start: what the last run could not send goes first. An unreadable file is dropped with a message, not fatal. */
   load(): void {
@@ -33,15 +37,21 @@ export class Outbox {
     try { fs.rmSync(this.file, { force: true }); } catch (e) { console.error(`[fleet-node] could not delete ${this.file}: ${e instanceof Error ? e.message : e}`); }
   }
 
-  /** With the node's state, and at its stop: what waits is kept for the next start. */
+  /** Soon after an event is queued, with the node's state, and at its stop. Never fatal: the next event tries again. */
   save(): void {
-    if (this.pending.length) writeJsonAtomic(this.file, this.pending, 0o600);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.pending.length || !this.mayWrite()) return;
+    try { writeJsonAtomic(this.file, this.pending, 0o600); } catch (e) { console.error(`[fleet-node] could not write ${this.file}: ${e instanceof Error ? e.message : e}`); }
   }
 
   send(m: NodeToHub): void {
     const l = this.link();
     if (l?.connected) { l.send(m); return; }
-    if (m.t === 'event') { this.pending.push(m); if (this.pending.length > MAX_QUEUED) this.pending.shift(); }
+    if (m.t !== 'event') return;
+    this.pending.push(m);
+    if (this.pending.length > MAX_QUEUED) this.pending.shift();
+    if (!this.timer) { this.timer = setTimeout(() => this.save(), SAVE_MS); this.timer.unref(); }
   }
 
   /** On reconnect, after hello and inventory: the events that waited. */

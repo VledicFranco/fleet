@@ -77,11 +77,13 @@ export class Daemon implements RpcTarget {
    */
   private readonly held = new Map<string, PersistedSession>();
   private saidUp = false;
+  /** The sessions of the last run are back in `sessions`: before that, saving would write an empty list over them. */
+  private recovered = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
-    this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'));
+    this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,
@@ -145,6 +147,7 @@ export class Daemon implements RpcTarget {
         s.failed('resume after node restart', error);
       }
     }
+    this.recovered = true;
     this.persist();
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
@@ -482,9 +485,10 @@ export class Daemon implements RpcTarget {
     // Only the daemon holding the data dir lock writes: one that lost the race (or failed to start) has
     // an empty in-memory state and would wipe the real one.
     if (!this.lock.held) return;
+    this.outbox.save();
+    if (!this.recovered) return;
     // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
     const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
-    this.outbox.save();
   }
 }
