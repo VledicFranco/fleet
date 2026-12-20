@@ -25,7 +25,11 @@ export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<R
   });
 }
 
-export function serveStatic(dir: string, pathname: string, res: http.ServerResponse): void {
+/**
+ * `replaced`: another hub has the port (ADR-006), so this one's files are the build before's. Never cached: the page may
+ * be the new hub's, and would be given this bundle under its own bundle's name until the cache lets go.
+ */
+export function serveStatic(dir: string, pathname: string, res: http.ServerResponse, replaced = false): void {
   const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
   let file = path.join(dir, safe);
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -35,7 +39,7 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
     file = path.join(dir, 'index.html');
   }
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
-  const fresh = path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file));
+  const fresh = replaced || (path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file)));
   // Never in a frame: without a password a page on another port of this computer (the same site to the cookie) could
   // frame the fleet under a decoy and have the owner click through it (ADR-013).
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': fresh ? 'no-store' : 'max-age=300', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" });

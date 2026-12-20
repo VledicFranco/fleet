@@ -46,8 +46,9 @@
    open at the switch included (`connection: close`), or at the keep-alive timeout the client was told (5 s; Node closes
    it a second later); one that never sent a request ends at Node's headers timeout (60 to 90 s), or with the hub. An
    API request that still comes on one is not answered by the old hub, whose nodes are gone, but sent on: a `307` to its
-   own address, which a `fetch` asks again on a new connection, of the new hub. A hub whose release is
-   rolled back stands by 7 s before it is stopped, for the same reason; the keeper takes another release meanwhile.
+   own address, which a `fetch` asks again on a new connection, of the new hub; so is one whose body was still coming at
+   the switch, for which nothing was done yet. A hub whose release is rolled back stands by 7 s before it is stopped, for
+   the same reason; the keeper takes another release meanwhile.
 4. **Nodes follow the hub, one at a time,** each when its sessions are between turns and none is switching accounts. A node stops as on SIGTERM, so
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
    running; otherwise the release before it starts again and resumes the same sessions (a new release on trial keeps
@@ -106,8 +107,10 @@
   never sent a request (a browser's spare one), until the old hub is stopped at the commit: the watch, and up to 150 s
   more while nodes reconnect. A client that follows no redirect must ask again itself. Fleet's own all follow, but for
   a session reading its secret with `curl`, which the old hub therefore answers itself (the value, or a 503).
-- The page's files on such a connection still come from the old hub, since a service worker cannot use a redirected one: a
-  page reloaded in those seconds may be the old build once more, and says again that Fleet was updated.
+- The page's files on such a connection still come from the old hub, since a service worker cannot use a redirected one. A
+  page reloaded in those seconds may be the old build once more, or the new page with the old build's code; either says
+  again that Fleet was updated, and the next reload brings the new build whole, since the old hub's files are then
+  `no-store` (in a browser's cache, its `app.js` would be kept five minutes under the name of the new one).
 - A request is still cut if it is on its way just as the old hub is stopped, on a connection that had never sent one, or
   whose last answer had begun before the switch (a long download) and has just ended.
 - With `FLEET_KEEPER_WATCH_MS` under 7 s (tests), a committed release stops the old hub with silent connections still open.

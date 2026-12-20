@@ -2,7 +2,7 @@
 // cut, and none is answered by the hub that was replaced, to which every node is offline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
@@ -119,6 +119,71 @@ test('a wait open at the switch tells its caller that the connection closes, and
   } finally { agent.destroy(); await t.done(); }
 });
 
+test('a request whose body is still coming at the switch is sent on once it is whole, however bad, and not acted on', async () => {
+  const t = await twoHubs();
+  /** A request whose headers the old hub has read; `send` sends its body. */
+  const begun = async (path: string, body: string) => {
+    const r = { path, body, answer: undefined as http.IncomingMessage | undefined, failed: '', send: () => { req.end(body); } };
+    const read = once(t.old.server, 'request');
+    const req = http.request({ host: '127.0.0.1', port: t.k.port, path, method: 'POST', agent: false, headers: { cookie: t.cookie, 'content-type': 'application/json', 'content-length': body.length } }, (res) => { r.answer = res; res.resume(); });
+    req.on('error', (e) => { r.failed = e.message; });
+    req.flushHeaders();
+    await read;
+    return r;
+  };
+  try {
+    const wait = await begun('/api/sessions/s-n1/wait', JSON.stringify({ until: 'idle', timeoutMs: 60_000 }));
+    const prompt = await begun('/api/sessions/s-n1/prompt', JSON.stringify({ text: 'hello' }));
+    const broken = await begun('/api/sessions/s-n1/prompt', '{"text":');
+    t.k.release();
+    for (const [r, status] of [[wait, 200], [prompt, 200], [broken, 400]] as const) {
+      r.send();
+      await until('an answer: the replaced hub would hold the wait', () => Boolean(r.answer || r.failed));
+      assert.deepEqual([r.failed, r.answer?.statusCode, r.answer?.headers.location, r.answer?.headers.connection], ['', 307, `./${r.path.split('/').at(-1)}`, 'close']);
+      const there = await fetch(`http://127.0.0.1:${t.k.port}${r.path}`, { method: 'POST', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: r.body });
+      assert.equal(there.status, status, 'asked again, the new hub answers');
+    }
+    assert.equal(t.n1.calls.filter((c) => c.method === 'session.submit').length, 1, 'the prompt was sent once');
+  } finally { await t.done(); }
+});
+
+test('a request the hub had begun to act on at the switch, its body unread, is answered by it: sent on, it would be done twice', async () => {
+  const w = await world();
+  const proc = Object.assign(new EventEmitter(), { send: () => true });
+  let finish: (() => void) | undefined;
+  const server = http.createServer((_req, res) => { finish = () => res.end('done'); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  attachKeeper(w.hub, server, proc);
+  const c = dialRaw((server.address() as AddressInfo).port);
+  try {
+    c.socket.write('DELETE /api/x HTTP/1.1\r\nhost: x\r\ncontent-length: 5\r\n\r\n');
+    await until('the hub to act on it', () => Boolean(finish));
+    proc.emit('message', { t: 'standby' });
+    finish!();
+    await until('its answer', () => c.got.includes('done') || c.closed);
+    assert.match(c.answers()[0] ?? 'cut without an answer', /^200 [^]*connection: close/i);
+  } finally { c.socket.destroy(); await new Promise((r) => server.close(r)); await w.done(); }
+});
+
+test('a connection routed to the hub while it stood by is, once it has the port again, as any other: sent on at the next release', async () => {
+  const w = await world();
+  const k = await kept(w);
+  try {
+    k.tell('standby'); // the first release; its hub is gone at once, so the keeper routes here
+    const handed = once(k.front, 'handed');
+    const c = dialRaw(k.port);
+    await handed;
+    k.tell('active'); // rolled back
+    c.ask();
+    await until('the answer', () => c.got.includes('not logged in'));
+    assert.match(c.got, /connection: keep-alive/i);
+    k.tell('standby'); // the second release
+    c.ask('/api/fleet');
+    await until('the connection to close', () => c.closed);
+    assert.match(c.answers()[1] ?? 'cut without an answer', /^307 [^]*connection: close\r\nlocation: \.\/fleet\r\n/i);
+  } finally { await k.close(); await w.done(); }
+});
+
 test('a request on a connection kept open since before the switch is answered by the new hub: a wait, a read, a prompt and a large body', async () => {
   const t = await twoHubs();
   try {
@@ -143,12 +208,15 @@ test('a request on a connection kept open since before the switch is answered by
   } finally { await t.done(); }
 });
 
-test('a hub on standby still answers for the page\'s files and for a session\'s secret: their callers cannot be sent on', async () => {
+test('a hub on standby still answers for the page\'s files, never to be cached, and for a session\'s secret: their callers cannot be sent on', async () => {
   const w = await world();
   fs.writeFileSync(path.join(w.dir, 'index.html'), 'the page');
+  fs.writeFileSync(path.join(w.dir, 'app.js'), 'the bundle');
   const k = await kept(w);
   try {
-    for (const [ask, answer] of [['/', /^200 [^]*connection: close[^]*the page/i], ['/api/vault/session/TOKEN?raw', /^503 [^]*connection: close[^]*the vault is not open/i]] as const) {
+    // The new hub's page may ask this one for its bundle, by the new bundle's name: kept for five minutes, every reload would
+    // pair the two again.
+    for (const [ask, answer] of [['/', /^200 [^]*connection: close[^]*the page/i], ['/app.js?v=new', /^200 [^]*connection: close[^]*cache-control: no-store[^]*the bundle/i], ['/api/vault/session/TOKEN?raw', /^503 [^]*connection: close[^]*the vault is not open/i]] as const) {
       k.tell('active');
       const c = dialRaw(k.port);
       c.ask();

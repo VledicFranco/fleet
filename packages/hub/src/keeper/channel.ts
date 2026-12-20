@@ -34,8 +34,20 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
 
   /** Responses not finished yet: those open at a standby must still say that their connection closes. */
   const open = new Set<http.ServerResponse>();
-  /** Connections this hub got while it had the port. */
-  const whileActive = new WeakSet<net.Socket>();
+  /** Connections routed to this hub since it stands by: its own to answer. It has the port again, they are as any other. */
+  let routedHere = new WeakSet<net.Socket>();
+
+  /** Whether `req` is the active hub's to answer, not this one's, when this one stands by. */
+  const isForActive = (req: http.IncomingMessage) => !routedHere.has(req.socket) && (req.url ?? '').startsWith('/api/') && !(req.url ?? '').startsWith(SECRET_READ);
+  /** Has the caller ask the same again, of the active hub. The API leaves the request alone from here. */
+  const sendOn = (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const url = req.url ?? '';
+    // Relative, as a proxy may serve this hub under a path of its own.
+    const location = `./${url.slice(url.split('?', 1)[0].lastIndexOf('/') + 1)}`;
+    res.writeHead(307, { location, 'cache-control': 'no-store', 'content-length': 0 });
+    // Sent once the request is read whole: closed before, the connection would be reset under a caller still sending.
+    req.on('end', () => res.end()).resume();
+  };
 
   // In standby each response closes its connection, so the client's next request reaches the active hub. A silent
   // connection is never cut here: to Node one is idle also while a request is on its way to it, or the end of a response
@@ -43,19 +55,14 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
   // time it told the client (5 s), and one that never sent a whole request at its headers timeout (a minute).
   // What still comes on one is the active hub's to answer: this hub has handed its nodes over, so it would call them
   // offline and hold a wait that no node can end. A 307 has the caller (a fetch, in the page and the MCP tools) ask the
-  // same again, on a new connection. Not the page's own files: a service worker may not be given a redirected one.
+  // same again, on a new connection. So has one whose body was still coming at the switch: nothing was done for it yet.
+  // Not the page's own files: a service worker may not be given a redirected one.
   server.prependListener('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
     open.add(res);
     res.on('close', () => open.delete(res));
     if (!standby) return;
     res.setHeader('connection', 'close');
-    const url = req.url ?? '';
-    if (!whileActive.has(req.socket) || !url.startsWith('/api/') || url.startsWith(SECRET_READ)) return;
-    // Relative, as a proxy may serve this hub under a path of its own. The API leaves the request alone from here.
-    const location = `./${url.slice(url.split('?', 1)[0].lastIndexOf('/') + 1)}`;
-    res.writeHead(307, { location, 'cache-control': 'no-store', 'content-length': 0 });
-    // Sent once the request is read whole: closed before, the connection would be reset under a caller still sending.
-    req.on('end', () => res.end()).resume();
+    if (isForActive(req)) sendOn(req, res);
   });
 
   const port: KeeperPort = {
@@ -78,17 +85,23 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
         // under way). Served as any late peer: the response closes its connection, a WebSocket upgrade gets 1012.
         const socket = handle as net.Socket | undefined;
         if (!socket) break;
-        if (!standby) whileActive.add(socket);
+        if (standby) routedHere.add(socket);
         server.emit('connection', socket);
         break;
       }
       case 'active':
         standby = false;
+        routedHere = new WeakSet();
         hub.activate();
         break;
       case 'standby':
         standby = true;
-        for (const res of open) if (!res.headersSent) res.setHeader('connection', 'close');
+        for (const res of open) {
+          if (res.headersSent) continue;
+          res.setHeader('connection', 'close');
+          // Flowing and not complete: the API waits for its body and has done nothing for it yet (it reads the body first).
+          if (res.req.readableFlowing && !res.req.complete && isForActive(res.req)) sendOn(res.req, res);
+        }
         hub.standby();
         break;
       case 'health?':

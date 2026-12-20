@@ -68,7 +68,7 @@ export function createServer(
       res.end(JSON.stringify(body));
     };
     try {
-      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
+      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
       if (refused) return json(403, { error: refused, refused: true });
@@ -77,6 +77,7 @@ export function createServer(
       const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
       const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
+      if (res.headersSent) return; // sent on while its body came: the hub was replaced meanwhile
       // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
       // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
       if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });

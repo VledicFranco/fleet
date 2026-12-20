@@ -18,7 +18,7 @@ is the source of truth. If this file and the protocol disagree, the protocol win
 **The web UI is an installable app.** The hub serves the built UI without a login: the page, `/manifest.webmanifest`
 (`application/manifest+json`: standalone, Fleet's planet-and-moons logo as 192 and 512 px icons, maskable too) and `/sw.js`, the
 service worker (scope `/`; network first, the app shell from its cache only when the hub cannot be reached: no answer,
-or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`. A path with no
+or a proxy's 502/503/504; it never answers `/api/` or `/ws`). Those three are `cache-control: no-store`; everything else `max-age=300`, or `no-store` from a hub on standby («Releases»). A path with no
 file behind it gets the page if it has no extension (a route) and a 404 if it has one, so a removed worker can be
 dropped. When `/api/me` fails with anything but a 401 (no answer, a proxy's 502), the page says "Can't reach the hub"
 and retries every 3 s, one check at a time, each giving up after 5 s; the worker likewise waits at most 5 s for the
@@ -553,8 +553,10 @@ folder without its marker).
      later), since closing it sooner could cut a request on its way; one that never sent a request (a browser's spare
      one) stays with the old hub until that is stopped at the commit (or for Node's headers timeout, 60 to 90 s). An API request that still comes on either is answered
      `307` with `connection: close` and its own address as `Location` (relative), so the caller (a `fetch`, in the page and the MCP
-     tools) asks the same again on a new connection, of the new hub: to the old one every node handed over is offline.
-     The old hub itself still answers for the page's files (a service worker may not be given a redirected one) and for
+     tools) asks the same again on a new connection, of the new hub: to the old one every node handed over is offline. So is
+     one whose body was still coming at the switch, once it is read whole; one the old hub was already acting on it answers itself.
+     The old hub itself still answers for the page's files (a service worker may not be given a redirected one; `no-store`,
+     so the new page is not paired with the old bundle from the browser's cache) and for
      `/api/vault/session/…` (read with `curl`, which would take the 307 for an empty secret).
      Nodes and pages redial at once and land on the new hub. A hub on standby leaves Lysica (her keeper, ADR-008) and
      the tasks to the hub that has the port: they share the database, and two hubs acting at once could each start her.
