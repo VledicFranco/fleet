@@ -82,6 +82,14 @@ test('apply: an edit between the check and the write stops it, whatever was edit
   }
 });
 
+test('apply: a criterion written before the one-«shall» check stays as it is until somebody changes it', () => {
+  const two = 'Fleet shall show it, and it shall stay.';
+  const w = world([...seed(), { title: 'H-12: c', labels: ['roadmap', 'later'], body: body('H-12', { ac: [two] }), parent: 1 }]);
+  w.update('H-12', { ac: [two, 'Fleet shall keep it.'] });
+  assert.equal(fields(w.at(6).body).ac.length, 2);
+  refused(w, () => w.update('H-12', { ac: [`${two} And it shall shine.`] }), /one «shall»/);
+});
+
 test('apply: an edit that lands while the links are being written is not overwritten', () => {
   const w = world();
   const [t] = w.read('H-10');
@@ -117,6 +125,8 @@ test('apply: everything is checked before the first write, and a dry run checks 
     bad({ outcome: undefined }, /no outcome/);
     bad({ horizon: 'now' }, /numbered acceptance/);
     bad({ horizon: undefined }, /0 horizon labels/);
+    bad({ ac: ['Fleet shall show it, and it shall stay.'] }, /one «shall»/);
+    bad({ ac: ['Fleet shows it.'] }, /one «shall»/);
     bad({ parent: 'H-9' }, /not an epic/);
     bad({ id: undefined }, /needs an ID/);
     bad({ title: 'H-13: twice' }, /without the ID/);

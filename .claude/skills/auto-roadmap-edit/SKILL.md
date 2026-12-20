@@ -25,8 +25,9 @@ came with the yes to build it.
   decisions and research; what is left is the owner's, asked once, as options with your recommendation. If it comes
   out as L, split it. `lint` tells you what is missing.
 - **Split.** The first piece is the thinnest slice the owner could use end to end; the others widen it. Each piece
-  gets its own ID (`next-id`), the same epic, and the blockers that are really its own. The original keeps its ID for
-  the first piece, or is closed with a line naming its pieces.
+  gets its own ID (`next-id`), the same epic and horizon, and the blockers that are really its own. The original keeps its ID
+  for the first piece, or is closed with a line naming its pieces. **Then the tasks that wait for the original** (`show`
+  lists them under `blocks:`): in the same file, give each the piece it really needs, or it starts too early.
 - **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or number,…>`. Then `waves`: a task that
   moved to a later wave than you expected has a blocker to question.
 - **Move a horizon** (`horizon` in the file). Up: make it ready first. Down: say what replaces it.

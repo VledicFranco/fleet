@@ -43,7 +43,7 @@ A task's body has these parts, in this order (`render` in `tools/roadmap/model.m
 | **State** | «Done so far» and «What is left», for a task partly built | when partly built |
 | footer | `` `ID` · touches: <components> · appetite: S, M or L `` (and `built by: <worktree>` while claimed) | `now` |
 
-**The acceptance patterns** (EARS): one sentence, one `shall`, no «and» joining two behaviours.
+**The acceptance patterns** (EARS): one sentence, one `shall` (the tool checks a new or changed one), no «and» joining two behaviours.
 - Always: «Fleet shall …»
 - On an event: «When <trigger>, Fleet shall …»
 - In a state: «While <state>, Fleet shall …»
@@ -59,7 +59,9 @@ three changes; **L** too large to start: it is split before it becomes `now`.
 
 **Touches** names the components a task changes (`hub/cards`, `web/map`, `node/session`, `new:<name>`). Two tasks
 can be built side by side when neither blocks the other and neither touches a component the other touches, or one
-inside it. `roadmap.mjs ready` prints those lanes, and holds a task that touches what is being built. A task also waits
+inside it. `roadmap.mjs ready` prints those lanes, and holds a task that touches what is being built. Four kinds of file
+are never named, because nearly every task adds a line there and the second to land merges: a package's composition and
+route list (`main.ts`, `api/server.ts`), the tool list of `mcp`, a door (`index.ts`), and `docs/spec.md`. A task also waits
 for whatever its epic waits for, and for a blocker that was closed without being built, until somebody drops that link.
 
 ## 3. The repository is public
@@ -85,8 +87,8 @@ ready command, for the same yes as the rest.
 ## 5. Keeping it small
 - An idea is shaped or closed at the next `/auto-triage`; it is never parked. An idea that keeps returning earns its
   place by returning.
-- `later` is a direction, not a queue: a `later` task nobody has moved in ninety days is closed or merged into its
-  epic's text at triage.
+- `later` is a direction, not a queue: a `later` task nobody has touched in ninety days (`list` says which) is closed or
+  merged into its epic's text at triage. What would bring one back is a line of its «Pointers»: «Revive when …».
 - An epic is closed when its acceptance holds, by its last task's commit or by hand on the owner's yes.
 
 ## 6. Commands
@@ -121,6 +123,9 @@ The whole list is checked (fields, shape, links, public text) before anything is
 where: run the same file again and it finishes, with no twin, and leaves what it had finished as it is now.
 **What `claim` promises:** it changes one line of the issue, then waits a few seconds and looks again; of two agents who
 claimed at the same moment, one is told to pick another task. It is never a lock on files: Law 9's worktree is.
+**Work nobody claimed:** name your branch after the task (`h9-decision-cards`). `ready`, `show` and `claim` read the branches
+this clone knows, of the last two weeks, unmerged or checked out in a worktree, and say when one carries a task's ID. Look
+at it first: work that goes on is left alone; work that is yours or was given up is claimed with `--seen`.
 
 It needs `gh`. Reading uses the active account; writing uses gh's login for the account that owns the repository, or
 refuses. It is not a gate: gates and hooks use no network.
