@@ -6,10 +6,10 @@ Every container was a throwaway of this spike. The live Fleet was not read or to
 
 ## Answer
 **No, sessions are not in pods:** each is a process that the node daemon starts, and on the node that runs in the cluster,
-the daemon and all its sessions share **one** container with **one** 8 GiB limit (on Windows, none). **Keep them processes on
+the daemon and all its sessions share **one** container with **one** 8 GiB limit (a node outside Docker has none). **Keep them processes on
 every system** and let the node measure and limit them (O-12): a container or a pod per session uses the same kernel limit,
 starts slower, and needs a new credential and a new way to reach the hooks and the screen. The weak point today is the shared
-limit: by Kubernetes' documentation, reaching it ends the node, its keeper and every session together.
+limit: as Kubernetes describes it, reaching it ends the node, its keeper and every session together.
 
 ## How it is today (read in the code)
 | Question | Answer | Where |
@@ -19,7 +19,7 @@ limit: by Kubernetes' documentation, reaching it ends the node, its keeper and e
 | What limits the number | a count, not memory: `FLEET_MAX_SESSIONS` (8) | `packages/node/src/daemon/daemon.ts:320`, `deploy/helm/fleet/values-prod.yaml:14` |
 | What limits the memory | in the cluster, 8 GiB for the whole container. In Compose, nothing. On a node outside Docker, nothing | `deploy/helm/fleet/values.yaml:37`, `deploy/docker/compose.node.yml` (no limit in it) |
 | After a node restart | every session that was running is resumed at once with `--resume`; a turn under way is lost | `packages/node/src/daemon/daemon.ts:137` |
-| Who can see the use | nobody: metrics-server is off, so `kubectl top` has no data | `tools/k8s/cluster.mjs:95` |
+| Who can see the use | nobody, short of asking the container by hand: Fleet reports none, and `kubectl top` has no data without metrics-server | `tools/k8s/cluster.mjs:95` |
 
 ## Do the requests and limits fit?
 `deploy/helm/fleet/values.yaml:24-37`, `deploy/helm/fleet/templates/stores.yaml:48` and `:75`. "Needed" is memory the
@@ -40,7 +40,7 @@ kernel cannot drop; page cache is extra and given back under pressure. Copies of
   test or browser they start.
 - The limits add up to 14 GiB on a virtual machine of 31. They reserve nothing: raising one costs nothing until it is used.
 - CPU: requests of 50m to 100m and no CPU limit. Right as it is: a CPU limit would slow builds and save nothing. Each pod used
-  0.9 to 4.1 s of CPU in its first 90 s, its start included (not measured: a long idle stretch).
+  0.9 to 4.1 s of CPU in its first 90 s, its start included; repeated on a much busier computer, the node 6 s and the hub 8 to 13 s.
 
 ## What a limit does (measured)
 One container, a Python process that fills memory 10 MB at a time, limits written to cgroup v2 files.
@@ -67,8 +67,8 @@ One container, a Python process that fills memory 10 MB at a time, limits writte
 ## The three placements
 | | A process of the node | A container per session | A pod per session |
 |---|---|---|---|
-| Limit changes while it runs | yes: cgroup, Job Object; not on macOS | yes, `docker update` (measured) | yes: [stable in 1.35](https://kubernetes.io/blog/2025/12/19/kubernetes-v1-35-in-place-pod-resize-ga/), beta in 1.33, alpha in 1.27; the cluster runs k3s 1.35.5. Lowering is best effort, and not with swap |
-| Added start time | 0.4 ms for a limited cgroup; 17 to 21 ms to start and assign on Windows | 0.65 s (0.88 s with a network), 0.25 s of it the docker command | not measured; a container start plus the scheduler |
+| Limit changes while it runs | yes: cgroup, Job Object; not on macOS | yes, `docker update` (measured) | yes: [stable in 1.35](https://kubernetes.io/blog/2025/12/19/kubernetes-v1-35-in-place-pod-resize-ga/), beta in 1.33, alpha in 1.27; the cluster runs k3s 1.35.5. Lowering waits while the pod uses more, as a best effort; a pod with swap cannot be resized |
+| Added start time | 0.4 ms for a limited cgroup; 17 to 21 ms to start and assign on Windows | 0.65 s (0.88 s with a network), 0.25 s of it the docker command; 2 to 3 s on a much busier computer | not measured; a container start plus the scheduler |
 | The login (P-3) | the account's own folder, as now | the same folder **mounted**, never copied | the same folder mounted |
 | Claude in a PTY (P-4) | yes | yes, through Docker's terminal stream | yes, through the Kubernetes API's stream |
 | New power the node needs | none | Docker's socket: control of the whole engine | a Kubernetes credential. None is mounted today (`_helpers.tpl:45`), and a session runs as the node's user, so it could read it |
@@ -95,7 +95,7 @@ raised while it ran, and uid 1000 could not raise the container's own limit. In 
 [alpha in 1.38](https://www.kubernetes.dev/resources/keps/5474/), and a root start that `runAsNonRoot` forbids (`node.yaml:29`). Not worth it before S-4.
 
 **Windows.** A Job Object limits the memory a process tree *commits* (not its RAM). Measured with Node.js as the program:
-- at 400 MB it ended: exit 134, `JavaScript heap out of memory`, peak exactly 400 MB;
+- at 400 MB it ended: exit 134, `JavaScript heap out of memory`, peak 400 to 410 MB;
 - raised from 400 to 2,000 MB while it ran, it finished; lowered from 2,000 to 400, it ended on reaching 400;
 - **closing the job ended the whole tree, a detached child included.** That is the cleanup `docs/hosting.md:8` says Windows lacks.
 
@@ -138,7 +138,7 @@ in again inside. So on a Mac the node itself must watch and act. Not tested: no 
 3. **Take the signal from the node on the owner's own system.** A node in Docker sees the virtual machine's memory, not the
    computer's. Here that machine is half of the computer, WSL's [default](https://learn.microsoft.com/en-us/windows/wsl/wsl-config), so
    the two nodes must be judged together by the hub. **Wrong if:** the Docker node can report the computer's free memory by itself.
-4. **Mark a parked session as parked.** Lysica's keeper (ADR-008) revives her whenever her own session has exited, and would undo her parking.
+4. **Mark a parked session as parked.** Lysica's keeper (ADR-008) revives her whenever her own session has exited, unless the owner put her to sleep, and would undo her parking.
    **Wrong if:** a parked session starts again before the node says the computer is free.
 
 ## Savings today, with no new design
@@ -172,13 +172,13 @@ server 73 MB before Chrome (private bytes, on Windows).
 1. Start both images on a Docker network of their own, as in this spike, the node with `-m 16g --memory-swap 16g`, `-e FLEET_MAX_SESSIONS=20`
    and a new volume at `/data`; the hub on `127.0.0.1:7399`. The owner logs one account in from that page, through `/login`.
 2. At 5, 10 and 20 sessions: all idle for 5 minutes; then one fixed prompt in each (read a repository, run its tests); then 5 minutes idle.
-3. Once a second, in the node's container:
+3. Once a second, in the node's container (one `grep`: a loop over 120 processes took 2.3 s). `wchar`, all a process wrote, is the ceiling of #209's output rate:
    ```bash
    cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/cpu.stat; grep -E '^(anon|file|shmem) ' /sys/fs/cgroup/memory.stat
-   for d in /proc/[0-9]*; do echo "${d#/proc/} $(awk '/^PPid/{print $2}' $d/status) $(cat $d/comm) $(awk '/^Pss(_Anon)?:/{print $1 $2}' $d/smaps_rollup | xargs)"; done 2>/dev/null
+   grep -sE '^(Name|PPid|Pss|Pss_Anon|wchar):' /proc/[0-9]*/status /proc/[0-9]*/smaps_rollup /proc/[0-9]*/io
    ```
 4. Stop five and revive them: seconds until idle, and the usage before and after.
-5. `docker update -m` down to just above use during a turn, then read the conversation after a resume.
+5. `docker update -m <n> --memory-swap <n>` to just above use during a turn (`-m` alone swaps instead: measured), then read the conversation after a resume.
 
 ## How it was measured
 - Limits: one container `--privileged --cgroupns private`, `-m 2g`, with and without swap; groups made inside it.
@@ -187,11 +187,11 @@ server 73 MB before Chrome (private bytes, on Windows).
 - Releases: two real ones through the keeper, in this spike's own hub and node. The 277 and 225 MB were sampled every 0.2 s; the 684 MB
   every 5 s and from `anon` alone, so the true peak may be higher.
 - Screen copy: `TerminalMirror` at 120 by 36 with 5,200 coloured lines, after garbage collection, on Node.js 26 for Windows.
+- Repeated by a second agent the same day under heavy load: limits, `docker update`, Job Object, screen copy, idle copies. Same behaviour, needed memory within 10 %. Not the releases.
 
 ## Not checked
 - The live Fleet: its use, its peak, its real `memory.oom.group`, and how often it was killed.
-- A pod's start time, a pod resize and `singleProcessOOMKill` on k3s: read in documentation only.
-- macOS and systemd: read only. Linux outside Docker: not run.
+- A pod's start time, a pod resize, `singleProcessOOMKill` on k3s, macOS and systemd: read in documentation only. Linux outside Docker: not run.
 - Idle CPU over a long stretch, and MongoDB's cache setting: that command was refused by a safety check and was not run again.
 - Whether two containers can share one account's folder while both refresh the login: processes on one node already do.
-- The S-4 steps above are written, not run.
+- The S-4 steps above are written, not run: only the commands of steps 3 and 5 were tried, in throwaway containers.
