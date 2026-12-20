@@ -23,6 +23,11 @@ const watching = (w: World) => {
   const week = () => m.book.weeks()[0] ?? { cards: 0, acts: 0 };
   return { m, week, cards: () => week().cards, later: (ms: number) => { clock.t += ms; m.look(); } };
 };
+/** Claude Code asks for a permission: the hook's event, then the session's new state, as a computer sends them. */
+const request = (n: Awaited<ReturnType<World['node']>>, summary: string, sessionId = 's-n1') => {
+  n.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n1', sessionId, accountId: null, kind: 'hook.PermissionRequest', actor: 'system', data: { tool: 'Bash', input: summary } } });
+  n.session('awaiting-permission', asks(summary));
+};
 const asks = (summary: string): Partial<SessionInfo> => ({ pendingPermission: { tool: 'Bash', summary } });
 
 test('the routes: the owner\'s only, time counted once, nothing before the hub counted', async () => {
@@ -48,7 +53,7 @@ test('a card counts when it waited for the owner, once, also across a restart of
   const n = await w.node('busy');
   await sleep(50);
   const c = watching(w);
-  n.session('awaiting-permission', asks('rm notes.txt'));
+  request(n, 'rm notes.txt');
   await sleep(50);
   c.later(29_000);
   assert.equal(c.cards(), 0, 'not yet');
@@ -65,8 +70,7 @@ test('a card counts when it waited for the owner, once, also across a restart of
     const again = watching(r);
     again.later(60_000);
     const back = await r.node('busy');
-    back.session('awaiting-permission', asks('rm notes.txt'));
-    // The stand-in's first report says busy: the question ended while the hub was down, and this is a new one.
+    request(back, 'rm notes.txt'); // the one before ended while the hub was down
     await sleep(50);
     again.later(31_000);
     assert.equal(again.cards(), 2);
@@ -76,7 +80,7 @@ test('a card counts when it waited for the owner, once, also across a restart of
   const same = await world(w.dir);
   try {
     const third = watching(same);
-    await same.node('awaiting-permission'); // waiting still, but with other words: another question
+    request(await same.node('awaiting-permission'), 'ls'); // asked while the hub was down: its event waited on the computer
     await sleep(50);
     third.later(31_000);
     assert.equal(third.cards(), 3);
@@ -100,7 +104,7 @@ test('one settled without the owner is no card; one the owner answers at once is
     const n = await w.node('busy');
     await sleep(50);
     const c = watching(w);
-    const ask = async (what: string) => { n.session('awaiting-permission', asks(what)); await sleep(50); };
+    const ask = async (what: string) => { request(n, what); await sleep(50); };
     const go = async () => { n.session('busy'); await sleep(50); };
     await ask('ls');
     w.hub.audit('supervisor', 'answer', { sessionId: 's-n1' }, { choice: 1 });
@@ -167,7 +171,7 @@ test('the owner being about is no answer: a limit a rotation ends, a folder Flee
     for (const m of ['limit reached', '5-hour limit reached']) { w.hub.markHuman('s-n1'); await now('limited', limit(m)); c.later(31_000); }
     assert.equal(c.cards(), 1, 'one limit, whatever the words');
 
-    await now('awaiting-permission', asks('ls'));
+    request(n, 'ls'); await sleep(50);
     assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['up'] })).status, 200);
     w.hub.bus.emit('typed', 's-n1', '\x1b[I'); // the terminal says it has the focus
     n.close();
@@ -185,11 +189,11 @@ test('one answer of the owner is one card: not the question Lysica had just answ
     await sleep(50);
     const c = watching(w);
     const now = async (st: SessionInfo['state'], extra: Partial<SessionInfo> = {}) => { n.session(st, extra); await sleep(50); };
-    await now('awaiting-permission', asks('ls'));
+    request(n, 'ls'); await sleep(50);
     w.hub.audit('supervisor', 'answer', { sessionId: 's-n1' }, { choice: 1 });
     await now('busy');
     c.later(3_000);
-    await now('awaiting-permission', asks('rm notes.txt'));
+    request(n, 'rm notes.txt'); await sleep(50);
     assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
     await now('busy');
     c.later(60_000);
@@ -205,7 +209,7 @@ test('a command that runs for long keeps its question on record: it was settled 
   await sleep(50);
   w.db.setSetting(DRIVE_ALL, 'true');
   const c = watching(w);
-  const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); n.session('awaiting-permission', asks(what)); await sleep(50); c.later(3_000); };
+  const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); request(n, what); await sleep(50); c.later(3_000); };
   await ask('npm test');
   assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
   c.later(300_000);
@@ -242,6 +246,51 @@ test('a command that runs for long keeps its question on record: it was settled 
     back.close();
     again.m.stop();
   } finally { await next.done(); }
+});
+
+test('a question that flickers is one: a subagent finishing a tool takes it off the record for a moment', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('busy');
+    await sleep(50);
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const c = watching(w);
+    const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
+    const answer = (headers?: Record<string, string>) => call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, headers);
+    const keys = (k: string, headers?: Record<string, string>) => call(w, 'POST', '/api/sessions/s-n1/keys', { keys: [k] }, headers);
+    const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); request(n, what); await sleep(50); };
+    const flicker = async () => { n.session('busy'); await sleep(50); c.later(1_000); n.session('awaiting-permission', asks('Do you want to proceed?')); await sleep(50); };
+    await ask('npm run build');
+    for (let i = 0; i < 4; i++) { c.later(60_000); await flicker(); }
+    await answer();
+    c.later(60_000);
+    assert.equal(c.cards(), 1, 'counted, and gone and back four times');
+    await sleep(250); // past this hub's typing window
+
+    await ask('npm ci');
+    for (let i = 0; i < 4; i++) { c.later(10_000); await flicker(); }
+    c.later(1_000);
+    assert.equal((await answer(supervisor)).status, 200);
+    assert.equal(c.cards(), 2, 'it waited for the owner, with the flickers');
+
+    await ask('npm test');
+    assert.equal((await answer(supervisor)).status, 200);
+    for (let i = 0; i < 4; i++) { c.later(60_000); await flicker(); }
+    assert.equal(c.cards(), 2, 'still the one Lysica answered');
+
+    await ask('ls');
+    assert.equal((await keys('down', supervisor)).status, 200);
+    c.later(31_000);
+    assert.equal(c.cards(), 3, 'moving the highlight answers nothing');
+
+    // Two alike, the second asked before the hub heard that the first was over.
+    await ask('edit a.ts');
+    await answer();
+    request(n, 'edit a.ts'); await sleep(50);
+    await answer();
+    assert.equal(c.cards(), 5);
+    c.m.stop();
+  } finally { await w.done(); }
 });
 
 test('an act counts when its computer did it, not when it refused or was away', async () => {
@@ -325,7 +374,7 @@ test('a release: the hub that does not serve counts no cards', async () => {
   const old = await world();
   const n = await old.node('busy');
   await sleep(50);
-  n.session('awaiting-permission', asks('ls'));
+  request(n, 'ls');
   await sleep(50);
   const next = await world(old.dir); // its canary: it recalls the question, but no computer is linked to it
   try {
@@ -341,7 +390,7 @@ test('a release: the hub that does not serve counts no cards', async () => {
     await sleep(50);
     n.session('busy');
     await sleep(50);
-    n.session('awaiting-permission', asks('ls again'));
+    request(n, 'ls again');
     await sleep(50);
     canary.later(120_000);
     assert.equal(canary.cards(), 2);

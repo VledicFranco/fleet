@@ -56,21 +56,20 @@ export function unaskedAct(e: Pick<FleetEvent, 'kind' | 'actor' | 'data'>): bool
   return e.actor === 'system' && FLEETS_ACTS.has(e.kind);
 }
 
-/** What a session asks the owner now, in words that stay the same while it is the same question; null when nothing. A
- *  limit has none: its time and text are stamped anew each time the screen words it otherwise. */
-export function sessionAsk(s: SessionInfo): { kind: 'permission' | 'limited' | 'trust' | 'gate'; about: string } | null {
+/** What a session asks the owner now, one question at a time; null when nothing. */
+export function sessionAsk(s: SessionInfo): 'permission' | 'limited' | 'trust' | 'gate' | null {
   if (s.role !== 'worker' && s.role !== 'supervisor') return null;
-  if (s.state === 'awaiting-permission') return { kind: 'permission', about: s.pendingPermission ? `${s.pendingPermission.tool} ${s.pendingPermission.summary}` : '' };
-  if (s.state === 'limited') return { kind: 'limited', about: '' };
-  if (s.state === 'gate') return { kind: s.gate === 'trust' ? 'trust' : 'gate', about: '' };
+  if (s.state === 'awaiting-permission') return 'permission';
+  if (s.state === 'limited') return 'limited';
+  if (s.state === 'gate') return s.gate === 'trust' ? 'trust' : 'gate';
   return null;
 }
 
 /**
- * Whether terminal input answers a question on the screen: a choice's number, Enter, Esc, Shift+Tab or Ctrl+C. Moving the
- * highlight does not, nor does what a terminal sends by itself (that it has the focus, which terminal it is).
+ * Whether terminal input answers a question on the screen: a choice's number, Enter, Esc, Shift+Tab or Ctrl+C, after
+ * any arrows. Moving the highlight alone does not, nor does what a terminal sends by itself (that it has the focus, which terminal it is).
  */
-export const answersByKey = (data: string): boolean => /^(?:\d|\r|\x03|\x1b(?:\[Z)?)+$/.test(data);
+export const answersByKey = (data: string): boolean => /^(?:\d|\r|\x03|\x1b(?:\[Z)?)+$/.test(data.replace(/\x1b\[[A-D]/g, ''));
 
 /** The question each of the owner's recorded answers answers. */
 export const ANSWERED: Record<string, string> = { 'audit.answer': 'permission', 'audit.trust': 'trust', 'audit.handoff': 'limited' };

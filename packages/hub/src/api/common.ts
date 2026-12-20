@@ -56,9 +56,9 @@ export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', ac
  * The outcome of a write that is audited before its computer is asked (the trail must have it even if the hub stops
  * meanwhile): told on the bus once the computer did it, so the measure never counts one that was refused or never arrived.
  */
-export async function acted<T>(hub: Hub, c: Ctx, s: SessionInfo, action: (typeof HER_REQUESTS)[number] | 'keys', outcome: Promise<T>): Promise<T> {
+export async function acted<T>(hub: Hub, c: Ctx, s: SessionInfo, action: (typeof HER_REQUESTS)[number] | 'keys', outcome: Promise<T>, keys?: string): Promise<T> {
   const r = await outcome;
-  hub.bus.emit('acted', c.actor, action, s.id);
+  hub.bus.emit('acted', c.actor, action, s.id, keys);
   return r;
 }
 

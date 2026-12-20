@@ -3,7 +3,9 @@
 // owner, or at once when the owner answers it sooner; one that Lysica, a rotation or Claude Code settles before that was
 // never the owner's. The owner's answer is a record of it, or an answering key typed in that session's terminal: that a
 // session counts as the owner's for a while (humanIsActive) says nothing of this question. A permission stays on record
-// as asked while the command it allowed runs, so an answer is taken when it is given, not when the question ends. The questions already counted and still open are kept on the hub's file as hashes, so a restart or
+// as asked while the command it allowed runs, so an answer is taken when it is given, not when the question ends. And it
+// leaves the record for a moment, then comes back in other words, when a subagent finishes a tool meanwhile: it is a new
+// question only when Claude Code says it asks (the PermissionRequest hook) or after BACK_MS without one. The questions already counted and still open are kept on the hub's file as hashes, so a restart or
 // a release does not count them again; a question is judged only while its computer is linked and has reported, which
 // also keeps a hub that does not serve yet (a canary) or no longer does (standby) from counting.
 import { createHash } from 'node:crypto';
@@ -15,6 +17,8 @@ import { MeasureBook } from './book.ts';
 
 const GRACE_MS = 30_000;
 const TICK_MS = 5_000;
+/** A question gone for less than this and back was never gone (a node reads it off the screen again within a second). */
+const BACK_MS = 3_000;
 /** How long a folder question that ended waits for the record of the owner's trust, which comes after it. */
 const LATE_MS = 10_000;
 
@@ -26,6 +30,7 @@ interface Waiting extends Ask { since: number; hers: boolean; ended: number | nu
 
 /** Opaque and short: what was asked is never written to the file. */
 const hash = (...parts: string[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
+const sessionKey = (sessionId: string, kind: string) => hash('session', sessionId, kind);
 const suggestionKey = (id: unknown) => hash('suggestion', String(id));
 const taskKey = (id: unknown) => hash('task', String(id));
 /** What the owner can answer by typing in the session (a limit passes by itself, a suggestion is not in the terminal). */
@@ -36,6 +41,8 @@ export class MeasureWatch {
   readonly book: MeasureBook;
   /** The questions settled (counted, or answered by Lysica) and still open: hash → its computer. */
   private readonly counted: FeatureState<string>;
+  /** When a settled question was last seen to be gone. */
+  private readonly left = new Map<string, number>();
   private readonly waiting = new Map<string, Waiting>();
   private timer: NodeJS.Timeout | null = null;
   private lastSeen = '';
@@ -76,11 +83,20 @@ export class MeasureWatch {
     const now = this.now();
     this.book.open(now);
     const { open, pending } = this.asks();
-    const counted = this.counted.all();
-    for (const [key, nodeId] of counted) if (!open.has(key) && !pending.has(key) && (this.hub.reported.has(nodeId) || this.gone(nodeId, now))) this.counted.delete(key);
+    const settled = new Set<string>();
+    for (const [key, nodeId] of this.counted.all()) {
+      const left = this.left.get(key);
+      if (left !== undefined ? now - left >= BACK_MS : this.gone(nodeId, now)) this.unsettle(key);
+      else {
+        settled.add(key);
+        if (open.has(key) || pending.has(key)) this.left.delete(key);
+        else if (left === undefined && this.hub.reported.has(nodeId)) this.left.set(key, now);
+      }
+    }
     for (const [key, ask] of open) {
-      if (counted.has(key)) continue;
       const w = this.waiting.get(key);
+      if (w && w.ended !== null && now - w.ended < BACK_MS) w.ended = null;
+      if (settled.has(key)) continue;
       if (!w || w.ended !== null) this.waiting.set(key, { ...ask, since: now, hers: false, ended: null });
       else if (now - w.since >= this.grace) this.count(key, w);
     }
@@ -103,6 +119,11 @@ export class MeasureWatch {
     return n !== undefined && now - Date.parse(n.lastSeen) > RECALL_DAYS * 86_400_000;
   }
 
+  private unsettle(key: string): void {
+    this.counted.delete(key);
+    this.left.delete(key);
+  }
+
   private count(key: string, ask: Pick<Ask, 'nodeId'>): void {
     this.waiting.delete(key);
     if (ask.nodeId) this.counted.set(key, ask.nodeId);
@@ -120,8 +141,8 @@ export class MeasureWatch {
     for (const s of this.hub.sessions.values()) {
       if (s.state === 'exited' || !this.hub.reported.has(s.nodeId)) continue;
       live.set(s.id, s);
-      const ask = sessionAsk(s);
-      if (ask) out.set(hash('session', s.id, ask.kind, ask.about), { nodeId: s.nodeId, sessionId: s.id, kind: ask.kind });
+      const kind = sessionAsk(s);
+      if (kind) out.set(sessionKey(s.id, kind), { nodeId: s.nodeId, sessionId: s.id, kind });
     }
     for (const g of this.hub.db.pendingSuggestions()) {
       pending.add(suggestionKey(g.id));
@@ -144,21 +165,29 @@ export class MeasureWatch {
 
   private readonly onEvent = (e: FleetEvent): void => this.safely(() => {
     if (unaskedAct(e)) this.book.add('acts', 1, this.now());
+    if (e.kind === 'hook.PermissionRequest' && e.sessionId) {
+      // A new question, also when the one before it has not been seen to end.
+      const key = sessionKey(e.sessionId, 'permission');
+      this.unsettle(key);
+      this.waiting.delete(key);
+      this.lookNow();
+    }
     if (e.kind === 'audit.suggest' || e.kind === 'task.suspended') this.lookNow();
     if (e.actor !== 'human') return;
     // Keys sent as raw data are recorded as '[raw]', without saying which.
-    const keys = e.kind === 'audit.interrupt' || (e.kind === 'audit.keys' && (!Array.isArray(e.data.keys) || e.data.keys.some((k) => answersByKey(keysToData([String(k)])))));
+    const keys = e.kind === 'audit.interrupt' || (e.kind === 'audit.keys' && (!Array.isArray(e.data.keys) || answersByKey(keysToData(e.data.keys.map(String)))));
     if (keys) this.typedIn(e.sessionId);
     this.answered(e);
   });
 
   /** A computer did what Lysica asked of it: an act (the rest of them are counted from their record), and maybe her answer. */
-  private readonly onActed = (actor: Actor, action: string, sessionId: string): void => this.safely(() => {
+  private readonly onActed = (actor: Actor, action: string, sessionId: string, keys?: string): void => this.safely(() => {
     if (actor !== 'supervisor') return;
     if ((HER_REQUESTS as readonly string[]).includes(action)) this.book.add('acts', 1, this.now());
-    // Settled without a card, unless the owner answers it after all (hers did not take). A handoff can end minutes later,
-    // when the session may ask something else.
-    if (action !== 'handoff') for (const [key, w] of this.typeable(sessionId)) { w.hers = true; this.counted.set(key, w.nodeId); }
+    // Settled without a card, unless the owner answers it after all (hers did not take). Only a permission stays on record
+    // once answered; and a handoff can end minutes later, when the session may ask something else.
+    if (action === 'handoff' || (keys !== undefined && !answersByKey(keys))) return;
+    for (const [key, w] of this.typeable(sessionId)) if (w.kind === 'permission') { w.hers = true; this.counted.set(key, w.nodeId); }
   });
 
   private readonly onTyped = (sessionId: string, data: string): void => this.safely(() => { if (answersByKey(data)) this.typedIn(sessionId); });

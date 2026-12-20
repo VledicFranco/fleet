@@ -49,12 +49,12 @@ test('acts done without asking: what Lysica or Fleet did in the owner\'s place, 
 });
 
 test('keys that answer a question, and those that do not', () => {
-  for (const k of ['1', '3', '\r', '\x1b', '\x1b[Z', '\x03', '2\r']) assert.equal(answersByKey(k), true, JSON.stringify(k));
+  for (const k of ['1', '3', '\r', '\x1b', '\x1b[Z', '\x03', '2\r', '\x1b[B\r']) assert.equal(answersByKey(k), true, JSON.stringify(k));
   for (const k of ['', 'a', 'go on', '\x1b[A', '\x1b[I', '\x1b[O', '\x1b[?1;2c', '\x1b[24;80R', '\x1b[200~1\x1b[201~']) assert.equal(answersByKey(k), false, JSON.stringify(k));
 });
 
 test('what a session asks: permissions, an account out of usage, a folder, a setup screen; never a login or a probe', () => {
-  const ask = (s: Partial<SessionInfo>) => sessionAsk({ role: 'worker', state: 'idle', ...s } as SessionInfo)?.kind ?? null;
+  const ask = (s: Partial<SessionInfo>) => sessionAsk({ role: 'worker', state: 'idle', ...s } as SessionInfo);
   assert.equal(ask({ state: 'awaiting-permission' }), 'permission');
   assert.equal(ask({ state: 'limited' }), 'limited');
   assert.equal(ask({ state: 'gate', gate: 'trust' }), 'trust');
