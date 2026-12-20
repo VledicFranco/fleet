@@ -1,11 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { nodePtySpawner, stopPty, terminateKnown, processTable, descendantsOf, treeOf, isAlive, TerminalMirror, type PtyProcess } from './index.ts';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/tree.mjs', import.meta.url));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/**
+ * What `p` gives, and how long it took in looks 10 ms apart, a late one counted as 16 ms at most: a busy computer holds
+ * the looks up as it holds `p` up. A gap of over a second counts whole: that is `p` blocking this process.
+ */
+async function took<T>(p: Promise<T>): Promise<{ got: T; ms: number }> {
+  let ms = 0, last = Date.now();
+  const look = () => { const gap = Date.now() - last; ms += gap > 1000 ? gap : Math.min(gap, 16); last += gap; };
+  const t = setInterval(look, 10).unref();
+  try { const got = await p; look(); return { got, ms }; } finally { clearInterval(t); }
+}
+
+/**
+ * Those of `pids` that still run and are not dying. stopPty promises each is gone or sent SIGKILL, and on a busy computer
+ * a killed one takes a while to go: Linux tells (/proc) a zombie, one exiting, or one with SIGKILL pending. Elsewhere
+ * alive is running.
+ */
+function running(pids: number[]): number[] {
+  return pids.filter((pid) => {
+    let stat: string, status: string;
+    try { [stat, status] = ['stat', 'status'].map((f) => fs.readFileSync(`/proc/${pid}/${f}`, 'utf8')); } catch { return !fs.existsSync('/proc/self') && isAlive(pid); }
+    const [state, , , , , , flags] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const killed = [...status.matchAll(/^(?:SigPnd|ShdPnd):\s+([0-9a-f]+)$/gm)].some((m) => (parseInt(m[1].slice(-4), 16) & 0x100) !== 0);
+    return !/^[ZX]$/.test(state) && (Number(flags) & 0x4) === 0 && !killed; // 0x4: PF_EXITING; 0x100: SIGKILL
+  });
+}
 
 async function spawnTree(mode: 'normal' | 'stubborn'): Promise<{ p: PtyProcess; pids: number[] }> {
   const p = nodePtySpawner({ file: process.execPath, args: [FIXTURE, mode], cwd: process.cwd(), env: process.env as Record<string, string>, cols: 80, rows: 10 });
@@ -38,18 +64,17 @@ test('stopPty ends the claude-like leader and everything it started, across proc
     assert.ok(pids.every(isAlive), 'tree is up');
     const exit = await stopPty(p, 2000);
     assert.ok(exit);
-    assert.deepEqual(pids.filter(isAlive), [], 'leader, same-group child (ignores SIGTERM) and detached child are all gone');
+    assert.deepEqual(running(pids), [], 'leader, same-group child (ignores SIGTERM) and detached child are all gone');
   } finally { cleanup(pids); }
 });
 
 test('stopPty escalates to SIGKILL when the leader ignores SIGHUP', { skip: process.platform === 'win32' }, async () => {
   const { p, pids } = await spawnTree('stubborn');
   try {
-    const t0 = Date.now();
-    const exit = await stopPty(p, 500);
-    assert.ok(Date.now() - t0 < 5000, 'bounded');
+    const { got: exit, ms } = await took(stopPty(p, 500));
+    assert.ok(ms < 5000, `bounded: 5 s at most, its grace being 0.5 s (${ms} ms)`);
     assert.equal(exit.signal, 9);
-    assert.deepEqual(pids.filter(isAlive), []);
+    assert.deepEqual(running(pids), []);
   } finally { cleanup(pids); }
 });
 
@@ -57,9 +82,9 @@ test('stopPty on a process that already exited returns at once', async () => {
   const p = nodePtySpawner({ file: '/bin/sh', args: ['-c', 'exit 3'], cwd: process.cwd(), env: process.env as Record<string, string>, cols: 40, rows: 5 });
   for (let i = 0; i < 100 && !p.exit; i++) await sleep(20);
   assert.equal(p.exit?.exitCode, 3);
-  const t0 = Date.now();
-  assert.equal((await stopPty(p)).exitCode, 3);
-  assert.ok(Date.now() - t0 < 1500);
+  const { got, ms } = await took(stopPty(p));
+  assert.equal(got.exitCode, 3);
+  assert.ok(ms < 1500, `at once, not after its grace of 4 s (${ms} ms)`);
 });
 
 test('terminateKnown only hits a remembered process if the same pid still runs the same command', { skip: process.platform === 'win32' }, async () => {
@@ -97,7 +122,7 @@ test('stopPty right after a start still catches children spawned during the grac
   const mine = async () => [...(await processTable()).values()].filter((x) => x.pid !== p.pid && x.command.includes(`${marker}-`)).map((x) => x.pid);
   try {
     assert.deepEqual(await mine(), [], 'children not started yet');
-    await stopPty(p, 1000);
+    await stopPty(p, 3000);
     assert.deepEqual(await mine(), [], 'the detached child spawned after the first look is gone too');
   } finally { cleanup(await mine()); }
 });

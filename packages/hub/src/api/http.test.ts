@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -77,14 +78,18 @@ test('an unknown path or one that climbs out of the folder gets the page', async
   });
 });
 
+/** The longest time between two of these moments. A busy computer makes a download longer; a stop that blocks it, or ends late, makes one long gap. */
+const longestGap = (at: number[]) => Math.max(...at.slice(1).map((t, i) => t - at[i]));
+
 test('a stopping hub lets a response being sent finish, closes idle connections at once, and cuts only past its grace', async () => {
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let at: number[] = [];
   const server = http.createServer((req, res) => {
+    at = [Date.now()];
     // A slow download: ten chunks, 60 ms apart (or 400 ms apart for /slowest).
     const gap = req.url === '/slowest' ? 400 : 60;
     res.writeHead(200, { 'content-type': 'text/plain' });
     let n = 0;
-    const t = setInterval(() => { res.write(`chunk ${n}\n`); if (++n === 10) { clearInterval(t); res.end(); } }, gap);
+    const t = setInterval(() => { at.push(Date.now()); res.write(`chunk ${n}\n`); if (++n === 10) { clearInterval(t); res.end(); } }, gap);
     res.on('close', () => clearInterval(t));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -102,21 +107,20 @@ test('a stopping hub lets a response being sent finish, closes idle connections 
   try {
     await fetchAll('/warm'); // leaves an idle kept-alive connection behind
     const slow = fetchAll('/slow');
-    await sleep(100);
-    const t0 = Date.now();
+    await once(server, 'request');
     await closeServer(server, 3000);
-    const took = Date.now() - t0;
+    at.push(Date.now());
     const got = await slow;
     assert.equal(got.complete, true, 'the download that had started finished');
     assert.equal(got.body.split('\n').filter(Boolean).length, 10);
-    assert.ok(took < 2000, `closed once it ended, not at the grace (${took} ms): the idle connection did not hold it`);
+    assert.ok(longestGap(at) < 1400, `it went on, and the hub closed once it ended, not at the grace: the idle connection did not hold it (longest gap ${longestGap(at)} ms)`);
   } finally { agent.destroy(); }
   // Past its grace, what is left is cut.
   const server2 = http.createServer((_req, res) => { res.writeHead(200); const t = setInterval(() => res.write('x'), 400); res.on('close', () => clearInterval(t)); });
   await new Promise<void>((r) => server2.listen(0, '127.0.0.1', r));
   const port2 = (server2.address() as AddressInfo).port;
   const hung = new Promise<boolean>((resolve) => { http.get({ host: '127.0.0.1', port: port2, path: '/', agent: false }, (res) => { res.on('data', () => undefined); res.on('end', () => resolve(res.complete)); res.on('error', () => resolve(false)); res.on('aborted', () => resolve(false)); }).on('error', () => resolve(false)); });
-  await sleep(100);
+  await once(server2, 'request');
   const t1 = Date.now();
   await closeServer(server2, 500);
   assert.ok(Date.now() - t1 < 1500, 'resolved at its grace');
@@ -135,7 +139,7 @@ test('a request arriving on an open connection while the hub stops is answered, 
   socket.on('data', (c) => { raw += c; });
   const ended = new Promise<void>((r) => socket.on('close', () => r()));
   socket.write('GET /slow HTTP/1.1\r\nhost: x\r\n\r\n');
-  await new Promise((r) => setTimeout(r, 100));
+  await once(server, 'request');
   const closed = closeServer(server, 3000);
   socket.write('GET /after HTTP/1.1\r\nhost: x\r\n\r\n'); // pipelined on the same connection, after the stop began
   await Promise.all([closed, ended]);
@@ -149,10 +153,12 @@ test('a request arriving on an open connection while the hub stops is answered, 
 test('a download on a connection handed in by the keeper (which Node does not track) is waited for too', async () => {
   const net = await import('node:net');
   // As the hub under fleet-keeper: it listens on a private port, and the public port's connections are handed in.
+  let at: number[] = [];
   const server = http.createServer((_req, res) => {
+    at = [Date.now()];
     res.writeHead(200, { 'content-type': 'text/plain' });
     let n = 0;
-    const t = setInterval(() => { res.write(`chunk ${n}\n`); if (++n === 8) { clearInterval(t); res.end(); } }, 60);
+    const t = setInterval(() => { at.push(Date.now()); res.write(`chunk ${n}\n`); if (++n === 8) { clearInterval(t); res.end(); } }, 60);
     res.on('close', () => clearInterval(t));
   });
   countResponses(server);
@@ -170,14 +176,16 @@ test('a download on a connection handed in by the keeper (which Node does not tr
         res.on('error', () => resolve({ body, complete: false }));
       }).on('error', () => resolve({ body: '', complete: false }));
     });
-    await new Promise((r) => setTimeout(r, 100));
+    await once(server, 'request');
     const t0 = Date.now();
     await closeServer(server, 3000);
+    at.push(Date.now());
     const took = Date.now() - t0;
     const { body, complete } = await got;
     assert.equal(complete, true, `the handed-in download finished before the stop was done (${took} ms)`);
     assert.equal(body.split('\n').filter(Boolean).length, 8);
-    assert.ok(took > 150 && took < 2000, `waited for it, not for the grace (${took} ms)`);
+    assert.ok(took > 150, `waited for it (${took} ms)`);
+    assert.ok(longestGap(at) < 1400, `and not for the grace (longest gap ${longestGap(at)} ms)`);
   } finally { front.close(); }
 });
 

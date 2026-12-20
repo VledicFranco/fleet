@@ -57,6 +57,19 @@ About 100 s on the owner's computer (2026-12-18), against 505 s one after anothe
 - **Each container** gets the clone's `.git` read-only and no variable of yours, checks the commit out itself, and runs as
   a user who is not root (root writes through a read-only file, and a test proves shared dependencies are read-only).
   Its `/tmp` is in memory: on disk, one lane's 1 GB copy stalled the others' SQLite writes and their timeouts failed.
+- **Full runs take turns** (`tools/ci/turn.mjs`), whichever worktree or session starts them: two at once starve each
+  other, and good tests then fail. One that has to wait says whose run it waits for, at once and every minute, and
+  starts when that one ends; it checks the files as they were when you asked. Among several that wait, whichever asks
+  first once the turn is free gets it. `--quick` and `--only` never wait.
+  - **The turn** is a container named `fleet-ci-turn-<repository>`. Docker gives the name to one of two that ask in the
+    same instant, and the container lives on its run's input, so a run killed outright loses it in seconds; the next one
+    also ends the checks it left working. There is no lock file to go stale and no process id to be reused.
+  - **Nobody waits for ever:** a turn whose container ended, or is over three hours old, is taken; and a run without a
+    turn after two hours stops and says that nothing was verified. A run whose turn is gone while it works says that too,
+    and records nothing: the next one may have ended its checks. Waiting can outlast a tool's time limit: an agent
+    starts a full run in the background.
+  - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. Both runs are slower, and a red timing test may be a good one.
+  - The one-after-another run (macOS, Linux) and checkouts older than this rule take no turn, and nobody waits for them.
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. Logs, whole:
   `<git dir>/fleet-ci/logs/<tree>/`.
 

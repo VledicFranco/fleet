@@ -50,9 +50,9 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
 5. **Push:** `git push origin HEAD:main`, never forced. The pre-push hook checks the gates and the verdict again.
 6. **Validate:** `/auto-verify` (GitHub's CI on the pushed commit green, nothing unexpected on `main`).
 7. **On red:** `git revert` the pushed commits on a branch from `origin/main` in your worktree (Law 9), run local CI on
-   the revert, push it (the revert only puts back what was on `main`), switch the lane off
-   (`gh variable set AGENT_AUTONOMY --body off`), reopen the issues the reverted commits closed, and tell the owner
-   what happened. The forward fix is the owner's.
+   the revert (`FLEET_CI_NO_WAIT=1`: a red `main` does not queue for its turn), push it (the revert only puts back
+   what was on `main`), switch the lane off (`gh variable set AGENT_AUTONOMY --body off`), reopen the issues the
+   reverted commits closed, and tell the owner what happened. The forward fix is the owner's.
 
 ## 4. What never goes through the lane
 Everything CLAUDE.md's ⛔ list names: touching the owner's live Fleet or `~/.claude`, spending tokens (`e2e:live`),

@@ -263,7 +263,7 @@ test('a node link opened before the hand-over that says hello after it is sent o
 
 test('keystrokes in a terminal hold a supervisor release back; a prompt sent whole (the chat with Lysica) does not', async () => {
   const R = 'f'.repeat(40);
-  const w = await world(undefined, R);
+  const w = await world(undefined, R, undefined, { humanActiveMs: 2_000 }); // the window lasts until she asks, on a busy computer too
   w.hub.releases.keeper = { release: async () => ({ release: R, current: false }) };
   try {
     const n1 = await w.node('idle');
@@ -362,7 +362,7 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
     await sleep(200);
     w.hub.activate(); // the new hub failed its watch after rotating it: rolled back here
     // Its hello comes first; its inventory, saying the session is idle on its new account, 250 ms later.
-    const again = await w.node('idle', { accounts, inventoryDelayMs: 250 });
+    const again = await w.node('idle', { accounts, before: () => sleep(250) });
     await sleep(1500);
     assert.deepEqual(again.calls.map((c) => c.method).filter((m) => m === 'session.handoff' || m === 'session.submit'), [], 'not handed off a second time');
     again.close();

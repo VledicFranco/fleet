@@ -78,9 +78,13 @@ test('down: the error is answered and logged with every URL, user and password r
 test('slow: a store that does not answer within the timeout is reported down, and the other is unaffected', async () => {
   const s = stubs({ mongo: () => new Promise(() => undefined) });
   const d = new Datastores({ mongoUrl: MONGO_URL, pgUrl: PG_URL, timeoutMs: 50, log: () => undefined }, s.openers);
-  const t0 = Date.now();
-  const h = await d.health();
-  assert.ok(Date.now() - t0 < 1000);
+  // Timed in looks 10 ms apart, a late one counted as 16 ms at most: a busy computer holds them up as it holds the
+  // check up. A gap of over a second counts whole: that is the check blocking this process.
+  let ms = 0, last = Date.now();
+  const look = () => { const gap = Date.now() - last; ms += gap > 1000 ? gap : Math.min(gap, 16); last += gap; };
+  const t = setInterval(look, 10).unref(); // a check that never ends fails the test, and does not hold its process
+  const h = await d.health().finally(() => { clearInterval(t); look(); });
+  assert.ok(ms < 1000, `no longer than its timeout and a margin (${ms} ms)`);
   assert.deepEqual(h.mongo, { configured: true, ok: false, error: 'no answer within 50 ms' });
   assert.equal(h.postgres.ok, true);
 });

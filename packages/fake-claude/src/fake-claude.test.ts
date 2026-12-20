@@ -52,6 +52,8 @@ function seed(configDir: string, cwd: string, usage?: { weekPct: number; session
 }
 
 // ---- PTY driver ----------------------------------------------------------------------------
+/** A wait of `ms` in looks 10 ms apart, not by the clock: a busy computer holds the looks up as it holds fake-claude up. */
+const looks = (ms: number) => ms / 10;
 function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Record<string, string> }) {
   const cols = 110, rows = 32;
   const term = new Terminal({ cols, rows, allowProposedApi: true });
@@ -70,13 +72,11 @@ function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Re
     return out.join('\n');
   };
   const waitFor = async (re: RegExp, timeout = 6000) => {
-    const t0 = Date.now();
-    while (Date.now() - t0 < timeout) { if (re.test(screen())) return; await sleep(20); }
+    for (let n = 0; n < looks(timeout); n++) { if (re.test(screen())) return; await sleep(10); }
     throw new Error(`timeout waiting for ${re}\n----- screen -----\n${screen()}`);
   };
   const waitExit = async (timeout = 4000) => {
-    const t0 = Date.now();
-    while (!exit && Date.now() - t0 < timeout) await sleep(20);
+    for (let n = 0; !exit && n < looks(timeout); n++) await sleep(10);
     return exit;
   };
   const type = async (s: string) => { p.write(s); await sleep(80); };
@@ -84,8 +84,7 @@ function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Re
   return { p, term, screen, waitFor, waitExit, type, kill, raw: () => raw };
 }
 async function waitHook(tag: string, ev: string, n = 1, timeout = 6000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeout) { if (hooksFor(tag, ev).length >= n) return hooksFor(tag, ev); await sleep(20); }
+  for (let i = 0; i < looks(timeout); i++) { if (hooksFor(tag, ev).length >= n) return hooksFor(tag, ev); await sleep(10); }
   throw new Error(`timeout waiting for hook ${ev} x${n} (${tag}); got ${hooksFor(tag).map((h) => h.body.hook_event_name).join(',')}`);
 }
 

@@ -26,6 +26,8 @@ process.on('disconnect', () => process.exit(0));
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
 count(b.name + '-starts');
+fs.writeFileSync(path.join(b.shared, b.name + '-pid'), String(process.pid));
+const gone = (name) => { try { process.kill(Number(fs.readFileSync(path.join(b.shared, name + '-pid'), 'utf8')), 0); return false; } catch { return true; } };
 if (b.failStart) process.exit(4);
 const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
@@ -43,12 +45,14 @@ process.on('message', (m, h) => {
   if (m.t === 'standby' && b.dieOnStandby) setTimeout(() => process.exit(4), 100);
   // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
   const late = b.nodesLater && Date.now() - t0 < b.nodesLater.ms;
-  if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: late ? [] : (b.nodes ?? b.nodesLater?.ids ?? []), restarting: late ? b.nodesLater.ids : [] });
+  const health = () => process.send({ t: 'health', id: m.id, ok: b.healthy !== false, detail: b.healthy === false ? 'sick' : '', nodes: late ? [] : (b.nodes ?? b.nodesLater?.ids ?? []), restarting: late ? b.nodesLater.ids : [] });
+  // sickOnceGone: it answers only once that hub has died, however long that takes.
+  if (m.t === 'health?') { if (!b.sickOnceGone) health(); else { const t = setInterval(() => { if (gone(b.sickOnceGone)) { clearInterval(t); health(); } }, 10); } }
   if (m.t === 'active') {
     const n = count(b.name + '-actives');
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
     if (b.dieOnActive === n) setTimeout(() => process.exit(7), 200);
-    if (b.dieAfterActiveMs && n === 1) setTimeout(() => process.exit(9), b.dieAfterActiveMs);
+    if (b.dieWhenAsked) setInterval(() => { if (fs.existsSync(path.join(b.shared, 'die'))) process.exit(9); }, 10);
     // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
     if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);
   }
@@ -60,7 +64,8 @@ process.on('SIGTERM', () => setTimeout(() => process.exit(0), b.slowStopMs ?? 0)
 const FAKE_NODE = `${COMMON}const n = count(b.name + '-starts');
 const act = (b.starts ?? [])[n - 1] ?? 'up';
 let terms = 0;
-process.on('SIGTERM', () => { terms++; if (act === 'slow-stop' && terms === 1) return; told('sigterm' + terms); process.exit(0); });
+process.on('SIGTERM', () => { terms++; told('sigterm' + terms); if (act !== 'slow-stop' || terms > 1) process.exit(0); });
+if (act === 'slow-stop') told('running');
 process.on('message', (m) => {
   if (m.t === 'health?') process.send({ t: 'health', id: m.id, ok: true, detail: 'fine' });
   if (m.t === 'committed' || m.t === 'rolled-back') told(m.t);
@@ -105,8 +110,18 @@ function world(role: 'hub' | 'node', behaviors: Record<string, Record<string, un
   return { dir, releases, state, logs, log: (l: string) => logs.push(l), told, started, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
+/**
+ * Waits `ms`, counted in looks 10 ms apart: one that comes late counts 16 ms at most, for the busy computer that holds it
+ * up holds the processes up too. A gap of over a second counts whole: that is the keeper blocking this process.
+ */
 const until = async (what: string, fn: () => boolean, ms = 8000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (fn()) return;
+  for (let waited = 0; waited < ms;) {
+    const t = Date.now();
+    if (fn()) return;
+    await sleep(10);
+    const gap = Date.now() - t;
+    waited += gap > 1000 ? gap : Math.min(gap, 16);
+  }
   assert.fail(`timed out: ${what}`);
 };
 const get = (port: number) => new Promise<string>((resolve) => {
@@ -195,12 +210,12 @@ test('node: a forced stop tells the daemon twice (it kills its sessions), never 
   const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: () => undefined }, w.releases, w.state);
   try {
     k.start();
-    await sleep(300);
+    await until('A runs', () => w.told().includes('A:running'));
     const stopping = k.stop();
-    await sleep(100);
+    await until('A is told once', () => w.told().includes('A:sigterm1'));
     await k.kill();
     await stopping;
-    assert.deepEqual(w.told(), ['A:sigterm2']);
+    assert.deepEqual(w.told(), ['A:running', 'A:sigterm1', 'A:sigterm2']);
   } finally { w.done(); }
 });
 
@@ -305,16 +320,18 @@ test('hub: a running hub that dies during the check before a switch is restarted
 });
 
 test('hub: a rollback whose old hub died meanwhile keeps the new one serving until the old release is back', async () => {
-  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false } });
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, sickOnceGone: 'A' } });
   const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
     const answers: string[] = [];
     const back = () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2;
-    for (let i = 0; i < 80 && !back(); i++) { answers.push(await get(k.port)); await sleep(50); }
+    const away = () => w.logs.some((l) => /is gone as well; starting aaaaaaaaaaaa again/.test(l));
+    let whileAway = 0;
+    for (let i = 0; i < 80 && !back(); i++) { answers.push(await get(k.port)); if (away()) whileAway++; await sleep(50); }
     assert.ok(back(), 'A was started again and has the port');
-    assert.ok(answers.length > 10, 'asked all along the rollback');
+    assert.ok(whileAway > 0, 'asked while A was away');
     assert.deepEqual([...new Set(answers)], ['HTTP 401'], 'no connection refused while A restarted');
     assert.equal(await get(k.port), 'HTTP 401');
     assert.deepEqual(w.state.load(), { current: A, previous: null });
@@ -322,12 +339,14 @@ test('hub: a rollback whose old hub died meanwhile keeps the new one serving unt
 });
 
 test('hub: a failed new hub standing in for a dead old one is never restarted if it dies too; the old release ends active', async () => {
-  // B fails its canary 400 ms after the switch; A died on standby; A's restart waits 1 s, and B dies 900 ms in.
-  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, dieAfterActiveMs: 900 } });
+  // A dies on standby; then B fails its canary, and dies while A's restart waits its 1 s.
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, sickOnceGone: 'A', dieWhenAsked: true } });
   const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
   const starts = (name: string) => Number(fs.readFileSync(path.join(w.dir, 'shared', `${name}-starts`), 'utf8'));
   try {
     await k.start();
+    await until('B stands in for A', () => w.logs.some((l) => /is gone as well; starting aaaaaaaaaaaa again while hub bbbbbbbbbbbb/.test(l)));
+    fs.writeFileSync(path.join(w.dir, 'shared', 'die'), '');
     await until('A was started again and has the port', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2);
     await sleep(2500); // a second restart loop, had there been one, would have started B by now
     assert.equal(starts('B'), 1, 'the release that failed its canary is not started again');

@@ -8,6 +8,8 @@
 //   --quick                              without the browser suite (verdict "partial", never green)
 //   --only <lane|spec>                   one lane (static, unit, tools) or one spec (sessions); records nothing
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
+// Full runs of this repository take turns (turn.mjs), whichever worktree or session starts them; --quick and --only
+// never wait, nor does a full run with FLEET_CI_NO_WAIT=1.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -17,6 +19,7 @@ import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
 import { DEAD_MS, laneResults, laneScript, lanes, said, specFiles, startedAt, verdictOf } from './plan.mjs';
+import { dockerTurn, lostTurn, takeTurn } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
   worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, shards: { type: 'string' } } });
@@ -28,6 +31,11 @@ const nonce = crypto.randomBytes(8).toString('hex');
 const id = `fleet-ci-run-${Date.now().toString(36)}-${nonce.slice(0, 6)}`;
 const ref4 = `refs/fleet-ci/${id}`;
 const running = new Set();
+/** The container that is a full run's turn: one name per repository, whichever worktree runs. */
+const TURN = `fleet-ci-turn-${crypto.createHash('sha256').update(common.toLowerCase()).digest('hex').slice(0, 8)}`;
+const full = !o.quick && !o.only;
+/** This run's turn: its container's id, null without one. */
+let mine = null;
 
 /** The image for this commit's dependencies, built when no image has them. */
 function image(sha) {
@@ -61,7 +69,9 @@ function lane(name, checks, sha, tag, logs) {
     const p = spawn('docker', ['run', '--rm', '--init', '-i', '--name', box, '--shm-size=1g',
       // The tests' scratch space in memory: on disk, one lane copying a release's dependencies (1 GB) stalls the
       // others' SQLite writes for seconds when the disk flushes (ADR-011), and their timeouts fail.
-      '--tmpfs', '/tmp:exec,mode=1777,size=8g', '--security-opt', 'no-new-privileges', '--label', 'fleet-ci',
+      '--tmpfs', '/tmp:exec,mode=1777,size=8g', '--security-opt', 'no-new-privileges',
+      // Under the turn's name, the next run to have it ends what this one leaves, if it is killed outright.
+      '--label', mine ? `fleet-ci=${TURN}` : 'fleet-ci',
       '--mount', `type=bind,source=${common},target=/repo.git,readonly`, tag, 'bash', '-s'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const out = [];
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => out.push(d));
@@ -100,7 +110,7 @@ function sweep() {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { cleanup(); process.exit(130); });
 
 async function main() {
-  const t0 = Date.now();
+  let t0 = Date.now();
   sweep();
   const snap = o.worktree ? snapshot(cwd) : null;
   const sha = snap?.sha ?? git(['rev-parse', '--verify', '-q', `${ref ?? 'HEAD'}^{commit}`], { cwd });
@@ -110,6 +120,12 @@ async function main() {
   // A snapshot is on no branch: this ref keeps git from pruning it, and lets the containers' clones find it.
   git(['update-ref', ref4, sha], { cwd });
   const { tag, tracked } = image(sha);
+  const turn = dockerTurn(TURN, tag);
+  if (full) {
+    mine = await takeTurn(turn, `${path.basename(cwd)} (${snap?.dirty ? 'uncommitted edits' : sha.slice(0, 7)})`, { wait: process.env.FLEET_CI_NO_WAIT !== '1', say: (line) => console.log(`local-ci: ${line}`) });
+    if (mine) running.add(mine);
+    t0 = Date.now();
+  }
   const timings = path.join(records, 'timings.json');
   const seconds = (() => { try { return JSON.parse(fs.readFileSync(timings, 'utf8')); } catch { return {}; } })();
   const e2e = !o.quick;
@@ -123,6 +139,8 @@ async function main() {
   fs.mkdirSync(logs, { recursive: true });
   console.log(`local-ci: verifying ${what} (tree ${tree.slice(0, 7)}) in ${plan.size} containers`);
   const done = await Promise.all([...plan].map(([name, checks]) => lane(name, checks, sha, tag, logs)));
+  const lost = lostTurn(turn, mine);
+  if (lost) throw new Failure(lost);
   const steps = done.flatMap((d) => d.steps);
   for (const [f, s] of done.flatMap((d) => d.times)) seconds[`packages/e2e/tests/${f}`] = s;
   fs.writeFileSync(timings, JSON.stringify(seconds, null, 1));
