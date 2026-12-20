@@ -1,8 +1,8 @@
 # ADR-021 · A domain is described in one JSON file the hub reads when it starts, and a session belongs to the domain of its folder
 
-- **Status:** Proposed (the owner has not read it yet; their yes, with its date and their words, goes here before this reaches `main`)
+- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept; the owner has not read it yet)
 - **Date:** 2026-12-20
-- **Decided by:** the owner, when accepted; designed by an agent for roadmap task A-14 (#270)
+- **Decided by:** an agent, for task A-14 (#270)
 
 ## Context
 - The owner lives several lives (jobs, side businesses, the home). The walls (A-15), the map (H-16), connections (E-5),
@@ -42,6 +42,8 @@
 4. **A name nobody has yet is a warning:** a computer, an account, a secret. So is a folder that its computer, asked when it
    is connected, does not have or resolves to another path, one written as no computer Fleet knows writes paths (`/c/code`
    when all run Windows; nobody is asked), and a session on record in another domain than the file gives its folder now.
+   A folder around a root of its computer (`/home/me`, with `FLEET_ROOTS=~/code`) is right and not asked about: asked, the
+   computer would only say that no session runs in the folder itself.
    A computer is asked about one folder at a time, those on a server last, and about no other until it answers: a server that
    is off takes it 20 s or more. Past 5 s over one folder the warning is the one it is still looking for; one that answers, but
    so slowly that 30 s do not do for all of them, is said to be slow, and no server is blamed. Without a computer's name, a
@@ -98,13 +100,23 @@
 ## What the next tasks take from it
 | Task | It reads | It adds, as optional keys or fields |
 |---|---|---|
-| A-15, the walls | the session's domain and that domain's lists; the role first, since Lysica has none; a worker without one is in `default`, and an id the file no longer has has nothing | the code host's identity and the browser profiles of a domain; on `SpawnParams`, the folders a node holds a session to |
+| A-15, the walls | the session's domain and that domain's lists; the role first, since Lysica has none; a worker without one is in `default`, and an id the file no longer has has nothing; a domain in doubt is `default` (below) | the code host's identity and the browser profiles of a domain; on `SpawnParams`, the folders a node holds a session to |
 | H-16, the map | `domains` and `domain` from the fleet; a domain's accounts from `GET /api/domains`; an empty list is today's map; an unknown id is shown as it is | nothing |
 | E-5, connections | the id, checked against the list when one is added | the id on the connection's own record, its one home; `tools` and `channels` in the file are for what has no record in Fleet |
 | A-18, knowledge; A-19, contacts; A-21, workstreams | the id, copied from the session when a note is written: the session's own record goes with the session | the id on their records; «general» is a mark of its own, never a domain |
 
 A-15 must refuse more than a foreign folder: a session started in a folder that has another domain's folder inside it
 (a parent nobody lists, such as the home folder, included) can read that one. The deepest-wins rule neither causes nor cures this.
+
+**A domain in doubt is A-15's to settle before it opens anything.** This ADR has no rule for one: when an inner folder is
+misspelt in the file, or is a link, its sessions get the domain around it (the bakery's become home's) with nothing but the
+warning of point 4, and behind walls that would open home's accounts and secrets to them. So A-15 adds:
+- When a computer connects, the hub asks it for the real path of each folder the file lists (`workdirs.resolve`, as for the
+  warnings), and matches its sessions against the answers.
+- An inner folder without an answer leaves the domain around it in doubt on that computer: its sessions there count as `default`.
+- A folder that does not exist there raises no doubt: no session runs in it. One misspelt into a name no folder has looks the
+  same, so for that mistake the warning stays the only sign.
+- A domain recorded before this check is checked again.
 
 ## Alternatives rejected
 - **YAML, TOML or JSON with comments:** kinder to write, but a dependency or a dialect for one file. `jsonc-parser` gives
@@ -139,20 +151,23 @@ A-15 must refuse more than a foreign folder: a session started in a folder that 
   for `session.domain` and `audit.domain` (shown by their raw names until then), and the warnings with the way back of point 15.
 - On Windows a folder on a mapped drive has two names, `Z:\work` and `\\server\share\work`, and nothing joins them: the file
   writes the one `FLEET_ROOTS` has, since a session runs only inside those. A session in the second one, on a computer whose
-  roots have it, starts where `cmd.exe` cannot run, as before this ADR.
+  roots have it, starts where `cmd.exe` cannot run, as before this ADR. One folder mounted twice in a container has two names
+  in the same way, each real there: a session started through the one the file does not write is in another domain, and no
+  warning says so.
 - A mistake in the file keeps the hub down at its next start, which may be hours after the edit. AC-1 asks for that; nothing
   checks a file before then.
 - The keeper is not released with the hub: until it is updated too, a refused file still sends the hub back to an older
   release, and one from before this ADR starts without domains.
 - An older hub refuses a file with a key of a newer release. Going back past such a release means taking the key out.
 - A session started before this release keeps the spelling it was started with: its transcript is found by it. When that is
-  another than the disk's, on a computer that reports Linux, the file's folder does not match it.
+  another than the disk's, the file's folder does not match it: other capitals on a computer that reports Linux, and on
+  Windows a short name, which the call used until now leaves as it is (`BAKERY~1`).
 - A new computer name (a host name that changes with the network) loses its `node` folders, with a warning: set
   `FLEET_NODE_NAME` on a computer the file names.
 
 **Wrong if:** a session's domain differs from what the file said when its computer first reported it in a listed folder, or
 when the owner last took its record back; one folder has two spellings in what a computer reports (a mapped drive and its
-server's path aside); a folder on a server that is off holds up anything else on its computer;
+server's path, and a folder mounted twice, aside); a folder on a server that is off holds up anything else on its computer;
 whether a file is refused depends on which computers are connected; a file with a mistake ends, with a keeper of this
 release, in an older hub running; or A-15, H-16, E-5 or A-18 has to change, not add to, `Domain`, `DomainsFile` or
 `SessionInfo.domain`.

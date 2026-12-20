@@ -297,7 +297,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   of JSON hides what comes after it), opens neither its port nor its database, and exits with code 2
   (`HUB_EXIT_REFUSED`; what its keeper does: «Releases»).
 - **Warned of, never refused:** the name of a computer, an account or a secret that Fleet does not have; a folder that a
-  connected computer runs no session in, or that has another path there (a link, a Windows short name such as
+  connected computer runs no session in (one with a root of that computer inside it is right: its sessions are below the root), or that has another path there (a link, a Windows short name such as
   `BAKERY~1`, or other capitals on a computer that reports Linux: the file names the real one); a folder written as no
   computer of Fleet writes one, connected or not (`/c/code` when all run Windows); a folder a computer is still looking for
   5 s after it was asked, such as one on a server that is off (it is asked about one at a time, those on a server last, and

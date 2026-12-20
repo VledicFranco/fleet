@@ -1,7 +1,8 @@
 // What the domains file names that this Fleet does not have (ADR-021), in sentences: never a reason to refuse the file,
 // since an account may be added and a computer connected later. A folder is asked of the computers connected now: one that
-// is a link there would match no session, because a computer gives a session's folder with its links followed. One written
-// as none of Fleet's computers writes a folder is told without asking, also while they are away.
+// is a link there would match no session, because a computer gives a session's folder with its links followed. Two need no
+// asking: one written as none of Fleet's computers writes a folder, told also while they are away, and one with a root of
+// the computer inside it.
 import { folderKey, type Domain, type DomainFolder, type NodeInfo } from '@fleet/protocol';
 import { ignoresCase } from '../rules/index.ts';
 import type { AskFolder } from './ask.ts';
@@ -16,6 +17,15 @@ export function nameWarnings(domains: readonly Domain[], known: KnownNames): str
     ...d.secrets.filter((s) => known.secrets && !known.secrets.has(s)).map((s) => `${d.id} has the secret ${s}, and the vault has none of that name`),
   ]);
   return [...new Set(all)];
+}
+
+/**
+ * Whether one of the computer's roots is the folder or is inside it. Its sessions are all inside its roots, which it reports
+ * with their links followed, so those are in the folder; asked, it would only say that it runs none in the folder itself.
+ */
+function hasRootIn(n: NodeInfo, folder: string): boolean {
+  const key = (p: string) => `${folderKey(p, ignoresCase(n.os))}/`;
+  return n.roots.some((r) => key(r).startsWith(key(folder)));
 }
 
 /** `nodes`: every computer of Fleet; those online are asked. */
@@ -33,7 +43,7 @@ async function folderWarning(domain: string, f: DomainFolder, nodes: readonly No
   const there = named.filter((n) => n.os.startsWith('win32') === !posix);
   if (named.length && !there.length) return [`${domain} has the folder ${f.path}, and ${f.node ?? 'every computer of Fleet'} writes its folders like ${posix ? 'C:\\code' : '/home/me/code'}`];
   // Without a computer's name it may be on any that writes paths this way, and need not be on each.
-  const answers = await Promise.all(there.filter((n) => n.online).map(async (n) => ({ n, a: await ask(n.id, f.path) })));
+  const answers = await Promise.all(there.filter((n) => n.online).map(async (n) => ({ n, a: hasRootIn(n, f.path) ? { cwd: f.path } : await ask(n.id, f.path) })));
   const refused = answers.flatMap(({ a }) => (a && 'refused' in a ? [a.refused] : []));
   // Only when each of them said no: one that did not say may be the one that has it.
   if (refused.length && refused.length === answers.length) {

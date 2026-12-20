@@ -43,7 +43,7 @@ test('what the file names and Fleet does not have is warned of; secrets only whe
 });
 
 test('a folder is asked of the connected computers: a link names the folder to write, a missing one is said once', async () => {
-  const computer = (name: string, os = 'linux x64', online = true) => ({ id: `id-${name}`, name, os, online }) as NodeInfo;
+  const computer = (name: string, os = 'linux x64', online = true) => ({ id: `id-${name}`, name, os, online, roots: ['/code', 'C:\\code'] }) as NodeInfo;
   const asked: string[] = [];
   const answers: Record<string, Awaited<ReturnType<AskFolder>>> = {
     'id-desktop /home/me': { cwd: '/home/me' }, 'id-desktop /home/me/code/bakery': { cwd: '/mnt/disk/bakery' }, 'id-desktop /work': { refused: 'cwd does not exist: /work' },
@@ -67,7 +67,7 @@ test('a folder is asked of the connected computers: a link names the folder to w
 
 test('a folder is on no computer only when each of them says so: one that did not answer may have it', async () => {
   const { domains: shop } = DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/srv/shop' }] }] });
-  const two = ['old', 'new'].map((name) => ({ id: name, name, os: 'linux x64', online: true }) as NodeInfo);
+  const two = ['old', 'new'].map((name) => ({ id: name, name, os: 'linux x64', online: true, roots: ['/code'] }) as NodeInfo);
   const refused = { refused: 'cwd does not exist: /srv/shop' };
   const warned = (old: Awaited<ReturnType<AskFolder>>) => folderWarnings(shop, two, async (nodeId) => (nodeId === 'old' ? old : refused));
   assert.deepEqual(await warned(refused), ['bakery has the folder /srv/shop, and no computer connected now runs sessions there']);
@@ -77,8 +77,29 @@ test('a folder is on no computer only when each of them says so: one that did no
   assert.deepEqual(await warned({ cwd: '/srv/Shop' }), ['bakery has the folder /srv/shop, which on old is /srv/Shop (a link, a short name or other capitals): write that one, or its sessions are in another domain'], 'a wrong capital where case counts, as in a container with a folder mounted from Windows');
 });
 
+test('a folder around a computer\'s root is right there, unasked: its sessions are below the root; one beside the root is still warned of', async () => {
+  const asked: string[] = [];
+  // As a computer answers (workdirs.resolve): no session runs outside its roots.
+  const ask: AskFolder = async (nodeId, path) => { asked.push(`${nodeId} ${path}`); return { refused: `cwd ${path} is outside the allowed roots` }; };
+  const warned = async (os: string, roots: string[], ...paths: string[]) => {
+    asked.length = 0;
+    const { domains: mine } = DomainsFile.parse({ domains: [{ id: 'home', name: 'Home', folders: paths.map((path) => ({ path, node: 'pc' })) }] });
+    return { said: await folderWarnings(mine, [{ id: 'pc', name: 'pc', os, online: true, roots } as NodeInfo], ask), asked: [...asked] };
+  };
+  const right = { said: [], asked: [] };
+  assert.deepEqual(await warned('linux x64', ['/srv/x', '/home/me/code'], '/home/me', '/home/me/code/', '/'), right);
+  assert.deepEqual(await warned('win32 x64', ['C:\\Users\\Me\\Code'], 'c:/users/me', 'C:\\Users\\me\\code'), right, 'where capitals do not count');
+  for (const [os, root, beside] of [['linux x64', '/home/me/code', '/home/me/co'], ['linux x64', '/home/me/code', '/home/Me'], ['win32 x64', 'C:\\Users\\me\\code', 'C:\\Users\\me\\music']]) {
+    assert.deepEqual(await warned(os, [root], beside), { said: [`home has the folder ${beside} on pc, which runs no session there: cwd ${beside} is outside the allowed roots`], asked: [`pc ${beside}`] });
+  }
+  // Without a computer's name: right on one is right, whatever the other says.
+  const { domains: home } = DomainsFile.parse({ domains: [{ id: 'home', name: 'Home', folders: [{ path: '/home/me' }] }] });
+  const two = [['pc', '/home/me/code'], ['laptop', '/srv']].map(([name, root]) => ({ id: name, name, os: 'linux x64', online: true, roots: [root] }) as NodeInfo);
+  assert.deepEqual(await folderWarnings(home, two, ask), []);
+});
+
 test('a folder written as no computer of Fleet writes one is warned of, also while they are away', async () => {
-  const computer = (name: string, os: string, online: boolean) => ({ id: `id-${name}`, name, os, online }) as NodeInfo;
+  const computer = (name: string, os: string, online: boolean) => ({ id: `id-${name}`, name, os, online, roots: ['/code'] }) as NodeInfo;
   const { domains: wrong } = DomainsFile.parse({ domains: [
     { id: 'bakery', name: 'The bakery', folders: [{ path: '/c/code/bakery' }, { path: '/mnt/c/till', node: 'pc' }, { path: 'C:\\code\\shop' }] },
     { id: 'band', name: 'The band', folders: [{ path: 'D:\\band', node: 'laptop' }, { path: '/srv/band', node: 'gone' }] },
