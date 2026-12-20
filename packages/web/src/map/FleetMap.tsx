@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, type ReactNode } from 'react';
 import { Handle, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { baseName, Icon, navigate, StateBadge } from '../kit/index.ts';
+import { Icon, navigate, sessionFolder, StateBadge } from '../kit/index.ts';
 import { fleetGraph, SIZE, type ComputerSpot, type Flow, type SessionSpot, type Side } from './layout.ts';
 
 type LysicaNode = Node<{ centre: ReactNode; sides: Side[] }, 'lysica'>;
@@ -66,7 +66,7 @@ const SessionSpotView = memo(function SessionSpotView({ data }: NodeProps<Sessio
           <StateBadge state={s.state} gate={s.gate} />
         </span>
       </div>
-      <div className="muted small ellipsis" title={s.cwd}>{baseName(s.cwd)} · {account}{s.model ? ` · ${s.model}` : ''}</div>
+      <div className="muted small ellipsis" title={s.cwd}>{sessionFolder(s)} · {account}{s.model ? ` · ${s.model}` : ''}</div>
       <div className="map-session-last ellipsis" data-testid="last-message">{s.lastMessage ?? ''}</div>
     </div>
   );

@@ -7,7 +7,7 @@
 // and starts the node did not answer (until it reports, or 2 minutes while it is linked). Only the supervisor spends;
 // the owner never does.
 import crypto from 'node:crypto';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+import { WORKTREE_SPAWN_MS, type SessionInfo, type TaskInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { budgetRefusal, DAY_MS, HOUR_MS, type BudgetSpend, type BudgetUsage, type SupervisorLimits } from '../rules/index.ts';
 import { BUDGET_KEEP_MS, type Db } from '../store/index.ts';
@@ -39,6 +39,8 @@ const keysOf = (s: SessionInfo) => [`session:${s.id}`, ...(s.spawnId ? [`spawn:$
 export class SupervisorBudget {
   /** Starts of its own (spawns, filings, restarts) not settled yet: each holds a worker's place meanwhile. */
   private flyingWorkers = 0;
+  /** The spawn ids among them. */
+  private readonly flyingSpawns = new Set<string>();
   private flyingStudio = 0;
   constructor(
     private readonly limits: SupervisorLimits, private readonly db: Db, private readonly sessions: ReadonlyMap<string, SessionInfo>,
@@ -51,8 +53,15 @@ export class SupervisorBudget {
    */
   serving(linked: readonly string[] = []): void { this.db.budget.hubStarted(new Date(this.now()), linked); }
 
-  /** A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). */
-  inventory(nodeId: string): void { this.db.budget.nodeReported(nodeId); }
+  /**
+   * A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). A start it is
+   * still making a worktree for (`starting`, by spawn id) is settled by neither: it keeps its place for as long as a
+   * worktree may take, dated ahead so that UNSURE_START_MS ends then. One the hub still waits on holds its place already.
+   */
+  inventory(nodeId: string, starting: readonly string[] = []): void {
+    this.db.budget.nodeReported(nodeId);
+    this.db.budget.stillStarting(starting.filter((id) => !this.flyingSpawns.has(id)).map((id) => `spawn:${id}`), nodeId, new Date(this.now() + WORKTREE_SPAWN_MS - UNSURE_START_MS));
+  }
 
   /** A node's link closed: her workers there count as last seen. */
   offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now()), UNSURE_START_MS); }
@@ -120,8 +129,9 @@ export class SupervisorBudget {
     const id = this.db.budget.spend('start', new Date(this.now()));
     const fresh = key ? this.db.budget.worker(key, new Date(this.now())) : false;
     this.flyingWorkers++;
+    this.flyingSpawns.add(spawnId);
     let open = true;
-    const land = () => { if (open) { open = false; this.flyingWorkers--; return true; } return false; };
+    const land = () => { if (open) { open = false; this.flyingWorkers--; this.flyingSpawns.delete(spawnId); return true; } return false; };
     return {
       spawnId,
       done: (started) => { land(); if (started) this.started(started); },

@@ -17,10 +17,14 @@ export const NodeHello = z.object({
   /** ADR-006: the release this daemon runs (null: a source checkout) and whether fleet-keeper runs it. Older nodes omit both. */
   release: z.string().nullable().optional(),
   keeper: z.boolean().optional(),
+  /** N-7: it understands SpawnParams.worktree. An older node omits it: it would drop that field and use the shared folder. */
+  worktrees: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
-  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo) }),
+  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo),
+    /** N-7: the `spawnId`s of spawns still under way (git is making their worktree): in no session yet, not failed either. */
+    starting: z.array(SpawnId).optional() }),
   z.object({ t: z.literal('account'), account: AccountInfo }),
   z.object({ t: z.literal('account.removed'), accountId: z.string() }),
   z.object({ t: z.literal('session'), session: SessionInfo }),
@@ -31,9 +35,17 @@ export const NodeToHub = z.discriminatedUnion('t', [
 export type NodeToHub = z.infer<typeof NodeToHub>;
 
 // ---------------------------------------------------------------- hub -> node
+/**
+ * How long the hub waits for a spawn that makes a git worktree (N-7): a large repository's checkout takes a while. Longer
+ * than all the node's git calls together, so a node that gives up says why before the hub stops listening.
+ */
+export const WORKTREE_SPAWN_MS = 240_000;
+
 export const SpawnParams = z.object({
   accountId: z.string(),
   cwd: z.string(),
+  /** Run it in a new git worktree of the repository `cwd` is in (N-7). Sent only to a node whose hello has `worktrees`. */
+  worktree: z.boolean().optional(),
   name: z.string().optional(),
   model: z.string().optional(),
   permissionMode: z.string().optional(),

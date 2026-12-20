@@ -9,10 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { SessionInfo } from '@fleet/protocol';
+import { WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { Db } from '../store/index.ts';
-import { SupervisorBudget } from './budget.ts';
+import { SupervisorBudget, UNSURE_START_MS } from './budget.ts';
 
 const w = (id: string, over: Partial<SessionInfo> = {}) => ({ id, nodeId: 'n1', accountId: 'a1', role: 'worker', state: 'busy', ...over }) as SessionInfo;
 const is429 = (re: RegExp) => (e: unknown) => e instanceof HttpError && e.status === 429 && re.test(e.message);
@@ -287,4 +287,28 @@ test('a workers table of an earlier shape is made again, so the hub starts', () 
     assert.equal(db.budget.running().length, 1);
     db.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a start its node says it is still making a worktree for keeps its place through the inventory, for as long as that may take', () => {
+  const { sessions, budget, done, advance } = setup({ workers: 1 });
+  try {
+    const lost = budget.start('supervisor', 'spawn')!;
+    budget.inventory('n1', [lost.spawnId]);
+    assert.equal(budget.usage().workers.used, 1, 'the hub still waits for the answer: one place, not two');
+    lost.unsure('n1');
+    budget.inventory('n1', [lost.spawnId, 'someone-elses']);
+    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/worker/));
+    advance(UNSURE_START_MS + 1000);
+    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/worker/), 'git may still work');
+    sessions.set('late', w('late', { spawnId: lost.spawnId }));
+    budget.seen(sessions.get('late')!);
+    assert.deepEqual([[...budget.workers().live], budget.workers().unsure], [['late'], 0], 'it turned up: counted once');
+    sessions.clear();
+    budget.gone('late');
+    const never = budget.start('supervisor', 'spawn')!;
+    never.unsure('n1');
+    budget.inventory('n1', [never.spawnId]);
+    advance(WORKTREE_SPAWN_MS + 1000);
+    assert.equal(budget.workers().unsure, 0, 'one that never turned up lets go');
+  } finally { done(); }
 });

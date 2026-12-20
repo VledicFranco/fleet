@@ -2,7 +2,7 @@
 // so two quick spawns cannot both take the last place, which accounts are full, the 409 for one more session on a full
 // one, and the limited sessions whose rotation the cap blocked (each retried once when a place frees up). What counts,
 // and which call starts a session on which account, are decided in rules/caps.ts.
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { WORKTREE_SPAWN_MS, type AccountInfo, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { accountStartedOn, freesPlace, fullAccounts, noRotationReason } from '../rules/index.ts';
 
@@ -10,8 +10,9 @@ import { accountStartedOn, freesPlace, fullAccounts, noRotationReason } from '..
 export const MAYBE_STARTED_MS = 30_000;
 
 /** A place held for a start the node has not answered: on this account, for this session (a revive or handoff), or a
- *  new one (null). */
-export interface Hold { accountId: string; sessionId: string | null }
+ *  new one (null). `until`: when a start that fails without an answer can no longer turn up, if that is past
+ *  MAYBE_STARTED_MS (git making a worktree, N-7); `spawnId`: the session that turns up carries it, and takes the place. */
+export interface Hold { accountId: string; sessionId: string | null; spawnId?: string; until?: number }
 
 export class AccountCaps {
   private readonly holds = new Set<Hold>();
@@ -31,7 +32,8 @@ export class AccountCaps {
    *  room for her: her own revive that timed out is not someone else taking it); none without a cap. */
   full(except?: string): Set<string> {
     const starting = new Map<string, number>();
-    for (const h of this.holds) if (except === undefined || h.sessionId !== except) starting.set(h.accountId, (starting.get(h.accountId) ?? 0) + 1);
+    const turnedUp = new Set([...this.sessions.values()].map((s) => s.spawnId));
+    for (const h of this.holds) if (!(h.spawnId && turnedUp.has(h.spawnId)) && (except === undefined || h.sessionId !== except)) starting.set(h.accountId, (starting.get(h.accountId) ?? 0) + 1);
     return fullAccounts(this.sessions.values(), this.cap, starting);
   }
 
@@ -51,7 +53,7 @@ export class AccountCaps {
     const sessionId = method === 'session.spawn' ? null : String(params.sessionId);
     const refused = this.refusal(accountId, sessionId ?? undefined);
     if (refused) throw refused;
-    const h: Hold = { accountId, sessionId };
+    const h: Hold = { accountId, sessionId, ...(params.worktree ? { spawnId: params.spawnId as string | undefined, until: Date.now() + WORKTREE_SPAWN_MS } : {}) };
     this.holds.add(h);
     return h;
   }
@@ -60,10 +62,10 @@ export class AccountCaps {
   release(h: Hold): void { this.holds.delete(h); }
 
   /** A held start failed: its place is given back (then `freed`) at once when the node never acted (`unsent`), else
-   *  after MAYBE_STARTED_MS, so a session that did start is reported before its place can be taken again. */
+   *  after MAYBE_STARTED_MS (or at its `until`, if later), so a session that did start is reported before its place can be taken again. */
   failed(h: Hold, unsent: boolean, freed: () => void): void {
     if (unsent) { this.release(h); freed(); return; }
-    setTimeout(() => { this.release(h); freed(); }, MAYBE_STARTED_MS).unref();
+    setTimeout(() => { this.release(h); freed(); }, Math.max(MAYBE_STARTED_MS, (h.until ?? 0) - Date.now())).unref();
   }
 
   /** Rotation found no account for this limited session because of the cap: true the first time while it stays limited
