@@ -97,9 +97,9 @@ one command undoes it → do it; otherwise ask first.
 - A commit is one line saying what changes for the owner; its body carries the evidence (review, local CI).
 
 ## Where things are
-Before changing a package, read its README and [`architecture.md`](docs/standards/architecture.md). The hub and the
-node talk only through `@fleet/protocol`; neither imports the other. `docs/spec.md` is the contract,
-`docs/decisions/` the ADRs, `packages/web/UX.md` the UI rules; path rules load by themselves; `tmp/` is scratch.
+Before changing a package, read its README and [`architecture.md`](docs/standards/architecture.md); before a large goal,
+[`building-fast.md`](docs/standards/building-fast.md). The hub and the node talk only through `@fleet/protocol`; neither imports the
+other. `docs/spec.md` is the contract, `docs/decisions/` the ADRs, `packages/web/UX.md` the UI rules; path rules load by themselves; `tmp/` is scratch.
 
 ## Commands
 ```bash
