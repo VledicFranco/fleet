@@ -30,7 +30,7 @@ test('the owner reads what an answer covers: the whole repository of a worktree,
   const worktree = { path: '/r/.claude/worktrees/x', branch: 'fleet/x', base: 'abc', repo: '/r' };
   assert.equal(trustAsked(session({ cwd: worktree.path, worktree })), '/r');
   assert.equal(trustAsked(session({})), '/home/me/repo');
-  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.equal(allowMoreText(tool), 'stop asking for edits');
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.equal(allowMoreText(tool), 'stop asking for edits and common file commands');
   for (const tool of ['Bash', 'PowerShell', 'WebFetch', undefined]) assert.equal(allowMoreText(tool), 'stop asking for similar ones');
 });
 

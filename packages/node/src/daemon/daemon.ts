@@ -427,7 +427,7 @@ export class Daemon implements RpcTarget {
       throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${errorText(e)}`);
     }
     s.clearLimit();
-    s.autoTrustOnce = true;
+    s.autoTrustOnce ||= Boolean(s.info.transcriptPath); // it had started, so past the trust question; else the owner answers
     this.relaunch(s, p);
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
     try {

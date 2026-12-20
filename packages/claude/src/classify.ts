@@ -5,6 +5,8 @@ import type { GateKind } from '@fleet/protocol';
 
 export interface ScreenClass {
   gate: GateKind | null;
+  /** At the trust gate: what the question is about, and whether the cursor (❯) is on its "Yes". */
+  trust: { about: 'folder' | 'repository'; yesSelected: boolean } | null;
   /** Prompt box visible and nothing modal on screen. */
   idlePrompt: boolean;
   busy: boolean;
@@ -56,11 +58,14 @@ export function classifyScreen(text: string): ScreenClass {
     if (REPO_TITLE.test(text) && REPO_OPTION.test(text)) gate = 'trust';
     else if (CHROME_TITLE.test(text) && CHROME_OPTION.test(text)) gate = 'onboarding';
   }
+  const yes = gate === 'trust' ? text.match(/❯\s*(?:\d\.\s*)?Yes, I trust this (folder|repository)/) : null;
+  const trust: ScreenClass['trust'] = gate === 'trust' ? { about: REPO_TITLE.test(text) ? 'repository' : 'folder', yesSelected: yes !== null } : null;
   const idlePrompt = promptBox && !gate && !permission && !usagePanel;
 
   const url = text.replace(/\n/g, '').match(/(https:\/\/[^\s]*oauth[^\s]*)/);
   return {
     gate,
+    trust,
     idlePrompt,
     busy,
     permission,

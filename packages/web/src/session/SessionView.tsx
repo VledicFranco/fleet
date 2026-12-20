@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, useDraft, wsManager, ui } from '../data/index.ts';
-import { allowMoreText, baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, trustAsked, useFleet } from '../kit/index.ts';
+import { allowMoreText, baseName, browserLabel, EventList, Icon, Kbd, navigate, shortPath, StateBadge, TRUST_COVERS, trustAsked, useFleet } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { TerminalPane } from './Terminal.tsx';
 
@@ -48,7 +48,7 @@ export function SessionView({ id }: { id: string }) {
       {s.state === 'gate' && s.gate === 'trust' && (
         <div className="banner banner-gate" data-testid="gate-banner">
           <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(trustAsked(s))}</code></div>
-          <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
+          <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings. {TRUST_COVERS}</div>
           <div className="row gap wrap">
             <button className="btn btn-primary" onClick={() => void run(() => post(`${base}/trust`))} data-testid="trust-folder"><Icon name="check" /> Yes, trust this folder</button>
             <button className="btn" onClick={() => void run(() => del(base))}>No, stop the session</button>

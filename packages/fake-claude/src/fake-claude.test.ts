@@ -237,6 +237,23 @@ test('fresh config: onboarding → login → trust → main, hooks + statusline 
   assert.equal(auth.status, 0);
 });
 
+test('in a git repository the trust question is 2.1.353\'s, and names the main checkout of a worktree', async () => {
+  const configDir = tmp('fc-cfg-'), repo = tmp('fc-repo-'), cwd = path.join(repo, 'wt');
+  seed(configDir, '/elsewhere');
+  fs.mkdirSync(path.join(repo, '.git', 'worktrees', 'wt'), { recursive: true });
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(path.join(cwd, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'wt')}\n`);
+  const s = start({ cwd, configDir });
+  try {
+    await s.waitFor(/Trust this repository\?[\s\S]*❯ No, exit\s+Yes, I trust this repository[\s\S]*enter to confirm · esc to cancel/);
+    assert.ok(s.screen().split('\n').some((l) => l.trim() === path.resolve(repo)), s.screen());
+    await s.type('\x1b[B');
+    await s.waitFor(/❯ Yes, I trust this repository/);
+    await s.type('\r');
+    await s.waitFor(/Claude Code v/);
+  } finally { await s.kill(); }
+});
+
 test('--resume renders history; missing session exits 1', async () => {
   const s = start({ cwd: flow.cwd, configDir: flow.configDir, args: ['--resume', flow.sessionId, '--settings', JSON.stringify(settingsFor('resume'))] });
   try {

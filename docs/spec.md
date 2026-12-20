@@ -114,7 +114,9 @@ POST   /api/login {}                    -> {ok:true} + cookie       (no password
 GET    /api/me                          -> {actor}                  (401 if not logged in)
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
-POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
+POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection); in a git
+                                            repository the answer covers all of it, worktrees included. Never once the session has started. After a
+                                            handoff the node gives it by itself, to a session that had started on the account it left
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session

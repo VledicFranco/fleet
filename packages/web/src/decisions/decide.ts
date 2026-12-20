@@ -3,7 +3,7 @@
 // is the owner and a computer whose Claude Code this Fleet does not know (settled on that computer, so without answers).
 // Each card says who asks, what, what each answer does, and carries its answers. Pure: the view runs them.
 import type { NodeInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { attention, shortPath } from '../kit/index.ts';
+import { attention, shortPath, TRUST_COVERS } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `open` only shows the session. */
 export type Answer = 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'open';
@@ -32,7 +32,7 @@ export interface Decision {
 
 const EFFECT = {
   permission: 'Approve allows this one call; Deny refuses it.',
-  trust: 'Trust lets Claude Code read this folder and run its project settings. Say yes only for code you know.',
+  trust: `Trust lets Claude Code read this folder and run its project settings. ${TRUST_COVERS} Say yes only for code you know.`,
   limited: 'Switching continues the same conversation on another of your accounts.',
   task: 'This task is done only when you say so. Confirm marks it solved; Reject ends it unsolved.',
 } as const;

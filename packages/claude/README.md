@@ -28,7 +28,7 @@ The binary is a parameter (`bin`), the environment is passed in (`buildClaudeEnv
 the clock are optional arguments, so every rule runs in a test with nothing real.
 
 ## Domain
-What a screen means (each string from real Claude Code: 2.1.341, `docs/spikes/tui-web`, and one screen of 2.1.353),
+What a screen means (each string from real Claude Code: 2.1.341, `docs/spikes/tui-web`, and two screens of 2.1.353),
 which major versions may run, when an account is
 exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.

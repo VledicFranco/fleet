@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import { Icon, StateBadge, TRUST_COVERS, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, speechChunks, speechText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -173,7 +173,7 @@ export function LysicaView() {
               <div className="callout lys-gate" data-testid="lys-gate">
                 <Icon name="shield" />
                 {s.gate === 'trust'
-                  ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
+                  ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>. {TRUST_COVERS}</span>
                     <button className="btn btn-primary btn-small" onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</button></>
                   : <><span>She needs you in her terminal ({s.gate ?? 'a question'}).</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}

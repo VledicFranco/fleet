@@ -7,6 +7,11 @@ import { S, readUsage } from './state.mjs';
 
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
+/** The main checkout of the git repository `cwd` is the root of, or null. A worktree's .git is a file: gitdir: <main>/.git/worktrees/<name>. */
+function repository() {
+  const git = path.join(cwd, '.git');
+  try { return fs.statSync(git).isDirectory() ? cwd : path.resolve(cwd, fs.readFileSync(git, 'utf8').replace(/^gitdir:\s*/, '').trim(), '../../..'); } catch { return null; }
+}
 const L = (text = '', color) => ({ text, color });
 
 function wrap(line, width) {
@@ -48,9 +53,9 @@ function screenLines() {
     case 'login-done':
       return [L(' Login successful. Press Enter to continue…', COLOR.bold)];
     case 'trust':
-      // From 2.1.353, in a git worktree (packages/claude/fixtures/2.1.353). The real one names the repository's main checkout.
-      if (fs.existsSync(path.join(cwd, '.git'))) return [
-        rule(), L(' Trust this repository?', COLOR.yellow), L(), L(` ${cwd}`, COLOR.bold), L(),
+      // From 2.1.353, in a git worktree (packages/claude/fixtures/2.1.353).
+      if (repository()) return [
+        rule(), L(' Trust this repository?', COLOR.yellow), L(), L(` ${repository()}`, COLOR.bold), L(),
         L(' Files here can run code without asking. Learn more'), L(),
         sel(S.trustSel === 0, 'No, exit'), sel(S.trustSel === 1, 'Yes, I trust this repository'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
       ];

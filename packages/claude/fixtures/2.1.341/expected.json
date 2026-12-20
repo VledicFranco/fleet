@@ -5,7 +5,7 @@
     "trust": {
       "fragment": true,
       "note": "Matches results/01-a-trust.png, without the lines «Claude Code'll be able to read, edit, and execute files here.» and «Security guide».",
-      "expect": { "gate": "trust" }
+      "expect": { "gate": "trust", "trust": { "about": "folder", "yesSelected": false } }
     },
     "onboarding": {
       "fragment": true,

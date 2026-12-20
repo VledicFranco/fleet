@@ -15,7 +15,7 @@ interface Expected {
   screens: Record<string, { expect: Partial<ScreenClass>; usage?: ParsedUsage; fragment?: boolean; note?: string }>;
 }
 
-const NEUTRAL: ScreenClass = { gate: null, idlePrompt: false, busy: false, permission: null, limit: null, usagePanel: false, loginUrl: null, loginSuccess: false };
+const NEUTRAL: ScreenClass = { gate: null, trust: null, idlePrompt: false, busy: false, permission: null, limit: null, usagePanel: false, loginUrl: null, loginSuccess: false };
 /** What a version must have on record before Fleet says it knows it. Not busy or limit: hooks report those first. */
 const REQUIRED = ['trust', 'onboarding', 'login', 'idle', 'permission', 'usage'];
 
@@ -60,7 +60,9 @@ test('a version is recorded only with a capture of every required screen', () =>
 
 test('the question about a repository is the trust gate only as a dialog, whichever option is selected', () => {
   const trust = screen('2.1.353', 'trust');
-  assert.equal(classifyScreen(trust.replace('❯ No', '  No').replace('  Yes', '❯ Yes')).gate, 'trust');
+  assert.deepEqual(classifyScreen(trust.replace('❯ No', '  No').replace('  Yes', '❯ Yes')).trust, { about: 'repository', yesSelected: true });
+  assert.equal(classifyScreen(trust.slice(0, trust.indexOf('   Yes'))).gate, null, 'half drawn');
+  for (const over of ['permission', 'usage']) assert.equal(classifyScreen(`${trust}\n${screen('2.1.341', over)}`).gate, null, `quoted above ${over}`);
   const idle = screen('2.1.341', 'idle');
   assert.deepEqual(classifyScreen(idle.replace('⏺ Yes, I can see this.', `⏺ Yes, I can see this.\n${trust}`)), { ...NEUTRAL, idlePrompt: true });
   assert.equal(classifyScreen('⏺ It asks "Trust this repository?" and offers "Yes, I trust this repository".').gate, null);

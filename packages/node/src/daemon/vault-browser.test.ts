@@ -224,6 +224,22 @@ test("the hub's spawn id stays in the session's SessionInfo: on a handoff, and t
   } finally { f.cleanup(); }
 });
 
+test("a handoff answers the new account's trust question only for a session that had started: one still asking asks again", async () => {
+  const f = fixture();
+  try {
+    for (const started of [false, true]) {
+      const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' });
+      const s = f.d.session(id);
+      if (started) s.handleHook({ hook_event_name: 'SessionStart', transcript_path: path.join(f.dir, 'none.jsonl') });
+      else s.set({ state: 'gate', gate: 'trust' });
+      f.spawned.at(-1)!.end(1);
+      await tick();
+      await f.d.handoff({ sessionId: id, toAccountId: 'acc_2' });
+      assert.equal(s.autoTrustOnce, started);
+    }
+  } finally { f.cleanup(); }
+});
+
 test('a handoff never restarts a session onto a profile another live session holds', async () => {
   const f = fixture();
   try {

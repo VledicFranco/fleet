@@ -10,9 +10,6 @@ import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, 
 import { Waiters, now, secret, sleep } from '../util.ts';
 import { exitCodeOf, hookOutcome, screenOutcome } from './signals.ts';
 
-/** The trust dialog's cursor (❯) is on the accept option. */
-const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this (?:folder|repository)/;
-
 export interface SessionHost {
   claudeBin: string;
   dataDir: string;
@@ -78,9 +75,12 @@ export class ManagedSession {
   handingOff = false;
   /**
    * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
-   * target account asks again for a folder the owner already trusted on the source account.
+   * target account asks again for what the owner already trusted on the source account. It lasts until
+   * SessionStart: the question only comes before it, and an account that trusts the folder never asks.
    */
   autoTrustOnce = false;
+  /** Its SessionStart came: from here on, a trust question on the screen is text somebody quoted. */
+  private started = false;
   private autoTrustReason = 'folder already trusted by the owner on the previous account';
 
   constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}) {
@@ -144,6 +144,7 @@ export class ManagedSession {
     this.stopping = false;
     this.stopPromise = null;
     this.replacing = false;
+    this.started = false;
     let p: PtyProcess;
     try {
       p = this.host.spawner({ file: claudeFile, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
@@ -269,6 +270,7 @@ export class ManagedSession {
   handleHook(p: Record<string, unknown>): void {
     const o = hookOutcome(this.info, p);
     if (!o) return;
+    if (p.hook_event_name === 'SessionStart') { this.started = true; this.autoTrustOnce = false; }
     if (o.promptTaken) this.promptSubmits++;
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
     if (o.patch) this.set(o.patch);
@@ -293,7 +295,7 @@ export class ManagedSession {
    * path as handoffs: Enter is pressed only once "Yes, I trust this folder" (or "repository") is the highlighted option.
    */
   trustFolder(): void {
-    if (this.info.gate !== 'trust') throw new Error('this session is not asking to trust a folder');
+    if (this.info.gate !== 'trust' || this.started) throw new Error('this session is not asking to trust a folder');
     this.autoTrustOnce = true;
     this.autoTrustReason = 'accepted by the owner in Fleet';
     this.scheduleClassify();
@@ -309,18 +311,19 @@ export class ManagedSession {
   private async classify(): Promise<void> {
     await this.mirror.flush();
     if (this.disposed) return;
-    const text = this.mirror.screenText();
-    const c = classifyScreen(text);
+    const c = classifyScreen(this.mirror.screenText());
     this.lastClass = c;
     const { patch, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
     if (limited !== null) this.markLimited(limited);
-    // Fleet-owned scratch sessions (login/probe) run in dirs Fleet created: trust them automatically.
+    // Fleet-owned scratch sessions (login/probe) run in dirs Fleet created: trust them automatically, but only the
+    // folder: a question about a repository names one that holds Fleet's data folder, which is the owner's to trust.
     // Handoffs carry the owner's earlier trust decision over to the new account (once).
     // Never press Enter blind: the dialog defaults to "No, exit" and an early keystroke can be dropped while
-    // it mounts. Move down until "Yes, I trust this folder" is the highlighted line, then confirm.
-    if (c.gate === 'trust' && (this.info.role === 'login' || this.info.role === 'probe' || this.autoTrustOnce) && Date.now() - this.lastAutoTrust > 600) {
+    // it mounts. Move down until "Yes, I trust this folder" (or repository) is the highlighted line, then confirm.
+    const scratch = (this.info.role === 'login' || this.info.role === 'probe') && c.trust?.about === 'folder';
+    if (c.trust && !this.started && (scratch || this.autoTrustOnce) && Date.now() - this.lastAutoTrust > 600) {
       this.lastAutoTrust = Date.now();
-      if (TRUST_YES_SELECTED.test(text)) {
+      if (c.trust.yesSelected) {
         if (this.autoTrustOnce) { this.autoTrustOnce = false; this.host.event(this, 'session.trust.auto', { reason: this.autoTrustReason }); this.autoTrustReason = 'folder already trusted by the owner on the previous account'; }
         this.pty?.write(KEYS.enter);
       } else {

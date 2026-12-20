@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
+import { classifyScreen } from '@fleet/claude';
 import { ManagedSession, type SessionHost } from './managed-session.ts';
 
 function host(dir: string, claudeBin: string, spawned: PtyOptions[]): SessionHost {
@@ -57,4 +58,69 @@ test('no claude on the PATH is a readable error before anything is spawned', () 
     process.env.PATH = savedPath;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const recorded = (f: string) => fs.readFileSync(new URL(`../../../claude/fixtures/${f}.txt`, import.meta.url), 'utf8');
+const yes = (text: string) => text.replace('❯ No, exit', '  No, exit').replace('  Yes, I trust', '❯ Yes, I trust');
+const ENTER = '\r', DOWN = '\x1b[B';
+
+/** A session on a stub terminal: `show` replaces its screen and waits for it to be read; `keys` is what Fleet pressed. */
+async function onStub(over: Partial<SessionInfo>, run: (x: { s: ManagedSession; keys: string[]; show: (text: string) => Promise<void> }) => Promise<void>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
+  const keys: string[] = [];
+  let data: (d: string) => void = () => {};
+  const pty = { pid: 0, exit: null, write: (d: string) => { keys.push(d); }, resize: () => {}, kill: () => {}, onData: (cb: typeof data) => { data = cb; return () => {}; }, onExit: () => () => {} };
+  const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: () => pty }, { ...info(dir), ...over });
+  try {
+    s.start(false);
+    await run({ s, keys, show: async (text) => {
+      const before = s.lastClass;
+      data(`\x1b[2J\x1b[H${text.replace(/\r?\n/g, '\r\n')}`);
+      while (s.lastClass === before) await new Promise((r) => setTimeout(r, 10));
+    } });
+  } finally {
+    s.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a moved session answers its new account\'s trust question, for a folder and for a repository, with Yes selected', { timeout: 10_000 }, async () => {
+  for (const f of ['2.1.341/trust', '2.1.353/trust']) await onStub({}, async ({ s, keys, show }) => {
+    s.autoTrustOnce = true;
+    await show(recorded(f));
+    assert.deepEqual(keys, [DOWN], `${f}: never Enter on "No, exit"`);
+    await new Promise((r) => setTimeout(r, 650));
+    await show(yes(recorded(f)));
+    assert.deepEqual(keys, [DOWN, ENTER], f);
+    assert.equal(s.autoTrustOnce, false);
+  });
+});
+
+test('once a session has started, no text on its screen makes Fleet press a key: the unused answer is gone', { timeout: 10_000 }, async () => {
+  await onStub({}, async ({ s, keys, show }) => {
+    s.autoTrustOnce = true;
+    s.handleHook({ hook_event_name: 'SessionStart' });
+    assert.equal(s.autoTrustOnce, false);
+    const quoted = `❯ Yes, I trust this folder\n${recorded('2.1.341/permission')}`;
+    assert.ok(classifyScreen(quoted).trust?.yesSelected, 'the screen does read as the question');
+    await show(quoted);
+    await show(yes(recorded('2.1.353/trust')));
+    assert.equal(s.info.gate, 'trust');
+    assert.throws(() => s.trustFolder(), /not asking to trust/);
+    assert.deepEqual(keys, []);
+  });
+});
+
+test('a login or a usage check trusts the folder Fleet made for it, never a repository around it', { timeout: 10_000 }, async () => {
+  for (const role of ['login', 'probe'] as const) {
+    await onStub({ role }, async ({ keys, show }) => { await show(yes(recorded('2.1.341/trust'))); assert.deepEqual(keys, [ENTER], role); });
+    await onStub({ role }, async ({ keys, show }) => { await show(yes(recorded('2.1.353/trust'))); assert.deepEqual(keys, [], role); });
+  }
+});
+
+test('a session nobody answered for asks, and presses nothing', { timeout: 10_000 }, async () => {
+  await onStub({}, async ({ s, keys, show }) => {
+    await show(recorded('2.1.353/trust'));
+    assert.deepEqual([s.info.state, s.info.gate, keys], ['gate', 'trust', []]);
+  });
 });

@@ -140,7 +140,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     const r = await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
     if (isLysica(s)) hub.db.setSetting(LYSICA_TRUSTED, addToList(hub.db.setting(LYSICA_TRUSTED), campKey(s.nodeId, s.cwd)));
-    hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd });
+    hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd, ...(s.worktree ? { repo: s.worktree.repo } : {}) });
     return r;
   }, true);
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {

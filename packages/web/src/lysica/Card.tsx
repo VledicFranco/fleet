@@ -5,7 +5,7 @@
 // live map when the page shows it (`LysicaFace`): never twice.
 import { useState } from 'react';
 import { errorText, lysicaApi, ui } from '../data/index.ts';
-import { Icon, accountLabel, burst, navigate, useFleet } from '../kit/index.ts';
+import { Icon, TRUST_COVERS, accountLabel, burst, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { herStatus } from './her.ts';
 import { useLysica, useManifest } from './useLysica.ts';
@@ -72,7 +72,7 @@ export function LysicaCard({ face = true }: { face?: boolean }) {
         {last && <p className="lys-card-last" data-testid="lys-card-last" title={last}>“{last}”</p>}
         {s?.state === 'gate' && s.gate === 'trust' && (
           <div className="row gap wrap">
-            <span className="small">She asks to enter her base camp, <code>{s.cwd}</code>.</span>
+            <span className="small">She asks to enter her base camp, <code>{s.cwd}</code>. {TRUST_COVERS}</span>
             <button className="btn btn-primary btn-small" disabled={busy} onClick={() => run(() => lysicaApi.trust(s.id))} data-testid="lys-card-trust"><Icon name="shield" size={14} /> Let her in</button>
           </div>
         )}

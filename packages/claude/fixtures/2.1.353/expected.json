@@ -9,7 +9,7 @@
     },
     "trust": {
       "note": "The path is a placeholder: the real one was the main checkout of the repository, while the session ran in a worktree of it. A second worktree of the same repository was not asked.",
-      "expect": { "gate": "trust" }
+      "expect": { "gate": "trust", "trust": { "about": "repository", "yesSelected": false } }
     }
   }
 }
