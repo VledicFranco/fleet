@@ -26,7 +26,8 @@ and the files of its config folder.
 ## Domain
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
 permission dialog for "create file …" or the plan dialog for "plan …" (a no ends that turn with no hook), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
-notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
+notice and `StopFailure`; an empty prompt box shows a hint, dim with its first letter inverse under the cursor (`Try "…"` before the first prompt, a
+suggestion after a turn), and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
 `--tools ""`, as Fleet's reader is, it creates no file, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 

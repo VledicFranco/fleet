@@ -9,7 +9,6 @@ import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
-import { Drafts, DRAFTS, readDraft } from './drafts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
@@ -75,7 +74,7 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
-  /** Fleet's own note on its way into a session (teller.ts): a prompt of the owner's waits for it, or both go in as one. */
+  /** Fleet's own note on its way into a session (note.ts): a prompt of the owner's waits for it, or both go in as one. */
   readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
@@ -87,8 +86,6 @@ export class Hub {
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
-  /** Sessions whose input box may hold an unsent message of the owner's. */
-  readonly drafts: Drafts;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
@@ -131,7 +128,6 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
       news: this.news,
@@ -190,13 +186,12 @@ export class Hub {
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
 
-  /** The owner's keys for a session's terminal: on their way first, so that nothing the hub keeps of them holds one up. */
-  async type(s: SessionInfo, data: string): Promise<unknown> {
+  /** The owner's keys for a session's terminal. */
+  type(s: SessionInfo, data: string): Promise<unknown> {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
     this.markHuman(s.id);
     this.terminalTyped.set(s.id, Date.now());
-    this.drafts.typed(s, data);
-    try { return await sent; } catch (e) { this.drafts.lost(s.id); throw e; }
+    return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
   humanIsActive(sessionId: string): boolean {
@@ -388,9 +383,7 @@ export class Hub {
     try { held = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
-    const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
     return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
-      wentIn?.(r as RpcResults['session.submit']);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);

@@ -3,6 +3,7 @@
 // the non-interactive CLI calls. P-3: it never reads credentials; login state comes from `claude auth status`.
 export * from './launch.ts';
 export * from './classify.ts';
+export * from './box.ts';
 export * from './cli.ts';
 export * from './transcript.ts';
 export * from './usage.ts';

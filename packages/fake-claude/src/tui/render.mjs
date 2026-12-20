@@ -7,6 +7,14 @@ import { S, readUsage } from './state.mjs';
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
 const L = (text = '', color) => ({ text, color });
+/** The hint of an empty prompt box, as Claude Code draws it (2.1.112's code): dim, its first letter inverse under the caret, cut with «…» to fit. */
+const HINT = { first: 'Try "write a test for the login page"', after: 'check that it works' };
+function hinted(W) {
+  const hint = S.turns ? HINT.after : HINT.first, room = W - 2;
+  const text = hint.length > room ? `${hint.slice(0, room - 1)}…` : hint, cut = text.endsWith('…') && hint.length > room;
+  const rest = cut ? text.slice(1, -1) : text.slice(1);
+  return { text: `❯ ${text}`, styled: `❯ \x1b[7m${text[0]}\x1b[27m\x1b[2m${rest}\x1b[22m${cut ? '…' : ''}` };
+}
 
 function wrap(line, width) {
   const { text, color } = line;
@@ -99,7 +107,11 @@ function mainLines(W, rule) {
     else if (S.note) bottom.push(L(S.note, COLOR.gray));
     bottom.push(rule());
     cursorLine = bottom.length + inputLines.length - 1;
-    inputLines.forEach((t, i) => bottom.push(L(`${i === 0 ? '❯ ' : '  '}${t}`)));
+    // Shell mode: a «!» typed first stands where the mark was.
+    const shell = S.input.startsWith('!');
+    if (shell) inputLines[0] = inputLines[0].slice(1);
+    if (!S.input) bottom.push(hinted(W));
+    else inputLines.forEach((t, i) => bottom.push(L(`${i === 0 ? (shell ? '! ' : '❯ ') : '  '}${t}`)));
     cursorCol = 3 + inputLines[inputLines.length - 1].length;
     bottom.push(rule());
     if (S.statusText != null && settings.statusLine?.command) bottom.push(L(`  ${S.statusText}`));
@@ -122,7 +134,7 @@ function render() {
   const res = screenLines();
   const lines = Array.isArray(res) ? res.flatMap((l) => wrap(l, W)).slice(0, rows()) : res.lines;
   const cursor = Array.isArray(res) ? null : res.cursor;
-  const body = lines.map((l) => (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W))).join('\r\n');
+  const body = lines.map((l) => l.styled ?? (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W))).join('\r\n');
   const cur = cursor ? `\x1b[${Math.min(rows(), cursor.row + 1)};${Math.min(W, cursor.col)}H` : '';
   try { process.stdout.write(`\x1b[H\x1b[2J${body}${cur}`); } catch {}
 }

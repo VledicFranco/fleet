@@ -459,12 +459,12 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
   Changes) or why it was taken back. Her page shows it as a note. It goes once she can hear it: idle with her current
-  charter, nobody typing into her, no release in its canary, no unsent message in her terminal (any key of
-  the owner's there may have begun one, and a prompt the hub typed stands there while its Enter waits for a question, until a prompt that an Enter of theirs or the hub sent goes in, or Claude Code starts anew, 24 h at most;
-  the answer to a question is none; state `terminal.drafts` holds since when, never what), no resume prompt waiting, and her computer done with its own update. Until then it is
+  charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
+  and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
+  back until they are sent or cleared, whoever typed them. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
-  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, said once while the reason is the same) is
-  tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
+  `audit.prompt` as `system`, reason `release news`; a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, `error` the reason, said once while it is the same: `words stand in its prompt box`, or
+  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
   the live release changed, for when the owner asks.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
@@ -863,6 +863,17 @@ waits until the prompt box is drawn again, for as long as the question stands an
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
 was swallowed, is pressed only into a drawn prompt box.
 
+**A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
+news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
+question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
+is drawn and empty: one line under the mark that holds nothing, or only Claude Code's hint, which it draws dim (`Try "…"`, the
+suggestion after a turn; its first letter inverse where the caret stands on it; a last `…` where it is cut), with no caret elsewhere on
+that line (the terminal's cursor, where it is shown, or an inverse cell). Anything else reads as words. A hint that says a prompt would
+go elsewhere refuses it too: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
+(`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
+(`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). A node from before it answers `unknown method` and types nothing.
+
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
@@ -937,6 +948,9 @@ the session's name can stand in its upper rule.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
+  - An empty box shows a hint (from Claude Code 2.1.112's code and the pictures of 2.1.341; the words are fake-claude's own): before the first prompt
+    `Try "<example>"`, after a turn a suggestion; dim (SGR 2), its first letter inverse where the caret stands on it. What is typed is never dim. With `!` as the
+    first sign typed, shell mode draws `!` where the mark was.
 - **Turns**
   - Busy: `✻ Thinking… (esc to interrupt)`.
   - User line: `❯ <prompt>`.

@@ -1,9 +1,9 @@
-// Tells Lysica what became of Fleet's releases (news.ts) once she can hear it: a prompt of Fleet's own, each note once.
+// Tells Lysica what became of Fleet's releases (news.ts) once she can hear it: a note of Fleet's own (note.ts), each once.
 // Her keeper (keeper.ts) asks at every step she is awake.
 import type { SessionInfo } from '@fleet/protocol';
-import { HttpError } from '../errors.ts';
 import { releaseNews } from '../lysica/index.ts';
 import type { Hub } from './hub.ts';
+import { noteRefusal, typeNote } from './note.ts';
 
 /** How long a note that could not be typed to her waits before it is tried again. */
 const RETRY_MS = 60_000;
@@ -16,10 +16,9 @@ export class NewsTeller {
   constructor(private readonly hub: Hub) {}
 
   /**
-   * Nothing may be in its way: she is idle, no rotation's resume prompt waits for her, her terminal holds no half-written
-   * message of the owner's (both would go in as one, in the owner's name), and her computer has not the release still to
-   * take (her turn would hold it up, and her tools are the new ones only after it). The keeper has seen that she runs
-   * with her current charter and that nobody is typing into her.
+   * Nothing may be in its way (noteRefusal), and her prompt box must be empty, which her node reads off her screen as it types: words
+   * nobody sent would go in with the note, in the owner's name. Her computer has not the release still to take: her tools are the new
+   * ones only after it. The keeper has seen that she runs with her current charter.
    */
   async tell(id: string): Promise<void> {
     const hub = this.hub;
@@ -27,26 +26,19 @@ export class NewsTeller {
     if (hub.handingOver || hub.releases.info().releasing) return;
     hub.news.runs(hub.releases.info().release);
     const s = hub.sessions.get(id);
-    if (!s || s.state !== 'idle' || Date.now() < this.notBefore || !hub.news.untold().length) return;
-    if (hub.submitRefusal(s) || hub.hasPendingResume(id) || hub.drafts.has(id) || hub.releases.awaitsUpdate(s.nodeId) || hub.releases.restarting().includes(s.nodeId)) return;
+    if (!s || Date.now() < this.notBefore || !hub.news.untold().length || noteRefusal(hub, s)) return;
     const notes = hub.news.take();
-    const text = releaseNews(notes);
-    try {
-      const typed = hub.rpc(s.nodeId, 'session.submit', { sessionId: id, text });
-      hub.telling.set(id, typed.catch(() => undefined));
-      const r = await typed.finally(() => hub.telling.delete(id));
-      hub.audit('system', 'prompt', refs(s), { text: text.slice(0, 2000), reason: 'release news', ...r });
-      this.error = null;
-      if (!r.accepted && !r.queued) this.failed(s, 'typed, but she did not take it', false);
-    } catch (e) {
-      // Never typed: told later. Otherwise it may stand in her conversation already, and telling her twice is worse than
-      // not at all: fleet_status keeps what the live release changed.
-      const again = e instanceof HttpError && e.unsent;
-      if (again) hub.news.putBack(notes);
-      this.failed(s, e instanceof Error ? e.message : String(e), again);
-    }
+    const typed = await typeNote(hub, s, releaseNews(notes), 'release news');
+    // Typed while a question opened: its Enter is pressed once that is answered.
+    if (typed.how === 'taken' || typed.queued) { this.error = null; return; }
+    // Never typed: told later. Otherwise it may stand in her conversation already, and telling her twice is worse than
+    // not at all: fleet_status keeps what the live release changed.
+    const again = typed.how === 'no';
+    if (again) hub.news.putBack(notes);
+    this.failed(s, typed.error ?? '', again);
   }
 
+  /** Said once for as long as it fails the same way: words in her box hold the note back until they are sent or cleared. */
   private failed(s: SessionInfo, error: string, again: boolean): void {
     this.notBefore = Date.now() + RETRY_MS;
     if (again && error === this.error) return;
@@ -54,5 +46,3 @@ export class NewsTeller {
     this.hub.event({ kind: 'lysica.news.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error, again } });
   }
 }
-
-const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });

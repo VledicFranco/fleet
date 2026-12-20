@@ -58,7 +58,7 @@ test('nobody opens or types into a reader, Lysica or a browser: it can only be e
   let stopped = 0;
   s.stop = async () => { stopped++; };
   const node = { session: () => s } as unknown as Parameters<typeof dispatchRpc>[0];
-  for (const [method, p] of [['session.screen', {}], ['session.snapshot', {}], ['session.submit', { text: 'hi' }], ['session.input', { data: 'x' }]] as const) {
+  for (const [method, p] of [['session.screen', {}], ['session.snapshot', {}], ['session.submit', { text: 'hi' }], ['session.note', { text: 'hi' }], ['session.input', { data: 'x' }]] as const) {
     await assert.rejects(dispatchRpc(node, method, { sessionId: 'r1', ...p }), /own reader/, method);
   }
   await dispatchRpc(node, 'session.kill', { sessionId: 'r1' });

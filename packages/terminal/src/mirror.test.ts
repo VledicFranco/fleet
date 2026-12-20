@@ -43,3 +43,23 @@ test('node-pty spawns, mirrors and stops a process', async () => {
   assert.ok(exit);
   m.dispose();
 });
+
+test('the screen as drawn: which cells are dim or inverse, where the cursor stands and whether it is shown, and a frame half drawn', async () => {
+  const m = new TerminalMirror(20, 4);
+  m.write('\x1b[H❯ \x1b[7mT\x1b[27m\x1b[2mry it\x1b[22m words\x1b[1;3H');
+  await m.flush();
+  const d = m.drawn();
+  const row = d.rows[0].slice(0, 13).map((c) => `${c.ch}${c.dim ? 'd' : ''}${c.inverse ? 'i' : ''}`);
+  assert.deepEqual(row, ['❯', ' ', 'Ti', 'rd', 'yd', ' d', 'id', 'td', ' ', 'w', 'o', 'r', 'd']);
+  assert.deepEqual([d.rows.length, d.rows[3].length, d.cursor, d.drawing], [4, 20, { row: 0, col: 2, visible: true }, false]);
+  m.write('\x1b[?25l');
+  await m.flush();
+  assert.equal(m.drawn().cursor.visible, false);
+  m.write('\x1b[?1049h\x1b[?25h\x1b[?2026h');
+  await m.flush();
+  assert.deepEqual([m.drawn().cursor.visible, m.drawn().drawing], [true, true]);
+  m.write('\x1b[?2026l\x1b[?25l\x1bc');
+  await m.flush();
+  assert.deepEqual([m.drawn().cursor.visible, m.drawn().drawing], [true, false], 'a full reset shows the cursor again');
+  m.dispose();
+});

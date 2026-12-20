@@ -329,6 +329,33 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   } finally { await s.kill(); }
 });
 
+test('an empty prompt box shows a hint, dim with its first letter inverse under the cursor; typed words are not dim; a turn leaves a suggestion; «!» is shell mode', async () => {
+  const configDir = tmp('fc-hint-');
+  const cwd = tmp('fc-hintcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('hint'))] });
+  /** The box's line as drawn: each cell with d (dim) or i (inverse), and where the cursor stands. */
+  const boxLine = () => {
+    const b = s.term.buffer.active, at = b.cursorY, line = b.getLine(b.viewportY + at)!, cell = b.getNullCell();
+    const cells = Array.from({ length: 24 }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isDim() ? 'd' : ''}${c.isInverse() ? 'i' : ''}`; });
+    return { cells: cells.join('|'), col: b.cursorX };
+  };
+  try {
+    await s.waitFor(/❯ Try "write a test for the login page"/);
+    assert.deepEqual(boxLine(), { cells: '❯| |Ti|rd|yd| d|"d|wd|rd|id|td|ed| d|ad| d|td|ed|sd|td| d|fd|od|rd| d', col: 2 });
+    await s.type('hi');
+    await s.waitFor(/❯ hi/);
+    assert.deepEqual(boxLine(), { cells: '❯| |h|i| | | | | | | | | | | | | | | | | | | | ', col: 4 });
+    await s.type('\r');
+    await s.waitFor(/⏺ Echo: hi/);
+    await s.waitFor(/❯ check that it works/);
+    assert.match(boxLine().cells, /^❯\| \|ci\|hd\|ed\|cd\|kd\| d/);
+    await s.type('!');
+    await s.waitFor(/^!$/m);
+    assert.doesNotMatch(s.screen().split('\n').filter((l) => /^[❯!] /.test(l)).join('\n'), /❯/, 'no mark in the box');
+  } finally { await s.kill(); }
+});
+
 test('Esc pressed as soon as the screen offers it interrupts the turn, even while a hook still runs', async () => {
   const configDir = tmp('fc-esc-');
   const cwd = tmp('fc-esccwd-');

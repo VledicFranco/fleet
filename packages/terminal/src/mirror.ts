@@ -1,5 +1,6 @@
 // Server-side screen model: every PTY chunk is numbered (seq), kept in a bounded ring, and fed to a
-// headless xterm so we can serve exact snapshots (late-join) and plain-text screen reads (supervisor).
+// headless xterm so we can serve exact snapshots (late-join), plain-text screen reads (supervisor) and the screen as
+// drawn, cell by cell with the cursor (what a program shows in grey, or where its cursor stands).
 import { createRequire } from 'node:module';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import type { SerializeAddon as SerializeAddonT } from '@xterm/addon-serialize';
@@ -10,6 +11,13 @@ const { SerializeAddon } = require('@xterm/addon-serialize') as typeof import('@
 
 export interface Snapshot { seq: number; cols: number; rows: number; data: string }
 export interface Chunk { seq: number; data: string }
+/** One cell as drawn: its character ('' where nothing was written, or the right half of a wide one), and whether it is dim or inverse. */
+export interface DrawnCell { ch: string; dim: boolean; inverse: boolean }
+/**
+ * The visible screen cell by cell, and the terminal's cursor: where it stands and whether the program shows it (where it hides it, a
+ * Windows console does not pass on where it moves it). `drawing`: the program is in the middle of a frame (synchronized output).
+ */
+export interface DrawnScreen { rows: DrawnCell[][]; cursor: { row: number; col: number; visible: boolean }; drawing: boolean }
 
 export class TerminalMirror {
   private readonly term: HeadlessTerminal;
@@ -21,11 +29,19 @@ export class TerminalMirror {
   seq = 0;
   /** seq of the last chunk the headless terminal has finished parsing. */
   parsedSeq = 0;
+  /** Whether the program shows the cursor (DECTCEM), which xterm keeps to itself. */
+  private cursorShown = true;
 
   constructor(cols: number, rows: number, private readonly opts: { scrollback?: number; maxRingBytes?: number } = {}) {
     this.term = new Terminal({ cols, rows, scrollback: opts.scrollback ?? 5000, allowProposedApi: true });
     this.ser = new SerializeAddon();
     this.term.loadAddon(this.ser as never);
+    // Watched, not handled: each returns false, and xterm does what it always does with the sequence.
+    const shown = (on: boolean) => (p: (number | number[])[]) => { if (p.includes(25)) this.cursorShown = on; return false; };
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, shown(true));
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, shown(false));
+    this.term.parser.registerCsiHandler({ intermediates: '!', final: 'p' }, () => { this.cursorShown = true; return false; }); // soft reset
+    this.term.parser.registerEscHandler({ final: 'c' }, () => { this.cursorShown = true; return false; }); // full reset
   }
 
   get cols(): number { return this.term.cols; }
@@ -75,6 +91,20 @@ export class TerminalMirror {
     const lines: string[] = [];
     for (let i = start; i < buf.baseY + this.term.rows; i++) lines.push(buf.getLine(i)?.translateToString(true) ?? '');
     return lines.join('\n').replace(/\s+$/, '');
+  }
+
+  /** The visible screen as drawn, cell by cell, with the cursor. Synchronous; call flush() first for exactness. */
+  drawn(): DrawnScreen {
+    const buf = this.term.buffer.active, cell = buf.getNullCell(), rows: DrawnCell[][] = [];
+    for (let y = 0; y < this.term.rows; y++) {
+      const line = buf.getLine(buf.baseY + y), row: DrawnCell[] = [];
+      for (let x = 0; x < this.term.cols; x++) {
+        const c = line?.getCell(x, cell);
+        row.push(c ? { ch: c.getChars(), dim: c.isDim() !== 0, inverse: c.isInverse() !== 0 } : { ch: '', dim: false, inverse: false });
+      }
+      rows.push(row);
+    }
+    return { rows, cursor: { row: buf.cursorY, col: buf.cursorX, visible: this.cursorShown }, drawing: this.term.modes.synchronizedOutputMode };
   }
 
   /** Last `n` non-empty lines of the visible screen (grid thumbnail). */

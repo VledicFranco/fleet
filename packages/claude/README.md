@@ -17,7 +17,8 @@ package builds its command line, environment and per-session settings, and reads
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   (a command under the title, else every value it was given), never by what a plan or a file in it quotes;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
-  screen-text logic in Fleet.
+  screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
+  empty, read off the screen cell by cell (`Drawn`: dim, inverse, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).
@@ -36,7 +37,8 @@ dialogs, their titles and their options, whose words are the strings of the prog
 without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; a gate or a dialog stands where the prompt box was, so while
 the box is drawn the same words are only somebody's, in the conversation or being typed; the box is the one that the last rule on the screen
 closes, also with the session's name in its upper rule or with its top off the screen; «esc to interrupt» counts in the spinner and under the
-box alone; a question is the paragraph right above its options),
+box alone; a question is the paragraph right above its options; an empty box holds nothing or a hint drawn dim, its first letter inverse under the
+caret (2.1.112's code; dim in the pictures of 2.1.341), and what is typed is never dim, so a caret past the box's start or any cell that is not dim reads as words),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 
@@ -45,7 +47,7 @@ One file per concern listed above; `relay/` holds the two tiny scripts Claude Co
 commands (they POST to the node's loopback receiver with the session's secret).
 
 ## Verification
-`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whose question a dialog is (`asks-for.test.ts`), the command
+`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included). fake-claude (`packages/fake-claude`) reproduces every
 screen the classifier knows, and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.
