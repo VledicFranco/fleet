@@ -4,17 +4,19 @@ import { EventEmitter } from 'node:events';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import type { Hub } from './hub.ts';
 import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
+import { ReleaseNews, type NewsState } from './news.ts';
 
 /** Marks session `id` as launched by this keeper with what it launches her with now (no refresh due). */
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
   t.settings.set(LYSICA_LAUNCHED, JSON.stringify({ id, fp: (t.keeper as unknown as { fingerprint(): string }).fingerprint() }));
 
-export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; refreshQuietMs?: number } = {}) {
+export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: string; failKill?: boolean | Error; failSubmit?: Error; refreshQuietMs?: number } = {}) {
   const settings = new Map<string, string>();
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const audits: string[] = [];
   const events: string[] = [];
   const handoffs: Array<[string, string, Record<string, unknown>]> = [];
+  const kept = new Map<string, NewsState>();
   const node = { id: 'n1', name: 'desk', online: true, roots: ['/camp'], lastSeen: new Date().toISOString() } as NodeInfo;
   const hub = {
     bus: new EventEmitter(),
@@ -23,6 +25,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     sessions: new Map<string, SessionInfo>(),
     reported: new Set(['n1']),
     stopRequested: new Set<string>(),
+    news: new ReleaseNews({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, structuredClone(v)); } }),
     humanIsActive: (_id: string) => false,
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     handoffRefusal: (_s: SessionInfo): string | null => null,
@@ -48,6 +51,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
       if (method === 'session.kill' && opts.failKill) throw opts.failKill instanceof Error ? opts.failKill : new Error('rpc timeout');
       if (method === 'session.kill') hub.stopRequested.add(String(params.sessionId)); // as the node's exit event says
       if (method === 'session.forget') { hub.sessions.delete(String(params.sessionId)); return { ok: true }; }
+      if (method === 'session.submit') { if (opts.failSubmit) throw opts.failSubmit; return { accepted: true }; }
       if (opts.fail) throw new Error(opts.fail);
       if (method === 'session.spawn') {
         const s = { id: `s${calls.length}`, nodeId: 'n1', accountId: String(params.accountId), role: 'supervisor', name: String(params.name), state: 'gate', gate: 'trust', cwd: String(params.cwd), createdAt: new Date().toISOString() } as SessionInfo;

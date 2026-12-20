@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import type { FleetEvent, NodeInfo } from '@fleet/protocol';
 import { NodeLinks } from './nodes.ts';
+import { ReleaseNews, type NewsState } from './news.ts';
 import { ReleaseDesk, type ReleaseHost } from './releases.ts';
 
 class FakeWs extends EventEmitter {
@@ -78,8 +79,11 @@ function desk() {
   const settings = new Map<string, string>();
   const events: FleetEvent[] = [];
   const listeners = new Set<(e: FleetEvent) => void>();
+  const kept = new Map<string, NewsState>();
+  const news = new ReleaseNews({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, structuredClone(v)); } });
   const host: ReleaseHost = {
     webBuild: () => web,
+    news,
     setting: (k) => settings.get(k) ?? null,
     setSetting: (k, v) => { settings.set(k, v); },
     nodes: () => [{ id: 'n1', name: 'alpha', online: true, keeper: true, release: 'old' } as NodeInfo],
@@ -92,7 +96,7 @@ function desk() {
   };
   const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
   d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
-  return { d, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
+  return { d, news, events, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
 }
 
 test('the hub tells pages which web UI build it serves, read each time (a rebuild of the checkout\'s UI changes it)', () => {
@@ -144,6 +148,49 @@ test('a hub replaced mid-rollout stops it without a word, and starts it again if
   assert.equal(d.info().rollout?.state, 'running', 'rolled back to: the rollout starts again');
   assert.equal(d.updating('n1'), 'f'.repeat(40));
   d.standby();
+});
+
+test('a release that goes live is news for Lysica once, with what it changed, and the hub says so for as long as it runs it', async () => {
+  const { d, news } = desk();
+  const changes = { subjects: ['Cards answer in one tap', '  a line\u0007 with\n a control  '], total: 40, dropped: 0 };
+  d.committed('f'.repeat(40), 'e'.repeat(40), changes);
+  d.committed('f'.repeat(40), 'e'.repeat(40)); // the owner released it again: it is live already
+  d.standby();
+  const tidy = { subjects: ['Cards answer in one tap', 'a line with a control'], total: 40, dropped: 0 };
+  assert.deepEqual(news.untold(), [{ kind: 'live', release: 'f'.repeat(40), previous: 'e'.repeat(40), changes: tidy }]);
+  assert.deepEqual(d.info().changes, tidy);
+  // Told: nothing is left, and what it changed can still be asked.
+  news.take();
+  assert.deepEqual(news.untold(), []);
+  assert.deepEqual(d.info().changes, tidy);
+});
+
+test('a release taken back, and a computer left behind, are news with their reason; the same release live again is news again', async () => {
+  const { d, news, emit } = desk();
+  d.committed('f'.repeat(40), null);
+  await sleep(10);
+  emit({ kind: 'node.update.failed', nodeId: 'n1', actor: 'system', data: { release: 'f'.repeat(40), reason: 'exited before it said up' } });
+  await sleep(10);
+  d.keeperEvent('rolled-back', { release: 'f'.repeat(40), to: 'e'.repeat(40), reason: 'it kept dying' });
+  assert.deepEqual(news.take(), [
+    { kind: 'live', release: 'f'.repeat(40), previous: null, changes: null },
+    { kind: 'behind', release: 'f'.repeat(40), node: 'alpha', reason: 'exited before it said up' },
+    { kind: 'back', release: 'f'.repeat(40), to: 'e'.repeat(40), reason: 'it kept dying' },
+  ]);
+  d.committed('f'.repeat(40), 'e'.repeat(40));
+  assert.equal(news.untold().length, 1, 'it went live a second time');
+  d.standby();
+});
+
+test('news that could not be told comes back before what arrived meanwhile, and only the newest are kept', () => {
+  const { news } = desk();
+  news.behind('a'.repeat(40), 'alpha', 'first');
+  const taken = news.take();
+  news.behind('a'.repeat(40), 'alpha', 'second');
+  news.putBack(taken);
+  assert.deepEqual(news.untold().map((n) => n.kind === 'behind' && n.reason), ['first', 'second']);
+  for (let i = 0; i < 20; i++) news.behind('a'.repeat(40), 'alpha', String(i));
+  assert.deepEqual(news.untold().map((n) => n.kind === 'behind' && n.reason), ['12', '13', '14', '15', '16', '17', '18', '19']);
 });
 
 test('the owner may release while computers are moving; the supervisor waits', async () => {

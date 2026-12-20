@@ -11,6 +11,11 @@ import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER
 
 const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
 
+test('what Fleet itself told her is a note, never the owner\'s bubble, and the answer is still hers', () => {
+  const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: '[Fleet] This is Fleet itself.\nA release is live.' }), ev(2, 'hook.Stop', { lastMessage: 'New: tabs.' }), ev(3, 'hook.UserPromptSubmit', { prompt: 'what is [Fleet] ?' })]);
+  assert.deepEqual(t.map((i) => [i.kind, 'text' in i ? i.text : '']), [['note', 'This is Fleet itself.\nA release is live.'], ['her', 'New: tabs.'], ['you', 'what is [Fleet] ?']]);
+});
+
 test('long messages: a prompt the node cut still matches what was sent; a cut reply says so', () => {
   const long = 'x'.repeat(PROMPT_CAP + 500);
   assert.equal(sameMessage(long, long.slice(0, PROMPT_CAP)), true, 'the node keeps only the first 2000 characters');

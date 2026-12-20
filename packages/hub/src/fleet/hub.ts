@@ -11,6 +11,7 @@ import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
+import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -79,6 +80,8 @@ export class Hub {
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
+  /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
+  readonly news: ReleaseNews;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
@@ -121,7 +124,9 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
     }, cfg.heartbeatMs);
+    this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
+      news: this.news,
       webBuild: () => cfg.webBuild?.() ?? null,
       setting: (k) => this.db.setting(k),
       setSetting: (k, v) => this.db.setSetting(k, v),

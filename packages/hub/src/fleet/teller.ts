@@ -1,0 +1,42 @@
+// Tells Lysica what became of Fleet's releases (news.ts) once she can hear it: a prompt of Fleet's own, each note once.
+// Her keeper (keeper.ts) asks at every step she is awake.
+import type { SessionInfo } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import { releaseNews } from '../lysica/index.ts';
+import type { Hub } from './hub.ts';
+
+/** How long a note that could not be typed to her waits before it is tried again. */
+const RETRY_MS = 60_000;
+
+export class NewsTeller {
+  private notBefore = 0;
+
+  constructor(private readonly hub: Hub) {}
+
+  /**
+   * Nothing may be in its way: she is idle, no rotation's resume prompt waits for her, and her computer is not about to
+   * restart into the release (which would cut the turn; her tools are the new ones only after it). The keeper has seen
+   * that she runs with her current charter and that nobody is typing into her.
+   */
+  async tell(id: string): Promise<void> {
+    const hub = this.hub;
+    const s = hub.sessions.get(id);
+    if (!s || s.state !== 'idle' || hub.handingOver || Date.now() < this.notBefore || !hub.news.untold().length) return;
+    if (hub.submitRefusal(s) || hub.hasPendingResume(id) || hub.releases.updating(s.nodeId) !== null || hub.releases.restarting().includes(s.nodeId)) return;
+    const notes = hub.news.take();
+    const text = releaseNews(notes);
+    try {
+      const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: id, text });
+      hub.audit('system', 'prompt', refs(s), { text: text.slice(0, 2000), reason: 'release news', accepted: r.accepted });
+    } catch (e) {
+      // Never typed: told later. Otherwise it may stand in her conversation already, and telling her twice is worse than
+      // not at all: fleet_status keeps what the live release changed.
+      const again = e instanceof HttpError && e.unsent;
+      if (again) hub.news.putBack(notes);
+      this.notBefore = Date.now() + RETRY_MS;
+      hub.event({ kind: 'lysica.news.failed', actor: 'system', sessionId: id, nodeId: s.nodeId, data: { error: e instanceof Error ? e.message : String(e), again } });
+    }
+  }
+}
+
+const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });

@@ -3,6 +3,7 @@
 // all of it. Also the text helpers the thread and her voice need: safe markdown blocks, speech text, speech chunks.
 // Pure.
 import type { FleetEvent } from '@fleet/protocol';
+import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -20,6 +21,8 @@ export type ThreadItem =
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
+  /** What Fleet itself told her (a release that went live or was taken back), never the owner's words. */
+  | { kind: 'note'; id: number; at: string; text: string }
   | { kind: 'error'; id: number; at: string; text: string };
 export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
 
@@ -66,7 +69,8 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
     const d = e.data ?? {};
-    if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
+    if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).startsWith(NOTE_FROM_FLEET)) out.push({ kind: 'note', id: e.id, at: e.at, text: str(d.prompt).slice(NOTE_FROM_FLEET.length) });
+    else if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });

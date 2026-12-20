@@ -67,6 +67,27 @@ test('a release: the new hub reads the registry again when it gets the port, and
   } finally { await old.done(true); await next.done(); }
 });
 
+test('what Lysica has not heard of a release, and what the live one changed, survive a restart of the hub', async () => {
+  const [A, B] = ['a'.repeat(40), 'b'.repeat(40)];
+  const changes = { subjects: ['One change'], total: 1, dropped: 0 };
+  const w = await world();
+  w.hub.news.live(B, A, changes);
+  w.hub.news.behind(B, 'alpha', 'it exited');
+  w.hub.news.back(B, A, 'it kept dying');
+  w.hub.news.live(B, A, changes);
+  const untold = w.hub.news.untold();
+  assert.deepEqual(untold.map((n) => n.kind), ['live', 'behind', 'back', 'live']);
+  await w.done(true);
+  const r = await world(w.dir);
+  try {
+    assert.deepEqual(r.hub.news.untold(), untold);
+    assert.deepEqual(r.hub.news.changesOf(B), changes);
+    assert.equal(r.hub.news.changesOf(A), null, 'only of the release that is live');
+    r.hub.news.live(B, A, changes);
+    assert.equal(r.hub.news.untold().length, 4, 'live already: no news after a restart either');
+  } finally { await r.done(); }
+});
+
 test('a computer linked for longer than the recall limit is still recalled after the hub is killed; one gone that long is dropped', async () => {
   const w = await world();
   await w.node('busy', { accounts: ready });

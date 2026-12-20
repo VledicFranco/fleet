@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RELEASE_ID } from '@fleet/protocol';
+import { RELEASE_ID, RELEASE_SUBJECTS, type ReleaseChanges } from '@fleet/protocol';
 import { label, releasesToDelete, validRef } from '../rules.ts';
 import { capture, git, run, stopAll } from './procs.ts';
 
@@ -21,6 +21,8 @@ const BUILD_MS = 5 * 60_000;
 const EXTRACT_MS = 5 * 60_000;
 /** git's local steps (rev-parse, cat-file, remote): its default timeout. */
 const GIT_MS = 30_000;
+/** What a release changes is read beside its canary: it is worth no longer a wait than this (git takes milliseconds). */
+const CHANGES_MS = 5_000;
 /**
  * The slowest a build can be (a node waits RELEASE_PREPARE_MS): is the commit here, a fetch, is it here now, the
  * extract, `npm ci`, the web build. Cloning dependencies in place of `npm ci` has no timeout: it copies files.
@@ -146,6 +148,25 @@ export class Releases {
     if (slash <= 0 || /[~^]/.test(ref)) return null;
     const remote = ref.slice(0, slash);
     return (await this.remotes()).includes(remote) ? remote : null;
+  }
+
+  /**
+   * What `to` changes against `from`, the release it replaces, or null when that cannot be told (nothing but the checkout
+   * ran before, or git does not know one of them). Never rejects: a release is not held up by its own changelog.
+   */
+  async changes(from: string | null, to: string): Promise<ReleaseChanges | null> {
+    if (!from || !RELEASE_ID.test(from) || !RELEASE_ID.test(to)) return null;
+    const count = (range: string) => git(this.cfg.repo, ['rev-list', '--count', '--no-merges', range], CHANGES_MS);
+    const [log, total, dropped] = await Promise.all([
+      git(this.cfg.repo, ['log', '--no-show-signature', '--no-merges', `--max-count=${RELEASE_SUBJECTS}`, '--format=%s', `${from}..${to}`], CHANGES_MS),
+      count(`${from}..${to}`),
+      count(`${to}..${from}`),
+    ]);
+    if ([log, total, dropped].some((r) => r.code !== 0)) {
+      this.cfg.log(`could not tell what ${label(to)} changes against ${label(from)}: ${(log.err || total.err || dropped.err).trim().split('\n')[0] ?? ''}`);
+      return null;
+    }
+    return { subjects: log.out.split('\n').filter((l) => l.trim()), total: Number(total.out), dropped: Number(dropped.out) };
   }
 
   /** Ends any build still running (the keeper is stopping). */
