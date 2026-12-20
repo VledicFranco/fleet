@@ -1,0 +1,18 @@
+{
+  "name": "@fleet/plugin-slack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Who waits for the owner in their Slack workspaces, read only.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/plugin-kit": "*",
+    "@fleet/protocol": "*"
+  }
+}
