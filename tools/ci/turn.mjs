@@ -4,9 +4,9 @@
 // the run is killed outright: no lock file is left behind, and no pid that another process may have by then is trusted.
 import { spawn, spawnSync } from 'node:child_process';
 import { Failure, run } from '../k8s/kube.mjs';
-import { DEAD_MS } from './plan.mjs';
+import { DEAD_MS, runName } from './plan.mjs';
 
-/** A full run waits at most this long for its turn: with its own time it stays younger than DEAD_MS. */
+/** A full run waits at most this long for its turn. */
 export const WAIT_MS = 2 * 3_600_000;
 const minutes = (ms) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
@@ -49,6 +49,16 @@ export async function takeTurn(docker, what, { wait = true, say = console.log, n
     if (next.do === 'remove' || now() - told >= 60_000) { say(next.say); told = now(); }
     if (next.do === 'remove') docker.remove(held.id);
   }
+}
+
+/**
+ * How a run begins its checks: a full one (`full`) takes its turn first (takeTurn's options), then the run is named.
+ * The name says when (plan.mjs runName), and run.mjs's sweep takes the run's containers and ref for dead DEAD_MS after
+ * it: the wait for a turn is never part of that age. Returns the turn (null without one) and the name.
+ */
+export async function begin(docker, what, { full, nonce, now = Date.now, ...o }) {
+  const mine = full ? await takeTurn(docker, what, { ...o, now }) : null;
+  return { mine, id: runName(nonce, now()) };
 }
 
 /**

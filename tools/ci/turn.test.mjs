@@ -2,8 +2,8 @@
 // for ever. Docker is a stand-in here: what it does when a run is killed outright is in docs/standards/local-ci.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEAD_MS, lanes } from './plan.mjs';
-import { WAIT_MS, decide, lostTurn, takeTurn } from './turn.mjs';
+import { DEAD_MS, lanes, runName, startedAt } from './plan.mjs';
+import { WAIT_MS, begin, decide, lostTurn, takeTurn } from './turn.mjs';
 
 const at = 1e12;
 
@@ -22,11 +22,6 @@ test('what a full run does about the one whose turn it is: it waits, saying whos
   assert.equal(decide({ ...held, at: NaN }, at, at).do, 'remove', 'a container that does not say since when');
 });
 
-test('a run that waited as long as it may is still not taken for dead while it runs', () => {
-  const longest = Math.max(...[...lanes({ specs: ['packages/e2e/tests/a.spec.ts'], count: 1 }).values()].map((checks) => checks.reduce((s, c) => s + c.limit, 0)));
-  assert.ok(WAIT_MS + longest * 1000 < DEAD_MS);
-});
-
 /** A computer with one Docker and a clock that only the waits move. */
 function computer() {
   const c = { time: at, holder: null, cleared: 0, removed: [], onWait: () => {} };
@@ -43,6 +38,7 @@ function computer() {
     const done = takeTurn(c.docker, what, { ...o, say: (l) => said.push(l), now: () => c.time, sleep: async (ms) => { c.time += ms; c.onWait(); } });
     return { said, done };
   };
+  c.begin = (what, o) => begin(c.docker, what, { nonce: 'abcdef0123', ...o, say: () => {}, now: () => c.time, sleep: async (ms) => { c.time += ms; c.onWait(); } });
   return c;
 }
 
@@ -106,6 +102,21 @@ test('a run whose turn is gone while it works says so, whoever has it now; one t
   assert.match(lostTurn(c.docker, mine), /lost its turn.*nothing was verified/);
   await c.run('b').done;
   assert.match(lostTurn(c.docker, mine), /lost its turn/, 'another run has it');
+});
+
+test('a run is named as its checks begin, after its turn: however long it waited, no sweep takes it for dead while they run', async () => {
+  const c = computer();
+  c.holder = { id: 'a', what: 'a', at, status: 'running' };
+  c.onWait = () => { if (c.time - at >= WAIT_MS - 60_000) c.holder = null; };
+  const { mine, id } = await c.begin('b', { full: true });
+  assert.equal(mine, 'box1');
+  assert.equal(startedAt(id), c.time, 'not when it asked, nearly two hours before');
+  const longest = Math.max(...[...lanes({ specs: ['packages/e2e/tests/a.spec.ts'], count: 1 }).values()].map((checks) => checks.reduce((s, x) => s + x.limit, 0)));
+  assert.ok(longest * 1000 < DEAD_MS, 'and its longest lane ends before a sweep takes it for dead');
+  // --quick and --only take no turn: named at once, beside the run under way.
+  const d = computer();
+  d.holder = { id: 'a', what: 'a', at, status: 'running' };
+  assert.deepEqual(await d.begin('c', { full: false }), { mine: null, id: runName('abcdef0123', at) });
 });
 
 test('a Docker that cannot answer is an error, not a turn', async () => {

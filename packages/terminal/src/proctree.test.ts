@@ -7,14 +7,25 @@ import { nodePtySpawner, stopPty, terminateKnown, processTable, descendantsOf, t
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/tree.mjs', import.meta.url));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long this process has waited for a CPU so far, in ms: Linux tells it (/proc/self/schedstat), elsewhere 0. */
+function cpuWait(): number {
+  try { return Number(fs.readFileSync('/proc/self/schedstat', 'utf8').split(' ')[1]) / 1e6; } catch { return 0; }
+}
 /**
- * What `p` gives, and how long it took in looks 10 ms apart, a late one counted as 16 ms at most: a busy computer holds
- * the looks up as it holds `p` up. A gap of over a second counts whole: that is `p` blocking this process.
+ * What a look counts of the `gap` since the one before, `waited` of it for a CPU. Whole up to 100 ms: a starved
+ * computer holds a look that long while a timer runs on. Past that, all but the wait: a stop blocking this process
+ * counts, however it slices the block, and a busy computer holding it up does not.
  */
+const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
+/** What `p` gives, and how long it took in looks 10 ms apart, each `counted`. Where nothing tells the wait, the clock counts whole. */
 async function took<T>(p: Promise<T>): Promise<{ got: T; ms: number }> {
-  let ms = 0, last = Date.now();
-  const look = () => { const gap = Date.now() - last; ms += gap > 1000 ? gap : Math.min(gap, 16); last += gap; };
-  const t = setInterval(look, 10).unref();
+  let ms = 0, last = Date.now(), held = cpuWait();
+  const look = () => {
+    const [now, w] = [Date.now(), cpuWait()];
+    ms += counted(now - last, w - held);
+    [last, held] = [now, w];
+  };
+  const t = setInterval(look, 10).unref(); // a stop that never ends fails the test, and does not hold its process
   try { const got = await p; look(); return { got, ms }; } finally { clearInterval(t); }
 }
 
@@ -66,6 +77,10 @@ test('stopPty ends the claude-like leader and everything it started, across proc
     assert.ok(exit);
     assert.deepEqual(running(pids), [], 'leader, same-group child (ignores SIGTERM) and detached child are all gone');
   } finally { cleanup(pids); }
+});
+
+test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
+  assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
 });
 
 test('stopPty escalates to SIGKILL when the leader ignores SIGHUP', { skip: process.platform === 'win32' }, async () => {

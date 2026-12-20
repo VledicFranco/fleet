@@ -110,21 +110,33 @@ function world(role: 'hub' | 'node', behaviors: Record<string, Record<string, un
   return { dir, releases, state, logs, log: (l: string) => logs.push(l), told, started, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
+/** How long this process has waited for a CPU so far, in ms: Linux tells it (/proc/self/schedstat), elsewhere 0. */
+function cpuWait(): number {
+  try { return Number(fs.readFileSync('/proc/self/schedstat', 'utf8').split(' ')[1]) / 1e6; } catch { return 0; }
+}
 /**
- * Waits `ms`, counted in looks 10 ms apart: one that comes late counts 16 ms at most, for the busy computer that holds it
- * up holds the processes up too. A gap of over a second counts whole: that is the keeper blocking this process.
+ * What a look counts of the `gap` since the one before, `waited` of it for a CPU. Whole up to 100 ms: a starved
+ * computer holds a look that long while the keeper's timers run on. Past that, all but the wait: the keeper blocking
+ * this process counts, however it slices the block, and a busy computer holding it up does not.
  */
+const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
+/** Waits for `fn` up to `ms`, in looks 10 ms apart, each `counted`. Where nothing tells the wait, the clock counts whole. */
 const until = async (what: string, fn: () => boolean, ms = 8000) => {
-  for (let waited = 0; waited < ms;) {
-    const t = Date.now();
+  for (let waited = 0, last = Date.now(), held = cpuWait(); waited < ms;) {
     if (fn()) return;
     await sleep(10);
-    const gap = Date.now() - t;
-    waited += gap > 1000 ? gap : Math.min(gap, 16);
+    const [now, w] = [Date.now(), cpuWait()];
+    waited += counted(now - last, w - held);
+    [last, held] = [now, w];
   }
   assert.fail(`timed out: ${what}`);
 };
-const get = (port: number) => new Promise<string>((resolve) => {
+
+test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
+  assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
+});
+
+const get =(port: number) => new Promise<string>((resolve) => {
   const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: 2000 }, (res) => { res.resume(); resolve(`HTTP ${res.statusCode}`); });
   req.on('error', (e) => resolve(`error: ${e.message}`));
   req.on('timeout', () => req.destroy(new Error('timeout')));
