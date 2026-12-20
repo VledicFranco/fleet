@@ -1,15 +1,15 @@
 # What Fleet is for, as use cases Lysica can be measured against
 
-**Of 30 use cases, one works end to end in the tests, 15 exist in part and 14 have nothing yet.** Of these, 23 wait for one
+**Of 30 use cases, two work end to end in the tests, 14 exist in part and 14 have nothing yet.** Of these, 23 wait for one
 of three foundations: domains (A-14), the decision card (H-9) and the event door (E-1). Four gaps have no roadmap issue; the
 worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
-**Landed since:** O-10 (UC-25 now passes its check) and the spikes S-15, S-16 and S-18 ([`spikes/`](spikes/)).
+**Landed since and counted:** O-10 (UC-25). The spikes S-15, S-16 and S-18 are in [`spikes/`](spikes/).
 
-**How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20). The heading ends with the state: **works**,
-**part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
+**How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20).
+The heading ends with the state: **works**, **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
 (no such line: nothing). A check costs nothing (`[free]`: fakes or local test sites), real Claude sessions (`[tokens]`), or
 the owner's device, account or money (`[owner]`); its numbers are proposals. The order, most screen time saved first, is an
 opinion: nothing counts the owner's minutes until H-12 is built.
@@ -192,11 +192,12 @@ opinion: nothing counts the owner's minutes until H-12 is built.
   marked replaced, and one of another domain is not returned.
 
 ## 7. Look after yourself, and my computer
-### UC-25 · She knows what changed in her · part
+### UC-25 · She knows what changed in her · works
 - «What is new in you?» → the last release in a sentence, and she already uses it.
 - **Today:** she can read which commit runs (`packages/mcp/src/tools.ts:49`), a release gives her its new charter in the
-  same conversation (`packages/hub/src/fleet/keeper-release.test.ts:19`), and a bad one goes back by itself
-  (`release.spec.ts:135`). Nobody tells her what changed. **Missing:** O-10.
+  same conversation (`packages/hub/src/fleet/keeper-release.test.ts:19`), and since O-10 she is told once what a release
+  changed, and of one that went back, with the reason (`release.spec.ts`, «Lysica hears once …» and «a hub release that dies
+  after the switch …»). What she then answers is hers: no test with the real model yet.
 - **Passes when** `[free]` a release of two commits sends her one message naming both, and a rollback one with the reason.
 
 ### UC-26 · Who she is · part

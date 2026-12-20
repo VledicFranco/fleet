@@ -10,14 +10,14 @@ Evidence is marked **here** (measured in this repository), **study** (a controll
 someone who sells it) or **one team**; weak evidence says so. An arXiv number starts with its year and month.
 
 ## The method
-1. **Build the critical path first.** Among the `roadmap` issues that close a gap in the vision, propose the one that
-   holds up the most others (GitHub's blocked-by links); which one starts is the owner's (`/auto-roadmap`).
+1. **Build the critical path first.** Among the tasks `node tools/roadmap/roadmap.mjs ready` lists, propose the one that
+   holds up the most others (`show <ID>` prints what each blocks); which one starts is the owner's (`/auto-roadmap`).
    - Evidence, here: on 2026-12-20, 58 of 108 open tasks were blocked, 38 of them behind just two, directly or through
      another: E-1 (the event door) and A-14 (domains).
    - Wrong if: a task that unblocks nothing starts while a free one that holds up three or more waits.
 
 2. **Run several tasks at once, with one builder per task.** Start with three or four (a judgement) and add one only
-   while finished branches do not queue. Split a task only when it is long, its parts sit in different components and
+   while finished branches do not queue; the roadmap allows five tasks being built (`claim`). Split a task only when it is long, its parts sit in different components and
    their shared types are on `main`; never for a bounded fix.
    - Evidence, study: with sub-agents, Claude Code solved 59 of 100 ordinary fixes against 83 alone, and took 59%
      longer; on the longest tasks 6 of 28 against 2, too few to lean on
@@ -26,9 +26,9 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    - Wrong if: over ten tasks, split ones land in under half the time of similar whole ones with no more medium
      findings.
 
-3. **Settle who touches what, and land the shared types first.** Before starting, list what every open branch changes
-   (`git diff --name-only origin/main...<branch>`). If it overlaps your task, propose another to the owner, or wait and build on top. An
-   agreed interface is code on `main` with a test: first the types, then the side that produces, then the side that
+3. **Settle who touches what, and land the shared types first.** `ready` prints the tasks that can run side by side;
+   before starting, also list what every open branch really changes (`git diff --name-only origin/main...<branch>`). If it
+   overlaps your task, propose another to the owner, or wait and build on top. An agreed interface is code on `main` with a test: first the types, then the side that produces, then the side that
    consumes. A breaking change moves both sides in one commit (`/auto-boundary`).
    - Evidence, study, weak (one author, one scenario): given scope, exact contract and merge order, 15 of 15 runs
      integrated cleanly; with nothing, or a vague, late warning, 0 of 15
@@ -86,15 +86,16 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    hardest at the last fix: what did it add that can loop, get stuck or run twice? "Ready" ends the loop: drop the low
    findings or fix them at once as a small change of their own. If the third review still finds a medium or worse in the
    same component, stop patching: a fresh agent redesigns it with every finding as a test. Reading only the fix after the
-   second review is a **proposal** to change `/auto-review`, and that is the owner's: until then nobody does it.
+   second review (never for auth, arbitration, credentials, process handling, persistence or releases) is a **proposal** to
+   change `/auto-review`, and that is the owner's: until then nobody does it.
    - Evidence, here: in 12 branches, 56% of the lines that review fixes changed had been written by an earlier review
      fix. One review found 47% of the critical and high findings, two 74%. Fixing three low findings after a "ready"
      began a chain of eight commits with two high findings (77d8c208 to a8fbad81). Vendor, its own team: after a cap of
      three rounds, fix-only reviews "after the first few passes" and more, changes needing five or more rounds fell from
      8.9% to 1.5% (missed bugs not reported)
      ([Anthropic, October 2026](https://claude.dev/blog/solving-code-review-at-anthropic/)).
-   - Wrong if: in ten loops of three reviews or more, a medium finding after the third lies outside the last fix in fewer
-     than one (then reading only the fix would lose nothing).
+   - Wrong if: in ten loops of three reviews or more, no medium finding from the third review on lies outside the last fix
+     (then reading only the fix would lose nothing).
 
 10. **Run the full CI once, after the review is clean, and land the same day.** A fix needs a new run (Law 7), and 87%
     of first reviews here found a medium or worse, so a run beside them is usually wasted. Agree the order of pushes
@@ -117,7 +118,7 @@ recorded.
 | What | Result |
 |---|---|
 | First commit to `main`, 28 pieces of work * | median 1.7 h; the slowest quarter 20 h or more |
-| Where those 339 hours went * | 52% in pauses of over an hour (nights included), 32% after the last commit, 16% in active work. A second count, of 428 hours, put 55% after the last commit: read both as "a third to a half" |
+| Where those 339 hours went * | 52% in pauses of over an hour (nights included), 32% after the last commit, 16% in active work. A second count, of 428 hours, put 55% after the last commit: read both as "a third to just over a half" |
 | Reviews per branch, 23 branches * | median 4; the longest 32, on rules for agents |
 | Reviews that found a medium or worse * | first 87%, second 67%, 11th to 20th 44% |
 | Critical and high findings already found * | 47% after one review, 74% after two, 91% after ten |
