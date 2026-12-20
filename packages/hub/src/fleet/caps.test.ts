@@ -3,8 +3,8 @@
 // is handed out once and forgotten once placed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { AccountCaps } from './caps.ts';
+import { WORKTREE_SPAWN_MS, type AccountInfo, type SessionInfo } from '@fleet/protocol';
+import { AccountCaps, MAYBE_STARTED_MS } from './caps.ts';
 
 const s = (id: string, accountId: string, over: Partial<SessionInfo> = {}) => ({ id, nodeId: 'n1', accountId, role: 'supervisor', state: 'exited', autoRotate: true, ...over }) as SessionInfo;
 
@@ -31,6 +31,26 @@ test('her revive retried after a timeout is not refused by the place her first o
   assert.doesNotThrow(() => caps.hold('session.revive', { sessionId: 'her' }), 'the keeper revives her again');
   assert.throws(() => caps.hold('session.spawn', { accountId: 'a1', role: 'worker' }), /session cap \(2\)/);
   assert.equal(caps.refusal('a1', 'her'), null);
+});
+
+test('a worktree spawn the node did not answer holds its place while git may still work, until its session turns up', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const sessions = new Map<string, SessionInfo>();
+  const caps = new AccountCaps(1, sessions, new Map<string, AccountInfo>());
+  const lost = caps.hold('session.spawn', { accountId: 'a1', role: 'worker', worktree: true, spawnId: 'sp-1' })!;
+  t.mock.timers.tick(10_000);
+  caps.failed(lost, false, () => undefined);
+  t.mock.timers.tick(100_000);
+  assert.deepEqual([...caps.full()], ['a1'], 'a link lost at 10 s: git may work on for minutes');
+  sessions.set('late', s('late', 'a2', { role: 'worker', state: 'idle', spawnId: 'sp-1' }));
+  assert.deepEqual([...caps.full()], ['a2'], 'the session itself counts now, not the start too');
+  sessions.clear();
+  t.mock.timers.tick(WORKTREE_SPAWN_MS - 110_000);
+  assert.deepEqual([...caps.full()], [], 'past the time a worktree may take, the place is free');
+  const plain = caps.hold('session.spawn', { accountId: 'a1', role: 'worker' })!;
+  caps.failed(plain, false, () => undefined);
+  t.mock.timers.tick(MAYBE_STARTED_MS);
+  assert.deepEqual([...caps.full()], [], 'any other start: as before');
 });
 
 test('a blocked rotation is announced once, handed out once, and forgotten once rotation placed it another way', () => {

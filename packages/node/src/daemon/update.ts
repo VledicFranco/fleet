@@ -27,6 +27,8 @@ export interface UpdateHost {
   readonly keeper: KeeperPort | null;
   readonly release: string | null;
   sessions(): ManagedSession[];
+  /** Sessions not in that list yet: their worktree is being made (starting.ts). */
+  starting(): string[];
   shuttingDown(): boolean;
   event(kind: string, data: Record<string, unknown>): void;
 }
@@ -108,12 +110,12 @@ export class Updater {
       if (superseded()) return;
       if (this.host.shuttingDown()) { this.fail(release, 'drain', 'node is shutting down'); return; }
       const now = Date.now();
-      const busy = this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
+      const busy = [...this.host.starting().map((name) => `${name} (starting)`), ...this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
         stateAgeMs: now - s.stateChangedAt,
         limitedAgoMs: s.info.limitHit ? now - Date.parse(s.info.limitHit.at) : undefined,
         handingOff: s.handingOff,
         autoTrust: s.autoTrustOnce,
-      })).filter((b): b is string => b !== null);
+      })).filter((b): b is string => b !== null)];
       if (busy.length === 0) {
         this.switched = true;
         const a = await keeper.switchTo(release);

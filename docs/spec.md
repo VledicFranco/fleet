@@ -39,7 +39,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
-  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it. Each node's `FLEET_MAX_SESSIONS` still applies.
+  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 4 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
@@ -114,17 +114,19 @@ GET    /api/me                          -> {actor}                  (401 if not 
 GET    /api/fleet                       -> FleetState {nodes, accounts, sessions, events(last 200), suggestions(pending or sending)}
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
                                             may read (400 unknown; 409 a tampered one; 403 for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
-                                            profile is in use by a live session on that node). The supervisor: 429 past its
+                                            profile is in use by a live session on that node). worktree: true runs it in a new git
+                                            worktree of the repository cwd is in («A session's own worktree»; 400 not a boolean, or the
+                                            node cannot make one; 409 that node predates them). The supervisor: 429 past its
                                             budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
-POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
+POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited, with its worktree's folder and branch, which stay)
 POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean} | 202 {suggestion} (supervisor without the drive grant)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}
 POST   /api/sessions/:id/interrupt      -> {ok:true}
@@ -226,7 +228,7 @@ GET    /api/datastores                  (human only) -> {mongo: {configured, ok,
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
   that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
   chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
-  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  on, 240 s more when it makes a worktree, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
   never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
   row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
@@ -247,7 +249,7 @@ GET    /api/datastores                  (human only) -> {mongo: {configured, ok,
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
   credential gets 403 there: the owner reveals); `fleet_spawn` takes
-  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
+  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`, as it does `worktree`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
@@ -319,7 +321,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
-  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
+  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory (one it lists in `starting`: 4 minutes more, `WORKTREE_SPAWN_MS`), or for
   2 minutes while the node stays linked (a task's worker too); once that node's link then closes, it is let go. A handoff of an exited session works the same way: its
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
@@ -437,7 +439,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   `.`, `..` and a trailing slash), 429 more
   than 8 running or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
-  for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
+  for a task (the folder is resolved only when a task is active on that computer; a session with `worktree: true` is not refused: it never runs in that folder). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported: a worker session is spawned
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
@@ -484,14 +486,14 @@ in `store/tasks.ts` (the hub's SQLite file).
 
 ## Node <-> hub `/ws/node`
 
-1. The node sends `hello`, then `inventory`.
+1. The node sends `hello`, then `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none).
 2. The hub replies `welcome {hubVersion, release}` (`release`: what it runs, null from a checkout), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id).
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
-8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release`, `keeper` and `worktrees` (optional; an older node sends none). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 
 ## Releases (ADR-006)
 
@@ -647,6 +649,38 @@ folder without its marker).
   tini's `/proc/1/`) `environ`, the supervisor's API token from its fleet MCP server's, every account's login under the
   node's data dir, and the keeper's releases and repository. A session has the node's full rights; sessions under
   their own uid are tracked debt (ADR-012, Consequences).
+
+**A session's own worktree** (N-7, `packages/node/src/workdirs/worktree.ts`), off unless the spawn says `worktree: true`
+- Where: `<repository>/.claude/worktrees/<name>-<8 of the session id>`, on the new branch `fleet/<the same>`, from the
+  commit checked out in `cwd` (a detached HEAD included: the branch starts at that commit). `cwd`'s uncommitted changes
+  are not in it. The session runs in the same subfolder of it as `cwd` is of the repository. Asked from a linked
+  worktree, the new one goes beside it, in the main checkout. `<name>` is the session's,
+  reduced to `a-z0-9-` (of a name that is a path, its last part).
+- `SessionInfo.worktree` is `{path, branch, base, repo}` (`base`: the commit; `repo`: the main checkout).
+- Roots: the repository's main checkout must be inside the node's roots, and the worktrees' folder, links resolved, inside
+  that checkout. A `.gitignore` there keeps the worktrees out of the shared folder's `git status`.
+- Refused, with nothing started and never the shared folder instead: `cwd` in no repository (or in a bare one, or in
+  `.git`), no commit yet, a subfolder the last commit does not have, the branch taken, git missing, or git past its time
+  limit (90 s for the checkout), git older than 2.31. The hub waits 4 minutes for such a spawn (`WORKTREE_SPAWN_MS`), 30 s for any other.
+- Git runs without a shell, on a fixed argument list, without the repository's hook scripts (a `post-checkout` that installs
+  dependencies does not run; a hook the owner defined in git's configuration does) and without `GIT_*`, `FLEET_*` or
+  Claude variables. Submodules are not checked out.
+- While git works the spawn is under way: a node update waits for it. A git past its limit, or under way when the node
+  stops, is ended with every process it started (not what a git that already failed left running: the error says so), and what it had half made is then taken away (60 s at most; 20 s when the node stops, and what is left then stays).
+  Every such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced
+  by a new release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
+- **Fleet never deletes a worktree a session ran in**, nor merges its branch: not when the session ends, is forgotten,
+  moves to another account or the node restarts; a resume, a revive and a handoff run in the same worktree. Once the
+  session is forgotten, the audit log (`audit.forget`) says where it is. Deleting it is the owner's:
+  `git worktree remove <path>`, then `git branch -d <branch>`, which refuse while work is uncommitted or unmerged. A
+  session whose worktree was deleted does not start again (`working directory no longer exists`).
+- If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
+  because something in it changed, or git would not end or could not delete it in time, they stay and the error says
+  where. A node that is killed or crashes in the middle can leave one too. One git never finished is locked by git itself:
+  `git worktree remove --force --force <path>` deletes it, for a worktree no session ran in (if git says its `.git` does
+  not exist, delete the folder first and run it again), then `git branch -d <branch>`.
+- Older processes: the hub asks only a node whose `hello` has `worktrees` (409 otherwise: an older one would drop the
+  field and use the shared folder), and `fleet_spawn` refuses when `GET /api/fleet` does not show it (an older hub).
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.

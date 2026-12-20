@@ -190,3 +190,25 @@ test('fleet_spawn passes vault secrets and a browser to the hub', async () => {
   assert.equal(p, '/api/sessions');
   assert.deepEqual([(body as Record<string, unknown>).secrets, (body as Record<string, unknown>).browser], [['GITHUB_TOKEN'], { profile: 'whatsapp' }]);
 });
+
+test('fleet_spawn asks for a worktree only when told to, names its branch, and starts nothing on a Fleet that predates them', async () => {
+  const worktree = { path: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1', base: 'abc', repo: '/w' };
+  for (const worktrees of [true, undefined]) {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    const client = stubClient(calls, () => ({ status: 200, data: session({ worktree }) }));
+    const st = await client.fleet();
+    st.nodes[0].worktrees = worktrees;
+    registerFleetTools(server as never, client);
+    await tools.get('fleet_spawn')!({ node: 'alpha', cwd: '/w' });
+    assert.equal('worktree' in (calls[0][2] as object), false);
+    const r = await tools.get('fleet_spawn')!({ node: 'alpha', cwd: '/w', worktree: true });
+    if (worktrees) {
+      assert.equal((calls[1][2] as Record<string, unknown>).worktree, true);
+      assert.equal(JSON.parse(r.content[0].text).branch, 'fleet/x-1');
+    } else {
+      assert.ok(r.isError && /nothing was started/.test(r.content[0].text));
+      assert.equal(calls.length, 1);
+    }
+  }
+});

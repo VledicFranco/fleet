@@ -1,7 +1,7 @@
 // One session in the list view: its state, where it runs, its last answer and a live preview of its terminal.
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { attention, baseName, Icon, navigate, relTime, StateBadge } from '../kit/index.ts';
+import { attention, Icon, navigate, relTime, sessionFolder, StateBadge } from '../kit/index.ts';
 
 export function SessionCard({ s, node, account, suggestions, index }: { s: SessionInfo; node: string | null; account: string; suggestions: number; index: number }) {
   const open = () => navigate(`/session/${encodeURIComponent(s.id)}`);
@@ -20,7 +20,7 @@ export function SessionCard({ s, node, account, suggestions, index }: { s: Sessi
         </span>
       </div>
       <div className="meta">
-        <span title={s.cwd}><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
+        <span title={s.cwd}><Icon name="folder" size={13} />{sessionFolder(s)}</span>
         <span><Icon name="user" size={13} />{account}</span>
         {node && <span><Icon name="computer" size={13} />{node}</span>}
         {s.model && <span>{s.model}</span>}

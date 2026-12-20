@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, VAULT_NAME, WORKTREE_SPAWN_MS, type AccountInfo, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -11,8 +11,8 @@ import { registrar } from './register.ts';
  * permission question), so the provenance gate may count the tool as steering nothing (RFC 002 §2).
  */
 function handle(s: SessionInfo, st?: FleetState) {
-  const { id, name, node, account, role, state, grant, cwd } = brief(s, st);
-  return { id, name, node, account, role, state, grant, cwd };
+  const { id, name, node, account, role, state, grant, cwd, branch } = brief(s, st);
+  return { id, name, node, account, role, state, grant, cwd, branch };
 }
 
 function brief(s: SessionInfo, st?: FleetState) {
@@ -20,7 +20,7 @@ function brief(s: SessionInfo, st?: FleetState) {
   const node = st?.nodes.find((n) => n.id === s.nodeId);
   return {
     id: s.id, name: s.name, node: node?.name ?? s.nodeId, account: acc?.name ?? s.accountId, role: s.role, state: s.state, gate: s.gate ?? undefined,
-    grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
+    grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, branch: s.worktree?.branch, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
     pendingPermission: s.pendingPermission ?? undefined, limitHit: s.limitHit ?? undefined,
   };
 }
@@ -64,10 +64,13 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     account: z.string().optional(), name: z.string().optional(), model: z.string().optional(), permissionMode: z.string().optional(), prompt: z.string().optional().describe('initial prompt, sent once the session is ready'),
     secrets: z.array(z.string().regex(VAULT_NAME)).optional().describe('names of vault secrets the worker may read (only those open to agents)'),
     browser: z.object({ profile: z.string().regex(VAULT_NAME).nullable() }).optional().describe('a browser: {profile: "name"} keeps its logins on that node (one session at a time; only a profile the owner opened to agents on the Vault page, else 403), {profile: null} is isolated and always allowed'),
+    worktree: z.boolean().optional().describe('true: the worker gets its own git worktree of the repository cwd is in, on a new branch (the answer\'s `branch`) from its last commit, so several workers can change one repository at once. Uncommitted changes in cwd are not in it. The worktree and its branch stay when the session ends: the work reaches another branch only when someone merges it. Default false: the worker runs in cwd itself'),
   }, async (a) => {
     const nodeId = await c.resolveNode(a.node);
+    // A hub or a node that predates worktrees would drop the field and start the worker in the shared folder.
+    if (a.worktree && !(await c.fleet()).nodes.find((n) => n.id === nodeId)?.worktrees) throw new Error('the Fleet on that computer (or the hub) predates worktrees: nothing was started');
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;
-    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt, secrets: a.secrets, browser: a.browser });
+    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt, secrets: a.secrets, browser: a.browser, ...(a.worktree ? { worktree: true } : {}) }, a.worktree ? WORKTREE_SPAWN_MS + 20_000 : undefined);
     return handle(r.data, await c.fleet());
   });
 

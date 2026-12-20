@@ -13,6 +13,7 @@ function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?:
   const switched: string[] = [];
   const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, autoTrustOnce: false };
   const asked: string[] = [];
+  const starting: string[] = [];
   const keeper: KeeperPort = {
     prepare: over.prepare ?? (async () => undefined),
     switchTo: async (r) => { asked.push(r); if (over.answerAfterMs) await sleep(over.answerAfterMs); return over.answers?.shift() ?? { ok: true }; },
@@ -23,10 +24,11 @@ function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?:
     keeper: over.keeper === false ? null : keeper,
     release: 'old',
     sessions: () => [session as unknown as ManagedSession],
+    starting: () => starting,
     shuttingDown: () => false,
     event: (kind, data) => { events.push([kind, data]); },
   };
-  return { u: new Updater(host), events, switched, asked, session, kinds: () => events.map(([k]) => k) };
+  return { u: new Updater(host), events, switched, asked, session, starting, kinds: () => events.map(([k]) => k) };
 }
 
 test('an update waits for the turn to end, then switches', async () => {
@@ -41,6 +43,19 @@ test('an update waits for the turn to end, then switches', async () => {
   await sleep(700);
   assert.deepEqual(n.switched, [R]);
   assert.equal(n.kinds().at(-1), 'node.update.restarting');
+});
+
+test('an update waits for a session whose worktree is still being made', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.starting.push('copying');
+  n.u.request(R, 5000);
+  await sleep(400);
+  assert.deepEqual(n.switched, []);
+  assert.deepEqual(n.events[1][1].waitingFor, ['copying (starting)']);
+  n.starting.pop();
+  await sleep(700);
+  assert.deepEqual(n.switched, [R]);
 });
 
 test('a node that cannot build, or whose sessions stay busy, says so and stays as it is', async () => {

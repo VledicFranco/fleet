@@ -2,6 +2,7 @@
 // real TUI rendered by xterm.js == the node's headless screen, typing, composer, permissions, late join,
 // resize, kill.
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
@@ -167,4 +168,46 @@ test('kill and forget', async ({ page }) => {
   await expect(page.getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
   await page.getByTestId('forget-session').click();
   await expect.poll(async () => (await fleet.state()).sessions.some((x) => x.id === s.id)).toBe(false);
+});
+
+test('a session in its own worktree (N-7): off by default, two share one repository without touching, and the work stays after Remove', async ({ page }) => {
+  const repo = path.join(fleet.root('alpha'), 'shared');
+  const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=fleet-e2e', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+  await login(page, fleet);
+  await page.getByTestId('new-session').click();
+  await page.getByTestId('ns-cwd').fill(repo);
+  await page.getByTestId('ns-cwd').press('Escape');
+  await expect(page.getByTestId('ns-worktree')).not.toBeChecked();
+  await page.getByTestId('ns-worktree').check();
+  await page.getByTestId('ns-name').fill('wt1');
+  await page.screenshot({ path: test.info().outputPath('10-worktree-dialog.png'), animations: 'disabled' });
+  await page.getByTestId('ns-submit').click();
+  await page.waitForURL(/#\/session\//);
+  const one = await fleet.session('wt1');
+  expect(one.worktree?.repo).toBe(repo);
+  await expect(page.getByTestId('session-branch')).toContainText(one.worktree!.branch);
+  await page.getByTestId('trust-folder').click();
+  await expect(page.getByTestId('state-badge')).toHaveText(/idle/);
+  await page.screenshot({ path: test.info().outputPath('11-worktree-session.png'), animations: 'disabled' });
+
+  const two = await fleet.readyWorker('alpha', 'wt2', { cwd: repo, worktree: true });
+  for (const [s, file] of [[one, 'one.txt'], [two, 'two.txt']] as const) {
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}` });
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 15_000, 'asks to write');
+    await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+    await expect.poll(() => fs.existsSync(path.join(s.cwd, file))).toBe(true);
+  }
+  expect(fs.existsSync(path.join(one.cwd, 'two.txt')) || fs.existsSync(path.join(two.cwd, 'one.txt'))).toBe(false);
+  expect(git(repo, 'status', '--porcelain')).toBe('');
+
+  await fleet.ok('DELETE', `/api/sessions/${one.id}`);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === one.id && x.state === 'exited'), 20_000, 'wt1 exited');
+  await fleet.ok('POST', `/api/sessions/${one.id}/forget`);
+  expect(fs.existsSync(path.join(one.cwd, 'one.txt'))).toBe(true);
+
+  const plain = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: fleet.root('alpha'), worktree: true });
+  expect([plain.status, plain.data.error]).toEqual([400, expect.stringContaining('it needs a folder in a git repository')]);
 });
