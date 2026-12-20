@@ -23,6 +23,7 @@ test('render and sections agree, and links are never text in the body', () => {
   assert.equal(s['Open questions'].split('\n').length, 2);
   assert.deepEqual(footer(body), { id: 'H-9', touches: ['hub/cards', 'web'], appetite: 'M', builder: null });
   assert.doesNotMatch(body, /blocked by|parent/i);
+  assert.equal(footer(render(task({ builder: 'a b; rm -rf x' }))).builder, null, 'a name that is not plain is never repeated');
 });
 
 test('a now task in shape passes; each missing part is named', () => {
@@ -38,14 +39,14 @@ test('a now task in shape passes; each missing part is named', () => {
   bad({ body: render(task({ touches: [] })) }, /touches/);
   bad({ body: render(task({ questions: ['Which store?'] })) }, /open questions/);
   bad({ body: render(task({ moves: [] })) }, /north-star test/);
-  bad({ body: `${render(task())}\nwrite to someone@example.org` }, /email address/);
+  bad({ body: `${render(task())}\nwrite to jane.doe${'@'}acme.io` }, /email address/);
   bad({ labels: ['roadmap', 'next', 'building'] }, /not `now`/);
 });
 
 test('later and next tasks need only an outcome, a horizon and an epic; an open question may wait for the owner', () => {
   const thin = render({ id: 'W-4', outcome: 'Workflows heal.', moves: ['Act'], appetite: 'L' });
   assert.deepEqual(lintIssue(issue(3, 'W-4: workflows heal', { labels: ['roadmap', 'later'], body: thin })), []);
-  assert.deepEqual(lintIssue(issue(3, 'H-9: x', { labels: ['roadmap', 'now', 'needs-owner'], body: render(task({ questions: ['Which?'] })) })), []);
+  assert.deepEqual(lintIssue(issue(3, 'H-9: x', { labels: ['roadmap', 'now', 'needs-owner'], body: render(task({ questions: ['Which?'], owner: 'The choice.' })) })), []);
 });
 
 test('an epic proves its outcome and has no parent; an idea is not on the roadmap; a decision waits for the owner', () => {
@@ -56,7 +57,8 @@ test('an epic proves its outcome and has no parent; an idea is not on the roadma
   assert.match(lintIssue({ number: 5, title: 'a thought', state: 'OPEN', labels: ['idea', 'roadmap'], body: '', parent: null, blockedBy: [] }).join(), /both an idea/);
   const d = issue(6, 'D-3, D-5: decisions still open', { parent: null, labels: ['roadmap', 'next'] });
   assert.match(lintIssue(d).join(), /needs-owner/);
-  assert.deepEqual(lintIssue({ ...d, labels: ['roadmap', 'next', 'needs-owner'] }), []);
+  assert.match(lintIssue({ ...d, labels: ['roadmap', 'next', 'needs-owner'] }).join(), /does not say what it needs/);
+  assert.deepEqual(lintIssue({ ...d, labels: ['roadmap', 'next', 'needs-owner'], body: render(task({ id: 'D-3', owner: 'One line.' })) }), []);
 });
 
 test('the whole roadmap: duplicate IDs, a blocker off the roadmap, a cycle and too much in progress', () => {
@@ -76,6 +78,8 @@ test('ready: no open blocker, nobody building it, never an epic; now comes first
   const c = issue(4, 'H-11: c', { blockedBy: [{ number: 9, state: 'CLOSED' }] });
   const d = issue(5, 'H-12: d', { labels: ['roadmap', 'now', 'building'] });
   assert.deepEqual(ready([epic, a, b, c, d]).map((i) => i.number), [4, 2]);
+  const half = issue(6, 'H-13: no horizon yet', { labels: ['roadmap'] }), stranger = issue(7, 'H-14: not ours', { foreign: true });
+  assert.deepEqual(ready([epic, half, stranger]), [], 'half written, or opened by another account');
 });
 
 test('fields reads back what render wrote, whole or thin, and a heading in a code fence is text', () => {
@@ -97,7 +101,7 @@ test('lint: a parent that is no epic, a closed epic, and private text in a close
   const a = issue(2, 'H-9: a');
   assert.match(lintAll([epic, a, issue(3, 'H-10: b', { parent: 2 })]).join(), /parent #2 is not an epic/);
   assert.match(lintAll([{ ...epic, state: 'CLOSED' }, a]).join(), /its epic #1 is closed/);
-  assert.match(lintAll([epic, issue(3, 'H-10: b', { state: 'CLOSED', body: 'someone@example.org' })]).join(), /email address/);
+  assert.match(lintAll([epic, issue(3, 'H-10: b', { state: 'CLOSED', body: `jane.doe${'@'}acme.io` })]).join(), /email address/);
 });
 
 test('lanes: tasks that share a component are one lane, the rest run side by side', () => {
@@ -129,7 +133,7 @@ test('blocked means the same to ready, waves and claim: own blockers, the epic\'
 });
 
 test('what only the owner can do is never offered as buildable', () => {
-  const phone = issue(2, 'S-3: a phone', { labels: ['roadmap', 'now', 'needs-owner'] });
+  const phone = issue(2, 'S-3: a phone', { labels: ['roadmap', 'now', 'needs-owner'], body: render(task({ owner: 'A phone.' })) });
   const d = issue(3, 'D-3: a decision', { labels: ['roadmap', 'next', 'needs-owner'], parent: null });
   assert.deepEqual(ready([epic, phone, d]), []);
   assert.deepEqual(waitingForOwner([epic, phone, d]).map((i) => i.number), [2, 3]);

@@ -12,11 +12,35 @@ import { HORIZONS, WIP_LIMIT, footer, lanes, lintAll, nextId, openBlockers, read
 
 const USAGE = `node tools/roadmap/roadmap.mjs …
 read    list | ready | waves | lint | show <ID> | next-id <letter> | export <ID> [<ID> …]
-change  (each with the owner's yes: docs/standards/roadmap.md §4)
+change  (each with the owner's yes: docs/standards/roadmap.md §4; text comes from a file, never from the command line)
         apply <file.json> [--dry-run]
         link <ID> [--parent <ID or none>] [--blocked-by <ID,…>] [--unblock <ID or #n,…>]
         claim <ID> | release <ID>   [--as <name>, else this worktree's folder]
-        idea "<title>" [--body <file>] | close <ID or #n> --reason "<why>" | labels`;
+        idea <file> | close <ID or #n> <file with the reason> | renumber <#n> | labels`;
+
+/** Each command's arguments (at least, at most) and flags (true: it takes a value). Anything else is refused. */
+const COMMANDS = {
+  list: [0, 0], ready: [0, 0], waves: [0, 0], lint: [0, 0], show: [1, 1], 'next-id': [1, 1], export: [1, Infinity],
+  apply: [1, 1, { '--dry-run': false }], link: [1, 1, { '--parent': true, '--blocked-by': true, '--unblock': true }],
+  claim: [1, 1, { '--as': true }], release: [1, 1, { '--as': true }], idea: [1, 1], close: [2, 2], renumber: [1, 1], labels: [0, 0],
+};
+
+/** The words after a command as { args, flags }, or an error: a mistyped --dry-run must never become a real run. */
+export function parse(cmd, words) {
+  const [min, max, known = {}] = COMMANDS[cmd];
+  const args = [], flags = {};
+  for (let k = 0; k < words.length; k++) {
+    const w = words[k];
+    if (!w.startsWith('-')) { args.push(w); continue; }
+    if (!Object.hasOwn(known, w)) throw new Error(`${cmd} has no ${w}${Object.keys(known).length ? ` (it has ${Object.keys(known).join(', ')})` : ''}`);
+    if (!known[w]) { flags[w] = true; continue; }
+    const v = words[++k];
+    if (v === undefined || v.startsWith('-')) throw new Error(`${w} needs a value`);
+    flags[w] = v;
+  }
+  if (args.length < min || args.length > max) throw new Error(`${cmd} takes ${min === max ? min : `${min} or more`} argument(s), not ${args.length}`);
+  return { args, flags };
+}
 
 const horizon = (i) => HORIZONS.find((h) => i.labels.includes(h)) ?? '-';
 const line = (i) => `#${i.number} ${i.title}  [${[horizon(i), ...['needs-owner', 'spike'].filter((l) => i.labels.includes(l)), ...(i.labels.includes('building') ? [`built by ${footer(i.body).builder ?? 'somebody'}`] : [])].join(', ')}]`;
@@ -68,27 +92,27 @@ export function report(cmd, issues, args = []) {
   return out.join('\n');
 }
 
-export function main(argv, { hub = github(), say = console.log, name = worktreeName } = {}) {
-  const [cmd, ...rest] = argv;
-  const flag = (f) => { const k = rest.indexOf(f); if (k < 0) return undefined; if (rest[k + 1] === undefined || rest[k + 1].startsWith('--')) throw new Error(`${f} needs a value`); return rest[k + 1]; };
-  const ids = (f) => flag(f)?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
+export function main(argv, { hub = github(), say = console.log, name = worktreeName, read = (file) => fs.readFileSync(file, 'utf8') } = {}) {
+  const [cmd, ...words] = argv;
+  if (!Object.hasOwn(COMMANDS, cmd ?? '')) { say(USAGE); return cmd ? 2 : 0; }
+  const { args, flags } = parse(cmd, words);
+  const ids = (f) => flags[f]?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
   const change = changer(hub, { say });
-  if (['list', 'ready', 'waves', 'show'].includes(cmd)) { say(report(cmd, hub.issues(), rest)); return 0; }
-  if (cmd === 'lint') {
+  if (['list', 'ready', 'waves', 'show'].includes(cmd)) say(report(cmd, hub.issues(), args));
+  else if (cmd === 'lint') {
     const issues = hub.issues();
     const errors = lintAll(issues);
     say(errors.length ? errors.map((e) => `✗ ${e}`).join('\n') : `✓ the roadmap: ${issues.filter((i) => i.state === 'OPEN' && i.labels.includes('roadmap')).length} open issues in shape`);
     return errors.length ? 1 : 0;
-  }
-  if (cmd === 'next-id') say(nextId(hub.issues(), rest[0] ?? ''));
-  else if (cmd === 'export') { const issues = hub.issues(); say(JSON.stringify(rest.map((r) => exported(find(issues, r), issues)), null, 1)); }
-  else if (cmd === 'apply') change.apply(JSON.parse(fs.readFileSync(rest.find((a) => !a.startsWith('--')) ?? '', 'utf8')), { dry: rest.includes('--dry-run') });
-  else if (cmd === 'link') change.link(rest[0], { parent: flag('--parent'), add: ids('--blocked-by'), drop: ids('--unblock') });
-  else if (cmd === 'claim' || cmd === 'release') change[cmd](rest[0], flag('--as') ?? name());
-  else if (cmd === 'idea') change.idea(rest[0], flag('--body') ? fs.readFileSync(flag('--body'), 'utf8') : '');
-  else if (cmd === 'close') change.close(rest[0], flag('--reason'));
-  else if (cmd === 'labels') change.labels();
-  else { say(USAGE); return cmd ? 2 : 0; }
+  } else if (cmd === 'next-id') say(nextId(hub.issues(), args[0]));
+  else if (cmd === 'export') { const issues = hub.issues(); say(JSON.stringify(args.map((r) => exported(find(issues, r), issues)), null, 1)); }
+  else if (cmd === 'apply') change.apply(JSON.parse(read(args[0])), { dry: flags['--dry-run'] });
+  else if (cmd === 'link') change.link(args[0], { parent: flags['--parent'], add: ids('--blocked-by'), drop: ids('--unblock') });
+  else if (cmd === 'claim' || cmd === 'release') change[cmd](args[0], flags['--as'] ?? name());
+  else if (cmd === 'idea') change.idea(read(args[0]));
+  else if (cmd === 'close') change.close(args[0], read(args[1]));
+  else if (cmd === 'renumber') change.renumber(args[0]);
+  else change.labels();
   return 0;
 }
 

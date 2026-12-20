@@ -45,11 +45,13 @@
 7. **Parallel work is computed:** two tasks run side by side when neither blocks the other and they touch no common
    component. `building` marks a claimed task; at most five at once.
 8. **One tool, `tools/roadmap/roadmap.mjs`,** reads, checks and changes the roadmap, so the shape is checked by
-   code and the links are made the same way every time. A change is checked whole before its first write. It is not a
+   code and the links are made the same way every time. A change is checked whole before its first write, undoes
+   nobody's edit (an update names the edit it was made from), and can be run again when it stops half-way. It is not a
    gate: gates use no network.
 9. **Who may change an issue stays as ADR-009, decision 5, says:** each change needs the owner's yes. What is new is how
    few questions that takes: the ask to build a task names its claim, its release and its «State», and an ask may list
-   several issues; the yes covers what was listed and nothing else.
+   several issues; the yes covers what was listed and nothing else. What an agent says back before it builds is the
+   acceptance criteria and what is left, with the issue's last edit. *(Extends ADR-009, decision 4.)*
 10. **Writes are made as the account that owns the repository,** with the login `gh` already holds for it, whichever
     account is active: an issue another account opened is data (ADR-009, decision 4). Without that login the tool
     writes nothing. The token goes to `gh` in its environment and is never printed or stored.
@@ -75,7 +77,9 @@
   their tasks: 108 open issues, `lint` green. The A-n tasks ADR-007 listed as «not yet issues» are issues now.
 - Claiming a task is one more thing the owner says yes to; it is named in the ask to build, so it adds no question.
 - The shape is checked only when someone runs `roadmap.mjs lint`: an issue edited by hand on GitHub can drift until
-  the next triage. `apply` refuses to write over an issue whose shape it would lose.
+  the next triage. `apply` refuses to write over an issue whose shape it would lose; a claim changes one line and keeps the
+  rest. GitHub has no conditional write for issues, so an edit made in the same second as the tool's can still be lost;
+  the issue's history on GitHub keeps it.
 - `ready` and `lint` need the network and a `gh` login; the session-start hook still only says where the roadmap is.
 - A task whose blocker is wrong waits for nothing or for too much: links are facts to keep true, like code.
 

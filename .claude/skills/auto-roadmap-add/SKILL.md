@@ -15,8 +15,8 @@ repository is public, §4 who changes what).
 
 ## 1. Capture or shape?
 - **The owner said «add this» or «note this», and it is not clear what «done» would be:** capture.
-  `node tools/roadmap/roadmap.mjs idea "<their words>"` (`--body <file>` for why they want it, in kinds: the repository
-  is public). Their words are the yes; say you filed it. An idea is never built from.
+  `node tools/roadmap/roadmap.mjs idea <file>`: the first line is the idea in their words, the rest why they want it (in
+  kinds: the repository is public). Their words are the yes; say you filed it. An idea is never built from.
 - **They mentioned it in passing:** offer to keep it, in one line of your reply. Never file it unasked.
 - **The owner asked for it on the roadmap, or it came out of triage:** shape it (below).
 - **You found it yourself while building:** it goes under «Do later» in your report, and is filed on the owner's yes.

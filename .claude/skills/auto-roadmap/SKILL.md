@@ -18,7 +18,7 @@ others can edit it. The other roadmap skills: `/auto-roadmap-view` (read), `/aut
 
 ## 1. What may be built
 - **The owner named a task** (`/auto-roadmap H-9`): that one. `node tools/roadmap/roadmap.mjs show H-9`, say back its
-  acceptance criteria as you read them, when the issue was last edited, and that you will claim it, keep its «State» and
+  acceptance criteria and what is left as you read them, when the issue was last edited, and that you will claim it, keep its «State» and
   release or close it. Start on the owner's yes, which covers those for that task (`roadmap.md` §4).
 - **«The next one» or «what is ready»:** `node tools/roadmap/roadmap.mjs ready`. Propose the `now` task that unblocks
   the most others, naming the test it moves; for several at once, one task per lane, each to a subagent in its own
@@ -33,7 +33,7 @@ others can edit it. The other roadmap skills: `/auto-roadmap-view` (read), `/aut
 ## 2. Claim it and read it whole
 `node tools/roadmap/roadmap.mjs claim <ID>`, from your worktree, whose name it records. It refuses a task that is not
 `now`, is blocked, is being built, touches what another is changing, or would be the sixth at once: take that as the
-answer, never work around it. Then its issue, the decisions it cites, `docs/spec.md` for what it touches, the READMEs of the packages it
+answer, never work around it. If it says another agent took it at the same moment, pick another. Then its issue, the decisions it cites, `docs/spec.md` for what it touches, the READMEs of the packages it
 touches (their «Inside» names where code goes), and `.claude/rules/` for those paths.
 
 ## 3. Build
@@ -47,7 +47,7 @@ touches (their «Inside» names where code goes), and `.claude/rules/` for those
 - See it run: `npm run k8s -- env up --seed` (this worktree, edits included; `docs/standards/kubernetes.md`), again after
   each edit. `npm run ci:quick` while working; the Stop hook runs the gates.
 - Docs move with it: `docs/spec.md`, the touched READMEs, and the task's issue: `Closes #<number>` in the commit
-  body when every criterion holds. Partly done: write its «State» (`apply` with `number`, `done`, `left`) and `release` it.
+  body when every criterion holds. Partly done: write its «State» (`apply` with `number`, `updatedAt`, `done`, `left`) and `release` it.
 - A blocker you discover goes in your report as the command that records it (`roadmap.mjs link <ID> --blocked-by <ID>`).
 
 ## 4. Finish

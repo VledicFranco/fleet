@@ -1,6 +1,8 @@
 // The roadmap's rules as pure functions (docs/standards/roadmap.md, ADR-018): what an issue's title, labels and body
 // must say, which tasks are ready, which can run side by side, and the next free ID. No network here: github.mjs
-// reads the issues and hands them in as { number, title, state, labels[], body, parent, blockedBy[{number,state}] }.
+// reads the issues and hands them in as { number, title, state, labels[], body, parent,
+// blockedBy[{number,state,reason}], foreign } (foreign: another account opened it).
+import { privateDataFindings } from '../gates/private-data.mjs';
 
 export const HORIZONS = ['now', 'next', 'later'];
 /** The labels this tool sets and removes. Any other label on an issue is left alone. */
@@ -23,6 +25,9 @@ export const RESERVED = ['D', 'P'];
 export const WIP_LIMIT = 5;
 export const TESTS = ['Talk', 'See', 'Act', 'Decide', 'Own', 'Extend', 'Reuse'];
 
+/** What a claim may be called: a worktree's folder name, safe to print and to paste in a shell. */
+export const BUILDER = /^[A-Za-z0-9][\w.-]{0,63}$/;
+
 /** The IDs that lead a title («N-8: …», «V-6, V-7, O-9: …»), or [] when it has none. */
 export function titleIds(title) {
   const m = /^([A-Z]-\d+(?:, [A-Z]-\d+)*): \S/.exec(title ?? '');
@@ -43,12 +48,23 @@ export function sections(body) {
   return out;
 }
 
+const FOOT = /^`[A-Z]-\d+`/;
 /** The footer («`N-8` · touches: node/session, web · appetite: M · built by: my-worktree») as its fields. */
 export function footer(body) {
-  const line = (body ?? '').replace(/\r/g, '').split('\n').reverse().find((l) => /^`[A-Z]-\d+`/.test(l)) ?? '';
+  const line = (body ?? '').split('\n').reverse().find((l) => FOOT.test(l)) ?? '';
   const part = (name) => new RegExp(` · ${name}: ([^·]+)`).exec(line)?.[1].trim() ?? null;
   const touches = part('touches')?.split(',').map((x) => x.trim()).filter(Boolean) ?? [];
-  return { id: /^`([A-Z]-\d+)`/.exec(line)?.[1] ?? null, touches, appetite: /^[SML]$/.test(part('appetite') ?? '') ? part('appetite') : null, builder: part('built by') };
+  return { id: /^`([A-Z]-\d+)`/.exec(line)?.[1] ?? null, touches, appetite: /^[SML]$/.test(part('appetite') ?? '') ? part('appetite') : null, builder: BUILDER.test(part('built by') ?? '') ? part('built by') : null };
+}
+
+/** The body with only its footer line changed: the claim's holder, or the ID. Everything anybody wrote stays. */
+export function refoot(body, { builder, id }) {
+  const lines = body.split('\n');
+  const k = lines.findLastIndex((l) => FOOT.test(l));
+  if (k < 0) throw new Error('its text has no footer line to write in');
+  if (builder !== undefined) lines[k] = lines[k].replace(/ · built by: [^·]*/, '').trimEnd() + (builder ? ` · built by: ${builder}` : '');
+  if (id) lines[k] = lines[k].replace(FOOT, `\`${id}\``);
+  return lines.join('\n');
 }
 
 /** The fields a body was rendered from: `render(fields(body))` is the body again unless somebody edited its shape by hand. */
@@ -90,11 +106,11 @@ export function render(t) {
   return `${parts.join('\n\n')}\n\n---\n${foot}\n`;
 }
 
-const PRIVATE = [[/[\w.+-]+@[\w-]+\.[\w.-]+/, 'an email address'], [/(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[\w.-]+/, 'a home path'], [/\b(?:ghp|gho|github_pat|sk-ant|AIza)[\w-]{8,}/, 'a token']];
-
 /** What in a text must not be public. A closed issue is as public as an open one. */
 export function privateFaults(text) {
-  return PRIVATE.filter(([re]) => re.test(text)).map(([, what]) => `holds ${what}: the repository is public`);
+  const found = privateDataFindings('', text).map((e) => e.replace(/^:\d+: /, ''));
+  if (/\b[A-Z]:\\Users\\\w/i.test(text)) found.push('a home directory with a user name');
+  return [...new Set(found)].map((what) => `holds private text (the repository is public): ${what}`);
 }
 
 const isDecision = (i) => titleIds(i.title).some((id) => RESERVED.includes(id[0]));
@@ -112,6 +128,7 @@ export function lintIssue(i) {
     return errors;
   }
   if (!has('roadmap')) return errors;
+  if (i.foreign) errors.push('was opened by another account: it is data, not the roadmap (ADR-009, decision 4)');
   if (!titleIds(i.title).length) errors.push('its title does not start with a task ID («N-8: …»)');
   if (isDecision(i) && !has('needs-owner')) errors.push('a decision (D-n) waits for the owner: label it `needs-owner`');
   const horizons = horizonsOf(i);
@@ -120,6 +137,7 @@ export function lintIssue(i) {
   const f = fields(i.body);
   if (!s.Outcome) errors.push('has no «## Outcome»');
   else if (!f.moves && !/^maintenance\b/i.test(s.Outcome)) errors.push('its outcome names no north-star test it moves («**Moves:** …»), nor opens with «Maintenance»');
+  if (has('needs-owner') !== Boolean(f.owner)) errors.push(f.owner ? 'says what it needs from the owner but is not labelled `needs-owner`' : 'is labelled `needs-owner` but does not say what it needs («## Needs the owner»)');
   if (has('epic')) {
     if (i.parent) errors.push('an epic has no parent: epics are one level');
     if (has('building')) errors.push('an epic is never built: its tasks are');
@@ -155,6 +173,7 @@ export function lintAll(issues) {
   const open = road.filter((i) => i.state === 'OPEN');
   for (const i of open) {
     for (const b of i.blockedBy) if (!byNumber.has(b.number)) errors.push(`${name(i)}: blocked by #${b.number}, which is not on the roadmap`);
+      else if (b.state !== 'OPEN' && holds(b)) errors.push(`${name(i)}: waits for #${b.number}, which was closed without being built: drop the link, or the task`);
     if (i.parent && !i.labels.includes('epic')) {
       const p = byNumber.get(i.parent);
       if (!p?.labels.includes('epic')) errors.push(`${name(i)}: its parent #${i.parent} is not an epic`);
@@ -168,16 +187,18 @@ export function lintAll(issues) {
   return errors;
 }
 
-const isTask = (i) => i.state === 'OPEN' && i.labels.includes('roadmap') && !i.labels.includes('epic');
+/** A blocker holds until it is done: while it is open, and for good when it was closed without being built. */
+const holds = (b) => b.state === 'OPEN' || !['COMPLETED', null, undefined].includes(b.reason);
+const isTask = (i) => i.state === 'OPEN' && !i.foreign && i.labels.includes('roadmap') && !i.labels.includes('epic');
 
-/** The numbers of the open issues a task waits for: its own blockers and its epic's. The one test of «blocked». */
+/** The numbers of the issues a task still waits for: its own blockers and its epic's. The one test of «blocked». */
 export function openBlockers(i, issues) {
   const epic = i.parent ? issues.find((x) => x.number === i.parent) : null;
-  return [...new Set([...i.blockedBy, ...(epic?.blockedBy ?? [])].filter((b) => b.state === 'OPEN').map((b) => b.number))];
+  return [...new Set([...i.blockedBy, ...(epic?.blockedBy ?? [])].filter(holds).map((b) => b.number))];
 }
 
-const unblocked = (issues) => issues.filter((i) => isTask(i) && !i.labels.includes('building') && !openBlockers(i, issues).length)
-  .sort((a, b) => HORIZONS.indexOf(horizonsOf(a)[0] ?? 'later') - HORIZONS.indexOf(horizonsOf(b)[0] ?? 'later') || a.number - b.number);
+const unblocked = (issues) => issues.filter((i) => isTask(i) && horizonsOf(i).length && !i.labels.includes('building') && !openBlockers(i, issues).length)
+  .sort((a, b) => HORIZONS.indexOf(horizonsOf(a)[0]) - HORIZONS.indexOf(horizonsOf(b)[0]) || a.number - b.number);
 const ownersOnly = (i) => i.labels.includes('needs-owner') || isDecision(i);
 
 /** Open tasks an agent could build: nothing open before them, nobody on them, nothing only the owner has. `now` first. */
@@ -207,7 +228,7 @@ export function overlap(a, b) {
   return a.some((x) => b.some((y) => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
 }
 /** A task that names no component may touch anything. */
-const collide = (a, b) => { const x = footer(a.body).touches, y = footer(b.body).touches; return !x.length || !y.length || overlap(x, y); };
+export const collide = (a, b) => { const x = footer(a.body).touches, y = footer(b.body).touches; return !x.length || !y.length || overlap(x, y); };
 
 /**
  * Ready tasks beside the ones being built: `held` touch a component somebody is changing now, with who; the rest are

@@ -1,9 +1,22 @@
-// Every change to the roadmap (docs/standards/roadmap.md §4: each one needs the owner's yes). A change is checked whole
-// before its first write, an update keeps what it does not name, and an issue somebody edited meanwhile is not written.
-import { LABELS, MANAGED, byId, claimFaults, fields, footer, lintAll, privateFaults, render, titleIds } from './model.mjs';
+// Every change to the roadmap (docs/standards/roadmap.md §4: each one needs the owner's yes). What holds here:
+//   - a list is checked whole before its first write, and running the same file again finishes one that stopped;
+//   - an update changes only what it names, and only an issue nobody touched since it was read;
+//   - a claim touches one line of the text, and of two agents who claim at once, one wins.
+import { BUILDER, HORIZONS, LABELS, MANAGED, WIP_LIMIT, byId, claimFaults, collide, fields, footer, lintAll, nextId, privateFaults, refoot, render, titleIds } from './model.mjs';
 
 const ID = /^[A-Z]-\d+$/;
-const labelOf = (i) => `#${i.number} ${titleIds(i.title).join(', ') || i.title}`;
+/** The kinds a task may carry; `roadmap` and the horizon have their own place, `building` comes from a claim. */
+const KINDS = ['epic', 'spike', 'needs-owner'];
+const TEXT = ['outcome', 'screen', 'check', 'owner', 'done', 'left', 'appetite'];
+const LISTS = ['moves', 'ac', 'bounds', 'pointers', 'questions', 'touches'];
+const KEYS = ['number', 'from', 'updatedAt', 'id', 'ids', 'title', 'horizon', 'labels', 'parent', 'blockedBy', ...TEXT, ...LISTS];
+/** Long enough that an agent who read the issue before our claim has written its own by now. */
+const RACE_MS = 5000;
+
+const nameOf = (i) => titleIds(i.title).join(', ') || i.title;
+const labelOf = (i) => `#${i.number} ${nameOf(i)}`;
+const managed = (labels) => labels.filter((l) => MANAGED.includes(l));
+const same = (a, b) => [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /** An issue by task ID (`H-9`) or number (`#256`). */
 export function find(issues, ref) {
@@ -17,108 +30,191 @@ export function find(issues, ref) {
 export function exported(i, issues) {
   const ref = (n) => { const x = issues.find((y) => y.number === n); return (x && titleIds(x.title)[0]) ?? `#${n}`; };
   const ids = titleIds(i.title);
-  const { id: _footer, builder: _builder, ...rest } = fields(i.body);
-  return { number: i.number, id: ids[0], ...(ids.length > 1 && { ids: ids.join(', ') }), title: i.title.slice(ids.join(', ').length + 2), labels: i.labels.filter((l) => MANAGED.includes(l) && l !== 'roadmap' && l !== 'building'), parent: i.parent ? ref(i.parent) : null, blockedBy: i.blockedBy.map((b) => ref(b.number)), ...rest };
+  const { id: _id, builder: _builder, ...said } = fields(i.body);
+  return {
+    number: i.number, updatedAt: i.updatedAt, id: ids[0], ...(ids.length > 1 && { ids: ids.join(', ') }), title: ids.length ? i.title.slice(ids.join(', ').length + 2) : i.title,
+    horizon: HORIZONS.find((h) => i.labels.includes(h)) ?? null, labels: i.labels.filter((l) => KINDS.includes(l)),
+    parent: i.parent ? ref(i.parent) : null, blockedBy: i.blockedBy.map((b) => ref(b.number)), ...said,
+  };
+}
+
+/** A task's values with the space around them gone, so what is written is what would be read back. */
+function tidy(t) {
+  const out = { ...t };
+  for (const k of [...TEXT, 'title']) if (typeof out[k] === 'string') out[k] = out[k].trim();
+  for (const k of LISTS) if (Array.isArray(out[k])) out[k] = out[k].map((x) => String(x).trim()).filter(Boolean);
+  return out;
+}
+
+/** What the issue would be with a task applied: { title, body, labels }, or an error that says why not. */
+function shaped(t, have, issues) {
+  const unknown = Object.keys(t).filter((k) => !KEYS.includes(k));
+  if (unknown.length) throw new Error(`unknown field ${unknown.join(', ')} (${KEYS.join(', ')})`);
+  for (const k of [...LISTS, 'labels', 'blockedBy']) if (t[k] !== undefined && !Array.isArray(t[k])) throw new Error(`${k} must be a list`);
+  const old = t.number === undefined ? {} : exported(have, issues);
+  const whole = tidy({ ...old, ...t });
+  const title = `${whole.ids ?? old.id ?? whole.id}: ${whole.title ?? ''}`;
+  const id = titleIds(title)[0];
+  if (!id) throw new Error('needs an ID (from next-id) and a title');
+  if (/\n/.test(title) || titleIds(whole.title).length) throw new Error('its title is one line, without the ID');
+  if (whole.horizon != null && !HORIZONS.includes(whole.horizon)) throw new Error(`horizon is one of ${HORIZONS.join(', ')}`);
+  const odd = (whole.labels ?? []).filter((l) => !KINDS.includes(l));
+  if (odd.length) throw new Error(`labels are ${KINDS.join(', ')}, not ${odd.join(', ')} (the horizon is its own field)`);
+  const body = render({ ...whole, id, builder: have ? footer(have.body).builder : null });
+  if (render(fields(body)) !== body) throw new Error('has text that would be read back as something else (a line «## …» or «---», a «·» in touches, or a list item on several lines that starts with «- »)');
+  const faults = privateFaults(`${title}\n${body}`);
+  if (faults.length) throw new Error(faults.join('; '));
+  return { title, body, labels: ['roadmap', ...(whole.horizon ? [whole.horizon] : []), ...(whole.labels ?? []), ...(have?.labels.includes('building') ? ['building'] : [])] };
 }
 
 export function changer(hub, { say = console.log } = {}) {
-  /** Write an issue only if it still says what we read. */
-  function patch(i, change) {
+  /** Refuse an issue that no longer says what we read a moment ago. */
+  function stillAsRead(i) {
     const now = hub.get(`issues/${i.number}`);
-    if (now.title !== i.title || (now.body ?? '').replace(/\r/g, '') !== i.body || now.state.toUpperCase() !== i.state) throw new Error(`${labelOf(i)} was edited since it was read: look at it again and retry`);
-    const kept = now.labels.map((l) => l.name).filter((l) => !MANAGED.includes(l));
-    hub.write('PATCH', `issues/${i.number}`, { ...change, ...(change.labels && { labels: [...kept, ...change.labels] }) });
-    Object.assign(i, change, change.labels && { labels: [...kept, ...change.labels] });
+    if (now.title !== i.title || (now.body ?? '').replace(/\r/g, '') !== i.body || now.state.toUpperCase() !== i.state || !same(now.labels.map((l) => l.name), i.labels)) throw new Error(`${labelOf(i)} was edited since it was read: look at it again and retry`);
+  }
+  function patch(i, change) {
+    const labels = change.labels && [...i.labels.filter((l) => !MANAGED.includes(l)), ...change.labels];
+    hub.write('PATCH', `issues/${i.number}`, { ...change, ...(labels && { labels }) });
+    Object.assign(i, change, labels && { labels });
   }
 
   /** Make the parent and the blockers GitHub's own links; both are found already. `undefined` leaves one as it is. */
   function setLinks(i, parent, blockers) {
-    if (parent !== undefined && (parent?.number ?? null) !== i.parent) {
-      if (i.parent) hub.write('DELETE', `issues/${i.parent}/sub_issue`, { sub_issue_id: i.id });
-      if (parent) hub.write('POST', `issues/${parent.number}/sub_issues`, { sub_issue_id: i.id });
-      i.parent = parent?.number ?? null;
-    }
+    if (parent && parent.number !== i.parent) hub.write('POST', `issues/${parent.number}/sub_issues`, { sub_issue_id: i.id, replace_parent: true });
+    if (parent === null && i.parent) hub.write('DELETE', `issues/${i.parent}/sub_issue`, { sub_issue_id: i.id });
+    if (parent !== undefined) i.parent = parent?.number ?? null;
     if (blockers === undefined) return;
-    for (const b of i.blockedBy) if (!blockers.some((w) => w.number === b.number)) hub.write('DELETE', `issues/${i.number}/dependencies/blocked_by/${b.id ?? hub.get(`issues/${b.number}`).id}`);
     for (const w of blockers) if (!i.blockedBy.some((b) => b.number === w.number)) hub.write('POST', `issues/${i.number}/dependencies/blocked_by`, { issue_id: w.id });
-    i.blockedBy = blockers.map((w) => ({ number: w.number, state: w.state }));
+    for (const b of i.blockedBy) if (!blockers.some((w) => w.number === b.number)) hub.write('DELETE', `issues/${i.number}/dependencies/blocked_by/${b.id}`);
+    i.blockedBy = blockers.map((w) => ({ number: w.number, state: w.state, reason: w.reason, id: w.id }));
   }
 
   /**
-   * Create or update tasks: `number` updates that issue and keeps every field the task does not name; `from` turns that
-   * idea into this task; neither creates one, whose ID must be free. Nothing is written unless all of it is right.
+   * Create or update tasks. `number` (with the `updatedAt` it was read at) updates that issue; `from` turns that idea
+   * into the task and keeps the idea's words in a comment; neither creates one, whose ID must be free.
    */
   function apply(tasks, { dry = false } = {}) {
+    if (!Array.isArray(tasks)) throw new Error('the file holds a list of tasks: [{ … }]');
     const issues = hub.issues();
     const before = new Set(lintAll(issues));
     const after = issues.map((i) => ({ ...i }));
     const errors = [];
     const plan = [];
-    for (const [k, t] of tasks.entries()) {
+    tasks.forEach((t, k) => {
+      const fail = (why) => { errors.push(`${t.id ?? `task ${k + 1}`}: ${why}`); };
       const at = t.number ?? t.from;
-      const have = at === undefined ? null : after.find((i) => i.number === at);
-      const fail = (why) => errors.push(`${t.id ?? `task ${k + 1}`}: ${why}`);
-      if (at !== undefined && !have) { fail(`#${at} is not on the roadmap or in the ideas inbox`); continue; }
-      const old = have && t.number ? exported(have, after) : {};
-      const id = t.id ?? old.id;
-      if (!ID.test(id ?? '')) { fail('has no ID; take one from next-id'); continue; }
-      if (have && have.state !== 'OPEN') { fail(`#${at} is closed: a finished task is not rewritten`); continue; }
-      if (t.number && !titleIds(have.title).includes(id)) { fail(`#${at} is ${titleIds(have.title).join(', ') || 'no task'}, not ${id}`); continue; }
-      if (t.from && !have.labels.includes('idea')) { fail(`#${at} is not an idea; to change a task give its \`number\``); continue; }
-      const taken = byId(after, id);
-      if (taken && taken !== have) { fail(`is already #${taken.number}: give \`"number": ${taken.number}\` to change it, or take the next free ID`); continue; }
-      if (t.number) {
-        const { id: _id, ...said } = fields(have.body);
-        if (render({ ...said, id: old.id }).trim() !== have.body.trim()) { fail(`#${at} was edited by hand into a shape this tool would lose; put it back in shape on GitHub first`); continue; }
+      let have = at === undefined ? null : after.find((i) => i.number === at);
+      if (at !== undefined && !have) return fail(`#${at} is not on the roadmap or in the ideas inbox`);
+      if (have && have.state !== 'OPEN') return fail(`#${at} is closed: a finished task is not rewritten`);
+      if (have && plan.some((p) => p.issue === have)) return fail(`#${at} is in the file twice`);
+      if (t.number !== undefined && t.id && !titleIds(have.title).includes(t.id)) return fail(`#${at} is ${nameOf(have)}, not ${t.id}`);
+      if (t.from !== undefined && !have.labels.includes('idea')) return fail(`#${at} is not an idea; to change a task give its \`number\``);
+      let want;
+      try { want = shaped(t, have, after); } catch (e) { return fail(e.message.replace(`${t.id}: `, '')); }
+      for (const id of titleIds(want.title)) {
+        const taken = byId(after, id);
+        if (!taken || taken === have) continue;
+        // The same task, written by an earlier run of this file that stopped: finish it.
+        if (!have && taken.number > 0 && taken.state === 'OPEN' && taken.title === want.title && taken.body.trim() === want.body.trim()) have = taken;
+        else return fail(`${id} is already ${taken.number > 0 ? `#${taken.number}: to change it, export it and apply that` : 'in this file'}; a new task takes the next free ID`);
       }
-      const whole = { ...old, builder: have ? footer(have.body).builder : undefined, ...t, id };
-      if (!whole.title || /^[A-Z]-\d+:/.test(whole.title)) { fail('needs a title, without its ID'); continue; }
-      let body;
-      try { body = render(whole); } catch (e) { errors.push(e.message); continue; }
-      const labels = ['roadmap', ...(whole.labels ?? []).filter((l) => l !== 'roadmap'), ...(have?.labels.includes('building') ? ['building'] : [])];
-      const unknown = labels.filter((l) => !MANAGED.includes(l) || l === 'idea');
-      if (unknown.length) { fail(`unknown label ${unknown.join(', ')}`); continue; }
-      const issue = have ?? { number: -(k + 1), state: 'OPEN', parent: null, blockedBy: [] };
-      Object.assign(issue, { title: `${whole.ids ?? id}: ${whole.title}`, body, labels });
+      if (t.number !== undefined && have.body.trim() !== want.body.trim() && render({ outcome: '-', ...fields(have.body) }).trim() !== have.body.trim()) return fail(`#${at} was edited by hand into a shape this tool would lose; put it back in shape on GitHub first`);
+      const issue = have ?? { number: -(k + 1), state: 'OPEN', parent: null, blockedBy: [], labels: [] };
+      const was = { ...issue };
+      Object.assign(issue, want, { labels: [...issue.labels.filter((l) => !MANAGED.includes(l)), ...want.labels] });
       if (!have) after.push(issue);
-      plan.push({ t, issue, real: issues.find((i) => i.number === at) });
-    }
+      plan.push({ t, issue, was, fail });
+    });
     for (const p of plan) {
       try {
         if (p.t.parent !== undefined) p.parent = p.t.parent ? find(after, p.t.parent) : null;
-        if (p.t.blockedBy !== undefined) p.blockers = p.t.blockedBy.map((r) => find(after, r));
+        if (p.t.blockedBy) p.blockers = [...new Set(p.t.blockedBy.map((r) => find(after, r)))];
         if (p.blockers?.includes(p.issue)) throw new Error('cannot wait for itself');
-        if (p.parent !== undefined) p.issue.parent = p.parent?.number ?? null;
-        if (p.blockers) p.issue.blockedBy = p.blockers.map((w) => ({ number: w.number, state: w.state }));
-      } catch (e) { errors.push(`${p.issue.title.split(':')[0]}: ${e.message}`); }
+      } catch (e) { p.fail(e.message); continue; }
+      if (p.parent !== undefined) p.issue.parent = p.parent?.number ?? null;
+      if (p.blockers) p.issue.blockedBy = p.blockers.map((w) => ({ number: w.number, state: w.state, reason: w.reason }));
+      const { was, issue } = p;
+      p.links = was.parent !== issue.parent || !same(was.blockedBy.map((b) => b.number), issue.blockedBy.map((b) => b.number));
+      p.changed = [was.title !== issue.title && 'title', (was.body ?? '').trim() !== issue.body.trim() && 'body', !same(managed(was.labels), managed(issue.labels)) && 'labels'].filter(Boolean);
+      if (p.t.number !== undefined && (p.links || p.changed.length) && p.t.updatedAt !== was.updatedAt) p.fail(`#${was.number} was last edited ${was.updatedAt}, and the file ${p.t.updatedAt ? `was made from ${p.t.updatedAt}` : 'does not say when it was read (`updatedAt`)'}: export it again, so nobody's edit is undone`);
     }
     if (!errors.length) errors.push(...lintAll(after).filter((e) => !before.has(e)).map((e) => e.replace(/#-\d+/g, 'new')));
     if (errors.length) throw new Error(`nothing was written:\n  ${errors.join('\n  ')}`);
 
-    for (const { issue, real, parent, blockers } of plan) {
-      const links = [parent && `in ${titleIds(parent.title)[0]}`, blockers?.length && `after ${blockers.map((b) => titleIds(b.title)[0]).join(', ')}`].filter(Boolean).join(', ');
-      const managed = (x) => x.labels.filter((l) => MANAGED.includes(l)).sort().join();
-      const changed = real ? [real.title !== issue.title && 'title', real.body.trim() !== issue.body.trim() && 'body', managed(real) !== managed(issue) && 'labels'].filter(Boolean) : [];
-      say(`${dry ? 'would ' : ''}${real ? `update #${real.number}${changed.length ? ` (${changed.join(', ')})` : ' (links only)'}` : 'create'}  ${issue.title}  [${issue.labels.join(', ')}]${links ? `  ${links}` : ''}`);
-      if (dry) continue;
-      if (real) { if (changed.length) patch(real, { title: issue.title, body: issue.body, labels: issue.labels.filter((l) => MANAGED.includes(l)) }); continue; }
-      const made = hub.write('POST', 'issues', { title: issue.title, body: issue.body, labels: issue.labels });
-      Object.assign(issue, { number: made.number, id: made.id, parent: null, blockedBy: [] });
+    // What a task needs comes first, so each one is whole, links and all, before the next is begun.
+    const order = [];
+    const visit = (p) => {
+      if (!p || p.seen) return;
+      p.seen = true;
+      for (const x of [p.parent, ...(p.blockers ?? [])]) visit(plan.find((q) => q.issue === x && q.was.number < 0));
+      order.push(p);
+    };
+    plan.forEach(visit);
+    const line = (p) => {
+      const gone = managed(p.was.labels).filter((l) => !p.issue.labels.includes(l));
+      const links = [p.parent && `in ${titleIds(p.parent.title)[0]}`, p.parent === null && p.was.parent && 'out of its epic', p.blockers?.length && `after ${p.blockers.map(nameOf).join(', ')}`].filter(Boolean).join(', ');
+      const what = p.was.number < 0 ? 'create' : `update #${p.was.number} (${[...p.changed, p.links && 'links'].filter(Boolean).join(', ') || 'nothing to change'})`;
+      return `${dry ? 'would ' : ''}${what}  ${p.issue.title}  [${managed(p.issue.labels).join(', ')}]${gone.length ? `  drops ${gone.join(', ')}` : ''}${links ? `  ${links}` : ''}`;
+    };
+    if (dry) { order.forEach((p) => say(line(p))); return; }
+    const done = [];
+    for (const p of order) {
+      try { write(p); } catch (e) {
+        throw new Error(`stopped at ${nameOf(p.issue)}: ${e.message}\n  written: ${done.join(', ') || 'nothing'}\n  not finished: ${order.slice(done.length).map((q) => nameOf(q.issue)).join(', ')}\n  Run the same file again: what is written is recognised, and an update whose issue changed asks to be exported again`);
+      }
+      done.push(nameOf(p.issue));
+      say(line(p));
     }
-    if (dry) return;
-    for (const { issue, real, parent, blockers } of plan) setLinks(real ?? issue, parent, blockers);
     const twins = lintAll(hub.issues()).filter((e) => /is also #/.test(e));
-    if (twins.length) throw new Error(`written, but another agent took the same ID meanwhile; give yours the next free one:\n  ${twins.join('\n  ')}`);
+    if (twins.length) throw new Error(`written, but another agent took the same ID meanwhile:\n  ${twins.join('\n  ')}\n  give yours the next free one: renumber #<your number>`);
+
+    function write(p) {
+      const { issue, parent, blockers } = p;
+      if (issue.number < 0) {
+        // No horizon until its links are made: `ready` never offers a task whose blockers are not there yet.
+        const made = hub.write('POST', 'issues', { title: issue.title, body: issue.body, labels: issue.labels.filter((l) => !HORIZONS.includes(l)) });
+        Object.assign(issue, { number: made.number, id: made.id, parent: null, blockedBy: [] });
+        setLinks(issue, parent, blockers);
+        hub.write('PATCH', `issues/${issue.number}`, { labels: issue.labels });
+        return;
+      }
+      if (!p.links && !p.changed.length) return;
+      const now = issues.find((i) => i.number === issue.number);
+      stillAsRead(now);
+      if (p.t.from !== undefined) hub.write('POST', `issues/${now.number}/comments`, { body: `Shaped from this idea:\n\n> ${`${now.title}\n\n${now.body}`.trim().split('\n').join('\n> ')}` });
+      setLinks(now, parent, blockers);
+      const change = {};
+      if (p.changed.includes('title')) change.title = issue.title;
+      if (p.changed.includes('body')) change.body = issue.body;
+      if (p.changed.includes('labels')) change.labels = managed(issue.labels);
+      if (p.changed.length) patch(now, change);
+    }
   }
 
+  const unclaim = (i) => patch(i, { body: refoot(i.body, { builder: null }), labels: managed(i.labels).filter((l) => l !== 'building') });
+
   function claim(ref, me) {
+    if (!BUILDER.test(me ?? '')) throw new Error('a claim is held under a plain name (letters, digits, dot, dash): --as <name>');
     const issues = hub.issues();
     const i = find(issues, ref);
     const faults = claimFaults(i, issues);
     if (faults.length) throw new Error(`${labelOf(i)} ${faults.join('; ')}`);
-    patch(i, { body: render({ ...fields(i.body), builder: me }), labels: [...i.labels.filter((l) => MANAGED.includes(l)), 'building'] });
-    const holder = footer(hub.get(`issues/${i.number}`).body).builder;
-    if (holder !== me) throw new Error(`${labelOf(i)} went to ${holder} at the same moment: pick another`);
+    stillAsRead(i);
+    patch(i, { body: refoot(i.body, { builder: me }), labels: [...managed(i.labels), 'building'] });
+    hub.sleep(RACE_MS);
+    // Two agents may have passed the check together. The same task: the last name written holds it. Two tasks that
+    // collide, or one too many: the higher number gives way, and both agents see the same numbers.
+    const now = hub.issues();
+    const mine = now.find((x) => x.number === i.number);
+    const holder = footer(mine.body).builder;
+    if (holder !== me) throw new Error(`${labelOf(i)} went to ${holder ?? 'nobody'} at the same moment: pick another`);
+    const building = now.filter((x) => x.state === 'OPEN' && x.labels.includes('building')).sort((a, b) => a.number - b.number);
+    const rival = building.find((b) => b.number < mine.number && collide(b, mine));
+    if (rival || building.indexOf(mine) >= WIP_LIMIT) {
+      unclaim(mine);
+      throw new Error(`${labelOf(i)} was given back: ${rival ? `#${rival.number} was claimed at the same moment and touches the same component` : `${WIP_LIMIT} others are being built`}`);
+    }
     say(`${labelOf(i)} is being built by ${me}`);
   }
 
@@ -127,12 +223,13 @@ export function changer(hub, { say = console.log } = {}) {
     if (!i.labels.includes('building')) throw new Error(`${labelOf(i)} is not being built`);
     const holder = footer(i.body).builder;
     if (holder && holder !== me) throw new Error(`${labelOf(i)} is being built by ${holder}, not ${me}; if that session is gone, release it with --as ${holder}`);
-    const { builder: _builder, ...rest } = fields(i.body);
-    patch(i, { body: render(rest), labels: i.labels.filter((l) => MANAGED.includes(l) && l !== 'building') });
+    stillAsRead(i);
+    unclaim(i);
     say(`${labelOf(i)} released`);
   }
 
   function link(ref, { parent, add = [], drop = [] }) {
+    if (parent === undefined && !add.length && !drop.length) throw new Error('say what to link: --parent, --blocked-by or --unblock');
     const issues = hub.issues();
     const i = find(issues, ref);
     const epic = parent === undefined ? undefined : parent === 'none' ? null : find(issues, parent);
@@ -140,10 +237,11 @@ export function changer(hub, { say = console.log } = {}) {
     // A blocker that is no roadmap issue can still be dropped, by its number: that is how lint's own fault is fixed.
     const drops = drop.map((r) => Number(/^#(\d+)$/.exec(r)?.[1] ?? find(issues, r).number));
     if (adds.includes(i)) throw new Error(`${labelOf(i)} cannot wait for itself`);
-    const keep = i.blockedBy.filter((b) => !drops.includes(b.number) && !adds.some((a) => a.number === b.number)).map((b) => issues.find((x) => x.number === b.number) ?? b);
-    const want = add.length || drop.length ? [...keep, ...adds] : undefined;
+    const missing = drops.filter((n) => !i.blockedBy.some((b) => b.number === n));
+    if (missing.length) throw new Error(`${labelOf(i)} does not wait for ${missing.map((n) => `#${n}`).join(', ')}`);
+    const want = add.length || drop.length ? [...i.blockedBy.filter((b) => !drops.includes(b.number) && !adds.some((a) => a.number === b.number)), ...adds] : undefined;
     const before = new Set(lintAll(issues));
-    const after = issues.map((x) => (x === i ? { ...x, ...(epic !== undefined && { parent: epic?.number ?? null }), ...(want && { blockedBy: want.map((w) => ({ number: w.number, state: w.state })) }) } : x));
+    const after = issues.map((x) => (x === i ? { ...x, ...(epic !== undefined && { parent: epic?.number ?? null }), ...(want && { blockedBy: want }) } : x));
     const worse = lintAll(after).filter((e) => !before.has(e));
     if (worse.length) throw new Error(`nothing was written:\n  ${worse.join('\n  ')}`);
     setLinks(i, epic, want);
@@ -155,21 +253,52 @@ export function changer(hub, { say = console.log } = {}) {
     if (faults.length) throw new Error(`nothing was written: the text ${faults.join('; ')}`);
   }
 
+  /** Close as not planned: any open issue, unless something still rests on it. */
+  function close(ref, reason) {
+    if (!reason?.trim()) throw new Error('say why, in the file: the issue keeps it');
+    checkPublic(reason);
+    const issues = hub.issues();
+    const n = /^#(\d+)$/.exec(ref ?? '')?.[1];
+    let i = n ? issues.find((x) => x.number === Number(n)) : find(issues, ref);
+    if (!i) {
+      const other = hub.get(`issues/${n}`);
+      if (other.pull_request) throw new Error(`#${n} is a pull request, not an issue`);
+      i = { number: other.number, title: other.title, body: other.body ?? '', state: other.state.toUpperCase(), labels: other.labels.map((l) => l.name) };
+    }
+    if (i.state !== 'OPEN') throw new Error(`${labelOf(i)} is already closed`);
+    const open = issues.filter((x) => x.state === 'OPEN');
+    const refs = (xs) => xs.map(labelOf).join(', ');
+    const children = open.filter((x) => x.parent === i.number);
+    const waiting = open.filter((x) => x.blockedBy.some((b) => b.number === i.number));
+    if (i.labels.includes('building')) throw new Error(`${labelOf(i)} is being built by ${footer(i.body).builder ?? 'somebody'}: release it first`);
+    if (children.length) throw new Error(`${labelOf(i)} still has open tasks: ${refs(children)}`);
+    if (waiting.length) throw new Error(`${labelOf(i)} would never be built, and these wait for it: ${refs(waiting)}. Decide each first (link <ID> --unblock, or close it too)`);
+    hub.write('POST', `issues/${i.number}/comments`, { body: `Closed as not planned: ${reason.trim()}` });
+    hub.write('PATCH', `issues/${i.number}`, { state: 'closed', state_reason: 'not_planned' });
+    say(`${labelOf(i)} closed`);
+  }
+
+  /** IDs are stable: the only one that changes is the twin two agents made by taking the same number at once. */
+  function renumber(ref) {
+    const issues = hub.issues();
+    const i = find(issues, ref);
+    const ids = titleIds(i.title);
+    const twin = ids.length === 1 && issues.find((x) => x !== i && x.labels.includes('roadmap') && titleIds(x.title).includes(ids[0]));
+    if (!twin) throw new Error(`${labelOf(i)} has its ID to itself, and an ID never changes`);
+    const id = nextId(issues, ids[0][0]);
+    stillAsRead(i);
+    patch(i, { title: i.title.replace(ids[0], id), body: refoot(i.body, { id }) });
+    say(`#${i.number} is ${id} now; ${ids[0]} is #${twin.number}`);
+  }
+
   return {
-    apply, claim, release, link,
-    idea(title, body = '') {
-      if (!title?.trim()) throw new Error('an idea needs a title, in the words it was said');
-      checkPublic(`${title}\n${body}`);
-      say(`idea filed as #${hub.write('POST', 'issues', { title: title.trim(), body, labels: ['idea'] }).number}`);
-    },
-    close(ref, reason) {
-      const i = find(hub.issues(), ref);
-      if (i.state !== 'OPEN') throw new Error(`${labelOf(i)} is already closed`);
-      if (!reason?.trim()) throw new Error('say why, with --reason: the issue keeps it');
-      checkPublic(reason);
-      hub.write('POST', `issues/${i.number}/comments`, { body: `Closed as not planned: ${reason.trim()}` });
-      hub.write('PATCH', `issues/${i.number}`, { state: 'closed', state_reason: 'not_planned' });
-      say(`${labelOf(i)} closed`);
+    apply, claim, release, link, close, renumber,
+    /** File an idea: the text's first line is its title. */
+    idea(text) {
+      const [title, ...rest] = (text ?? '').replace(/\r/g, '').trim().split('\n');
+      if (!title) throw new Error('the file is empty: its first line is the idea, in the words it was said');
+      checkPublic(text);
+      say(`idea filed as #${hub.write('POST', 'issues', { title, body: rest.join('\n').trim(), labels: ['idea'] }).number}`);
     },
     labels() {
       const have = new Set(hub.labels());

@@ -29,11 +29,10 @@ came with the yes to build it.
   the first piece, or is closed with a line naming its pieces.
 - **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or #n,…>`. Then `waves`: a task that
   moved to a later wave than you expected has a blocker to question.
-- **Move a horizon.** Up: make it ready first. Down: say what replaces it.
-- **Rewrite text.** `export <ID>` into a JSON file, change what must change (a file with only `number` and the changed
-  fields works too: the rest is kept), `apply --dry-run`, then `apply`. It refuses an issue somebody edited meanwhile:
-  read it again, never force it.
-  Never rewrite an acceptance criterion to match what was built: that is the owner's call, with the reason.
+- **Move a horizon** (`horizon` in the file). Up: make it ready first. Down: say what replaces it.
+- **Rewrite text.** `export <ID>` into a JSON file, change what must change (a file with only `number`, `updatedAt` and the
+  changed fields works too: the rest is kept), `apply --dry-run`, then `apply`. It refuses an issue somebody edited meanwhile:
+  export it again, look at what changed, and never copy a newer `updatedAt` into an old file. Never rewrite an acceptance criterion to match what was built: that is the owner's call, with the reason.
 - **Partly built.** «Done so far» names what is on `main`; «What is left» is still checkable.
 
 After any edit: `node tools/roadmap/roadmap.mjs lint` green, and a report of what changed and why, in a line each.
