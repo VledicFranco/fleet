@@ -2,7 +2,7 @@
 // bar, routing between the fleet, session, audit and vault views, keyboard shortcuts and the global dialogs. It owns
 // the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, authAfterFailedCheck, errorText, get, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, onUnauthorized, PAGE_BUILD, reloadIntoHub, staleBuild, wsManager, ui, useUi } from '../data/index.ts';
 import { ConfirmDialog, Icon, Kbd, Logo, Modal, navigate, Toasts, useFleet, useRoute, ParticleField, burst, rotationToastDetail } from '../kit/index.ts';
 import { Dashboard } from '../dashboard/index.ts';
 import { SessionView } from '../session/index.ts';
@@ -46,7 +46,8 @@ export function App() {
         return { state: 'in' };
       } catch (e) { return after(e, true); }
     };
-    void open().then(setAuth).finally(() => { checking.current = false; });
+    // What the page keeps on the hub is read before the fleet is drawn (data/saved.ts), for at most 2 s.
+    void open().then(async (a) => { if (a.state === 'in') await loadSaved(); setAuth(a); }).finally(() => { checking.current = false; });
   }, []);
   useEffect(check, [check]);
 
@@ -173,8 +174,8 @@ function Shell() {
 
 /**
  * The hub serves another build of the UI than this page's code (a page left open through a release, or a rebuild and
- * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose a half-typed prompt
- * (the composers keep their text only in the page).
+ * restart of the hub): a pill says so, with Reload. It never reloads on its own, which would lose an open dialog (the
+ * prompt boxes keep their text: useDraft).
  */
 function NewRelease() {
   const fleet = useFleet();

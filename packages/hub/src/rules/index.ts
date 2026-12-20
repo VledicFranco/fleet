@@ -5,6 +5,7 @@
 // the vault and a browser (ADR-010).
 export * from './rotation.ts';
 export * from './caps.ts';
+export * from './budget.ts';
 export * from './rollout.ts';
 export * from './arbitration.ts';
 export * from './wait.ts';

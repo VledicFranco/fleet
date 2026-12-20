@@ -21,7 +21,7 @@ export function summaryLines(f) {
   if (f.ci) lines.push(`- Local CI for HEAD's tree: ${f.ci.verdict}, ${f.ci.minutesAgo} min ago${f.ci.verdict === 'pass' ? '' : ' (not green: fix and rerun bash tools/ci-local.sh)'}.`);
   else lines.push("- Local CI has not run on HEAD's tree: bash tools/ci-local.sh before anything goes to main (Law 7).");
   if (f.liveNode) lines.push(`- The owner's live Fleet runs here (fleet-node pid ${f.liveNode}, data in ~/.fleet): never kill by pattern, never touch ~/.fleet or ~/.claude; tests use temp dirs.`);
-  lines.push(`- Roadmap: gh issue list --label roadmap --limit 200 (/auto-roadmap). Next free ADR: ${f.nextAdr}.`);
+  lines.push(`- Roadmap: node tools/roadmap/roadmap.mjs ready (/auto-roadmap-view; the issues labelled roadmap). Next free ADR: ${f.nextAdr}.`);
   if (!f.hooksPath) lines.push("- Git hooks are off in this clone. Turning them on (sh tools/hooks/install.sh) writes the git config every worktree shares: the owner's to do (Law 9).");
   return lines;
 }

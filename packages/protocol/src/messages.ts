@@ -2,6 +2,7 @@
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { ReleaseChanges } from './keeper.ts';
 
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
@@ -49,8 +50,9 @@ export const SpawnParams = z.object({
   /** A browser for the session: the node adds `@playwright/mcp` with this profile (ADR-010). */
   browser: SessionBrowser.optional(),
   /**
-   * The hub's random id for this one spawn, sent with a named browser profile (ADR-010 §7): the node keeps it in the
-   * session's SessionInfo, so a session from a spawn the hub got no answer to is matched to that spawn's chooser alone.
+   * The hub's random id for this one spawn, sent with a named browser profile (ADR-010 §7) and with every spawn of the
+   * supervisor's (V-4: its budget records the worker by it): the node keeps it in the session's SessionInfo, so a session
+   * from a spawn the hub got no answer to is matched to that spawn's chooser and budget alone.
    */
   spawnId: SpawnId.optional(),
   /**
@@ -173,6 +175,8 @@ export interface HubInfo {
   release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null;
   /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload (never when either is unknown). */
   web?: string | null;
+  /** What the release it runs brought over the one before; null when it is not known, absent from older hubs. */
+  changes?: ReleaseChanges | null;
 }
 
 export interface FleetState {

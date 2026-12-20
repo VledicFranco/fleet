@@ -1,4 +1,6 @@
 // Durability v1 (RFC §4.1): node restart resumes conversations; hub restart is transparent to nodes.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login, openSession, expectScreen } from '../src/ui.ts';
@@ -42,6 +44,47 @@ test('hub restart: nodes reconnect on their own and the fleet rebuilds from thei
   const s = await fleet.session('survivor');
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Echo: after restart/);
+});
+
+test('hub restart while a computer is away: its sessions stay listed, offline, and a prompt being written survives a reload', async ({ page }) => {
+  const s = await fleet.session('survivor');
+  await fleet.stopNode('beta');
+  await fleet.stopHub();
+  await fleet.startHub();
+  const st = await fleet.waitFor((x) => x.sessions.some((y) => y.id === s.id), 10_000, 'the away computer\'s session, recalled');
+  expect(st.nodes.find((n) => n.name === 'beta')?.online).toBe(false);
+  expect(st.accounts.map((a) => a.name)).toContain('beta-acct');
+  await login(page, fleet);
+  await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
+  await fleet.startNode('beta');
+  await expect.poll(async () => (await fleet.session('survivor'))?.state, { timeout: 20_000 }).toBe('idle');
+  await openSession(page, fleet, s.id);
+  await page.getByTestId('composer').fill('half a thought');
+  await page.reload();
+  await expect(page.getByTestId('composer')).toHaveValue('half a thought');
+  // Sent, and the page left before the hub answers: it does not come back as a draft.
+  await page.route('**/prompt', async (r) => { const res = await r.fetch(); await new Promise((ok) => setTimeout(ok, 1500)); await r.fulfill({ response: res }).catch(() => undefined); });
+  await page.getByTestId('composer-send').click();
+  await expect.poll(async () => (await fleet.session('survivor')).lastMessage, { timeout: 15_000 }).toBe('Echo: half a thought');
+  await page.reload();
+  await expect(page.getByTestId('composer')).toHaveValue('');
+});
+
+// The whole path. That an event alone, with no session change, reaches the disk is link.test.ts's.
+test('hub down and node killed outright (every Windows stop): a turn that ended meanwhile is on the timeline', async () => {
+  const s = await fleet.session('survivor');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 3000' });
+  await fleet.stopHub();
+  const outbox = path.join(fleet.nodes.get('beta')!.dataDir, 'outbox.json');
+  await expect.poll(() => fs.existsSync(outbox) && fs.readFileSync(outbox, 'utf8').includes('hook.Stop'), { timeout: 20_000 }).toBe(true);
+  await fleet.stopNode('beta', 'SIGKILL');
+  await fleet.startHub();
+  const stops = async () => (await fleet.ok<{ events: Array<{ kind: string }> }>('GET', `/api/sessions/${s.id}/events?limit=300`)).events.filter((e) => e.kind === 'hook.Stop').length;
+  const before = await stops();
+  await fleet.startNode('beta');
+  await expect.poll(stops, { timeout: 25_000 }).toBe(before + 1);
+  await expect.poll(async () => (await fleet.session('survivor')).state, { timeout: 20_000 }).toBe('idle');
+  expect(fs.existsSync(outbox)).toBe(false);
 });
 
 test('crash: node killed with SIGKILL -> its claude children do not linger; restart resumes', async () => {

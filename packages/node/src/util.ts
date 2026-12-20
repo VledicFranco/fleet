@@ -19,6 +19,16 @@ export function writeJsonAtomic(file: string, data: unknown, mode?: number): voi
   fs.renameSync(tmp, file);
 }
 
+/** For a stop: one step that fails is logged and the next ones still run. */
+export function safely(what: string, fn: () => void): void {
+  try { fn(); } catch (e) { console.error(`[fleet-node] ${what} failed:`, e); }
+}
+
+/** Deletes what a kill in the middle of writeJsonAtomic left in `dir` (it may quote prompts or hold a token). Only the daemon that holds the data dir calls it. */
+export function dropTemps(dir: string): void {
+  for (const f of fs.readdirSync(dir)) if (/\.json\.\d+\.tmp$/.test(f)) try { fs.rmSync(path.join(dir, f), { force: true }); } catch { /* held by another program: the next start tries again */ }
+}
+
 /** Resolves when pred() is true (checked on every notify()) or after timeoutMs (resolves false). */
 export class Waiters {
   private list: Array<{ pred: () => boolean; resolve: (ok: boolean) => void; t: NodeJS.Timeout }> = [];

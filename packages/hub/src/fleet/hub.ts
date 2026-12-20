@@ -6,9 +6,13 @@ import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
+import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
+import { Drafts, DRAFTS, readDraft } from './drafts.ts';
+import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
+import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -18,6 +22,8 @@ export interface HubConfig {
   allowedPermissionModes: string[];
   /** How many worker and supervisor sessions one account may run at once (H-3); undefined: no cap per account. */
   maxSessionsPerAccount?: number;
+  /** The supervisor's budget (V-4): its workers at once, its starts an hour, its studio calls a day; unset caps nothing. */
+  supervisor?: SupervisorLimits;
   rotateResumePrompt: string;
   humanActiveMs: number;
   /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
@@ -67,6 +73,8 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
+  /** Fleet's own note on its way into a session (teller.ts): a prompt of the owner's waits for it, or both go in as one. */
+  readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
@@ -75,13 +83,27 @@ export class Hub {
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
+  /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
+  readonly news: ReleaseNews;
+  /** Sessions whose input box may hold an unsent message of the owner's. */
+  readonly drafts: Drafts;
   private readonly caps: AccountCaps;
+  /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
+  readonly budget: SupervisorBudget;
   private readonly rotation: Rotation;
+  /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
+  private readonly recall: Recall;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
+    this.recall = new Recall(db, this, () => !this.standingBy);
+    this.recall.load();
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
+    this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
+      allReported: () => [...this.nodes.values()].every((n) => !n.online || this.reported.has(n.id)),
+      reported: (nodeId) => this.reported.has(nodeId),
+    });
     this.rotation = new Rotation({
       sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
       resumePrompt: () => this.cfg.rotateResumePrompt,
@@ -105,9 +127,12 @@ export class Hub {
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
+      type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
+    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
+    this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.releases = new ReleaseDesk({
+      news: this.news,
       webBuild: () => cfg.webBuild?.() ?? null,
       setting: (k) => this.db.setting(k),
       setSetting: (k, v) => this.db.setSetting(k, v),
@@ -153,6 +178,15 @@ export class Hub {
   private changed(): void { this.bus.emit('changed'); }
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
+
+  /** The owner's keys for a session's terminal: on their way first, so that nothing the hub keeps of them holds one up. */
+  async type(s: SessionInfo, data: string): Promise<unknown> {
+    const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
+    this.markHuman(s.id);
+    this.terminalTyped.set(s.id, Date.now());
+    this.drafts.typed(s, data);
+    try { return await sent; } catch (e) { this.drafts.lost(s.id); throw e; }
+  }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
   humanIsActive(sessionId: string): boolean {
     return Date.now() - Math.max(this.humanActive.get(sessionId) ?? 0, this.activatedAt) < this.cfg.humanActiveMs;
@@ -171,6 +205,7 @@ export class Hub {
    */
   closeAll(): void {
     this.stopping = true;
+    this.recall.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
     this.bus.emit('waits.end');
@@ -181,6 +216,7 @@ export class Hub {
    * redial it at once, and end the long polls (they answer timedOut and the caller asks the new hub).
    */
   standby(): void {
+    this.recall.flush();
     this.standingBy = true;
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
@@ -191,7 +227,10 @@ export class Hub {
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
   activate(): void {
     this.standingBy = false;
+    // A link the hand-over kept open (an RPC in flight) still shows its node's sessions: not left.
+    this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
+    this.recall.load();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
@@ -231,6 +270,8 @@ export class Hub {
     // Handed over to the hub that replaced this one: not offline. The database is shared with that hub, which records
     // the node as linked; writing here would undo it.
     if (this.standingBy) return;
+    // The supervisor's workers there count as last seen from now, for two days at most if it never comes back (V-4).
+    this.budget.offline(nodeId);
     if (n) { this.db.saveNode(this.nodes.get(n.id)!); this.broadcast({ t: 'node', node: this.nodes.get(n.id)! }); }
     const release = this.releases.updating(nodeId);
     this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: { name: n?.name, ...(release ? { update: true, reason: `restarting into release ${release.slice(0, 12)}` } : {}) } });
@@ -239,15 +280,18 @@ export class Hub {
   private onNodeMessage(nodeId: string, m: NodeToHub): void {
     switch (m.t) {
       case 'inventory': {
-        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) { this.accounts.delete(id); this.broadcast({ t: 'account.removed', accountId: id }); }
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) this.dropAccount(id);
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.recall.forgetSession(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
-        const prevs = m.sessions.map((s) => this.sessions.get(s.id));
+        const prevs = m.sessions.map((s) => this.heard(s.id));
+        // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
+        if (!this.standingBy) this.budget.inventory(nodeId);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
+        this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
         // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);
@@ -256,12 +300,14 @@ export class Hub {
         break;
       }
       case 'account': this.setAccount(m.account); break;
-      case 'account.removed': this.accounts.delete(m.accountId); this.broadcast({ t: 'account.removed', accountId: m.accountId }); this.changed(); break;
+      case 'account.removed': this.dropAccount(m.accountId); this.changed(); break;
       case 'session': this.setSession(m.session); break;
       case 'session.removed': {
         this.stopRequested.delete(m.sessionId);
         this.sessions.delete(m.sessionId);
+        this.recall.forgetSession(m.sessionId);
         this.forgetChoice(m.sessionId);
+        if (!this.standingBy) this.budget.gone(m.sessionId);
         this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
         this.bus.emit(`session:${m.sessionId}`);
         this.bus.emit('session.removed', m.sessionId);
@@ -280,7 +326,17 @@ export class Hub {
     }
   }
 
+  private dropAccount(id: string): void {
+    this.accounts.delete(id);
+    this.recall.forgetAccount(id);
+    this.broadcast({ t: 'account.removed', accountId: id });
+  }
+
+  /** A session as its computer last told this hub; undefined for one only recalled, whose first report is news. */
+  private heard(id: string): SessionInfo | undefined { return this.recall.known(id) ? this.sessions.get(id) : undefined; }
+
   private setAccount(a: AccountInfo): void {
+    this.recall.account(this.accounts.get(a.id), a);
     this.accounts.set(a.id, a);
     this.broadcast({ t: 'account', account: a });
     this.changed();
@@ -295,11 +351,13 @@ export class Hub {
   }
 
   private setSession(s: SessionInfo, react = true): void {
-    const prev = this.sessions.get(s.id);
+    const prev = this.heard(s.id);
     this.sessions.set(s.id, s);
+    this.recall.session(prev, s);
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
     // answer, started after all) gives it its chooser; with no such spawn it counts as the supervisor's (fails closed).
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
+    if (!this.standingBy) this.budget.seen(s);
     this.broadcast({ t: 'session', session: s });
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
@@ -319,7 +377,9 @@ export class Hub {
     try { held = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
+    const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
     return this.links.rpc(nodeId, method, params, timeoutMs).then((r) => {
+      if (wentIn && (r as RpcResults['session.submit']).accepted) wentIn();
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
@@ -356,22 +416,23 @@ export class Hub {
   }
 
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
+    // Every refusal before the node is asked is `unsent`: nothing was started (the supervisor's budget gives its start back).
     const s = this.sessions.get(sessionId);
-    if (!s) throw new HttpError(404, 'no such session');
+    if (!s) throw new HttpError(404, 'no such session', true);
     const refused = this.handoffRefusal(s);
-    if (refused) throw new HttpError(409, refused);
+    if (refused) throw new HttpError(409, refused, true);
     const closed = this.relaunchRefused(s, actor);
-    if (closed) throw new HttpError(closed.status, closed.error);
+    if (closed) throw new HttpError(closed.status, closed.error, true);
     const profile = s.browser?.profile ?? null;
     // Its browser profile must not be another live session's (ADR-010).
     const holder = profileHolder(this.sessions.values(), s.nodeId, profile, s.id);
-    if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`);
+    if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`, true);
     const target = toAccountId ? this.accounts.get(toAccountId) : this.pickAccount(s.nodeId, [s.accountId]);
-    if (!target) throw new HttpError(409, 'no ready account with headroom on this node');
-    if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node');
+    if (!target) throw new HttpError(409, 'no ready account with headroom on this node', true);
+    if (target.nodeId !== s.nodeId) throw new HttpError(400, 'handoff only works between accounts on the same node', true);
     // Refused before it is audited: the hub never asks the node.
     const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
-    if (full) throw full;
+    if (full) throw new HttpError(full.status, full.message, true);
     this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
     const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...this.relaunchFor(s) }, 60_000);
     this.relaunched(moved);

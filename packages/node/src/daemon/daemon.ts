@@ -3,21 +3,20 @@
 // resume after a restart), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
 // updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
-import { PROTOCOL_VERSION, encodeTermFrame } from '@fleet/protocol';
+import { encodeTermFrame } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
-import { HubLink, Outbox } from '../link/index.ts';
+import { hello, HubLink, Outbox } from '../link/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, resolveCwd } from '../workdirs/index.ts';
-import { now } from '../util.ts';
+import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
@@ -61,7 +60,7 @@ export class Daemon implements RpcTarget {
   private readonly procs: ProcWatch;
   private hooks: HookReceiver | null = null;
   private link: HubLink | null = null;
-  private readonly outbox = new Outbox(() => this.link);
+  private readonly outbox: Outbox;
   private readonly termSubs = new Map<string, () => void>();
   private readonly sendTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastScannedState = new Map<string, string>();
@@ -78,10 +77,13 @@ export class Daemon implements RpcTarget {
    */
   private readonly held = new Map<string, PersistedSession>();
   private saidUp = false;
+  /** The sessions of the last run are back in `sessions`: before that, saving would write an empty list over them. */
+  private recovered = false;
 
   constructor(private readonly cfg: DaemonConfig, private readonly spawner: PtySpawner = nodePtySpawner) {
     this.roots = cfg.roots.map((r) => fs.realpathSync(path.resolve(r)));
     this.lock = new DataDirLock(cfg.dataDir, cfg.keeper ? process.ppid : undefined);
+    this.outbox = new Outbox(() => this.link, path.join(cfg.dataDir, 'outbox.json'), () => this.lock.held);
     this.accounts = new AccountBook({
       nodeId: () => this.nodeId,
       dataDir: cfg.dataDir,
@@ -117,22 +119,26 @@ export class Daemon implements RpcTarget {
   async start(): Promise<void> {
     fs.mkdirSync(this.cfg.dataDir, { recursive: true });
     await this.lock.acquire();
+    dropTemps(this.cfg.dataDir);
     const st = loadState(this.stateFile);
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
+    this.outbox.load();
     this.hooks = await startHookReceiver((id) => this.sessions.get(id));
     this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
+    // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
+    if (this.shuttingDown) { this.hooks.close(); return; }
     // Whatever the last run left behind (it crashed or was SIGKILLed) is ended before anything resumes.
     await this.procs.reapStranded(st.sessions);
+    if (this.shuttingDown) { this.hooks.close(); return; }
     // Durability v1 (RFC §4.1): sessions that were running when the daemon stopped are resumed.
     // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
     for (const ps of st.sessions) {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
-      // Created even if a signal arrived meanwhile: it stays in state.json as running and resumes next time.
       const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
-      if (!wasRunning || this.shuttingDown) continue;
+      if (!wasRunning) continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
@@ -144,6 +150,7 @@ export class Daemon implements RpcTarget {
         s.failed('resume after node restart', error);
       }
     }
+    this.recovered = true;
     this.persist();
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
@@ -165,14 +172,15 @@ export class Daemon implements RpcTarget {
     this.shutdownPromise = (async () => {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
-      this.safely('persist', () => this.flushPersist());
+      safely('persist', () => this.flushPersist());
       this.link?.close();
       await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
-      this.safely('persist', () => this.flushPersist());
+      safely('persist', () => this.flushPersist());
       // Every tree was ended by stop(); a session that would not stop stays listed for the next start.
-      this.safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
+      // Before the last run's leftovers were ended (start), procs.json still says what they are: it stays.
+      if (this.recovered) safely('write procs.json', () => this.procs.keepOnly([...this.sessions.values()].filter((s) => s.pty).map((s) => s.id)));
       this.hooks?.close();
       this.lock.release();
     })();
@@ -191,24 +199,13 @@ export class Daemon implements RpcTarget {
       if (process.platform !== 'win32') { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* not a group */ } }
       p.kill('SIGKILL');
     }
-    this.safely('persist', () => this.flushPersist());
+    safely('persist', () => this.flushPersist());
     this.lock.release();
   }
 
-  private safely(what: string, fn: () => void): void {
-    try { fn(); } catch (e) { console.error(`[fleet-node] ${what} failed:`, e); }
-  }
-
   // ================================================================== hub link
-  private hello(): NodeToHub {
-    return {
-      t: 'hello', protocol: PROTOCOL_VERSION, nodeId: this.nodeId, name: this.cfg.name, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`,
-      version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper),
-    };
-  }
-
   private onHubOpen(): void {
-    this.send(this.hello());
+    this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper) }));
     this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info) });
     this.outbox.flush();
   }
@@ -488,6 +485,8 @@ export class Daemon implements RpcTarget {
     // Only the daemon holding the data dir lock writes: one that lost the race (or failed to start) has
     // an empty in-memory state and would wipe the real one.
     if (!this.lock.held) return;
+    this.outbox.save();
+    if (!this.recovered) return;
     // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
     const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
     saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });

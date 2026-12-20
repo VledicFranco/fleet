@@ -11,7 +11,7 @@ it, done right: earned by rules the owner grants, bounded, undoable or under a l
 
 **This is the first priority of every builder here.** Before building, name the test your change moves and what it
 does to the owner's screen time; no test moved means maintenance, kept small. Asked what to build next, propose what
-closes a gap in the vision (its build order is proposed until the owner makes it `roadmap` issues). The tests never
+closes a gap in the vision (`node tools/roadmap/roadmap.mjs ready` lists it; the owner names what to start). The tests never
 outrank the ⛔ list, the scope rules or the Laws, nor excuse building ahead of need (Law 3). You work the same way:
 decide what the request and the code let you decide, and ask only what is the owner's alone: the ⛔ list, a scope rule
 or decision, and any yes a skill or an ADR names (which task to start, an issue changed).
@@ -119,7 +119,7 @@ cluster): `npm run k8s -- kubectl …`. Production is the owner's (⛔): `prod r
   and the owner token act as the owner; the API token always acts as the supervisor. Owner-only routes return 403 to
   the supervisor, and a human typing in a session wins (409).
 - A changed message, route or env var updates `docs/spec.md` in the same change; a decision someone could question in
-  six months gets an ADR. The roadmap is the GitHub issues labelled `roadmap`: cite the task's ID (N-8), close it with
-  `Closes #<number>`.
+  six months gets an ADR. **Roadmap** ([`roadmap.md`](docs/standards/roadmap.md)): build only a `now` task the owner named, a test per
+  criterion (`AC-n` in its title); order is «blocked by» links, never prose; cite its ID (N-8), `Closes #<number>`; a wish: `/auto-roadmap-add`.
 - The repository is public: no emails, account names, tokens, home paths or time zones in fixtures, screenshots or
   docs (`G-PRIVATE-DATA` reads text; look at every screenshot yourself).
