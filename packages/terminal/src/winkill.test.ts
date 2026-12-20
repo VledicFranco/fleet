@@ -60,8 +60,11 @@ test('on Windows, a kill ends the process at once, and a stop right after a star
     await stopPty(early.p);
     assert.equal(isAlive(early.p.pid), false, 'stopped before its first output');
     await killed.ready;
+    const exited = new Promise((resolve) => { killed.p.onExit(resolve); });
+    const t0 = Date.now();
     killed.p.kill('SIGKILL');
-    for (let i = 0; i < 40 && isAlive(killed.p.pid); i++) await new Promise((r) => setTimeout(r, 25));
+    await exited;
+    assert.ok(Date.now() - t0 < 3000, 'killed by Fleet, not by Windows 5 s after the hangup');
     assert.equal(isAlive(killed.p.pid), false, 'killed');
     assert.deepEqual(killed.notes(), [], 'with no hangup first');
   } finally { early.end(); killed.end(); }
