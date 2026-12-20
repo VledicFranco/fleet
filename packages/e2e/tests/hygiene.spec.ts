@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet, alive } from '../src/harness.ts';
-import { login, openSession } from '../src/ui.ts';
+import { login, openPanel, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 const HEARTBEAT = '1000';
@@ -175,6 +175,7 @@ test('a second daemon on the same data dir refuses to start and leaves the first
 
 test('a node that stops answering is shown offline, then reconnects on its own', async ({ page }) => {
   await login(page, fleet);
+  await openPanel(page, 'computers');
   await expect(await nodeBadge(page)).toHaveText(/online/i);
   const pid = fleet.nodes.get('alpha')!.proc!.pid!;
   const sessionPid = (await fleet.session('w-two')).pid;

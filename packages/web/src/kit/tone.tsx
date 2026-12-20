@@ -1,0 +1,66 @@
+// The one vocabulary of states on the page (ADR-017, UX.md rule 15): six, each its own shape and its own colour, so it
+// reads in greyscale and at a glance. Filled means «act»; outlined means «leave it». Everything the canvas draws, a
+// session, an account, a computer, a plugin's card, is in one of them. The rules are pure; `ToneIcon` draws them.
+import type { AccountInfo, SessionInfo, TaskInfo, Tone } from '@fleet/protocol';
+import type { ReactNode } from 'react';
+import { attention, stateWords } from './attention.ts';
+
+export type { Tone };
+
+export const TONE_WORDS: Record<Tone, string> = {
+  'needs-you': 'needs you', broken: 'broken', working: 'working', done: 'done', quiet: 'quiet', unknown: 'not known',
+};
+/** Most urgent first: a group shows its most urgent member's. */
+const URGENCY: readonly Tone[] = ['needs-you', 'broken', 'working', 'done', 'unknown', 'quiet'];
+
+/** A tone from a newer hub that this page does not know is drawn as not known. */
+export const asTone = (t: string | undefined): Tone => (t !== undefined && (URGENCY as readonly string[]).includes(t) ? t as Tone : 'unknown');
+export const worstTone = (tones: Iterable<Tone>): Tone => { const all = new Set(tones); return URGENCY.find((t) => all.has(t)) ?? 'quiet'; };
+
+/** `online`: its computer answers. One that does not says nothing true about its sessions. */
+export function sessionTone(s: SessionInfo, suggestions: number, online: boolean): Tone {
+  if (s.state === 'exited') return 'done';
+  if (!online) return 'unknown';
+  if (attention(s, suggestions, online)) return 'needs-you';
+  return s.state === 'busy' || s.state === 'spawning' ? 'working' : 'quiet';
+}
+
+/** What a session is doing, as far as it is known. */
+export const sessionWords = (s: SessionInfo, tone: Tone): string => (tone === 'unknown' ? TONE_WORDS.unknown : stateWords(s));
+
+/** An account out of usage comes back on its own: only a login is the owner's, on a computer that is there for it. */
+export const accountTone = (a: AccountInfo, online: boolean): Tone => (!online || a.status === 'unknown' ? 'unknown' : a.status === 'needs-login' ? 'needs-you' : 'quiet');
+
+/** A task that waits for the owner's word is answered on the hub: its computer need not be there. */
+export function taskTone(t: TaskInfo, online: boolean): Tone {
+  if (t.status === 'suspended') return 'needs-you';
+  if (t.status === 'solved' || t.status === 'residual' || t.status === 'canceled') return 'done';
+  return !online ? 'unknown' : t.status === 'queued' ? 'quiet' : 'working';
+}
+
+/** A computer that answers is as it should be; one that does not says nothing. */
+export const nodeTone = (online: boolean): Tone => (online ? 'quiet' : 'unknown');
+
+const SHAPE: Record<Tone, JSX.Element> = {
+  'needs-you': <><path className="tone-fill" d="M12 1.8 22.2 12 12 22.2 1.8 12z" /><path className="tone-mark" d="M12 7v6M12 16.6v.1" /></>,
+  broken: <><path className="tone-fill" d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" /><path className="tone-mark" d="m8.8 8.8 6.4 6.4M15.2 8.8l-6.4 6.4" /></>,
+  working: <><circle cx="12" cy="12" r="8.4" opacity=".28" /><path className="tone-turn" d="M12 3.6a8.4 8.4 0 0 1 8.4 8.4" /></>,
+  done: <><circle cx="12" cy="12" r="9" /><path d="m7.8 12.4 2.9 2.9 5.6-6" /></>,
+  quiet: <circle cx="12" cy="12" r="4.2" />,
+  unknown: <><circle cx="12" cy="12" r="8.6" strokeDasharray="3.2 3.6" /><path d="M9 15l6-6" opacity=".7" /></>,
+};
+
+/** The state's shape, with its words for whoever does not see it. `label` empty: the words stand beside it already. */
+export function ToneIcon({ tone, size = 18, label = TONE_WORDS[tone] }: { tone: Tone; size?: number; label?: string }) {
+  return (
+    <span className={`tone tone-${tone}`} data-tone={tone}>
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{SHAPE[tone]}</svg>
+      {label && <span className="sr">{label}</span>}
+    </span>
+  );
+}
+
+/** A state beside a name: its shape and its words. */
+export function ToneBadge({ tone, children, ...more }: { tone: Tone; children: ReactNode } & JSX.IntrinsicElements['span']) {
+  return <span className="badge" data-tone={tone} {...more}><ToneIcon tone={tone} size={13} label="" />{children}</span>;
+}

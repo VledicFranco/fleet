@@ -182,6 +182,7 @@ export class TaskRunner {
             try { await this.step(id); } catch (e) { this.log(`task ${id}: ${e instanceof Error ? e.message : e}`); }
           }
         } while (this.again && ++passes < 3); // no waiter starves
+        this.hub.bus.emit('tasks.ticked'); // an end a workstream was not told of is found now (workstreams/follow.ts)
       } catch (e) {
         this.log(`tasks: ${e instanceof Error ? e.message : e}`); // the store went away (shutting down)
       }

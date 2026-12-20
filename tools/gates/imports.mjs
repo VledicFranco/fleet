@@ -10,12 +10,12 @@ import { ROOT } from './checkout.mjs';
 
 const require = createRequire(path.join(ROOT, 'package.json'));
 let ts;
-function typescript() {
+export function typescript() {
   if (!ts) ts = require('typescript');
   return ts;
 }
 
-const KIND = { '.ts': 'TS', '.mts': 'TS', '.cts': 'TS', '.tsx': 'TSX', '.js': 'JS', '.mjs': 'JS', '.cjs': 'JS', '.jsx': 'JSX' };
+export const KIND = { '.ts': 'TS', '.mts': 'TS', '.cts': 'TS', '.tsx': 'TSX', '.js': 'JS', '.mjs': 'JS', '.cjs': 'JS', '.jsx': 'JSX' };
 
 /**
  * @returns {{ imports: Array<{ spec: string, line: number, typeOnly: boolean, kind?: 'url' }>, unreadable: Array<{ line: number, what: string }> }}

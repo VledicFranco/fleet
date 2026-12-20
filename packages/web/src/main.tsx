@@ -1,5 +1,6 @@
 // The browser entry: mounts <App/> on #root and registers the service worker that makes Fleet installable (only on a
 // secure origin, where browsers offer it). Bundled by build.mjs into dist/app.js.
+import './styles.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/index.ts';
 import { PAGE_BUILD } from './data/index.ts';

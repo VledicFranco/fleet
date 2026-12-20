@@ -1,8 +1,8 @@
 // Decision cards: what waits for the owner, in which order, with which answers. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { decisions } from './decide.ts';
+import type { AccountInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { decisions, waitingCount } from './decide.ts';
 
 const session = (name: string, state: SessionInfo['state'], more: Partial<SessionInfo> = {}): SessionInfo => ({
   id: `id-${name}`, name, nodeId: 'n', accountId: 'a', role: 'worker', state, cwd: `/repos/${name}`, updatedAt: '2026-01-01T00:00:00Z', ...more,
@@ -11,36 +11,113 @@ const task = (id: number, status: TaskInfo['status'], sessionId: string | null =
   id, objective: `objective ${id}`, status, sessionId, cwd: '/home/me/notes', attempts: 1, maxAttempts: 3, updatedAt: '2026-01-01T00:00:00Z',
 } as unknown as TaskInfo);
 
+const online = new Set(['n']);
+
 test('decisions: one card per thing that waits, blocked agents first, each answer named by its outcome', () => {
   const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
-  const out = decisions(
-    [session('idle', 'idle'), session('nudge', 'idle'), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'),
+  const out = decisions({
+    online, sessions: [session('idle', 'idle'), session('nudge', 'idle'), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'),
       session('ask', 'awaiting-permission', { pendingPermission: perm }), session('setup', 'gate', { gate: 'other' })],
-    new Map([['id-nudge', 2]]),
-    [task(1, 'working'), task(2, 'suspended', 'id-idle'), task(3, 'suspended')],
-  );
+    suggestions: new Map([['id-nudge', 2]]),
+    tasks: [task(1, 'working'), task(2, 'suspended', 'id-idle'), task(3, 'suspended')],
+  });
   assert.deepEqual(out.map((d) => [d.kind, d.who]), [
     ['permission', 'ask'], ['limited', 'out'], ['trust', 'trust'], ['gate', 'setup'], ['task', 'Task'], ['task', 'Task'], ['suggestion', 'nudge'],
   ]);
   const answers = (kind: string, n = 0) => out.filter((d) => d.kind === kind)[n].options.map((o) => o.answer);
-  assert.deepEqual(answers('permission'), ['approve', 'deny', 'open']);
-  assert.deepEqual(answers('limited'), ['handoff', 'open']);
-  assert.deepEqual(answers('trust'), ['trust', 'open']);
-  assert.deepEqual(answers('gate'), ['open'], 'a setup screen can only be answered in the session');
-  assert.deepEqual(answers('suggestion'), ['open']);
-  assert.deepEqual(answers('task', 0), ['confirm', 'reject', 'open'], 'a task with a worker offers it');
+  assert.deepEqual(answers('permission'), ['approve', 'deny', 'go']);
+  assert.deepEqual(answers('limited'), ['handoff', 'go']);
+  assert.deepEqual(answers('trust'), ['trust', 'go']);
+  assert.deepEqual(answers('gate'), ['go'], 'a setup screen can only be answered in the session');
+  assert.deepEqual(answers('suggestion'), ['go']);
+  assert.deepEqual(answers('task', 0), ['confirm', 'reject', 'go'], 'a task with a worker offers it');
   assert.deepEqual(answers('task', 1), ['confirm', 'reject']);
   assert.match(out[0].what, /Write: quick\.txt/);
   // Every card that can be answered in place says what the answers do; the others have exactly one primary answer.
   for (const d of out) {
     assert.equal(d.options.filter((o) => o.primary).length, 1, `${d.kind} has one recommended answer`);
-    assert.equal(d.effect === null, d.options.length === 1 && d.options[0].answer === 'open');
+    assert.equal(d.effect === null, d.options.length === 1 && d.options[0].answer === 'go');
     assert.ok(d.options.every((o) => !/^(yes|no|ok)$/i.test(o.label)));
   }
   assert.equal(out[0].testId, 'need-ask');
+  assert.deepEqual([out[0].asked, out[1].asked], [perm, undefined], 'an answer says which question it is for');
   assert.match(out.find((d) => d.kind === 'task')!.effect!, /^In ~\/notes, try 1\/3\. /);
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {
-  assert.deepEqual(decisions([session('idle', 'idle'), session('busy', 'busy'), session('login', 'gate', { role: 'login', gate: 'login' })], new Map(), [task(1, 'working')]), []);
+  assert.deepEqual(decisions({ online, sessions: [session('idle', 'idle'), session('busy', 'busy'), session('login', 'gate', { role: 'login', gate: 'login' })], suggestions: new Map(), tasks: [task(1, 'working')] }), []);
+});
+
+test('a computer that is away: nothing on it can be answered, so nothing on it asks until it is back; a task is ended on the hub', () => {
+  const asks = {
+    sessions: [session('ask', 'awaiting-permission'), session('out', 'limited')], suggestions: new Map([['id-out', 1]]), tasks: [{ ...task(1, 'suspended'), nodeId: 'n' }],
+    accounts: [{ id: 'a', name: 'max', nodeId: 'n', status: 'needs-login' } as unknown as AccountInfo],
+  };
+  assert.deepEqual(decisions({ ...asks, online: new Set() }).map((d) => d.kind), ['task']);
+  assert.deepEqual(decisions({ ...asks, online }).map((d) => d.kind), ['permission', 'limited', 'account', 'task']);
+});
+
+const none = { online, sessions: [], suggestions: new Map<string, number>(), tasks: [] };
+const plugin = (more: Partial<PluginState>): PluginState => ({
+  id: 'slack', info: { title: 'Slack', icon: 'chat', summary: '', multiple: true, place: 'life', fields: [], oauth: true, tools: [] },
+  instances: [{ id: 'c1', title: 'Work', enabled: true, words: 'kept', health: 'ok', detail: null, at: null, nextAt: null, config: {}, secrets: [] }], cards: [], ...more,
+});
+const waiting = (id: string, at: string, more: object = {}) => ({ id, title: id, tone: 'needs-you' as const, at, ...more });
+const card = (items: object[], tone = 'needs-you') => ({ id: 'waiting', instance: 'c1', title: 'Work', tone, headline: 'they wait', at: '2026-01-01T00:00:00Z', blocks: [{ type: 'list', items }] }) as unknown as PluginState['cards'][number];
+
+test('an account without a login asks for it, and goes on with the one that is open', () => {
+  const account = { id: 'a', name: 'max', nodeId: 'n', status: 'needs-login' } as unknown as AccountInfo;
+  const [first] = decisions({ ...none, accounts: [account] });
+  assert.deepEqual([first.kind, first.accountId, first.options.map((o) => o.answer)], ['account', 'a', ['login']]);
+  const [open] = decisions({ ...none, accounts: [account], logins: [session('login', 'gate', { role: 'login' })] });
+  assert.deepEqual(open.options.map((o) => [o.answer, o.to]), [['go', '/session/id-login']]);
+});
+
+test('what waits in a plugin: each item with its own buttons and whose account it is, and what a model wrote apart', () => {
+  const p = plugin({ cards: [card([
+    waiting('ana', '2026-01-01T09:00:00Z', { who: 'Ana', detail: 'Shall we?', gist: 'asks to meet', href: 'https://slack.com/x', actions: [{ id: 'seen', label: 'Seen' }] }),
+    { id: 'news', title: 'news', tone: 'quiet' },
+  ])] });
+  const all = decisions({ ...none, plugins: [p] });
+  assert.equal(all.length, 1, 'only what waits');
+  const [d] = all;
+  assert.deepEqual([d.who, d.what, d.gist, d.from], ['ana', 'Ana: Shall we?', 'asks to meet', 'Work']);
+  assert.deepEqual(d.options.map((o) => [o.answer, o.primary]), [['link', true], ['press', undefined], ['go', false]]);
+  assert.deepEqual(d.options[1].press, { plugin: 'slack', instance: 'c1', card: 'waiting', item: 'ana', action: 'seen', at: '2026-01-01T00:00:00Z' });
+  const four = ['once', 'always', 'any', 'never'].map((id) => ({ id, label: id }));
+  const [asks] = decisions({ ...none, plugins: [plugin({ cards: [card([waiting('ask', '2026-01-01T09:00:00Z', { actions: four })])] })] });
+  assert.deepEqual(asks.options.map((o) => o.label), ['once', 'always', 'any', 'never', 'Card'], 'every answer a card can hold: the refusal is one of them');
+});
+
+test('one full inbox hides nothing else: three of its items and a line for the rest, all of them counted', () => {
+  const p = plugin({ cards: [card(['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => waiting(x, `2026-01-01T0${i}:00:00Z`)))] });
+  const later = plugin({ id: 'calendar', cards: [card([waiting('z', '2026-01-01T01:30:00Z', { icon: 'clock' })])] });
+  const all = decisions({ ...none, sessions: [session('ask', 'awaiting-permission')], plugins: [p, later] });
+  assert.deepEqual(all.map((d) => d.what === '3 more' ? 'more' : d.who), ['ask', 'a', 'b', 'z', 'c', 'more'], 'an agent that is blocked comes first, and the line for the rest stands behind the last one it follows');
+  const more = all.at(-1)!;
+  assert.equal(more.options[0].to, '/card/slack/c1/waiting');
+  assert.deepEqual([more.who, more.at, more.until, more.from, more.connectionId, more.icon], ['Work', undefined, undefined, undefined, undefined, 'chat'], 'and carries nothing of that one');
+  assert.equal(waitingCount(all, [p, later]), 8);
+});
+
+test('a connection that needs the owner asks once: on its card when it has one, else by itself', () => {
+  const auth = plugin({ instances: [{ ...plugin({}).instances[0], health: 'auth', detail: 'the login ended' }] });
+  const [d] = decisions({ ...none, plugins: [auth] });
+  assert.deepEqual([d.kind, d.who, d.what, d.options[0].fix], ['connection', 'Work', 'the login ended', 'login']);
+  assert.deepEqual(decisions({ ...none, plugins: [{ ...auth, instances: [{ ...auth.instances[0], health: 'stale' }] }] }), [], 'one that comes back by itself does not ask');
+  const own = decisions({ ...none, plugins: [{ ...auth, cards: [card([])] }] });
+  assert.deepEqual(own.map((x) => [x.kind, x.what]), [['plugin', 'they wait']], 'the card asks itself, with its headline');
+  const quiet = decisions({ ...none, plugins: [{ ...auth, cards: [card([], 'quiet')] }] });
+  assert.deepEqual(quiet.map((x) => x.kind), ['connection'], 'a card that shows what was read last does not ask for it');
+});
+
+test('a session keeps its card and its place while it waits, however much is heard of it; its next question is another card', () => {
+  const asks = (at: string, updatedAt: string) => session('ask', 'awaiting-permission', { pendingPermission: { tool: 'Write', summary: 'x', at }, updatedAt });
+  const early = asks('2026-01-01T00:00:01Z', '2026-01-01T00:00:01Z');
+  const later = session('other', 'awaiting-permission', { stateAt: '2026-01-01T00:00:02Z', updatedAt: '2026-01-01T00:00:02Z' });
+  const keys = (...sessions: SessionInfo[]) => decisions({ ...none, sessions }).map((d) => d.key);
+  const first = keys(later, early);
+  assert.deepEqual(decisions({ ...none, sessions: [later, early] }).map((d) => d.who), ['ask', 'other'], 'the oldest question first');
+  assert.deepEqual(keys(later, { ...early, updatedAt: '2026-01-01T00:09:00Z' }), first, 'what was heard last moves nothing');
+  assert.notEqual(keys(asks('2026-01-01T00:00:03Z', '2026-01-01T00:00:03Z'))[0], first[0], 'the same words asked again are another card');
 });

@@ -12,18 +12,27 @@ when the two disagree, this package wins.
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
+  - what plugins show (`src/plugin.ts`, ADR-017): the six states everything on the canvas is in (`Tone`), a card
+    (`CardDraft` as a plugin gives it, `PluginCard` as the page gets it) and its closed set of blocks (`CardBlock`,
+    `CardItem`, `CardAction`), a connection (`PluginInstance`, `Health`, `WordsGrant`), the form that sets one up
+    (`ConfigField`), a whole plugin (`PluginState`, `PluginInfo`; `HubToBrowser` carries them all as a page
+    connects, then each one that changed) and Lysica's tools (`PluginTool`, `PluginToolAnswer`);
   - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between
     `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; what a
     release changes (`ReleaseChanges`, at most `RELEASE_SUBJECTS` subjects); the
     limits each side times the other by (`RELEASE_PREPARE_MS`, `RELEASE_ANSWER_MS`); a node's exit codes for its
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
-  - the frame codec and keys below;
+  - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);
   - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
+  - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
+    `ADDED_KINDS`, the kinds a request may add;
+  - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
-  `bracketedPaste` and `chunkInput`.
+  `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, and the rule of a
+  vault or profile name (`VAULT_NAME`, `profileKey`). The page takes all else, the plugins' shapes too, with `import type`.
 
 ## Boundary
 Plain data only: everything here is JSON-serializable or a byte layout. No I/O, no timers, no Node or DOM API, so the
@@ -34,16 +43,21 @@ None. A schema validates what a caller hands it; where the bytes come from is th
 
 ## Domain
 The vocabulary of the whole system: session states and their meaning, account status, roles, grants, the RPC methods
-a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`).
+a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`). A plugin's shapes grow by optional
+fields and only its blocks by new kinds, since an old page may meet a new hub: the page skips a block it does not know.
 
 ## Inside
-Files with one reason to change each: `model.ts` (entities), `messages.ts` (who sends what), `keeper.ts` (the keeper
-channel), `media.ts` (picture types), `resources.ts` (memory and CPU readings), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to terminal bytes). `browser.ts` re-exports the two zod-free ones.
+Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
+sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and `names.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), picture signatures (`media.test.ts`) and a node's exit codes keeping their
-numbers (`keeper.test.ts`). Every message is exercised end to end by `packages/e2e`.
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`) and a node's
+exit codes keeping their numbers (`keeper.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
+`checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to
+end.
 
 ## Observability
 Nothing to observe: no state and no I/O. Messages that fail their schema are dropped by the receiver, which logs it.

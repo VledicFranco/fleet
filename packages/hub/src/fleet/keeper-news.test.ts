@@ -19,7 +19,7 @@ function live(opts: Parameters<typeof stub>[0] = {}) {
   return { ...t, told };
 }
 
-test('a release that goes live is told to her once, with both subjects, and audited as the system', async () => {
+test('O-10 AC-2, AC-3: a release that goes live is told to her once, with both subjects, and audited as the system', async () => {
   const t = live();
   await t.keeper.settle();
   await t.keeper.settle();
@@ -92,16 +92,23 @@ test('while her note is being typed, the hub says so: a prompt of the owner\'s w
   assert.deepEqual([during, t.told().length, t.hub.telling.size], [[true], 1, 0]);
 });
 
-test('a note that was never typed is kept for later; one that may have been is not told twice', async () => {
+test('a note that was never typed is kept for later; one that may have been is not told twice', async (c) => {
   const unsent = live({ failSubmit: new HttpError(503, 'node offline', true) });
   await unsent.keeper.settle();
   assert.equal(unsent.hub.news.untold().length, 1);
   assert.deepEqual(unsent.events, ['lysica.news.failed']);
   await unsent.keeper.settle();
   assert.equal(unsent.told().length, 1, 'not tried again at every step');
+  c.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
+  await unsent.keeper.settle();
+  assert.deepEqual([unsent.told().length, unsent.events], [2, ['lysica.news.failed']], 'tried again after a minute, and the same is not said again');
+  c.mock.timers.reset();
   const unknown = live({ failSubmit: new HttpError(504, 'node rpc session.submit timed out') });
   await unknown.keeper.settle();
   assert.deepEqual(unknown.hub.news.untold(), []);
+  const waits = live({ submitted: false, queued: true });
+  await waits.keeper.settle();
+  assert.deepEqual([waits.events, waits.hub.news.untold()], [[], []], 'typed, and waits for its Enter or her turn');
   const ignored = live({ submitted: false });
   await ignored.keeper.settle();
   assert.deepEqual([ignored.events, ignored.hub.news.untold()], [['lysica.news.failed'], []], 'typed but not taken: said, not typed again');

@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { browserLabel, browserProblem, keySourceText, profilesOn, profileSwitchText, vaultNameProblem, vaultSpawnFields } from './vault.ts';
+import type { VaultEntry } from '@fleet/protocol';
+import { browserLabel, browserProblem, keySourceText, ownSecrets, profilesOn, profileSwitchText, vaultNameProblem, vaultSpawnFields } from './vault.ts';
+
+test('what Fleet keeps for a plugin is never among the secrets the owner changes or gives to a session', () => {
+  const all = ['b', 'plugin.slack-1.token', 'plugins', 'plugin-key.board', 'a'].map((name) => ({ name }) as VaultEntry);
+  assert.deepEqual(ownSecrets(all).map((s) => s.name), ['a', 'b', 'plugins']);
+});
 
 test('a secret or profile name is checked before submit, with the reason in plain words', () => {
   for (const ok of ['GITHUB_TOKEN', 'gmail.work', 'whatsapp-main', 'a', 'x'.repeat(64)]) assert.equal(vaultNameProblem(ok), null, ok);

@@ -1,9 +1,10 @@
-// Lysica's view (ADR-005, ADR-008): her page (LysicaView), her card at the head of the fleet page (LysicaCard), her
-// launcher on every other page (LysicaOrb), and the top bar's warning while her drive switch is on (DriveWarning). Inside, in one direction: chat.ts, mood.ts and her.ts (rules)
-// and voice.ts (Web Audio) ← useLysica (her session and the hub's status) ← Avatar ← Thread, Composer, Gallery ←
-// LysicaView; Card and Orb use Avatar, her.ts and useLysica.
+// Lysica's view (ADR-005, ADR-008): the conversation in a panel (LysicaView), the one line to talk to her from the canvas
+// with her answer over it (Dock), her face in its middle (LysicaFace), and the warning while her drive switch is on
+// (DriveWarning). Inside, in one direction: chat.ts, mood.ts and her.ts (rules) and voice.ts (Web Audio) ← talk.ts (her
+// one voice, the one microphone), useLysica (her session and the hub's status) ← Avatar ← Thread, Composer, Gallery ←
+// LysicaView, Dock; Face uses Avatar, her.ts and useLysica.
 export { LysicaView } from './LysicaView.tsx';
-export { DriveWarning, LysicaOrb } from './Orb.tsx';
-export { LysicaCard, LysicaFace } from './Card.tsx';
-export { isLysica } from './her.ts';
+export { Dock } from './Dock.tsx';
+export { DriveWarning, LysicaFace } from './Face.tsx';
+export { herSession, isLysica } from './her.ts';
 export { useLysica } from './useLysica.ts';

@@ -1,9 +1,16 @@
-// The vault's pure rules for the page (ADR-010): the name rule in the owner's words, what a session's browser reads as,
-// whether a browser choice can start, what switching a profile for Lysica means, and the vault part of a New session
-// body (sent only when set).
-import type { SessionBrowser } from '@fleet/protocol';
-import { profileKey, VAULT_NAME } from '@fleet/protocol/browser';
+// The vault's pure rules for the page (ADR-010): which secrets are the owner's own, the name rule in the owner's words,
+// what a session's browser reads as, whether a browser choice can start, what switching a profile for Lysica means, and
+// the vault part of a New session body (sent only when set).
+import type { SessionBrowser, VaultEntry } from '@fleet/protocol';
+import { isPluginSecret, profileKey, VAULT_NAME } from '@fleet/protocol/browser';
 import type { BrowserProfile, VaultKeySource } from '../data/index.ts';
+
+/**
+ * The secrets that are the owner's to change or to give to a session, by name. What Fleet keeps there for a plugin's
+ * account is neither: it is changed in Plugins, and a session has no use for it.
+ */
+export const ownSecrets = (all: VaultEntry[]): VaultEntry[] =>
+  all.filter((s) => !isPluginSecret(s.name)).sort((a, b) => a.name.localeCompare(b.name));
 
 /** Why a secret's or a profile's name would be refused, before it is sent; null when it is fine. */
 export function vaultNameProblem(name: string): string | null {

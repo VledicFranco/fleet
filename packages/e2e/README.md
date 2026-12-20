@@ -2,7 +2,7 @@
 
 The end-to-end suite: real `fleet-hub` and `fleet-node` processes (each node a simulated computer with its own data
 dir and workdir root), driven through the browser and the REST/WebSocket API, with fake-claude as Claude Code. It
-is the proof that the components work together. Level 3 ([`architecture.md`](../../docs/standards/architecture.md)):
+is the proof that the components work together. Level 5 ([`architecture.md`](../../docs/standards/architecture.md)):
 it sits above everything it drives and is imported by nothing.
 
 ## Interface
@@ -19,7 +19,7 @@ login" (that adopts `~/.claude`).
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
@@ -30,7 +30,7 @@ behind.
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, ux, vault, hygiene, release, release-sessions, resources, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, mission, plugins, ux, vault, hygiene, release, release-sessions, resources, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

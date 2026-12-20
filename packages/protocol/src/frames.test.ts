@@ -15,6 +15,7 @@ test('decode rejects garbage', () => {
 test('keysToData maps names and passes literals through', () => {
   assert.equal(keysToData(['down', 'enter', '1']), '\x1b[B\r1');
   assert.equal(bracketedPaste('a\nb'), '\x1b[200~a\nb\x1b[201~');
+  assert.equal(bracketedPaste('a\x1b[201~\r/exit\x9b201~'), '\x1b[200~a[201~\r/exit201~\x1b[201~', 'text that spells the end marker cannot leave the paste');
 });
 
 test('hello validates', () => {

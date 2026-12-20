@@ -13,7 +13,9 @@ import { pathToFileURL } from 'node:url';
 import { repoFiles } from './checkout.mjs';
 import { fcaSelftest, gFca } from './fca.mjs';
 import { importsSelftest } from './imports.mjs';
+import { usesSelftest } from './uses.mjs';
 import { gPackageShape, packageShapeSelftest } from './package-shape.mjs';
+import { gPlugin, pluginSelftest } from './plugin.mjs';
 import { fileSizeSelftest, gFileSize } from './file-size.mjs';
 import { gPrivateData, privateDataSelftest } from './private-data.mjs';
 import { docsSyncSelftest, gDocsSync } from './docs-sync.mjs';
@@ -23,6 +25,7 @@ import { agentToolingSelftest, gAgentTooling } from './agent-tooling.mjs';
 export const GATES = {
   'G-FCA': { protects: 'the fractal component architecture: interfaces, boundaries, direction, doors, no cycles, headers (docs/standards/architecture.md)', run: gFca },
   'G-PACKAGE-SHAPE': { protects: 'every package is a whole component: name, door, tests, a README with the eight parts', run: gPackageShape },
+  'G-PLUGIN': { protects: 'an ability plugs in as one package behind one contract: wired, its halves apart, reaching out only through its context (ADR-017)', run: gPlugin },
   'G-FILE-SIZE': { protects: 'no hand-written source file past 500 lines (ratchet for recorded debt)', run: gFileSize },
   'G-PRIVATE-DATA': { protects: 'no secret, email, home path or time zone in a public repository', run: gPrivateData },
   'G-DOCS-SYNC': { protects: 'docs/spec.md documents every variable and route, and docs cite paths that exist', run: gDocsSync },
@@ -32,7 +35,7 @@ export const GATES = {
 async function selftest() {
   let failed = 0, passed = 0;
   const t = (ok, what) => { if (ok) passed++; else { failed++; console.log(`✗ ${what}`); } };
-  for (const st of [importsSelftest, fcaSelftest, packageShapeSelftest, fileSizeSelftest, privateDataSelftest, docsSyncSelftest, agentToolingSelftest]) {
+  for (const st of [importsSelftest, usesSelftest, fcaSelftest, packageShapeSelftest, pluginSelftest, fileSizeSelftest, privateDataSelftest, docsSyncSelftest, agentToolingSelftest]) {
     try { await st(t); } catch (e) { failed++; console.log(`✗ ${st.name} threw: ${e.stack ?? e}`); }
   }
   console.log(`gate self-tests: ${passed} passed, ${failed} failed`);

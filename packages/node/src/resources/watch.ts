@@ -47,7 +47,7 @@ export class ResourceWatch {
   /**
    * Why a session with this role may not start now, or null. Only new work is refused: never the supervisor (the owner
    * reaches the fleet through her, and frees memory by asking her), nor a login or a usage check (short, and what makes an
-   * account usable). A session counts as what it took in the last reading, and one that started less than a minute before
+   * account usable), nor a reader (one at a time, over in minutes, with no tool to grow by). A session counts as what it took in the last reading, and one that started less than a minute before
    * that, or since, holds a place (rules.ts overLimit). Where nothing runs there is nothing to measure, and nothing is
    * refused.
    */

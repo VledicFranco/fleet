@@ -1,0 +1,39 @@
+// The permission a session asks for, in the one place its own panel and Lysica's have for it. The tray's rule holds there too
+// (UX.md rule 2): an answered question stays a moment, dimmed and off, and what comes next waits for that.
+import { useState } from 'react';
+import type { SessionInfo } from '@fleet/protocol';
+import { answer, errorText, ui } from '../data/index.ts';
+import { SETTLE_MS, useSteady } from './moved.ts';
+
+export interface Question {
+  /** Another key, another question: what is drawn for one is never scrolled to where the last one was left. */
+  key: string;
+  asked: SessionInfo['pendingPermission'];
+  /** Answered, or over by itself: drawn as it was. */
+  gone: boolean;
+  /** What the button of one answer needs (AnswerButton). */
+  press(choice: 1 | 2 | 3): { answers: string; disabled: boolean; onClick: () => void };
+}
+
+/** Other words, or the same asked again, are another question. */
+const keyOf = (s: SessionInfo): string => `${s.id} ${s.stateAt ?? s.createdAt} ${JSON.stringify(s.pendingPermission ?? null)}`;
+
+/** `s`: the session while it asks and can be answered, else null. */
+export function useQuestion(s: SessionInfo | null): Question | null {
+  const row = useSteady(s === null ? [] : [s], keyOf, 1)[0];
+  const [said, setSaid] = useState<string | null>(null);
+  if (!row) return null;
+  const gone = row.gone || said === row.key;
+  const say = async (choice: 1 | 2 | 3) => {
+    if (gone) return;
+    const { key } = row;
+    setSaid(key);
+    // Why it was not taken is said as the tray says it: beside a long question it would be out of sight.
+    try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
+    setSaid((x) => (x === key ? null : x));
+  };
+  return {
+    key: row.key, asked: row.item.pendingPermission, gone,
+    press: (choice) => ({ answers: row.key, disabled: gone, onClick: () => void say(choice) }),
+  };
+}

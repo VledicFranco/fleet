@@ -13,7 +13,7 @@ import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, roomRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
@@ -206,9 +206,9 @@ export class Daemon implements RpcTarget {
         (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
       this.send(answer);
     } else if (m.t === 'term.sub') {
-      const s = this.sessions.get(m.sessionId);
-      if (!s || this.termSubs.has(m.sessionId)) return;
-      this.termSubs.set(m.sessionId, s.mirror.onChunk((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data }))));
+      if (this.termSubs.has(m.sessionId)) return;
+      const off = this.sessions.get(m.sessionId)?.watch((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data })));
+      if (off) this.termSubs.set(m.sessionId, off);
     } else if (m.t === 'term.unsub') {
       this.termSubs.get(m.sessionId)?.();
       this.termSubs.delete(m.sessionId);
@@ -227,6 +227,7 @@ export class Daemon implements RpcTarget {
   refreshAccount(id: string): Promise<AccountInfo> { return this.accounts.refresh(id); }
   probeAccount(id: string): Promise<AccountInfo> { return this.accounts.probe(id); }
   removeAccount(id: string): Promise<{ ok: true }> { return this.accounts.remove(id); }
+  readWith(id: string, text: string, model?: string): Promise<{ answer: string }> { return this.accounts.read(id, text, model); }
 
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
   resolveFolder(cwd: string): string {
@@ -295,21 +296,14 @@ export class Daemon implements RpcTarget {
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
   private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null || s.handingOff })); }
 
-  /**
-   * Why this computer may not start one more session with this role now, or null: its session cap (a usage check is not
-   * counted), then the owner's memory limit (resources/watch.ts). For both a session that is between its two claudes (a
-   * handoff) has its place: it comes back.
-   */
-  private noRoom(role: SessionInfo['role']): string | null {
-    const live = [...this.sessions.values()].filter((s) => s.place && s.info.role !== 'probe').length;
-    return live >= this.cfg.maxSessions ? `node session cap reached (${this.cfg.maxSessions})` : this.resources.refusal(role);
-  }
+  /** Why this computer may not start one more session with this role now, or null (launch.ts). */
+  private noRoom(role: SessionInfo['role']): string | null { return roomRefusal(role, this.sessions.values(), this.cfg.maxSessions, this.resources); }
 
   /**
    * Nothing in it waits: the session is there before anything can happen to the link, so a hub that lost the answer finds
    * it once the link is back, and does not start another for the same task.
    */
-  async spawn(p: SpawnParams & { cwdTrusted?: string }): Promise<SessionInfo> {
+  async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
     if (this.shuttingDown) throw new Error('node is shutting down');
     const acc = this.accounts.must(p.accountId);
     if (p.role === 'worker' || p.role === 'supervisor') {

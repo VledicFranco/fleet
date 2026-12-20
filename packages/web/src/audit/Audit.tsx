@@ -35,10 +35,7 @@ export function AuditView() {
   return (
     <div className="card audit-card">
       <div className="section-head">
-        <div>
-          <h2><Icon name="shield" /> Audit log</h2>
-          <p className="muted small">Every action taken through the hub, by you, by Lysica or by Fleet itself.</p>
-        </div>
+        <p className="muted small">Every action taken through the hub, by you, by Lysica or by Fleet itself.</p>
         <div className="pills" role="radiogroup" aria-label="Filter by who acted">
           {(['all', 'human', 'supervisor', 'system'] as Who[]).map((w) => (
             <button key={w} role="radio" aria-checked={who === w} className={`pill${who === w ? ' on' : ''}`} onClick={() => setWho(w)} data-testid={`audit-filter-${w}`}>{w === 'all' ? 'Everyone' : w === 'human' ? 'You' : w === 'supervisor' ? 'Lysica' : 'Fleet'}</button>
@@ -54,7 +51,7 @@ export function AuditView() {
               <td className="muted small nowrap">{new Date(e.at).toLocaleString()}</td>
               <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{actorLabel(e.actor ?? 'system')}</span></td>
               <td><b>{eventText(e)}</b> <span className="muted small mono" data-testid="audit-kind">{e.kind.replace(/^audit\./, '')}</span></td>
-              <td>
+              <td className={e.sessionId ? undefined : 'audit-none'}>
                 {e.sessionId ? <a href={`#/session/${encodeURIComponent(e.sessionId)}`} onClick={(ev) => { ev.preventDefault(); navigate(`/session/${encodeURIComponent(e.sessionId!)}`); }}>{sessionName.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</a> : '—'}
               </td>
               <td className="muted small">{compactData(e.data)}</td>

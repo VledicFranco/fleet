@@ -1,29 +1,19 @@
-// Small presentational pieces the views share: the session state badge, the usage meter, the event list, the
-// modal shell, the confirm dialog, toasts and keyboard hints.
-import { useEffect, useState, type ReactNode } from 'react';
-import type { FleetEvent, SessionState } from '@fleet/protocol';
-import { ui, useUi } from '../data/index.ts';
+// Small presentational pieces the views share: the session state badge, the usage meter, the event list, the button that
+// answers something, the modal shell, the confirm dialog, toasts and keyboard hints.
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { errorText, ui, useUi } from '../data/index.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { clockTime, compactData } from './format.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
+import { useArriving, useStill } from './moved.ts';
+import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
 
 // ---------------------------------------------------------------- session state
-export const STATE_LABEL: Record<SessionState, string> = {
-  spawning: 'starting',
-  gate: 'gate',
-  idle: 'idle',
-  busy: 'working',
-  'awaiting-permission': 'needs approval',
-  limited: 'limit reached',
-  exited: 'exited',
-};
-
-export function StateBadge({ state, gate }: { state: SessionState; gate?: string | null }) {
-  return (
-    <span className={`badge state-${state}`} data-testid="state-badge" data-state={state}>
-      <i className="dot" />{STATE_LABEL[state]}{state === 'gate' && gate ? ` · ${gate}` : ''}
-    </span>
-  );
+export function StateBadge({ s, suggestions = 0, online }: { s: SessionInfo; suggestions?: number; online: boolean }) {
+  const tone = sessionTone(s, suggestions, online);
+  return <ToneBadge tone={tone} data-testid="state-badge" data-state={s.state}>{sessionWords(s, tone)}</ToneBadge>;
 }
 
 // ---------------------------------------------------------------- usage meter
@@ -60,23 +50,57 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
   );
 }
 
+// ---------------------------------------------------------------- what asks
+/**
+ * The button of everything that asks: an answer, a folder let in, a prompt sent on. It takes no tap that was on its way as it
+ * came, changed or moved (moved.ts), and shows it. `answers`: what it answers, in words: other words are another question.
+ */
+export function AnswerButton({ answers, onClick, ...rest }: Omit<ComponentPropsWithoutRef<'button'>, 'onClick'> & { answers: string; onClick: () => void; 'data-testid'?: string | undefined }) {
+  const { ref, held, takes } = useStill(answers);
+  return <button {...rest} ref={ref} aria-disabled={held || rest['aria-disabled'] || undefined} onClick={() => { if (takes()) onClick(); }} />;
+}
+
 // ---------------------------------------------------------------- dialog + toasts
+/** What opens over the page takes the focus, unless something in it already did, and gives it back as it closes. */
+export function useHeldFocus(box: RefObject<HTMLElement>): void {
+  // Read as it is first drawn: a field in it that takes the focus on its own does so before any effect runs.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    const now = document.activeElement as HTMLElement | null;
+    const inside = !!box.current?.contains(now);
+    if (!inside) box.current?.focus({ preventScroll: true });
+    const before = inside || now === document.body ? opener : now;
+    return () => {
+      // Who went on to something else meanwhile keeps it.
+      if (document.activeElement && document.activeElement !== document.body) return;
+      // The button that opened it may be gone with what it did: then the panel it stood in.
+      const back = before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>('[role="dialog"]');
+      back?.focus({ preventScroll: true });
+    };
+  }, []);
+}
+
+/** A dialog over everything, outside the page it was opened from: what is behind it is out of reach meanwhile (app/App.tsx). */
 export function Modal({ title, icon, onClose, children, wide, testId }: { title: string; icon?: IconName; onClose: () => void; children: ReactNode; wide?: boolean; testId?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useHeldFocus(box);
+  const arriving = useArriving(title);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${wide ? ' modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
+      <div ref={box} className={`modal${wide ? ' modal-wide' : ''}${arriving}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-testid={testId}>
         <header className="modal-head">
           <h2>{icon && <Icon name={icon} size={18} />}{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close" data-testid="modal-close"><Icon name="x" /></button>
         </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -110,6 +134,7 @@ export function Toasts() {
         <div key={t.id} className={`toast toast-${t.tone}`} data-testid="toast" onClick={() => ui.dismiss(t.id)}>
           <Icon name={t.tone === 'ok' ? 'check' : t.tone === 'info' ? 'sparkles' : 'alert'} />
           <div><b>{t.title}</b>{t.body && <div className="muted small">{t.body}</div>}</div>
+          {t.undo && <button className="btn btn-small" onClick={(e) => { e.stopPropagation(); ui.dismiss(t.id); t.undo!().catch((why) => ui.toast('err', 'That could not be undone', errorText(why))); }} data-testid="toast-undo">Undo</button>}
         </div>
       ))}
     </div>

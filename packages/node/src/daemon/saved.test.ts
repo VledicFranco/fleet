@@ -15,6 +15,15 @@ test('only workers and supervisors are saved, each with its launch extras', () =
   assert.deepEqual(out[1].extras, { appendSystemPrompt: 'charter' });
 });
 
+test('the question a session waits with is not written down, nor its screen at any time: a tool can be given a password to type into a page', () => {
+  const asks = info('w', { state: 'awaiting-permission', preview: 'browser_type(text: "hunter2")', pendingPermission: { tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '{text}' } });
+  const works = { ...asks, state: 'busy' as const, pendingPermission: null };
+  const out = [...savedSessions([s(asks), s(works)], new Map(), new Map()), ...savedSessions([s({ ...asks, state: 'exited', exitCode: 137 })], new Map([['w', { info: asks }]]), new Map())];
+  assert.ok(!JSON.stringify(out).includes('hunter2'));
+  assert.deepEqual(out.map((x) => x.info.state), ['awaiting-permission', 'busy', 'awaiting-permission'], 'a resume still knows that it ran');
+  assert.equal(asks.pendingPermission?.summary, '{"text":"hunter2"}', 'the live one keeps it');
+});
+
 test('on trial, a session whose own process died is saved as held; one killed or exited cleanly is saved as it is', () => {
   const before: PersistedSession = { info: info('a', { state: 'busy' }) };
   const held = new Map([['a', before], ['b', { info: info('b', { state: 'busy' }) }], ['c', { info: info('c', { state: 'busy' }) }]]);

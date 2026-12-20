@@ -8,6 +8,7 @@
     "test": "playwright test"
   },
   "dependencies": {
+    "@fleet/fake-providers": "*",
     "@fleet/gemini": "*",
     "@fleet/hub": "*",
     "@fleet/node": "*",

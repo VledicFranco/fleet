@@ -42,7 +42,8 @@ test('a link lost while a task\'s worker starts on a computer with a memory limi
   const db = new Db(path.join(dir, 'hub'));
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000 });
   const tasks = new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {} }); // ticked by hand
-  const server = createServer(hub, new Auth(loadSecrets(path.join(dir, 'hub'), { FLEET_NODE_TOKEN: 'node-token' }).secrets), path.join(dir, 'hub'), undefined, undefined, tasks);
+  const auth = new Auth(loadSecrets(path.join(dir, 'hub'), { FLEET_NODE_TOKEN: 'node-token' }).secrets);
+  const server = createServer({ hub, auth, webDir: path.join(dir, 'hub'), features: [] });
   const hubPort = await listen(server);
 
   const open = new Set<net.Socket>();

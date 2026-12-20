@@ -1,7 +1,7 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
-// the session's first record, and whether an exited session may be started again.
+// the session's first record, whether the computer has room for it, and whether an exited session may be started again.
 import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
@@ -31,9 +31,10 @@ export function playwrightServer(cmd: { node: string; cli: string }, profileDir:
 
 /** What a spawn (or a revive or handoff with newer values) saves with the session. */
 export function launchExtras(
-  p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string; browser?: SessionBrowser; vault?: VaultGrant },
+  p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string; browser?: SessionBrowser; vault?: VaultGrant; sealed?: boolean },
   cmd: McpCommand,
 ): LaunchExtras | undefined {
+  if (p.sealed) return { sealed: true }; // and nothing else, whatever else was asked
   const x: LaunchExtras = {};
   if (p.mcp) {
     x.mcpConfig = { mcpServers: { fleet: fleetServer(cmd, p.mcp.hubUrl, p.mcp.apiToken) } };
@@ -77,6 +78,8 @@ export function vaultUrlFor(hubUrl: string): string {
  */
 export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = ''): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
+  // Claude Code keeps no copy of what a reader is given: no transcript, no pasted text, no history.
+  if (x.sealed) return { env: { CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1' }, sealed: true };
   const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
   if (x.browser) servers.playwright = browserServer(x.browser);
   if (Object.keys(servers).length) out.mcpConfig = { ...x.mcpConfig, mcpServers: servers };
@@ -116,6 +119,16 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
     if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
   }
   return null;
+}
+
+/**
+ * Why this computer may not start one more session with this role now, or null: its session cap, then the owner's memory
+ * limit (resources/watch.ts). A hidden session (role `probe`: a usage check, a reader) is not counted by the cap, and what
+ * it takes is by the limit. For both a session that is between its two claudes (a handoff) has its place: it comes back.
+ */
+export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ place: unknown; info: SessionInfo }>, maxSessions: number, memory: { refusal(role: SessionInfo['role']): string | null }): string | null {
+  const live = [...sessions].filter((s) => s.place && s.info.role !== 'probe').length;
+  return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
 }
 
 /** Why an exited session cannot be revived now, or null when it can. */

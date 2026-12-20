@@ -2,7 +2,7 @@
 // exist; the supervisor only those open to agents), whether a browser profile is free on that node (one live session
 // per profile per node: a profile is locked by its browser), whether the supervisor may use a named profile (only one
 // the owner opened to agents), and the browser profiles sessions have used.
-import { profileKey, SessionBrowser, VaultName, type Actor, type SessionInfo, type VaultEntry } from '@fleet/protocol';
+import { isPluginSecret, profileKey, SessionBrowser, VaultName, type Actor, type SessionInfo, type VaultEntry } from '@fleet/protocol';
 
 export type SpawnRefusal = { status: 400 | 403 | 409; error: string };
 
@@ -22,12 +22,15 @@ export function browserAsked(v: unknown): { browser: SessionBrowser | undefined 
 
 /**
  * Whether `actor` may grant these secrets: 400 one that does not exist, 409 a tampered one (it reads nothing until the
- * owner replaces it: granting it would hand the session a name that fails), 403 the supervisor and one closed to agents.
+ * owner replaces it: granting it would hand the session a name that fails), 403 what is kept for a plugin, whoever asks
+ * (the plugin alone reads its account, as far as the owner allowed there), and the supervisor and one closed to agents.
  */
 export function grantRefusal(actor: Actor, names: readonly string[], entries: readonly VaultEntry[]): SpawnRefusal | null {
   const byName = new Map(entries.map((e) => [e.name, e]));
   const missing = names.filter((n) => !byName.has(n));
   if (missing.length) return { status: 400, error: `no such secret: ${missing.join(', ')}` };
+  const plugins = names.filter(isPluginSecret);
+  if (plugins.length) return { status: 403, error: `kept for a plugin, and given to no session: ${plugins.join(', ')}` };
   const tampered = names.filter((n) => byName.get(n)!.tampered);
   if (tampered.length) return { status: 409, error: `a secret was changed outside Fleet and reads nothing until the owner replaces it: ${tampered.join(', ')}` };
   if (actor !== 'human') {

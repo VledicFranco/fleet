@@ -1,0 +1,21 @@
+{
+  "name": "@fleet/plugin-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The contract of a Fleet plugin: what it declares, what the hub hands it, and the suite every plugin passes.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chat": "./src/chat/index.ts",
+    "./web": "./src/web.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*",
+    "react": "^18.3.1",
+    "zod": "^3.25.76"
+  }
+}

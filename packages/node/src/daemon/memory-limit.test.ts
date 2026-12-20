@@ -1,7 +1,8 @@
 // The owner's limit on the memory of all sessions together (O-12, AC-2) through the real Daemon, with a stub PTY and a
 // stub operating system: past it a new worker is refused with the figures; Lysica (the supervisor) is started, revived
 // and handed over all the same, a running worker changes account, and a restarted node resumes every session it had. A
-// burst of starts does not pass it together. The session cap is asked by the same check.
+// reader (ADR-017 §10) is started too, and counts. A burst of starts does not pass it together. The session cap is asked
+// by the same check.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -91,6 +92,25 @@ test('past the limit Lysica starts, is revived and is handed over; a running wor
     assert.throws(() => d.revive({ sessionId: w.id }), /memory cap reached/);
     await assert.rejects(d.handoff({ sessionId: w.id, toAccountId: 'acc_1' }), /memory cap reached/);
     assert.deepEqual([d.session(w.id).info.state, d.session(w.id).info.accountId], ['exited', 'acc_2']);
+  } finally { f.cleanup(); }
+});
+
+test('a full computer still reads for a plugin, and a worker has room for it only beside what the reader takes', async (t) => {
+  const f = fixture(t, '1500', 2);
+  try {
+    const d = f.ready(f.daemon());
+    const read = () => d.spawn({ accountId: 'acc_1', cwd: f.accounts[0].configDir, cwdTrusted: os.tmpdir(), role: 'probe', name: 'reader-acc_1', sealed: true });
+    const build = await f.start(d, 'build');
+    const reader = await read();
+    assert.equal(d.session(reader.id).sealed, true);
+    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB/, 'what it takes counts');
+    d.session(reader.id).pty!.kill();
+    await f.start(d, 'web');
+    await f.read(d);
+    assert.match(d.resources.refusal('worker') ?? '', /cap reached: its sessions take 2000 MB/);
+    assert.equal((await read()).state, 'spawning', 'past the limit, and with as many sessions as the cap allows');
+    d.session(build.id).pty!.kill();
+    await assert.rejects(f.start(d, 'more'), /memory cap reached: its sessions take 2000 MB/, 'the cap has a place (one worker runs), the memory has none');
   } finally { f.cleanup(); }
 });
 

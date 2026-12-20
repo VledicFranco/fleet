@@ -27,6 +27,6 @@ export function nodeError(message: string): HttpError {
   if (saysNoRoom(message)) return new HttpError(409, message, true);
   if (/^no (session|account) /.test(message)) return new HttpError(404, message, true);
   if (/shutting down/.test(message)) return new HttpError(503, message, true);
-  if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way/.test(message)) return new HttpError(409, message, true);
+  if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way|asks for nothing|no longer asks|^It asks |setup screen/.test(message)) return new HttpError(409, message, true);
   return new HttpError(400, message, true);
 }
