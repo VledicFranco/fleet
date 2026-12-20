@@ -5,11 +5,12 @@ import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub, DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
-import { SessionDomains, type DomainsConfig } from '../domains/index.ts';
+import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
+import type { HubConfig } from './config.ts';
 import { Drafts, DRAFTS, readDraft } from './drafts.ts';
 import { readSent, SENT, SentPrompts } from './prompts.ts';
 import { Recall } from './recall.ts';
@@ -20,29 +21,6 @@ import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
 import { SessionWaits } from './waits.ts';
-
-export interface HubConfig {
-  publicUrl: string;
-  allowedPermissionModes: string[];
-  /** How many worker and supervisor sessions one account may run at once (H-3); undefined: no cap per account. */
-  maxSessionsPerAccount?: number;
-  /** The supervisor's budget (V-4): its workers at once, its starts an hour, its studio calls a day; unset caps nothing. */
-  supervisor?: SupervisorLimits;
-  rotateResumePrompt: string;
-  humanActiveMs: number;
-  /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
-  heartbeatMs: number;
-  /** The supervisor's provenance gate (RFC 002 §2): `shadow` (the default) audits the writes it would hold; `off` skips it. */
-  supervisorGate?: 'shadow' | 'off';
-  /** The release this hub runs (ADR-006), or null for a source checkout. */
-  release?: string | null;
-  /** What a release defaults to, and all the supervisor may release (the keeper enforces it). */
-  releaseBranch?: string;
-  /** The id of the web UI build the hub serves, read each time it tells a page (`webBuildId` from `@fleet/web`). */
-  webBuild?: () => string | null;
-  /** The owner's domains, from their file (A-14, ADR-021); none: every worker is in the one built in. */
-  domains?: DomainsConfig;
-}
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
 const RECONNECT_GRACE_MS = 5000;

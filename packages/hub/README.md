@@ -81,7 +81,7 @@ domains, ADR-021: `json.ts` a JSON text with the line of everything in it, `file
 a folder's domain, `sessions.ts` each session's, recorded once its computer reports it, `warnings.ts` what the file names that Fleet does not
 have, `ask.ts` a computer asked about one folder at a time) ← `lysica/` (her
 charter, the owner's persona file, finding her session, what keeps her awake, the words she is told a release in, the picture store) ← `fleet/` (`hub.ts` the registry, events,
-audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
+audit and RPC, `config.ts` what it is configured with; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
 per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
 `recall.ts` sessions and accounts as last reported, listed after a restart while their computer is away; `keeper.ts` keeps Lysica awake, and names the sessions of hers it replaced, which the gate leaves out while their computer is away; `news.ts` what became of Fleet's releases and she has not heard, `teller.ts` tells her, never over a message the owner has not sent (`drafts.ts`); `prompts.ts` who sent each prompt Lysica takes (A-17): only what a route sent has a sender, every word of it, a long one's too; nothing typed in her terminal is kept, and words sent once are somebody's once on either hub of a release; `nodes.ts` the node links;
 `relay.ts` browsers and the
