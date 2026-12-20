@@ -1,6 +1,7 @@
 // Customize Lysica (V-10), end to end against fake-claude and a fake Gemini: the owner gives her another name, character
 // and voice while she runs, and she takes them between turns as the same session with the same conversation; the
-// supervisor's credential cannot; a hub restart and a broken file leave her who she is; without a file she is as ever.
+// supervisor's credential cannot; a hub restart and a broken file leave her who she is; without a file she is as ever; the
+// file may live outside the hub's data folder.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -98,4 +99,18 @@ test('a hub restart keeps her, renamed; a file broken by hand stops nothing and 
   expect(await refreshes()).toBe(n);
   expect(await her()).toMatchObject({ name: 'Nova', session: { id: before.id, state: 'idle' } });
   expect((await fleet.state()).sessions.filter((s) => s.role === 'supervisor').length).toBe(1);
+});
+
+test('the owner keeps her persona file where they want (FLEET_LYSICA_PERSONA): that one is read and changed, no other', async () => {
+  const own = path.join(fleet.dir, 'owner', 'her.json');
+  const left = fs.readFileSync(file, 'utf8');
+  fs.mkdirSync(path.dirname(own));
+  fs.writeFileSync(own, JSON.stringify({ name: 'Mira' }));
+  await fleet.stopHub();
+  fleet.hubEnv.FLEET_LYSICA_PERSONA = own;
+  await fleet.startHub();
+  expect(await persona()).toMatchObject({ persona: { name: 'Mira' }, problem: null });
+  await fleet.ok('PUT', '/api/lysica/persona', { persona: { name: 'Vega' } });
+  expect(JSON.parse(fs.readFileSync(own, 'utf8'))).toEqual({ name: 'Vega' });
+  expect(fs.readFileSync(file, 'utf8')).toBe(left);
 });

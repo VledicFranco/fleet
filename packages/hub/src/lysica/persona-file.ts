@@ -7,17 +7,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Actor, Persona } from '@fleet/protocol';
 import type { Db, FeatureState } from '../store/index.ts';
-import { foreignKeys, parsePersona, PersonaRefused, voiceDoubt } from './persona.ts';
+import { fitting, foreignKeys, parsePersona, PersonaRefused, voiceDoubt } from './persona.ts';
 
 const MAX_BYTES = 64 * 1024;
 /** The one key of the state `lysica.persona`. */
 const LAST = 'last';
 
-/** The last persona read, and whether the file could not be used since (the owner is told when it starts, not at every restart). */
+/** The last persona read, as the release that read it stored it (another may accept only part of it: `fitting`), and
+ *  whether the file could not be used since (the owner is told when it starts, not at every restart). */
 interface Kept { persona: Persona; unusable: boolean }
 const kept = (v: unknown): Kept => {
   const o = v as { persona?: unknown; unusable?: unknown } | null;
-  return { persona: parsePersona(o?.persona).persona, unusable: o?.unusable === true };
+  if (!o?.persona || typeof o.persona !== 'object') throw new Error('not a kept persona');
+  return { persona: o.persona, unusable: o.unusable === true };
 };
 const same = (a: Persona, b: Persona): boolean => a.name === b.name && a.identity === b.identity && a.style === b.style && a.voice === b.voice;
 
@@ -40,22 +42,25 @@ export class PersonaFile {
   /** What the owner set ({}: nothing, so the built-in persona), and what is wrong with the file as it is now. No file makes it throw. */
   read(): { persona: Persona; problem: string | null } {
     const before = this.last.get(LAST) ?? { persona: {}, unusable: false };
-    let persona = before.persona;
-    let unusable = false;
-    let problem: string | null = null;
+    let persona: Persona;
+    // A file that cannot be used changes nothing kept, not even a part only the release that stored it accepts.
+    let now: Kept = { persona: before.persona, unusable: true };
+    let problem: string | null;
     try {
       // No file: the built-in persona, which is also how the owner goes back to it by hand.
       const held = this.load();
       const read = parsePersona(held === undefined ? {} : held);
       persona = read.persona;
+      now = { persona, unusable: false };
       problem = [read.unknown.length ? `sets ${named(read.unknown)}, which this release does not know: ignored, and left in the file` : null, voiceDoubt(persona)].filter(Boolean).join('; it ') || null;
     } catch (e) {
-      unusable = true;
-      problem = `is not used: ${e instanceof Error ? e.message : String(e)}. ${Object.keys(persona).length ? 'The last one that could be read stays' : 'The built-in persona is used'}`;
+      persona = fitting(before.persona);
+      const last = same(persona, before.persona) ? 'The last one that could be read stays' : 'What this release accepts of the last one that could be read stays';
+      problem = `is not used: ${e instanceof Error ? e.message : String(e)}. ${Object.keys(persona).length ? last : 'The built-in persona is used'}`;
     }
     if (problem && problem !== this.logged) this.log(`Lysica's persona file ${this.file} ${problem}`);
     this.logged = problem;
-    this.keep(before, { persona, unusable }, problem);
+    this.keep(before, now, problem);
     return { persona, problem };
   }
 
@@ -74,7 +79,9 @@ export class PersonaFile {
     let bytes: Buffer;
     try {
       const st = fs.statSync(this.file);
-      if (!st.isFile() || st.size > MAX_BYTES) throw new Error(st.isFile() ? `it is larger than ${MAX_BYTES} bytes` : 'it is not a file');
+      // A folder or a device is no text to copy and replace: to a change it is what a failed read is (`syscall`).
+      if (!st.isFile()) throw Object.assign(new Error('it is not a file'), { code: 'not a file', syscall: 'stat' });
+      if (st.size > MAX_BYTES) throw new Error(`it is larger than ${MAX_BYTES} bytes`);
       bytes = fs.readFileSync(this.file);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
@@ -85,7 +92,8 @@ export class PersonaFile {
 
   /**
    * Checks `v` and puts it in the file's place, whole or not at all (a hub stopped mid-write leaves the old file), as
-   * `actor`'s change. What a newer release wrote there and this one does not know stays in the file.
+   * `actor`'s change. What a newer release wrote there and this one does not know stays in the file; a file that could
+   * not be used, so that neither this change nor the audit holds all of it, is first copied beside it (`.unusable`).
    */
   write(v: unknown, actor: Actor): void {
     const { persona, unknown } = parsePersona(v);
@@ -93,9 +101,15 @@ export class PersonaFile {
     if (unknown.length) throw new PersonaRefused(`a persona has no ${named(unknown)}`);
     const was = this.read().persona; // an edit by hand nobody read yet is recorded as that, not as this change
     let foreign: Record<string, unknown> = {};
-    try { foreign = foreignKeys(this.load()); } catch (e) {
-      // Not JSON: nothing in it can be kept, and this mends it. A file that could not be read may hold some: not replaced.
+    let aside: string | null = null;
+    try {
+      const held = this.load();
+      foreign = foreignKeys(held);
+      if (held !== undefined) parsePersona(held);
+    } catch (e) {
+      // It could not even be read: nobody knows what it holds, so it is not replaced.
       if ((e as NodeJS.ErrnoException).syscall) throw e;
+      aside = `${this.file}.unusable`;
     }
     const text = `${JSON.stringify({ ...persona, ...foreign }, null, 2)}\n`;
     if (Buffer.byteLength(text) > MAX_BYTES) throw new PersonaRefused(`the file would be larger than ${MAX_BYTES} bytes with ${named(Object.keys(foreign))}, which it already holds`);
@@ -103,12 +117,14 @@ export class PersonaFile {
     const tmp = `${this.file}.${process.pid}.tmp`;
     try {
       fs.writeFileSync(tmp, text, { mode: 0o600, flush: true });
+      // Copied, not moved: a hub killed here still finds the old file in its place.
+      if (aside) fs.copyFileSync(this.file, aside);
       fs.renameSync(tmp, this.file);
     } catch (e) {
       fs.rmSync(tmp, { force: true });
       throw e;
     }
-    this.hub.audit(actor, 'lysica.persona', {}, { persona: { ...persona, ...foreign }, was: { ...was, ...foreign } });
+    this.hub.audit(actor, 'lysica.persona', {}, { persona: { ...persona, ...foreign }, was: { ...was, ...foreign }, ...(aside && { keptAs: path.basename(aside) }) });
     this.last.set(LAST, { persona, unusable: false });
   }
 }

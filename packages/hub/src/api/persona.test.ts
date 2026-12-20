@@ -95,6 +95,34 @@ test('a broken file is told in GET and mended by PUT; a hub on standby writes no
   } finally { await t.done(); }
 });
 
+test('a persona file that cannot be read or replaced is left as it is: 500 with why, and no change is recorded', async (c) => {
+  const t = await setup();
+  try {
+    // Readable text that a failed read must not cost her, and one nobody can use, which a change first copies.
+    for (const held of ['{"name":"Nova","look":"lighthouse"}', '{"name": "Nov']) {
+      for (const [method, arg, code] of [['readFileSync', 0, 'EIO'], ['renameSync', 1, 'EBUSY']] as const) {
+        fs.writeFileSync(t.file, held);
+        const real = fs[method] as (...a: unknown[]) => unknown;
+        const m = c.mock.method(fs, method, ((...a: unknown[]) => {
+          if (a[arg] === t.file) throw Object.assign(new Error(`${code}: as if`), { code, syscall: 'as if' });
+          return real(...a);
+        }) as never);
+        const r = await t.call<{ error: string }>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
+        m.mock.restore();
+        assert.deepEqual([r.status, r.data.error], [500, `the persona file could not be written (${code}); nothing changed`], `${method} on ${held}`);
+        assert.equal(fs.readFileSync(t.file, 'utf8'), held);
+        assert.deepEqual(fs.readdirSync(t.dir).filter((n) => n.endsWith('.tmp')), []);
+      }
+    }
+    fs.rmSync(t.file);
+    fs.mkdirSync(t.file);
+    const r = await t.call<{ error: string }>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
+    assert.deepEqual([r.status, r.data.error], [500, 'the persona file could not be written (not a file); nothing changed']);
+    assert.ok(fs.statSync(t.file).isDirectory());
+    assert.deepEqual(t.db.auditEvents(50).filter((e) => e.kind === 'audit.lysica.persona' && e.actor === 'human'), []);
+  } finally { await t.done(); }
+});
+
 test('an edit of the file by hand is in the audit too, as the system\'s, and a change keeps a newer release\'s keys', async () => {
   const t = await setup();
   try {

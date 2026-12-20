@@ -74,7 +74,7 @@ channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
 her persona: the built-in one byte for byte without a file, the safety layers out of its reach, a broken file (across a
-restart too), an edit by hand audited, a newer release's keys kept, a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`),
+restart too) and copied before a change replaces it, an edit by hand audited, a newer release's keys and kept persona left for it, a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`),
 the owner-only routes and forget's arbitration and audit (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release

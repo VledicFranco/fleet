@@ -32,7 +32,7 @@ behind.
 file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, ux, vault, hygiene, release, release-sessions, live), `playwright.config.ts`.
 
 ## Verification
-It is the verification: 78 tests (`live.spec.ts` aside) on one worker; `tools/ci-local.sh` runs it before anything
+It is the verification, on one worker (`live.spec.ts` aside): `tools/ci-local.sh` runs it before anything
 reaches main, and GitHub's CI again after.
 
 ## Observability

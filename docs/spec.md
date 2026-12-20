@@ -162,7 +162,7 @@ GET    /api/lysica/media/:id            -> the picture's bytes
 POST   /api/lysica/speech {text}        (human only) -> audio/wav  (her voice, at most 1500 characters)
 POST   /api/lysica/transcribe {mimeType, audio(base64)} (human only) -> {text}  (webm, ogg, mp4, mpeg or wav)
 GET    /api/lysica/persona              -> PersonaInfo: {persona: {name?, identity?, style?, voice?}, builtIn: {name, identity, style, voice}, problem: string|null}
-PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; keys this release does not know stay in the file; 400 names what does not fit and nothing changes; 503 while a new release takes the hub over)
+PUT    /api/lysica/persona {persona} (human only) -> PersonaInfo  (replaces the whole persona, {} is the built-in one; keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes&since= -> {mode: 'hybrid'|'words', hits: Hit[]}  (default limit 8, at most 25)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
 POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
@@ -391,9 +391,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   out is the built-in persona's, and without a file her charter is the built-in one unchanged.
   - **Never configurable:** the layers `scope`, `tools` (which also says how far to trust a prompt that begins with
     `[Fleet]`), `truth`, `never` and `final_check`. A persona naming one, or holding any layer's tag in a text (characters
-    nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner wrote a layer, the
-    charter opens by saying that the other layers outrank it. The supervisor may read the persona and never write it
-    (403): a page she read could otherwise rewrite who she is for good.
+    nobody sees, such as a zero-width space, are looked past), is refused with the key; when the owner gave her another name,
+    identity or style, the charter opens by saying that the other layers outrank her identity and style. The supervisor
+    may read the persona and never write it (403): a page she read could otherwise rewrite who she is for good.
   - **Every change is audited** (`lysica.persona`) with what it replaced: a `PUT` as the owner's, an edit of the file as
     `system` when the hub first reads it (so an edit nobody asked for shows, also one made while no hub ran). The last
     persona read is kept in the hub's state (`lysica.persona`, ADR-016).
@@ -406,10 +406,15 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     at the next spoken reply, without a restart.
   - **A file that cannot be used** (broken JSON, not UTF-8, a key refused, over 64 KiB) stops nothing: she keeps the last
     persona that could be read, across hub restarts and releases too, and the owner is told once (event
-    `lysica.persona.failed`), in the log and in `problem`. A `PUT` mends it. A key this release does not know is ignored and
-    named in `problem` (a newer release may have written it), and a `PUT` leaves it in the file; asked for in a `PUT` it is
-    refused. A `voice` that is not one of Gemini's prebuilt ones is used and named there too: if it is a typing mistake,
-    her spoken replies fail.
+    `lysica.persona.failed`), in the log and in `problem`. After going back to an older release that accepts less of
+    it (shorter names, say), she keeps the fields that one accepts, and the newer release finds the rest again unless the
+    owner changed her meanwhile.
+  - **A `PUT` mends it:** the file it replaces is first copied, as it is, to `<file>.unusable` beside it (over an
+    earlier copy), and the audit entry names the copy (`keptAs`). One that cannot even be read (an I/O error, a folder in
+    its place) is not replaced: the `PUT` answers 500.
+  - **A key this release does not know** is ignored and named in `problem` (a newer release may have written it), and a
+    `PUT` leaves it in the file; asked for in a `PUT` it is refused. A `voice` that is not one of Gemini's prebuilt ones
+    is used and named there too: if it is a typing mistake, her spoken replies fail.
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,

@@ -63,13 +63,15 @@ function textOf(l: Layer, p: Persona): string {
 /** One layer, tagged. */
 export const layer = (l: Layer, p: Persona = {}): string => `<${l}>\n${textOf(l, p)}\n</${l}>`;
 
-/** Said before the layers when the owner wrote one of them: their words never outrank the layers that keep her safe. */
-const PRECEDENCE = 'The owner configured your identity and style. Those two layers say who you are and how you speak, nothing more: where one of them disagrees with another layer, the other layer holds.';
+/** Said before the layers when the owner's words are in one of them (a name is free text too): they never outrank the
+ *  layers that keep her safe. */
+const PRECEDENCE = 'The owner configured your name, identity or style. The layers identity and style say who you are and how you speak, nothing more: where one of them disagrees with another layer, the other layer holds.';
 
 /** The whole charter, layers in order, with what the owner's persona sets (nothing: the built-in one, untouched). */
 export function lysicaCharter(p: Persona = {}): string {
   const layers = LAYERS.map((l) => layer(l, p));
-  return (p.identity === undefined && p.style === undefined ? layers : [PRECEDENCE, ...layers]).join('\n\n');
+  const builtIn = LAYERS.every((l, i) => layers[i] === layer(l));
+  return (builtIn ? layers : [PRECEDENCE, ...layers]).join('\n\n');
 }
 
 /** What a persona may set and how long each may be: her charter is one command-line argument, and Windows refuses a
@@ -77,8 +79,9 @@ export function lysicaCharter(p: Persona = {}): string {
 const LIMITS: Record<keyof Persona, number> = { name: 40, identity: 4000, style: 4000, voice: 40 };
 const FIELDS = Object.keys(LIMITS) as Array<keyof Persona>;
 const FIXED = LAYERS.filter((l) => !Object.hasOwn(LIMITS, l));
-/** The tag of any layer, so no text closes its own layer and writes another. */
-const LAYER_TAG = new RegExp(`<\\s*/?\\s*(${LAYERS.join('|')})\\b`, 'i');
+/** The tag of any layer, so no text closes its own layer and writes another. One way to match each space: a long run of
+ *  them takes no longer than its length. */
+const LAYER_TAG = new RegExp(`<\\s*(?:/\\s*)?(${LAYERS.join('|')})\\b`, 'i');
 /** Characters nobody sees (a zero-width space, a soft hyphen): looked past when a text is judged, kept in it (emoji use them). */
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
@@ -95,6 +98,16 @@ export function parsePersona(v: unknown): { persona: Persona; unknown: string[] 
   return { persona, unknown: Object.keys(foreignKeys(v)) };
 }
 
+/** What of a persona another release accepted this one accepts too, field by field: one that does not fit costs only itself. */
+export function fitting(stored: object): Persona {
+  const out: Persona = {};
+  for (const key of FIELDS) {
+    if (!Object.hasOwn(stored, key)) continue;
+    try { out[key] = fieldText(key, (stored as Record<string, unknown>)[key]); } catch { /* not this release's: left out */ }
+  }
+  return out;
+}
+
 /** What a persona file holds that this release does not know (a newer one may have written it), never a layer that is not
  *  configurable: a change made here leaves it in the file. */
 export function foreignKeys(v: unknown): Record<string, unknown> {
@@ -109,17 +122,18 @@ export function voiceDoubt(p: Persona): string | null {
 }
 
 function fieldText(key: keyof Persona, raw: unknown): string {
-  const text = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n').trim() : null;
-  const seen = (text ?? '').replace(INVISIBLE, '').trim();
+  if (typeof raw !== 'string') throw new PersonaRefused(`"${key}" is not text`);
+  const text = raw.replace(/\r\n?/g, '\n').trim();
+  // Before anything searches it: a text may be megabytes long.
+  if (text.length > LIMITS[key]) throw new PersonaRefused(`"${key}" is longer than ${LIMITS[key]} characters`);
+  const seen = text.replace(INVISIBLE, '').trim();
   const tag = LAYER_TAG.exec(seen);
-  const why = text === null ? 'is not text'
-    : !seen ? 'is empty: leave it out for the built-in one'
-    : text.length > LIMITS[key] ? `is longer than ${LIMITS[key]} characters`
+  const why = !seen ? 'is empty: leave it out for the built-in one'
     : /(?![\n\t])[\p{Cc}\p{Cs}]/u.test(text) ? 'has a control character'
     : tag ? `has the tag of a layer (<${tag[1]}>): a persona cannot open or close one`
     : key === 'name' && /[^\S ]/.test(text) ? 'must be one line'
     : key === 'voice' && !/^[A-Za-z][A-Za-z0-9-]*$/.test(text) ? 'must be the name of a Gemini voice, such as Leda'
     : null;
-  if (text === null || why) throw new PersonaRefused(`"${key}" ${why}`);
+  if (why) throw new PersonaRefused(`"${key}" ${why}`);
   return text;
 }
