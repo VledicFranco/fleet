@@ -1,7 +1,8 @@
 // Canary releases (ADR-006). The hub and a node run under fleet-keeper and release commits of a throwaway copy of this
 // checkout. A good release reaches the hub and the node with no request dropped, the page still connected and no
 // session lost. A hub that will not start, a hub that dies after the switch and a node that fails its canary are each
-// rolled back. The supervisor may release only once the owner allows it, and only what is on the release branch.
+// rolled back. Lysica hears once of each that went live or was taken back, with what it changed or why. The supervisor may release
+// only once the owner allows it, and only what is on the release branch.
 // Seen under WSL (ext4, no copy-on-write): each release copied all of node_modules (~1 GB), and the disk's flush then
 // held the running hub's SQLite writes and the node's file writes for seconds (a hub blocked 32 s on one event insert).
 // A new hub missed its 5 s health check, a hub waiting 5 s on the other's lock died of SQLITE_BUSY, a node answered no
@@ -38,6 +39,9 @@ test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
+/** The prompts Fleet itself typed to Lysica that say `what`. */
+const toldLysica = async (what: RegExp) => (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events
+  .filter((e) => e.kind === 'audit.prompt' && e.actor === 'system' && e.data.reason === 'release news').map((e) => String(e.data.text)).filter((t) => what.test(t));
 const event = async (kind: string, release: string) => (await fleet.state()).events.find((e) => e.kind === kind && e.data.release === release);
 
 /** Asks the public port every 100 ms, each time on a new connection, and counts what no hub answered. */
@@ -144,6 +148,8 @@ test('a hub release that dies after the switch is rolled back to the hub it repl
   const s = await fleet.session('steady');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the rollback' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the rollback');
+  const back = new RegExp(`Release ${flaky.slice(0, 12)} of Fleet was taken back, and ${main.slice(0, 12)} runs instead\\. Why: the new hub exited`);
+  await expect.poll(async () => (await toldLysica(back)).length, { timeout: 30_000 }).toBe(1);
 });
 
 test('a node release that fails its canary is rolled back, and its sessions resume on the release before', async () => {
@@ -209,4 +215,31 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   expect(older.status).toBe(403);
   expect(older.data.error).toMatch(/only the tip of main/);
   expect((await fleet.api('POST', '/api/release', { ref: '--upload-pack=x' }, 'supervisor')).status, 'not a ref: refused by the hub').toBe(400);
+});
+
+test('Lysica hears once what a release that went live changed, as a note on her page, and can look it up', async ({ page }) => {
+  // It runs the older main still; the branch is cut from the newer one: what counts is what ran, not where it was cut.
+  const before = (await hubInfo()).release!;
+  expect(before).toBe(main);
+  repo.commit('two-changes', 'README.md', (t) => `${t}\nOne.\n`, 'The first change the owner shipped');
+  repo.git('checkout', '-q', 'two-changes');
+  repo.git('commit', '-q', '--allow-empty', '-m', 'The second change the owner shipped', '-m', 'A body nobody is told.');
+  const two = repo.sha();
+  repo.git('checkout', '-q', 'main');
+  expect((await fleet.api('POST', '/api/release', { ref: two })).status).toBe(202);
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === two ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('done');
+  const live = new RegExp(`Release ${two.slice(0, 12)} of Fleet is live; before it ran ${before.slice(0, 12)}`);
+  await expect.poll(async () => (await toldLysica(live)).length, { timeout: 30_000 }).toBe(1);
+  const [text] = await toldLysica(live);
+  expect(text).toContain('- The second change the owner shipped\n- The first change the owner shipped\n- main moves on\n');
+  expect(text).not.toContain('A body nobody is told');
+  expect((await hubInfo()).changes).toEqual({ subjects: ['The second change the owner shipped', 'The first change the owner shipped', 'main moves on'], total: 3, dropped: 0 });
+  // Her page shows Fleet's words as a note, never in the owner's bubble.
+  await login(page, fleet);
+  await page.getByTestId('nav-lysica').click();
+  await expect(page.getByTestId('lys-note').last()).toContainText('Fleet told her about a release');
+  await expect(page.getByTestId('lys-you').filter({ hasText: 'is live' })).toHaveCount(0);
+  await humanWindowPassed();
+  await sleep(6000); // a keeper step and more
+  expect(await toldLysica(live), 'once').toHaveLength(1);
 });

@@ -26,11 +26,19 @@ process.on('disconnect', () => process.exit(0));
 
 const FAKE_HUB = `${COMMON}import http from 'node:http';
 count(b.name + '-starts');
+if (b.failStart) process.exit(4);
 const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
 setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
 process.on('message', (m, h) => {
   if (m.t === 'conn' && h) server.emit('connection', h);
+  if (m.t === 'committed') {
+    told('committed:' + JSON.stringify(m.changes));
+    if (b.dieOnceCommitted) { count(b.name + '-committed'); setTimeout(() => process.exit(6), 100); }
+  }
+  // Committed, it dies at every start from then on: a crash loop.
+  if (m.t === 'active' && b.dieOnceCommitted && fs.existsSync(path.join(b.shared, b.name + '-committed'))) setTimeout(() => process.exit(6), 100);
+  if (m.t === 'release.event' && m.kind === 'rolled-back') told('rolled-back:' + m.data.reason);
   if (m.t === 'health?' && b.dieOnHealth) process.exit(5);
   if (m.t === 'standby' && b.dieOnStandby) setTimeout(() => process.exit(4), 100);
   // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
@@ -85,6 +93,7 @@ function world(role: 'hub' | 'node', behaviors: Record<string, Record<string, un
     resolve: async () => B,
     tip: async () => B,
     prepare: async (r: string) => path.join(dir, r),
+    changes: async (from: string | null, to: string) => ({ subjects: [`${from?.[0]} to ${to[0]}`], total: 1, dropped: 0 }),
     gc: async () => undefined,
     stop: () => undefined,
   } as unknown as Releases;
@@ -244,6 +253,42 @@ test('hub: a node restarting into its own release gets longer than the others to
     await k.start();
     await until('B is committed', () => w.logs.some((l) => /release bbbbbbbbbbbb committed/.test(l)));
     assert.ok(!w.logs.some((l) => /failed its canary/.test(l)), 'not rolled back after reconnectMs');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a committed release hears what it changes; when it keeps dying, the one before runs and hears that it was taken back', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { dieOnceCommitted: true, nodes: [] } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B is committed, told what it changes against A', () => w.told().includes('B:committed:{"subjects":["a to b"],"total":1,"dropped":0}'));
+    await until('A runs again and knows why', () => w.told().includes('A:rolled-back:it kept dying after it went live'), 20_000);
+    assert.equal(w.state.load().current, A);
+    assert.equal(w.told().filter((l) => l.startsWith('A:rolled-back')).length, 1, 'told once');
+    assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: when the committed release does not start, the one before runs and hears why, and the committed one stays the one to try', async () => {
+  const w = world('hub', { [A]: { nodes: [] }, [B]: { failStart: true } });
+  w.state.save({ current: B, previous: A });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('A hears B could not be started', () => w.told().some((l) => /^A:rolled-back:fleet-keeper could not start it this time/.test(l)));
+    assert.equal(w.state.load().current, B);
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: a release whose changes cannot even be asked for is committed all the same, and the old hub stops', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { nodes: [] } });
+  (w.releases as unknown as { changes: () => Promise<never> }).changes = () => Promise.reject(new Error('spawn ENOMEM'));
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    await until('B hears it is committed, without changes', () => w.told().includes('B:committed:undefined'));
+    await until('A stopped', () => w.logs.some((l) => /committed .*; stopping/.test(l)));
+    assert.equal(w.state.load().current, B);
   } finally { await k.stop(); w.done(); }
 });
 

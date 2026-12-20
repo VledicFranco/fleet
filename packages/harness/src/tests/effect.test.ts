@@ -222,17 +222,15 @@ test('what a harness leaves running gets nothing once its run ended, and a resul
   assert.deepEqual([r.log.length, r.trace.length], [lines, traced]);
 });
 
-test("a harness's own program ends at the run's deadline, whatever it is doing", async () => {
+test("a harness's own program ends at the run's deadline, whatever it is doing", { timeout: 10_000 }, async () => {
   const dawdler = harness({
     id: 'dawdler',
     summary: 'computes for longer than the request may take',
     regions: [DEALS],
-    run: () => Effect.andThen(Effect.sleep(300), Effect.succeed({ claim: solved() })),
+    run: () => Effect.andThen(Effect.never, Effect.succeed({ claim: solved() })), // only the deadline ends it
   });
-  const started = Date.now();
   const r = await run(dawdler, ask('Read', { region: DEALS }), world(), { timeoutMs: 40 });
   assert.equal(r.outcome.status === 'residual' && r.outcome.reason, 'budget');
-  assert.ok(Date.now() - started < 200, `ended after ${Date.now() - started} ms`);
 });
 
 test('only the broker says «out of budget»: a refusal a harness made up is its own failure, and routing goes on', async () => {

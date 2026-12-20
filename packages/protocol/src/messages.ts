@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { ResourcesMessage } from './resources.ts';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { ReleaseChanges } from './keeper.ts';
 
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
@@ -176,6 +177,8 @@ export interface HubInfo {
   release: string | null; keeper: boolean; releasing: boolean; branch: string; supervisor: boolean; rollout: Rollout | null;
   /** The id of the web UI build the hub serves (`dist/build.json`); a page whose own id differs offers to reload (never when either is unknown). */
   web?: string | null;
+  /** What the release it runs brought over the one before; null when it is not known, absent from older hubs. */
+  changes?: ReleaseChanges | null;
 }
 
 export interface FleetState {

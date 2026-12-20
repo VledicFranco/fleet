@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Hub } from '../fleet/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, sleep, world } from './world.testkit.ts';
 
 const ready = [{ id: 'a2', status: 'ready' }];
 
@@ -43,7 +43,8 @@ test('a session recalled as out of usage is still rotated when its computer firs
   try {
     assert.equal(r.hub.sessions.get('s-n1')?.state, 'limited');
     const n = await r.node('limited', { accounts: [...accounts, { id: 'a3', status: 'ready' }] });
-    await sleep(100);
+    await arrived(n, 'session.handoff');
+    await sleep(100); // time for a second one, which must not come
     assert.equal(n.calls.filter((c) => c.method === 'session.handoff').length, 1);
   } finally { await r.done(); }
 });
@@ -65,6 +66,27 @@ test('a release: the new hub reads the registry again when it gets the port, and
     next.hub.activate();
     assert.equal(next.hub.sessions.get('s-n1')?.state, 'idle');
   } finally { await old.done(true); await next.done(); }
+});
+
+test('what Lysica has not heard of a release, and what the live one changed, survive a restart of the hub', async () => {
+  const [A, B] = ['a'.repeat(40), 'b'.repeat(40)];
+  const changes = { subjects: ['One change'], total: 1, dropped: 0 };
+  const w = await world();
+  w.hub.news.live(B, A, changes);
+  w.hub.news.behind(B, 'alpha', 'it exited');
+  w.hub.news.back(B, A, 'it kept dying');
+  w.hub.news.live(B, A, changes);
+  const untold = w.hub.news.untold();
+  assert.deepEqual(untold.map((n) => n.kind), ['live', 'behind', 'back', 'live']);
+  await w.done(true);
+  const r = await world(w.dir);
+  try {
+    assert.deepEqual(r.hub.news.untold(), untold);
+    assert.deepEqual(r.hub.news.changesOf(B), changes);
+    assert.equal(r.hub.news.changesOf(A), null, 'only of the release that is live');
+    r.hub.news.live(B, A, changes);
+    assert.equal(r.hub.news.untold().length, 4, 'live already: no news after a restart either');
+  } finally { await r.done(); }
 });
 
 test('a computer linked for longer than the recall limit is still recalled after the hub is killed; one gone that long is dropped', async () => {
