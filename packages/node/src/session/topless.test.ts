@@ -54,7 +54,7 @@ test('a dialog that is drawn shorter, taller or with an explanation is not the o
   }
 });
 
-test('after a yes the next dialog of the same tool is not taken for the one that was answered, though only its end is on the screen and both end alike', async (t) => {
+test('after a yes the next dialog of the same tool is not taken for the one that was answered, though only its end is on the screen and both end alike: it is asked once that call has ended', async (t) => {
   const pays = (to: string) => uses(`bank - Pay (MCP)(to: "${to}")\nPays from the account that the house has`), bob = { ...PAY, tool_input: { to: 'Bob' } };
   for (const late of [false, true]) {
     const w = typed(t);
@@ -65,7 +65,10 @@ test('after a yes the next dialog of the same tool is not taken for the one that
     await answer(w, 1);
     w.draw(tall(pays('Bob'), 8));
     await until(() => w.s.lastClass?.menu === true && w.s.lastClass.dialog.text === '');
-    if (late) { assert.equal(card(w)[1], 'Do you want to proceed?', 'never what was allowed before'); w.hook('PermissionRequest', bob); }
+    // Nothing on it says that it is not the first one, whose key was lost.
+    for (const choice of [1, 3]) await assert.rejects(answer(w, choice), /^Error: It asks for nothing now/);
+    w.hook('PostToolUse', PAY);
+    if (late) { await until(() => card(w)[1] === 'Do you want to proceed?'); w.hook('PermissionRequest', bob); }
     await asks(w, '{"to":"Bob"}');
     await answer(w, 3);
     assert.deepEqual(w.written, ['1', '3']);

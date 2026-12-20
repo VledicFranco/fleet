@@ -45,7 +45,7 @@ One file per concern listed above; `relay/` holds the two tiny scripts Claude Co
 commands (they POST to the node's loopback receiver with the session's secret).
 
 ## Verification
-`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), the command
+`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whose question a dialog is (`asks-for.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included). fake-claude (`packages/fake-claude`) reproduces every
 screen the classifier knows, and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.

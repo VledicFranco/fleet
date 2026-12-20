@@ -4,6 +4,6 @@ import type { Manifest } from '@fleet/plugin-kit';
 
 export const manifest: Manifest = {
   api: 1, id: 'board', title: 'Board', icon: 'pin', place: 'board', multiple: false,
-  summary: 'What Lysica pinned for you: a result, a plan, a list to look at',
+  summary: 'Cards pinned for you: a result, a plan, a list to look at',
   hosts: [], links: ['*'], fields: [],
 };

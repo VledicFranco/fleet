@@ -32,6 +32,8 @@ interface Question {
   read: boolean;
   /** What Fleet typed into its dialog, and all that was on the screen of that one then; null: no dialog was. */
   answered: { at: number; yes: boolean; end: string | null } | null;
+  /** After the answer something else was drawn that does not say whose it is: its key can have been lost, or it is the next one's. */
+  unsure: boolean;
   /** Its turn ended beside it: from then on a screen without a menu is enough to end it. */
   ended: boolean;
   /** The dialog it was last seen with, all of it if it ever was on the screen; null: none was drawn yet. */
@@ -87,7 +89,7 @@ export class Questions {
     const c = this.screen, read = c?.menu && (asksFor(c, { ...asked, values }) !== null || (this.asking.length === 1 && mayAskFor(c, asked))) && this.waiting.find((q) => q.read);
     if (read) { Object.assign(read, { asked, values, read: false }); return; }
     if (!this.waiting.length) this.then = null;
-    this.all.push({ asked, values, read: false, answered: null, ended: false, dialog: null, passed: false, goneAt: null });
+    this.all.push({ asked, values, read: false, answered: null, unsure: false, ended: false, dialog: null, passed: false, goneAt: null });
   }
 
   /** A call ended, done or failed. Of two with the same words the one that was answered, or left the screen, is it. */
@@ -135,25 +137,27 @@ export class Questions {
   private look(c: ScreenClass, now: number): void {
     const was = this.waiting.find((q) => q === this.shown && q.answered);
     if (was?.answered) {
-      // Answered, it is over once anything else stands there, be it only its end, which the next one can have too; or the same again after the prompt
-      // box did. (An Esc can come before its dialog.)
-      if ((was.answered.end ?? c.dialog.end) !== c.dialog.end || this.boxAt > was.answered.at) this.leave(was, now);
-      else if (now - was.answered.at < ANSWER_MS) return;
-      else was.answered = null; // the key was lost: it still asks
+      // Answered, it is over once the prompt box stood there, or something that speaks against it, or another question's words do (below). What is the
+      // same is still its dialog. (An Esc can come before that.) Of anything else nobody knows: its key can have been lost, and the terminal have another size.
+      const a = was.answered, alike = (a.end ?? c.dialog.end) === c.dialog.end, late = now - a.at >= ANSWER_MS;
+      if (this.boxAt > a.at || (!alike && this.fits(was, c) === null)) this.leave(was, now);
+      else if (alike && !late) return;
+      else { was.unsure ||= !alike; if (late) was.answered = null; } // the key was lost: it still asks
     }
     // One that was only read is no more than its dialog.
     this.all = this.all.filter((q) => !q.read || this.still(q, c));
     const q = this.whose(c);
     this.told = q !== null;
-    if (q && this.shown && this.shown !== q) {
+    if (q && this.shown?.answered && this.shown !== q && this.shown.goneAt === null) this.leave(this.shown, now);
+    else if (q && this.shown && this.shown !== q) {
       // The very dialog that it was thought to have is this one's: it was not seen yet, and waits for its own.
       if (this.shown.goneAt === null && this.still(this.shown, c)) Object.assign(this.shown, { dialog: null, passed: false });
       else this.shown.passed = this.shown.dialog !== null;
     }
-    if (q) { this.shown = q; q.goneAt = null; q.passed = false; }
+    if (q) { this.shown = q; q.goneAt = null; q.passed = q.unsure = false; }
     // No hook told of it (yet). Not beside one that did: that card says more than this one could.
     else if (c.permission && !this.asking.length) {
-      this.shown = { asked: { ...c.permission, at: new Date(now).toISOString() }, values: [], read: true, answered: null, ended: false, dialog: c.dialog, passed: false, goneAt: null };
+      this.shown = { asked: { ...c.permission, at: new Date(now).toISOString() }, values: [], read: true, answered: null, unsure: false, ended: false, dialog: c.dialog, passed: false, goneAt: null };
       this.all.push(this.shown);
       this.told = true;
     }
@@ -165,13 +169,14 @@ export class Questions {
    * that wait: if its dialog never came and this one has its words, or if this is the very dialog it was seen with. And where nothing fits, a dialog that
    * Fleet cannot read is still the only question's, if it was not seen yet.
    * A question is ruled out only by what speaks against it. One that was seen with another dialog can still be what is asked (the same one drawn taller,
-   * shorter or otherwise) and needs all its words on this one to be it: without them it is in doubt, and nothing that fits no better is answered.
+   * shorter or otherwise) and needs all its words on this one to be it: without them it is in doubt, and nothing that fits no better is answered. So is
+   * one that was answered and may still stand there.
    */
   private whose(c: ScreenClass): Question | null {
-    const open = this.all.filter((q) => !q.answered).flatMap((q) => {
-      const gone = q.goneAt !== null, fits = q.read ? 1 : asksFor(c, { ...q.asked, values: q.values });
+    const open = this.all.filter((q) => !q.answered || (q.unsure && q.goneAt === null)).flatMap((q) => {
+      const gone = q.goneAt !== null, fits = this.fits(q, c);
       if (fits === null || (gone && !(q.dialog === null ? fits > 0 : c.dialog.text && this.still(q, c)))) return [];
-      return [{ q, gone, fits, doubt: q.dialog !== null && !this.still(q, c) && !hasAll(fits) }];
+      return [{ q, gone, fits, doubt: q.dialog !== null && (q.unsure || !this.still(q, c)) && !hasAll(fits) }];
     }).sort((a, b) => b.fits - a.fits || Number(a.gone) - Number(b.gone));
     const best = open.filter((o) => o.fits === open[0].fits && o.gone === open[0].gone);
     const [lone, more] = this.asking, only = lone && !more && !lone.answered && (lone.dialog === null || this.still(lone, c)) && mayAskFor(c, lone.asked) ? lone : null;
@@ -179,6 +184,9 @@ export class Questions {
     if (q) this.seen(q, c);
     return q;
   }
+
+  /** How well this dialog says that it asks this. */
+  private fits(q: Question, c: ScreenClass): number | null { return q.read ? 1 : asksFor(c, { ...q.asked, values: q.values }); }
 
   private leave(q: Question, now: number): void {
     q.goneAt = now;

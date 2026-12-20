@@ -128,6 +128,31 @@ test('an answer is typed only into the question it was given to, and once, unles
   assert.equal(a.says(), 'rm -rf build', 'nobody has answered it, as far as is known');
 });
 
+test('after a yes the end of a dialog that the first one ends in too says nothing, however late: never is that yes given twice', () => {
+  const a = asked(), shows = (what: string) => uses(`bank - Pay (MCP)(to: "${what}")\nOf this server`);
+  a.hook(0, 'PermissionRequest', PAY);
+  a.see(100, shows('Ana'));
+  a.q.answer(true, T + 200);
+  // No hook has told of the next one yet.
+  for (const ms of [300, 6000]) { a.see(ms, tall(shows('Bob'), 8)); assert.notEqual(a.q.refusesAnswer(a.q.card!, T + ms), null, `${ms}`); }
+  a.see(6100, shows('Ana'));
+  assert.equal(a.q.refusesAnswer(a.q.card!, T + 6100), null, 'all of it there: the key was lost');
+});
+
+test('one that was answered is over once another question\'s words stand there, and is in nobody\'s way after that', () => {
+  const a = asked(), more = { tool_name: PAY.tool_name, tool_input: { ...PAY.tool_input, note: 'For the rent' } };
+  a.hook(0, 'PermissionRequest', PAY);
+  a.see(100, uses('bank - Pay (MCP)(to: "Ana")'));
+  a.q.answer(true, T + 200);
+  a.hook(250, 'PermissionRequest', more);
+  a.see(300, uses('bank - Pay (MCP)(to: "Ana", note: "For the rent")'));
+  assert.match(a.says()!, /rent/);
+  a.hook(400, 'PostToolUse', more);
+  a.hook(500, 'PermissionRequest', RM);
+  a.see(600, tall(runs('rm -rf build'), 8));
+  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 600)], ['rm -rf build', null]);
+});
+
 test('an Esc typed into a screen that is not read answers the only question there is; where its dialog is drawn after that, it still asks all it did', () => {
   const a = asked();
   a.hook(0, 'PermissionRequest', RM);
