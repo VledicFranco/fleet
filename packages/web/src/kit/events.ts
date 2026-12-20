@@ -63,6 +63,7 @@ const EVENT_TEXT: Record<string, string> = {
   'lysica.stop.failed': 'Could not stop a Lysica session',
   'lysica.waiting': 'Lysica is waiting to wake',
   'lysica.wake.failed': 'Lysica could not wake',
+  'lysica.news.failed': 'Could not tell Lysica about a release',
   'session.revived': 'Session started again',
   'audit.lysica.drive': 'Changed whether Lysica drives every worker',
   'audit.lysica.image': 'Painted a picture',

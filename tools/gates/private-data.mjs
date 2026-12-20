@@ -6,7 +6,7 @@
 import { EXC, read, unreasonedExceptions } from './checkout.mjs';
 
 const SKIP = /(^|\/)(node_modules|dist)\/|package-lock\.json$/;
-const PLACEHOLDER_USERS = new Set(['me', 'you', 'user', 'owner', 'runner', 'example', 'name', 'someone', 'username']);
+const PLACEHOLDER_USERS = new Set(['me', 'you', 'user', 'owner', 'runner', 'runneradmin', 'public', 'default', 'example', 'name', 'someone', 'username', '...']);
 /** Inside a web address the `@` is `%40`: a calendar's address holds its owner's email. */
 const EMAIL_OK = /@(example\.(com|org|net)|anthropic\.com|users\.noreply\.github\.com)$|^git@github\.com$|%40([\w-]+\.)*example\.(com|org|net)$/i;
 
@@ -36,8 +36,11 @@ export function privateDataFindings(rel, text) {
     for (const m of line.matchAll(/[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) {
       if (!EMAIL_OK.test(m[0])) out.push(`${at}: an email address (${m[0]}); use someone@example.com`);
     }
-    for (const m of line.matchAll(/(?:^|[^A-Za-z0-9_])\/(Users|home)\/([A-Za-z0-9_.-]+)/g)) {
+    for (const m of line.matchAll(/(?:^|[^A-Za-z0-9_])(?:(?:\/(?:mnt|cygdrive))?\/[a-z](?=\/))?\/(Users|home)\/([A-Za-z0-9_.-]+)/g)) {
       if (!PLACEHOLDER_USERS.has(m[2].toLowerCase()) && !/^[<$]/.test(m[2])) out.push(`${at}: a home directory with a user name (/${m[1]}/${m[2]}); use /home/me or ~`);
+    }
+    for (const m of line.matchAll(/(?:^|[^A-Za-z0-9_])[A-Za-z]:\\+Users\\+([A-Za-z0-9_.-]+)/gi)) {
+      if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) out.push(`${at}: a Windows home directory with a user name (${m[1]}); use /home/me or ~`);
     }
     for (const m of line.matchAll(/\b(America|Europe|Asia|Africa|Australia|Pacific|Atlantic|Indian|Antarctica)\/[A-Z][A-Za-z_]+(\/[A-Z][A-Za-z_]+)?/g)) {
       out.push(`${at}: a time zone (${m[0]}) can place the owner; use Etc/UTC`);
@@ -95,6 +98,8 @@ export function privateDataSelftest(t) {
   t(f(j('-----BEGIN OPENSSH ', 'PRIVATE KEY-----')).length === 1, 'G-PRIVATE-DATA catches a private key');
   t(['@', '%40'].every((sign) => f(j('mail jane.doe', sign, 'acme.io')).length === 1) && f('mail someone@example.com, noreply@anthropic.com, ical/me%40example.com/').length === 0, 'G-PRIVATE-DATA catches a real email, also as a part of an address, not a placeholder');
   t(f(j('in /Users', '/jane/Repositories/x')).length === 1 && f('in /home/me/.claude and /Users/<name>').length === 0, 'G-PRIVATE-DATA catches a home path with a real user name, not a placeholder');
+  for (const home of [j('C:\\Users', '\\jane\\x'), j('C:\\\\Users', '\\\\jane'), j('C:/Users', '/jane/x'), j('/c/Users', '/jane/x'), j('/mnt/c/Users', '/jane/x')]) t(f(`in ${home}`).length === 1, `G-PRIVATE-DATA catches a Windows home path (${home.replace('jane', '…')})`);
+  t(f('in C:\\Users\\me\\x, C:\\Users\\...\\x, C:\\Users\\Public and /c/Users/<name>').length === 0, 'G-PRIVATE-DATA leaves a Windows placeholder alone');
   t(f(j('Resets 3pm (Pacific', '/Auckland)')).length === 1 && f('Resets 3pm (Etc/UTC)').length === 0, 'G-PRIVATE-DATA catches a time zone that places the owner');
   t(f("import x from '@fleet/protocol';").length === 0, 'G-PRIVATE-DATA leaves scoped package names alone');
   t(Object.keys(textsOf(['.env.example', 'a/Dockerfile', 'b.py', 'c.svg', 'd.png', 'dist/e.js'], (rel) => (rel === 'd.png' ? 'PNG\0' : 'x'))).join() === '.env.example,a/Dockerfile,b.py,c.svg', 'G-PRIVATE-DATA reads a file of any name, unless it is binary or built');

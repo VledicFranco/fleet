@@ -122,7 +122,7 @@ test('what an answer allowed is audited by the question\'s brief: never the valu
 
 test('a prompt to a session the hub must not type into now is refused with the reason, and reaches no node', async () => {
   const { hub, audits, rpcs } = stubHub({ state: 'idle' });
-  Object.assign(hub, { submitRefusal: () => 'Lysica is restarting to take her current charter; send it again in a moment', markHuman: () => {} });
+  Object.assign(hub, { telling: new Map(), submitRefusal: () => 'Lysica is restarting to take her current charter; send it again in a moment', markHuman: () => {} });
   const hit = apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!;
   const c = { ...ctx('human', ['s1']), body: { text: 'hello' } } as unknown as Ctx;
   await assert.rejects(async () => hit.route.h(c), (e: unknown) => e instanceof HttpError && e.status === 409 && /restarting/.test(e.message));
@@ -132,7 +132,7 @@ test('a prompt to a session the hub must not type into now is refused with the r
 test('no words are typed into a question: a prompt and an accepted suggestion wait until the owner answered it', async () => {
   for (const asks of [{ state: 'awaiting-permission' }, { state: 'gate', gate: 'trust' }] as const) {
     const { hub, audits, rpcs } = stubHub(asks);
-    Object.assign(hub, { submitRefusal: () => null, markHuman: () => {} });
+    Object.assign(hub, { telling: new Map(), submitRefusal: () => null, markHuman: () => {} });
     Object.assign(hub.db, { suggestion: () => ({ id: 1, sessionId: 's1', text: 'no, do not', status: 'pending' }) });
     const refused = (e: unknown) => e instanceof HttpError && e.status === 409 && /answer that first/.test(e.message);
     await assert.rejects(async () => apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!.route.h({ ...ctx('human', ['s1']), body: { text: 'no, do not' } } as unknown as Ctx), refused);
@@ -144,7 +144,7 @@ test('no words are typed into a question: a prompt and an accepted suggestion wa
 test('a login\'s code is written nowhere, and a stop that failed is not told as done', async () => {
   const told: Array<[string, unknown]> = [];
   const { hub } = stubHub({ state: 'gate', gate: 'login', role: 'login' });
-  Object.assign(hub, { submitRefusal: () => null, markHuman: () => {}, audit: (_a: string, kind: string, _r: object, data: unknown) => { told.push([kind, data]); }, rpc: async (_n: string, method: string) => { if (method === 'session.kill') throw new HttpError(503, 'node is offline'); return { accepted: false }; } });
+  Object.assign(hub, { telling: new Map(), submitRefusal: () => null, markHuman: () => {}, audit: (_a: string, kind: string, _r: object, data: unknown) => { told.push([kind, data]); }, rpc: async (_n: string, method: string) => { if (method === 'session.kill') throw new HttpError(503, 'node is offline'); return { accepted: false }; } });
   await apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!.route.h({ ...ctx('human', ['s1']), body: { text: 'the-code' } } as unknown as Ctx);
   await assert.rejects(async () => apiRouter(hub).match('DELETE', '/api/sessions/s1')!.route.h(ctx('human', ['s1'])));
   assert.deepEqual(told, [['prompt', { login: true }], ['kill', { failed: 'node is offline' }]]);

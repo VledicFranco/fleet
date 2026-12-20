@@ -14,7 +14,7 @@ has its own Claude subscription accounts; when one runs out, its work moves to a
 always awake, with a voice, a memory and tasks.
 
 - Vision: [`docs/vision.md`](docs/vision.md)
-- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
+- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap), kept as [`docs/standards/roadmap.md`](docs/standards/roadmap.md) says
 - Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)
 - UI design rules: [`packages/web/UX.md`](packages/web/UX.md)
@@ -159,6 +159,9 @@ records the verdict; `sh tools/hooks/install.sh` makes `git push` to main refuse
 and specialist agents ([`docs/standards/agent-tooling.md`](docs/standards/agent-tooling.md)); hooks print context at
 start and run the gates before an agent stops. An optional autonomous lane lets an agent push a standard change
 without asking, once the owner switches it on ([`docs/standards/autonomous-lane.md`](docs/standards/autonomous-lane.md)).
+How agents build fast with no loss of quality, what was measured here and what each run learned:
+[`docs/standards/building-fast.md`](docs/standards/building-fast.md). What Lysica is measured against, as use cases
+with a check each: [`docs/use-cases.md`](docs/use-cases.md).
 
 ## History
 

@@ -3,6 +3,7 @@
 //     is the north star, linking docs/vision.md, which exists.
 //   - Skills are named auto-<what> (the user asked for /auto-* here, never ccx-*), with a name that matches the folder
 //     and a description that says when to use them.
+//     No skill sets disable-model-invocation: an agent can invoke every one.
 //   - Agents never list Agent or Task among their tools: orchestration stays in the main session.
 //   - Rules load by path: each .claude/rules/*.md declares `paths:`.
 //   - Settings deny, never ask (no `permissions.ask`), and every hook is a command that is exactly HOOK_START, then
@@ -82,6 +83,7 @@ export function agentToolingErrors(docs, has) {
       if (fm.name?.trim() !== sk[1]) errors.push(`${rel}: front matter name is ${JSON.stringify(fm.name)}; it must be the folder's name, ${sk[1]}`);
       if (!fm.description || fm.description.replace(/[>|\s]/g, '').length < 40) errors.push(`${rel}: its description must say what it does and when to use it`);
       if (fm.hooks !== undefined) errors.push(`${rel}: declares hooks; every hook is in .claude/settings.json, in the form agent-tooling §3 gives`);
+      if (!/^(|["']?(false|no|off)["']?)\s*(#.*)?$/i.test((fm['disable-model-invocation'] ?? '').trim())) errors.push(`${rel}: sets disable-model-invocation; every skill here can be invoked by an agent (agent-tooling §4)`);
     }
     const ag = /^\.claude\/agents\/([^/]+)\.md$/.exec(rel);
     if (ag && ag[1] !== 'README') {
@@ -135,6 +137,8 @@ export function agentToolingSelftest(t) {
   const base = { 'CLAUDE.md': star + 'x\n'.repeat(10), '.claude/skills/auto-ship/SKILL.md': skill('auto-ship') };
   const has = () => true;
   t(agentToolingErrors(base, has).length === 0, 'G-AGENT-TOOLING accepts a clean setup');
+  const invocable = (v) => agentToolingErrors({ ...base, '.claude/skills/auto-ship/SKILL.md': skill('auto-ship').replace('---\n# body', `disable-model-invocation: ${v}\n---\n# body`) }, has).length;
+  t(['true', '"true"', 'yes', 'True # for now'].every((v) => invocable(v) === 1) && invocable('false') === 0, 'G-AGENT-TOOLING wants every skill invocable by an agent');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': star + 'x\n'.repeat(CLAUDE_MD_MAX + 1 - starLines) }, has).length === 1, 'G-AGENT-TOOLING holds CLAUDE.md to its budget');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': star + 'x\n'.repeat(CLAUDE_MD_MAX - starLines) }, has).length === 0, 'G-AGENT-TOOLING accepts a CLAUDE.md exactly at its budget');
   t(agentToolingErrors({ ...base, 'CLAUDE.md': '# Fleet\n## Laws\n' + star.slice(8) }, has).length === 1, 'G-AGENT-TOOLING wants the north star first in CLAUDE.md');

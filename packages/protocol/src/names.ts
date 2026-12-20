@@ -1,4 +1,11 @@
-// Names the owner gives (ADR-010): a vault secret's and a browser profile's. Zod-free: the browser bundle uses it.
+// Names the owner gives (ADR-010): a vault secret's and a browser profile's; and the words a note from Fleet itself
+// begins with. Zod-free: the browser bundle uses it.
+
+/**
+ * How a prompt the hub itself writes to Lysica begins (a release that went live, or was taken back). Her charter tells her
+ * what it means, and her page shows such a prompt as a note, never as the owner's words.
+ */
+export const NOTE_FROM_FLEET = '[Fleet] ';
 
 /**
  * A letter, then letters, digits, `_`, `.` or `-`; at most 64 characters. A profile name becomes a folder on the node,

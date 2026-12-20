@@ -179,6 +179,7 @@
 .act-paint i, .act-look i { color: var(--lys-rose); }
 .act-stop i { color: var(--err); }
 .lys-note { align-self: center; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
+.lys-note[open] { border-radius: 14px; } .lys-told { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }

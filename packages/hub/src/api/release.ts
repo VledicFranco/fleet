@@ -13,7 +13,7 @@ export function releaseRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/release', async (c) => {
     const ref = typeof c.body.ref === 'string' ? c.body.ref.slice(0, 200) : null;
     try {
-      if (c.actor !== 'human' && hub.db.setting(SUPERVISOR_RELEASES) !== 'true') throw new HttpError(403, 'the owner has not let the supervisor release (the switch is on the fleet page)');
+      if (c.actor !== 'human' && hub.db.setting(SUPERVISOR_RELEASES) !== 'true') throw new HttpError(403, 'the owner has not let the supervisor release (the switch is in the Computers panel)');
       if (!ref || !validRef(ref)) throw new HttpError(400, `not a branch, tag or commit: ${JSON.stringify(ref?.slice(0, 80) ?? null)}`);
       const out = await hub.releases.request(ref, c.actor);
       hub.audit(c.actor, 'release', {}, { ref, release: out.release, current: out.current });

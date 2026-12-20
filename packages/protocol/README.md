@@ -18,7 +18,8 @@ when the two disagree, this package wins.
     (`ConfigField`), a whole plugin (`PluginState`, `PluginInfo`; `HubToBrowser` carries them all as a page
     connects, then each one that changed) and Lysica's tools (`PluginTool`, `PluginToolAnswer`);
   - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between
-    `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; the
+    `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; what a
+    release changes (`ReleaseChanges`, at most `RELEASE_SUBJECTS` subjects); the
     limits each side times the other by (`RELEASE_PREPARE_MS`, `RELEASE_ANSWER_MS`); a node's exit codes for its
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
   - the frame codec, keys and names below;

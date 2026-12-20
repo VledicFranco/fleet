@@ -1,0 +1,169 @@
+# Building fast with no loss of quality: how agents run a large goal
+
+For a goal of more than three tasks. Run several independent tasks at once, one builder each, those that unblock the most others first. Spend the effort
+before the code (what must hold when something fails, shared types already on `main`) and after it (one strong fresh
+reviewer, whose "ready" ends the loop): after the first commit, the hours here go to pauses, review rounds and
+finished work left waiting. Run the full local CI once the review is clean; land the same day.
+
+This page adds no rule and gives no grant: where the ⛔ list, a scope rule, a Law or a skill says otherwise, that wins.
+Evidence is marked **here** (measured in this repository), **study** (a controlled study or benchmark), **vendor** (from
+someone who sells it) or **one team**; weak evidence says so. An arXiv number starts with its year and month.
+
+## The method
+1. **Build the critical path first.** Among the tasks `node tools/roadmap/roadmap.mjs ready` lists, propose the one that
+   holds up the most others (`show <ID>` prints what each blocks); which one starts is the owner's (`/auto-roadmap`).
+   - Evidence, here: on 2026-12-20, 58 of 108 open tasks were blocked, 38 of them behind just two, directly or through
+     another: E-1 (the event door) and A-14 (domains).
+   - Wrong if: a task that unblocks nothing starts while a free one that holds up three or more waits.
+
+2. **Run several tasks at once, with one builder per task.** Start with three or four (a judgement) and add one only
+   while finished branches do not queue; the roadmap allows five tasks being built (`claim`). Split a task only when it is long, its parts sit in different components and
+   their shared types are on `main`; never for a bounded fix.
+   - Evidence, study: with sub-agents, Claude Code solved 59 of 100 ordinary fixes against 83 alone, and took 59%
+     longer; on the longest tasks 6 of 28 against 2, too few to lean on
+     ([2610.10263](https://arxiv.org/html/2610.10263v1)). Study, whole programs: 1 to 5 points more for 2.6 to 3.8 times
+     the cost, and no gain at equal cost ([2611.33893](https://arxiv.org/html/2611.33893v1)).
+   - Wrong if: over ten tasks, split ones land in under half the time of similar whole ones with no more medium
+     findings.
+
+3. **Settle who touches what, and land the shared types first.** `ready` prints the tasks that can run side by side;
+   before starting, also list what every open branch really changes (`git diff --name-only origin/main...<branch>`). If it
+   overlaps your task, propose another to the owner, or wait and build on top. An agreed interface is code on `main` with a test: first the types, then the side that produces, then the side that
+   consumes. A breaking change moves both sides in one commit (`/auto-boundary`).
+   - Evidence, study, weak (one author, one scenario): given scope, exact contract and merge order, 15 of 15 runs
+     integrated cleanly; with nothing, or a vague, late warning, 0 of 15
+     ([2610.07261](https://arxiv.org/html/2610.07261v1)). Here, 11 of 30 merges needed a resolution by hand.
+   - Wrong if: the next 30 merges need as many (`git show --remerge-diff <merge>` prints what was resolved).
+
+4. **Write what "done" means before the code, failures included.** One page: the behaviours, what must always hold, what
+   is out of scope, and a test name for each failure that applies: hub restart, release or standby, link lost in
+   mid-call, a call never answered, two at once, an older node, rollback, phone reloaded, Windows. For the protocol,
+   lifecycle, releases, accounts or money, a fresh agent first says which condition is missing.
+   - Evidence, study: with details removed, 54.8% of issues were solved; 69.4% when a separate agent looked for the gaps
+     and asked a stand-in user who knew the full text; 70.8% with that text
+     ([2603.26233](https://arxiv.org/html/2603.26233)). The answers must exist somewhere: the issue, the code, the
+     owner. Here, V-4 took seven reviews in 2 h 37 min, mostly for such conditions (61d1139d to 83f8d236); that the page
+     saves any is our inference.
+   - Wrong if: the next ten such tasks still need a median of four reviews or more.
+
+5. **Give the builder facts, not advice.** Agents copy the code beside the change and follow concrete rules. The brief:
+   the issue's own text, the files it owns and must not touch, the interface, the closest good example in the same
+   folder, and the command that proves it is done. Where the nearby code is the wrong model, write that down.
+   - Evidence, study: agents copied a pattern 96% of the time when all three files beside the change used it, 21% when
+     one did. Against old code that did the opposite, a written rule won 59 of 60 times, a code example 38
+     ([2610.38244](https://arxiv.org/html/2610.38244)).
+   - Wrong if: a review finds a broken pattern that the brief had named.
+
+6. **Build at medium effort; review at high** (`/auto-review`). Build concurrency, the protocol and lifecycle at high
+   too (a judgement).
+   - Evidence, vendor: Opus 5.5 solved 92.8% of coding tasks at medium, 95.3% at high for 38% more
+     ([Anthropic, September 2026](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)).
+     Study, weak (seven tasks): high made no significant difference ([2612.02506](https://arxiv.org/html/2612.02506)).
+     Study: a small model reviewing found 36% of the bugs at low, 57% at its maximum
+     ([2610.13668](https://arxiv.org/html/2610.13668)).
+   - Wrong if: over ten similar tasks each, medium builds need more reviews than high ones.
+
+7. **Ration the full test run.** While working: `npm run verify` and the one browser test file you touch
+   ([`local-ci.md`](local-ci.md)). Start a full run only when fewer than two are running
+   (`docker ps --filter label=fleet-ci` names each run) and no other project's containers are busy
+   (`docker stats --no-stream`).
+   - Evidence, here: a full run takes a median 107 s alone. One pair that ran mostly together took 155 and 158 s,
+     against 214 in turn (weak: one pair, one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team:
+     a 5.5-minute suite took 8 beside another; 72 of 203 runs hit a time limit
+     ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
+   - Wrong if: a full run is red only on the gates, or two at once take over 214 s or fail more often than one alone.
+
+8. **Read your own diff cold, then get one strong fresh reviewer** (`/auto-review`). Give it the issue's text and the
+   change, never your opinion that it works, and ask for everything it finds.
+   - Evidence, study, weak (seven tasks, judged by the reviewer's own model): 31 of 70 changes were ready to merge with
+     a separate reviewer, 22 with self-review ([2612.02506](https://arxiv.org/html/2612.02506)). Study: one GPT-5.6
+     reviewer asked for everything found 71.3% of the known bugs for $1.36, five pooled 70.4% for $8.07; false alarms
+     were not counted, and on Opus 5 that wording changed almost nothing
+     ([2610.13668](https://arxiv.org/html/2610.13668)).
+   - Wrong if: in 20 changes, a second independent review adds a high finding more than twice.
+
+9. **Make the review loop end.** Every review covers the whole range (`/auto-review`); from the second on it looks
+   hardest at the last fix: what did it add that can loop, get stuck or run twice? "Ready" ends the loop: drop the low
+   findings or fix them at once as a small change of their own. If the third review still finds a medium or worse in the
+   same component, stop patching: a fresh agent redesigns it with every finding as a test. Reading only the fix after the
+   second review (never for auth, arbitration, credentials, process handling, persistence or releases) is a **proposal** to
+   change `/auto-review`, and that is the owner's: until then nobody does it.
+   - Evidence, here: in 12 branches, 56% of the lines that review fixes changed had been written by an earlier review
+     fix. One review found 47% of the critical and high findings, two 74%. Fixing three low findings after a "ready"
+     began a chain of eight commits with two high findings (77d8c208 to a8fbad81). Vendor, its own team: after a cap of
+     three rounds, fix-only reviews "after the first few passes" and more, changes needing five or more rounds fell from
+     8.9% to 1.5% (missed bugs not reported)
+     ([Anthropic, October 2026](https://claude.dev/blog/solving-code-review-at-anthropic/)).
+   - Wrong if: in ten loops of three reviews or more, no medium finding from the third review on lies outside the last fix
+     (then reading only the fix would lose nothing).
+
+10. **Run the full CI once, after the review is clean, and land the same day.** A fix needs a new run (Law 7), and 87%
+    of first reviews here found a medium or worse, so a run beside them is usually wasted. Agree the order of pushes
+    with the other sessions first: each landing makes the next one rebase and run again. Where the push needs the
+    owner's grant, ask the same day (`/auto-release`).
+    - Evidence, here: of 339 hours from first commit to `main`, 110 lay after the last commit (235 of 428 in a second
+      count). On 2026-12-20 the two-file fix a756d453 had been green for a day with no pull request.
+    - Wrong if: a branch with a green verdict is over a day old and is not waiting for the owner.
+
+11. **Judge this page on many tasks, and write down what you learn.** Two runs of one set-up on the same task differ by
+    7 points on average ([2611.33893](https://arxiv.org/html/2611.33893v1)), so one good night proves nothing.
+    - The log's "What changes" is what the next run tries, not yet a step. At thirty rows, fold what held into the steps
+      and delete the rows.
+    - Wrong if: a step changes on fewer than ten tasks.
+
+## What we measured here
+2026-12-10 to 2026-12-20. Rows marked * were counted by hand from the commits. Work before a first commit is not
+recorded.
+
+| What | Result |
+|---|---|
+| First commit to `main`, 28 pieces of work * | median 1.7 h; the slowest quarter 20 h or more |
+| Where those 339 hours went * | 52% in pauses of over an hour (nights included), 32% after the last commit, 16% in active work. A second count, of 428 hours, put 55% after the last commit: read both as "a third to just over a half" |
+| Reviews per branch, 23 branches * | median 4; the longest 32, on rules for agents |
+| Reviews that found a medium or worse * | first 87%, second 67%, 11th to 20th 44% |
+| Critical and high findings already found * | 47% after one review, 74% after two, 91% after ten |
+| Full local CI in containers | median 107 s alone (20 runs), 134 s beside another, often a lighter one (14 runs); 10 of the 34 red; the longest browser lane sets the time |
+| Merges resolved by hand | 11 of 30; `docs/decisions/README.md` in 6, `CLAUDE.md` in 4 |
+| Bugs that reached `main` * | at least 12, 4 of them only on Windows; none found by GitHub's CI after the push |
+
+## What the evidence says not to do
+- **Panels of reviewers.** On GPT-5.6, three to five times the cost for no more than a better prompt gave; with
+  sub-agents, fewer bugs: 61.9% against 65.6% ([2610.13668](https://arxiv.org/html/2610.13668)).
+- **Landing branches in batches.** A queue vendor says one change per run above about 3% broken
+  ([Mulchie, December 2026](https://mulchie.com/articles/merge-queue-batching-when-it-pays)); here 10 of 34 full runs
+  were red. If three finished branches usually wait, try a queue without batches, which it favours.
+- **Looser gates for speed.** Law 1, not a bet: no trial changes it. [Cursor](https://cursor.com/blog/self-driving-codebases) accepts a small, steady error
+  rate and [OpenAI](https://openai.com/index/harness-engineering/) blocks few merges (both February 2026). Here `main`
+  is what the owner runs, and the gate costs two minutes.
+- **More general advice in instruction files.** Generated or hand-written, they gave no significant gain and cost about
+  a fifth more ([2602.11988](https://arxiv.org/html/2602.11988)). Write what the code cannot show.
+- **Setting a "flaky" test aside.** The [e2e rule](../../.claude/rules/e2e.md), not a bet either, holds for every test: one that failed
+  only now and then, under load, was a real crash of the hub (f4aef278).
+- Wrong if: over ten changes, panels, batches or longer instruction files land them sooner with no more medium findings.
+
+## Learnings
+Newest last. A run adds its rows once, in its last commit, so parallel branches do not collide.
+
+| Date | What happened | What changes |
+|---|---|---|
+| 2026-12-20 | Overlapping full CI runs, ours and another project's, held the processor at 100% | Ration full runs (step 7) |
+| 2026-12-20 | The blocked-by links showed two tasks that unlock most of the blocked ones | Build the critical path first (step 1) |
+| 2026-12-20 | The author's cold read of the diff found a wrong trust label on remembered text that every test had passed | Read your own diff before the independent review (step 8) |
+| 2026-12-20 | A new browser test in the middle of a serial file left state behind and broke the next one | Put tests that change state last in the file |
+| 2026-12-20 | Two sessions agreed the order of their pushes and avoided a second validation | Agree the order before anyone pushes (step 10) |
+| 2026-12-20 | Git failed once for lack of memory; the processor was at 100% with one CI container running | CI is not the only load: check both before a full run (step 7) |
+| 2026-12-20 | Agents told to fix or check another agent's branch could not write to its worktree: ten delivered a patch or a side branch, and a second review would have read the old code | Give each step its own worktree; hand work over by branch, and name the branch to review |
+| 2026-12-20 | Four full runs of one branch failed for reasons outside its change: three on tests that gave something a fixed time, one that fits a real fault in how a release closes connections | A test waits for the thing itself. Look for the cause before you blame the load: one in four was a fault |
+| 2026-12-20 | A test rewritten to hang instead of timing the cut passed a cut that came 4 s late; a reviewer who broke the code on purpose found it | When a test changes, break the code it guards in every way the old one caught |
+| 2026-12-20 | One guard got a new medium finding in each of three reviews: each fix taught it one more case. Turned round, so that a wrong guess only delays a note, it needed one more small fix | After the third, ask what a wrong answer costs and make that side harmless (step 9) |
+| 2026-12-20 | The suspected cause of a failure was tried alone before fixing: it was right, and the planned fix failed the same way | Try the cause and the fix in isolation first |
+| 2026-12-20 | CI's output went through `tail`, whose exit code said success on a red run | Read the recorded verdict (`--status`), never the pipe's exit code |
+| 2026-12-20 | Another session needed the computer calm for a release; agents inside a running workflow take no messages, so the heaviest one was stopped | Commit early, so stopping costs little; say in the brief when heavy runs may start |
+
+## Not checked:
+- A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
+  cited page; the lead-time counts disagree (32% and 55% after the last commit). The other counts marked *, step 9's 47% and 74% among them, were made once.
+- The first, third, fourth and fifth learnings are the lead's report; CI's records do not store the computer's load.
+- No study was repeated. Most test Python fixes or small new programs, none a mature TypeScript repository.
+- The method has not been tried as a whole; step 4's list and step 9's redesign are judgements.
+- Not recorded: tokens and minutes per review, and how many findings were false.
