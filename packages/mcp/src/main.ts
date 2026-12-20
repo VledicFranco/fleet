@@ -6,6 +6,7 @@ import { registerFleetTools } from './tools.ts';
 import { registerStudioTools } from './studio.ts';
 import { registerMemoryTools } from './memory.ts';
 import { registerTaskTools } from './tasks.ts';
+import { registerWorkstreamTools } from './workstreams.ts';
 import { registerVaultTools } from './vault.ts';
 import { relayPluginTools } from './plugins.ts';
 
@@ -19,6 +20,7 @@ registerFleetTools(server, client);
 registerStudioTools(server, client);
 registerMemoryTools(server, client);
 registerTaskTools(server, client);
+registerWorkstreamTools(server, client);
 registerVaultTools(server, client);
 const plugins = relayPluginTools(server, client);
 // The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is

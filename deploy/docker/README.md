@@ -106,7 +106,7 @@ restarted this way stops its sessions first and resumes them when it starts agai
 
 | Volume (compose project `fleet-master` / `fleet-node`) | Holds |
 |---|---|
-| `fleet-hub-data` → `/data` | `repo/` (the release repository), `keeper/` (releases, `hub.json`), `hub/` (`fleet.db`, `memory.db`, `secrets.json`, `vault.db` and its key `vault.key`, the embedding model) |
+| `fleet-hub-data` → `/data` | `repo/` (the release repository), `keeper/` (releases, `hub.json`), `hub/` (`fleet.db`, `memory.db`, `secrets.json`, `vault.db` and its key `vault.key`, Lysica's `persona.json` and pictures, the embedding model) |
 | `fleet-node-data` → `/data` | `repo/`, `keeper/` (releases, `node-<name>.json`), `node/` (`state.json`, each account's `CLAUDE_CONFIG_DIR` with its login, browser profiles) |
 | `fleet-mongo-data`, `fleet-pg-data` | MongoDB's and Postgres's databases |
 | `FLEET_WORK` (a host folder) | the sessions' work, at `/work` |

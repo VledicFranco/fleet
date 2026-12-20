@@ -4,12 +4,14 @@
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
+import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
 import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
 import { memoryRoutes } from './memory.ts';
+import { personaRoutes } from './persona.ts';
 import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
 import { Router } from './router.ts';
@@ -18,6 +20,7 @@ import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
 import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
+import { workstreamRoutes } from './workstreams.ts';
 
 /** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
 export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
@@ -35,6 +38,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
+  let unfollow = (): void => {};
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub) },
     { name: 'sessions', routes: (r) => sessionRoutes(r, hub, tasks, vault) },
@@ -43,7 +47,10 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
+    { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
     { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
+    { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },

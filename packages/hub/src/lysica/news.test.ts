@@ -17,7 +17,7 @@ test('a release that went live: its version, the one before, each subject on a l
   assert.ok(lysicaCharter().includes(`begins with ${NOTE_FROM_FLEET.trim()} is Fleet itself`), 'the charter names the same beginning');
 });
 
-test('a long list is cut to a fixed size and says how many more there are, whatever a keeper sent', () => {
+test('O-10 AC-5: a long list is cut to a fixed size and says how many more there are, whatever a keeper sent', () => {
   const sent = { subjects: Array.from({ length: 500 }, (_, i) => `commit ${i} ${'x'.repeat(1000)}`), total: 512, dropped: 3 };
   const changes = tidyChanges(sent);
   assert.equal(changes.subjects.length, RELEASE_SUBJECTS);

@@ -24,7 +24,10 @@ when the two disagree, this package wins.
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
   - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
-    media store and the supervisor's studio tools share (ADR-005).
+    media store and the supervisor's studio tools share (ADR-005);
+  - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
+    `ADDED_KINDS`, the kinds a request may add;
+  - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
   `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, and the rule of a
@@ -45,7 +48,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `workstreams.ts` (an objective and its timeline), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and `names.ts`.
 
 ## Verification

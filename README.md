@@ -90,7 +90,8 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    (`fleet_status`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`, `fleet_answer_permission`,
    `fleet_spawn`, `fleet_handoff`, …), her studio, memory and tasks. Per session you grant her **observe** (its prompts become suggestions
    you accept) or **drive**. While you are typing in a session it is refused. Everything it does is in
-   **Audit**.
+   **Audit**. Her name, character and voice are yours to change: `persona.json` in the hub's data folder
+   (`docs/spec.md` «Lysica»); the page's own texts still say Lysica.
 6. **Releases.** Run the hub and the nodes under the keeper (`npm run hub:keeper`, `npm run node:keeper`, same
    variables) and Fleet updates itself: **Release origin/main** in the **Computers** panel builds that commit and starts the
    new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a

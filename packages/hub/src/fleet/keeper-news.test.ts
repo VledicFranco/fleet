@@ -19,7 +19,7 @@ function live(opts: Parameters<typeof stub>[0] = {}) {
   return { ...t, told };
 }
 
-test('a release that goes live is told to her once, with both subjects, and audited as the system', async () => {
+test('O-10 AC-2, AC-3: a release that goes live is told to her once, with both subjects, and audited as the system', async () => {
   const t = live();
   await t.keeper.settle();
   await t.keeper.settle();

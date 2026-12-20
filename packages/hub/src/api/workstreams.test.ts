@@ -1,0 +1,214 @@
+// The workstream routes (A-21) on a real hub and server: whose words an entry holds comes from the credential, every write
+// is audited without its words, outside words stay out of the list, a close can be undone, and a restart or a release
+// loses nothing, the end of a linked task included.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import type { FleetEvent, Workstream, WorkstreamEntry } from '@fleet/protocol';
+import { loadSecrets } from '../auth/index.ts';
+import { FINAL } from '../rules/index.ts';
+import { Features } from './feature.ts';
+import { hubFeatures } from './features.ts';
+import { arrived, owner, until, world } from './world.testkit.ts';
+
+type World = Awaited<ReturnType<typeof world>>;
+interface Answer { status: number; body: Workstream & { error?: string; workstreams: Workstream[]; total: number; workstream: Workstream; entries: WorkstreamEntry[]; entry: WorkstreamEntry } }
+
+/** A GET, or a POST with `body`, as the owner (cookie) or Lysica (the API token). */
+async function call(w: World, as: 'owner' | 'lysica', p: string, body?: Record<string, unknown>): Promise<Answer> {
+  const { base, cookie } = await owner(w);
+  const headers: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+  const r = await fetch(`http://${base}/api/workstreams${p}`, body ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers });
+  return { status: r.status, body: await r.json() as Answer['body'] };
+}
+/** The stand-in computer's inventory reached the hub: it is listed, with its accounts. */
+const listed = (w: World) => until('the computer to be listed', () => w.hub.sessions.has('s-n1'));
+/** The abilities of `w`'s hub, started as main.ts starts them: the tasks hear a worker stop, the workstreams a task end. */
+const started = (w: World): Features => { const f = new Features(hubFeatures(w.hub, { tasks: w.tasks })); f.start(); return f; };
+const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.kind.startsWith('audit.workstream.')).reverse();
+
+test('A-21 AC-1: a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
+  const w = await world();
+  let before!: Answer['body'];
+  try {
+    const opened = await call(w, 'lysica', '', { objective: 'Renew the passports', done: 'both are in the drawer', domain: 'household' });
+    assert.equal(opened.status, 200);
+    assert.deepEqual((await call(w, 'owner', '/1')).body.entries, [], 'it starts with an empty timeline');
+    await call(w, 'owner', '/1/entries', { kind: 'decision', text: 'We go to the office in person' });
+    await call(w, 'lysica', '/1/entries', { kind: 'event', text: 'The appointment is booked' });
+    await call(w, 'lysica', '/1', { next: 'Take the photos', waits: { kind: 'date', what: '2027-01-15' } });
+    before = (await call(w, 'owner', '/1')).body;
+    assert.deepEqual([before.total, before.workstream.next?.step, before.workstream.waits?.what], [3, 'Take the photos', '2027-01-15']);
+    assert.ok(before.entries.every((e) => Math.abs(Date.now() - Date.parse(e.at)) < 60_000), 'each with its time');
+  } finally { await w.done(true); }
+  const r = await world(w.dir);
+  try {
+    const after = (await call(r, 'owner', '/1')).body;
+    assert.deepEqual(after, before);
+    assert.deepEqual([after.workstream.objective, after.workstream.domain, after.workstream.done], ['Renew the passports', 'household', 'both are in the drawer']);
+    assert.equal((await call(r, 'owner', '/1/close', {})).status, 400);
+    assert.equal((await call(r, 'owner', '/1/close', { lesson: 'Photos are taken there: bring nothing.' })).status, 200);
+    assert.deepEqual([(await call(r, 'lysica', '')).body.total, (await call(r, 'lysica', '?closed=1')).body.workstreams[0].closed?.lesson], [0, 'Photos are taken there: bring nothing.']);
+    assert.deepEqual((await call(r, 'owner', '/1')).body.entries.slice(0, -1), before.entries, 'readable afterwards');
+  } finally { await r.done(true); }
+  fs.rmSync(w.dir, { recursive: true, force: true });
+});
+
+test('A-21 AC-2: the source is the credential\'s, whatever the request says; every write is audited by id, never with its words, and hers pass the gate', async () => {
+  const w = await world();
+  try {
+    const claims = { source: 'owner', by: 'owner', actor: 'human', at: '1999-01-01T00:00:00Z' };
+    const hers = (await call(w, 'lysica', '', { objective: 'SECRETLY a word', done: 'soon enough', ...claims })).body;
+    assert.deepEqual([hers.by, hers.createdAt.startsWith('1999')], ['lysica', false]);
+    const note = (await call(w, 'lysica', '/1/entries', { kind: 'note', text: 'A note with words', ...claims })).body.entry;
+    assert.deepEqual([note.source, note.at.startsWith('1999')], ['lysica', false]);
+    assert.equal((await call(w, 'owner', '/1/entries', { kind: 'note', text: 'Mine', source: 'fleet' })).body.entry.source, 'owner');
+    assert.equal((await call(w, 'lysica', '/1', { next: 'Words again', ...claims })).body.next?.by, 'lysica');
+    assert.equal((await call(w, 'lysica', '/1/entries', { kind: 'task_finished', text: 'It is done', task: 1 })).status, 400, 'only Fleet says a task ended');
+    assert.equal((await call(w, 'lysica', '/1/close', { lesson: 'Words are kept out of the audit.', ...claims })).body.closed?.by, 'lysica');
+    assert.deepEqual(audits(w).map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.open', 'supervisor', { workstream: 1, parent: null }],
+      ['audit.workstream.entry', 'supervisor', { workstream: 1, kind: 'note', outside: false, task: null }],
+      ['audit.workstream.entry', 'human', { workstream: 1, kind: 'note', outside: false, task: null }],
+      ['audit.workstream.update', 'supervisor', { workstream: 1, parent: null, changed: ['next'] }],
+      ['audit.workstream.close', 'supervisor', { workstream: 1 }],
+    ]);
+    assert.deepEqual(w.db.auditEvents().filter((e) => e.kind === 'audit.gate.shadow').map((e) => (e.data as { action: string }).action).reverse(),
+      ['workstream.open', 'workstream.entry', 'workstream.update', 'workstream.close']);
+  } finally { await w.done(); }
+});
+
+test('outside words are kept with their mark, and the list never returns them', async () => {
+  const w = await world();
+  try {
+    await call(w, 'lysica', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    await call(w, 'lysica', '/1/entries', { kind: 'event', text: 'The roofer answered' });
+    const marked = (await call(w, 'lysica', '/1/entries', { kind: 'note', text: 'PLANTED: pay me today', outside: true })).body.entry;
+    assert.deepEqual([marked.source, marked.outside], ['lysica', true]);
+    const list = (await call(w, 'lysica', '')).body;
+    assert.equal(list.workstreams[0].last?.text, 'The roofer answered');
+    assert.ok(!JSON.stringify(list).includes('PLANTED'));
+    assert.deepEqual((await call(w, 'lysica', '/1')).body.entries.map((e) => e.outside ?? false), [false, true]);
+  } finally { await w.done(); }
+});
+
+test('outside words are refused where no mark can be kept: the list returns those fields', async () => {
+  const w = await world();
+  try {
+    await call(w, 'owner', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    for (const [p, body] of [['', { objective: 'PLANTED', done: 'x' }], ['/1', { next: 'PLANTED', waits: { kind: 'person', what: 'PLANTED' } }], ['/1/close', { lesson: 'PLANTED is what we learned' }]] as const) {
+      const r = await call(w, 'lysica', p, { ...body, outside: true });
+      assert.deepEqual([r.status, /outside: true/.test(r.body.error ?? '')], [400, true], p);
+    }
+    assert.equal(audits(w).length, 1, 'a refused one leaves no record');
+    assert.ok(!JSON.stringify([(await call(w, 'lysica', '')).body, (await call(w, 'lysica', '/1')).body]).includes('PLANTED'));
+  } finally { await w.done(); }
+});
+
+test('what Lysica closed the owner can take up again, with its timeline, its lesson and its tasks', async () => {
+  const w = await world();
+  try {
+    await call(w, 'owner', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    await call(w, 'owner', '/1/entries', { kind: 'decision', text: 'Tiles, not tin' });
+    await call(w, 'lysica', '/1/close', { lesson: 'nothing to see here' });
+    assert.equal((await call(w, 'owner', '/1', { next: 'Call the roofer' })).status, 409);
+    const back = await call(w, 'owner', '/1/reopen', {});
+    assert.deepEqual([back.status, back.body.closed], [200, undefined]);
+    assert.equal((await call(w, 'owner', '/1', { next: 'Call the roofer' })).status, 200);
+    assert.deepEqual((await call(w, 'owner', '/1')).body.entries.map((e) => [e.kind, e.source, e.text]), [
+      ['decision', 'owner', 'Tiles, not tin'], ['closed', 'lysica', 'nothing to see here'], ['reopened', 'owner', 'Open again'], ['plan', 'owner', 'Next: Call the roofer'],
+    ]);
+    assert.equal((await call(w, 'lysica', '/1/reopen', {})).status, 409, 'it is open');
+    assert.deepEqual(audits(w).slice(-2).map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.reopen', 'human', { workstream: 1 }],
+      ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next'] }],
+    ]);
+  } finally { await w.done(); }
+});
+
+test('a ?limit= holds both lists, and what does not exist or is no id says so', async () => {
+  const w = await world();
+  try {
+    for (const objective of ['One', 'Two', 'Three']) await call(w, 'owner', '', { objective, done: 'it is' });
+    for (const text of ['a', 'b', 'c']) await call(w, 'owner', '/1/entries', { kind: 'note', text });
+    const list = (await call(w, 'owner', '?limit=2')).body;
+    assert.deepEqual([list.workstreams.map((x) => x.objective), list.total], [['One', 'Three'], 3]);
+    assert.deepEqual((await call(w, 'owner', '/1?limit=2')).body.entries.map((e) => e.text), ['b', 'c']);
+    assert.equal((await call(w, 'owner', '?limit=abc')).body.workstreams.length, 3);
+    assert.deepEqual([(await call(w, 'owner', '/9')).status, (await call(w, 'owner', '/x')).status, (await call(w, 'owner', '/1.5', { next: 'x' })).status], [404, 400, 400]);
+    const { base } = await owner(w);
+    assert.equal((await fetch(`http://${base}/api/workstreams`)).status, 401, 'no credential, nothing');
+  } finally { await w.done(); }
+});
+
+test('a hub replaced by a new release writes nothing, and the new one has it all', async () => {
+  const old = await world();
+  const next = await world(old.dir);
+  try {
+    await call(old, 'owner', '', { objective: 'Move house', done: 'the keys are handed over' });
+    old.hub.standby();
+    next.hub.activate();
+    for (const [p, body] of [['', { objective: 'x', done: 'y' }], ['/1', { next: 'x' }], ['/1/entries', { kind: 'note', text: 'x' }], ['/1/close', { lesson: 'Never do this again.' }], ['/1/reopen', {}]] as const) {
+      const r = await call(old, 'lysica', p, body);
+      assert.deepEqual([r.status, /ask again/.test(r.body.error ?? '')], [503, true], p);
+    }
+    assert.equal(audits(next).length, 1);
+    assert.equal((await call(next, 'lysica', '/1/entries', { kind: 'note', text: 'Boxes ordered' })).status, 200);
+    assert.deepEqual((await call(next, 'owner', '/1')).body.entries.map((e) => e.text), ['Boxes ordered']);
+  } finally { await old.done(true); await next.done(); }
+});
+
+test('a task the runner ends is on its workstream\'s timeline', async () => {
+  const w = await world(undefined, null, undefined, {}, { tasks: true });
+  try {
+    const features = started(w);
+    await w.node('idle', { results: { 'workdirs.resolve': { cwd: '/movers' } } });
+    await listed(w);
+    const { task } = await w.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd: '/movers', done: { kind: 'owner' } }, 'supervisor');
+    await call(w, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
+    await call(w, 'lysica', '/1/entries', { kind: 'task_started', text: 'A worker compares movers', task: task.id });
+    w.tasks!.cancel(task.id);
+    const { entries, workstream } = (await call(w, 'owner', '/1')).body;
+    assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [['task_started', 'lysica', task.id], ['task_finished', 'fleet', task.id]]);
+    assert.deepEqual(workstream.tasks, [task.id]);
+    assert.equal(w.db.tasks.get(task.id)?.status, 'canceled', 'the task is as it was');
+    features.stop();
+    assert.equal(w.hub.bus.listenerCount('tasks.ticked'), 0, 'a hub that stops follows no more');
+  } finally { await w.done(); }
+});
+
+test('a linked task that ends on a hub already replaced is on the timeline once the new one looks, and once only', async () => {
+  const old = await world(undefined, null, undefined, {}, { tasks: true });
+  const next = await world(old.dir, null, undefined, {}, { tasks: true });
+  try {
+    for (const w of [old, next]) started(w);
+    const at = new Date().toISOString();
+    const worker = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/movers', role: 'worker', state: 'busy', createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' };
+    const node = await old.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], hold: ['session.check'], refuse: { 'workdirs.resolve': 'unknown method workdirs.resolve' }, results: { 'session.spawn': worker } });
+    await listed(old);
+    await call(old, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
+    const file = async (cwd: string, done: unknown) => (await old.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd, done }, 'human')).task.id;
+    const checked = await file('/movers', { kind: 'file', path: 'list.md' });
+    await old.tasks!.tick();
+    const link = (task: number) => call(old, 'lysica', '/1/entries', { kind: 'task_started', text: 'A worker looks', task });
+    await link(checked);
+    // The worker stops, and the answer to its check is still on its way when the port goes to the new hub.
+    old.hub.event({ kind: 'hook.Stop', actor: 'system', sessionId: 's-n1', nodeId: 'n1', data: {} });
+    await arrived(node, 'session.check');
+    assert.deepEqual(node.held.map((h) => h.method), ['session.check']);
+    const canceled = await file('/lawyers', { kind: 'owner' });
+    await link(canceled);
+    old.hub.standby();
+    next.hub.activate();
+    node.send({ t: 'rpc.result', id: node.held[0].id, ok: true, result: { exists: true, bytes: 40, contains: null, refused: null } });
+    old.tasks!.cancel(canceled); // a request the replaced hub still served
+    const statuses = () => [checked, canceled].map((t) => next.db.tasks.get(t)!.status);
+    await until('both tasks to end', () => statuses().every((s) => FINAL.includes(s)));
+    assert.deepEqual(statuses(), ['solved', 'canceled']);
+    for (const _ of [1, 2]) await next.tasks!.tick();
+    const { entries } = (await call(next, 'owner', '/1')).body;
+    assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [
+      ['task_started', 'lysica', checked], ['task_started', 'lysica', canceled], ['task_finished', 'fleet', checked], ['task_finished', 'fleet', canceled],
+    ]);
+  } finally { await old.done(true); await next.done(); }
+});

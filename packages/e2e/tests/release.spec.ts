@@ -137,7 +137,7 @@ test('a hub release that will not start changes nothing, and the running hub nev
   expect((await fleet.state()).nodes.find((n) => n.name === 'alpha')).toMatchObject({ online: true, release: main });
 });
 
-test('a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
+test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
     (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
     'a hub that dies once it has the port');
@@ -219,7 +219,7 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   expect((await fleet.api('POST', '/api/release', { ref: '--upload-pack=x' }, 'supervisor')).status, 'not a ref: refused by the hub').toBe(400);
 });
 
-test('Lysica hears once what a release that went live changed, as a note on her page, and can look it up', async ({ page }) => {
+test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, as a note on her page, and can look it up', async ({ page }) => {
   // It runs the older main still; the branch is cut from the newer one: what counts is what ran, not where it was cut.
   const before = (await hubInfo()).release!;
   expect(before).toBe(main);

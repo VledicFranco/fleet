@@ -1,4 +1,4 @@
-// What this hub is made of, opened from its configuration: Lysica's keeper, studio and voice, memory and its embedder,
+// What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder,
 // the tasks, the vault, the master's datastores. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import type { Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
-import { MediaStore } from './lysica/index.ts';
+import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { TaskRunner } from './tasks/index.ts';
@@ -24,9 +24,11 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const { env, dataDir } = c;
   // Lysica's studio and voice (ADR-005): Gemini when the owner gave the hub a key, her pictures under the data dir.
   const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, baseUrl: env.FLEET_GEMINI_BASE_URL || undefined }) : null;
+  // Who she is, as the owner set it (V-10): read again whenever it is needed.
+  const persona = new PersonaFile(path.resolve(env.FLEET_LYSICA_PERSONA || path.join(dataDir, 'persona.json')), hub);
   // Lysica, the fleet's one supervisor, is kept awake by the hub (ADR-008); FLEET_LYSICA_KEEP=off is for test fleets.
-  const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
-  const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, run: keeper };
+  const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
+  const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona, run: keeper };
   const { feed, local } = openMemory(hub, c, gemini);
   const vault = openVault(hub, c);
   return {
