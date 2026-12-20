@@ -155,9 +155,9 @@ test('a dialog whose top comes into view only later, as in a terminal that grows
   const all: Array<[object, string]> = [[PLANNED, plans('Fill the table')], [bash(long), runs(`${long.split('\n').slice(0, 8).join('\n')}\n…`)], [mail, uses(`mail - Send (MCP)(to: "Ana", body: "${long.slice(0, 40).replaceAll('"', '\\"')}…")`)]];
   for (const [call, screen] of all) for (const late of [false, true]) {
     const w = typed(t);
-    if (late) { w.draw(tall(screen)); await menu(w); }
+    if (late) { w.draw(tall(screen, 9)); await menu(w); }
     w.hook('PermissionRequest', call);
-    if (!late) { w.draw(tall(screen)); await menu(w); }
+    if (!late) { w.draw(tall(screen, 9)); await menu(w); }
     const said = card(w);
     w.draw(screen);
     await until(() => w.s.lastClass?.dialog.text !== '');
@@ -166,29 +166,66 @@ test('a dialog whose top comes into view only later, as in a terminal that grows
     await answer(w, 1);
     assert.equal(w.written.length, 1);
   }
-  // Once the prompt box stood there, another dialog that begins the same is another question.
+});
+
+test('a question whose dialog was seen without its top takes no yes to the next one, whose hook is late: only the end of the very same dialog is its', async (t) => {
+  const balance = { tool_name: 'mcp__bank__balance', tool_input: { of: 'Ana' } }, list = { tool_name: 'mcp__bank__list_accounts', tool_input: {} }, build = 'cd /w/project && node build.mjs', wipe = 'cd /w/project && rm -rf data';
+  const pay = uses('bank - Pay (MCP)(to: "Ana", amount: 900)'), shell = (c: string) => whole('Shell', `$ ${c}`, '', 'Do you want to proceed?', ['Yes', 'No']);
+  const all: Array<[object, string, string]> = [
+    [balance, uses('bank - Balance (MCP)(of: "Ana")'), pay], [list, uses('bank - List accounts (MCP)()'), pay], [bash(build), runs(build), runs(wipe, 'Clears it')], [PLANNED, plans('Fill the table'), plans('Empty the table')],
+  ];
+  for (const [call, screen, next] of all) for (const lines of [7, 9, Infinity]) for (const top of [Infinity, 9]) {
+    const w = typed(t);
+    w.hook('PermissionRequest', call);
+    w.draw(tall(screen, lines));
+    await menu(w);
+    w.draw(tall(next, top)); // answered in the terminal
+    await sleep(200);
+    await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/, `${lines} then ${top}`);
+    assert.deepEqual(w.written, []);
+  }
   const w = typed(t);
-  w.hook('PermissionRequest', bash(long));
-  w.draw(tall(runs(long)));
+  w.hook('PermissionRequest', bash(build));
+  w.draw(shell(build));
   await menu(w);
-  w.draw(BOX);
-  await until(() => w.s.lastClass?.box === true);
-  w.draw(runs(`${long.split('\n')[0]}\nrm -rf build`));
-  await menu(w);
+  w.draw(shell(wipe));
+  await sleep(200);
   await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
   assert.deepEqual(w.written, []);
 });
 
-test('a question that was taken for another one\'s dialog waits for its own; one that holds its dialog keeps it beside a question that cannot have it', async (t) => {
-  const FLOW = { tool_name: 'Workflow', tool_input: { script: 'export const meta = {}' } }, asksYou = { tool_name: 'AskUserQuestion', tool_input: { question: 'Which colour?' } };
-  const other = whole('A question', 'Which colour?', '', 'Choose one', ['Yes', 'No']), flow = whole('Run a dynamic workflow?', 'It will spin up several agents: 1. Review', '', '', ['Yes, run it', 'View raw script', 'No']);
-  const w = typed(t);
-  w.draw(other);
-  await menu(w);
+test('a question seen without its top and answered in the terminal is not the card again, and is not in the way of the next one of its tool', async (t) => {
+  const note = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, long = note(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join('\n'));
+  for (const [next, screen] of [['npm install', runs('npm install', 'Installs')], ['git commit -m "two"', runs('git commit -m "two"', 'Commits it')]] as const) {
+    const w = typed(t), cards: Array<string | null> = [];
+    w.hook('PermissionRequest', bash(long));
+    w.draw(tall(runs(long, 'Commits all of it'), 12));
+    await menu(w);
+    w.hook('PermissionRequest', bash(next));
+    w.draw(screen);
+    await asks(w, next);
+    await answer(w, 1);
+    for (let i = 0; i < 60; i++) { cards.push(card(w)[1]); await sleep(20); }
+    assert.ok(!cards.includes(long), next);
+    // What the sandbox asks for that command can be answered.
+    w.draw(CONNECTS);
+    await asks(w, 'Do you want to allow this connection?');
+    await answer(w, 3);
+    assert.deepEqual(w.written, ['1', '3']);
+  }
+});
+
+test('a question that was taken for another one\'s dialog, of which only the end was on the screen, waits for its own', async (t) => {
+  const FLOW = { tool_name: 'Workflow', tool_input: { script: 'export const meta = {}' } }, flow = whole('Run a dynamic workflow?', 'It will spin up several agents: 1. Review', '', '', ['Yes, run it', 'View raw script', 'No']);
+  const w = typed(t), pays = uses('bank - Pay (MCP)(to: "Ana")\nPays the bills');
   w.hook('PermissionRequest', FLOW);
+  w.draw(tall(pays, 8));
+  await menu(w);
+  w.hook('PermissionRequest', PAY); // late: it was this one's dialog
   await sleep(150);
-  w.hook('PermissionRequest', asksYou); // late: it was this one's dialog
-  await asks(w, JSON.stringify(asksYou.tool_input));
+  await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
+  w.draw(pays);
+  await asks(w, paid);
   await answer(w, 1);
   await until(() => w.s.lastClass?.box === true);
   await sleep(DIALOG_GONE_MS + 300); // longer than a question whose dialog was seen is still asked
@@ -196,15 +233,6 @@ test('a question that was taken for another one\'s dialog waits for its own; one
   await asks(w, JSON.stringify(FLOW.tool_input));
   await answer(w, 1);
   assert.deepEqual(w.written, ['1', '1']);
-  const held = typed(t);
-  held.hook('PermissionRequest', bash('npm test'));
-  held.draw(whole('Shell', '$ npm test', '', 'Do you want to proceed?', ['Yes', 'No']));
-  await menu(held);
-  held.hook('PermissionRequest', bash('ls'));
-  await sleep(150);
-  assert.equal(card(held)[1], 'npm test');
-  await answer(held, 1);
-  assert.deepEqual(held.written, ['1']);
 });
 
 test('a short command takes no yes to a payment whose hook is late, though its letters stand in what the payment says', async (t) => {

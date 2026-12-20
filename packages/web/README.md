@@ -83,7 +83,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
   handed to it, so it knows nothing of `plugins`.
 - `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`).
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
-  session asks above it (`Asks.tsx`). `list` is the canvas as rows, with the finished sessions and the
+  session asks above it (`Asks.tsx`), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification

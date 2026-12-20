@@ -45,19 +45,20 @@ test('Enter that picks an old message to write again leaves it in the box', () =
 test('a prompt the hub typed took whatever stood in the box with it, unless a key came meanwhile', () => {
   const t = drafts();
   t.type('\u001b'); // the page's key bar: interrupt her
-  t.d.sending('her')(true);
+  t.d.sending('her')({ accepted: true });
   assert.equal(t.has(), false);
   t.type('half');
   const wentIn = t.d.sending('her');
   t.type(' a message');
-  wentIn(true);
+  wentIn({ accepted: true });
   assert.equal(t.has(), true);
 });
 
-test('a prompt the hub typed that nothing says went in may stand in the box until one goes in, or Claude Code starts anew', () => {
+test('a prompt the hub typed whose Enter waits for a question stands in the box until one goes in, or Claude Code starts anew', () => {
   for (const [kind, data] of [['UserPromptSubmit', {}], ['SessionStart', { source: 'clear' }]] as const) {
-    const t = drafts();
-    t.d.sending('her')(false);
+    const t = drafts('busy');
+    t.hook('PermissionRequest');
+    t.d.sending('her')({ accepted: false, queued: true });
     assert.equal(t.has(), true);
     t.hook('Stop');
     t.hook('PostToolUse');
@@ -66,9 +67,24 @@ test('a prompt the hub typed that nothing says went in may stand in the box unti
     assert.equal(t.has(), false, kind);
   }
   const t = drafts();
+  t.hook('PermissionRequest');
   t.at.standby = true;
-  t.d.sending('her')(false);
+  t.d.sending('her')({ accepted: false, queued: true });
   assert.equal(t.kept.size, 0, 'standing by, the file is the new hub\'s');
+  // At work Claude Code has it in a queue of its own, and a command (/compact) is no prompt: the box is empty.
+  for (const r of [{ accepted: false, queued: true }, { accepted: false }] as const) { const b = drafts('busy'); b.d.sending('her')(r); assert.equal(b.has(), false); }
+});
+
+test('what the owner began to write while the hub\'s prompt was on its way is not taken for sent when that prompt goes in', () => {
+  for (const asked of [false, true]) {
+    const t = drafts('busy');
+    const answer = t.d.sending('her');
+    t.type('and delete the old bra');
+    if (asked) t.hook('PermissionRequest');
+    answer({ accepted: false, queued: true });
+    t.hook('UserPromptSubmit');
+    assert.equal(t.has(), true);
+  }
 });
 
 test('idle, she takes a message at once: a background agent\'s report a while after Enter is not it', (c) => {

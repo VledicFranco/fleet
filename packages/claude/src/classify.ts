@@ -4,6 +4,14 @@
 // dialogs are read out of the program (2.1.353).
 import { KEYS, type GateKind } from '@fleet/protocol';
 
+/**
+ * Which dialog this is. «text»: all above the options, set close, where its top is seen; «end»: as much of that as is on the screen, and «asks» the last
+ * paragraph of it, its question. «tool»: whose it is, where its question or its title is one of a tool's own. «own»: the lines under its title, above what
+ * it frames (a plan, a file's content: somebody's words) and above its question; «said»: the title, those and the question. «file»: the one its question
+ * names.
+ */
+export interface Dialog { text: string; end: string; asks: string; tool: string | null; own: string[]; said: string[]; file: string }
+
 export interface ScreenClass {
   gate: GateKind | null;
   /** The prompt box is drawn, also while it works: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
@@ -14,12 +22,7 @@ export interface ScreenClass {
   menu: boolean;
   /** The menu's options without their numbers, the first one first, each with the lines set in under it: a narrow screen breaks it into some. */
   options: string[];
-  /**
-   * Which dialog this is. «text»: all above the options, set close, where its top is seen. «tool»: whose it is, where its question or its title is
-   * one of a tool's own. «own»: the lines under its title, above what it frames (a plan, a file's content: somebody's words) and above its question;
-   * «said»: the title, those and the question. «file»: the one its question names.
-   */
-  dialog: { text: string; tool: string | null; own: string[]; said: string[]; file: string };
+  dialog: Dialog;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which. */
   permission: { tool: string; summary: string } | null;
   limit: string | null;
@@ -126,7 +129,7 @@ export function classifyScreen(text: string): ScreenClass {
     busy,
     menu,
     options,
-    dialog: { text: from ? close(head.join('')) : '', tool, own, said, file },
+    dialog: { text: from ? close(head.join('')) : '', end: close(head.join('')), asks: close(head.slice(asked).join('')), tool, own, said, file },
     permission,
     limit,
     usagePanel,
@@ -135,10 +138,37 @@ export function classifyScreen(text: string): ScreenClass {
   };
 }
 
+/**
+ * Whether two looks show one dialog: the same words, or on one of them only its end, whose top was off the screen. That end has to have more on it
+ * than the question, which most dialogs have in common.
+ */
+export function sameDialog(a: Dialog, b: Dialog): boolean {
+  if (a.end === b.end) return true;
+  const [long, short] = a.end.length > b.end.length ? [a, b] : [b, a];
+  return !short.text && short.end.length > short.asks.length && long.end.endsWith(short.end);
+}
+
 /** The tools that have a dialog of their own (TITLES); those that work on files; those that run a command. */
 const OWN_DIALOG = /^(?:Bash|PowerShell|Write|WebFetch|ExitPlanMode)$|Edit$/, ON_FILES = /^Write$|Edit$/, SHELL = /^(?:Bash|PowerShell)$/;
-/** Enough of a command's start to know it by where the dialog draws the rest of it otherwise. */
+/** Enough of a text's start to know it by where the rest of it is cut. */
 const START = 12;
+/** So much of a command that is the same makes it the same one, whatever is drawn of the rest. */
+const ENOUGH = 200;
+/**
+ * Whether the lines under the title draw this command or address, where it does not stand there as it was given: as far as one of the two is cut, or a long one that
+ * is drawn otherwise further on. Agents that work in one project begin their commands alike, so a start says nothing. A commit's message stands there in
+ * the place of the `$(cat <<'EOF' … )` that it was given in.
+ */
+function draws(own: string[], command: string): boolean {
+  const drawn = close(own.join('')).replace(/^\$/, ''), given = command.indexOf('"$(cat <<');
+  const plain = command.replace(/"\$\(cat <<-?\s*(['"]?)(\w+)\1\n([\s\S]*?)(?:\n\s*\2\s*\)"|$)/g, '"$3"'), message = given < 0 ? Infinity : close(command.slice(0, given)).length + 1;
+  return [command, plain].some((text) => {
+    const words = close(text);
+    let n = 0;
+    while (n < words.length && words[n] === drawn[n]) n++;
+    return n >= ENOUGH || (n >= START && (words[n] === '…' || drawn[n] === '…')) || (n > message && (n >= message + START || n === words.length || drawn[n] === '"'));
+  });
+}
 /** What a dialog shows of a path: all of it, or only its end. */
 const endsOf = (path: string): string[] => path.split(/(?<=[\\/])/).map((_, i, all) => all.slice(i).join(''));
 
@@ -159,13 +189,19 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
   if (!tool && !OWN_DIALOG.test(call.tool)) return byWords(said, call);
   if (tool && ON_FILES.test(tool)) {
     const path = (s: string) => s.replace(/\\+/g, '/'), named = path(close(file));
-    if (!path(words).includes(named.split('/').at(-1)!)) return null;
+    const name = named.split('/').at(-1)!;
+    if (!path(words).includes(name)) return null;
+    // Its folder, where that stands under the title: every package has an index.ts.
+    const shown = own.map((l) => path(close(l)).replace(/^(?:~|…|\.{1,2})(?:\/\.\.)*\//, '')).find((l) => l.endsWith(`/${name}`));
+    if (ON_FILES.test(call.tool) && name && shown && !path(words).endsWith(shown)) return null;
     // A command that edits a file (sed -i) is shown as that edit. Of a file's path the dialog has the end, long or short.
     if (!ON_FILES.test(call.tool)) return tool === 'Edit' && call.tool === 'Bash' && named ? 0 : null;
     return 1 + (endsOf(words).find((e) => stand(e) || path(e) === named)?.length ?? 0);
   }
   if (stand(words)) return 1 + words.length; // of another tool too, where that one runs a command
-  return tool !== call.tool || (SHELL.test(tool) && own.some((l) => l) && !close(own.join('')).includes(words.slice(0, START))) ? null : 1;
+  if (tool !== call.tool) return null;
+  const drawn = SHELL.test(tool) ? own.some((l) => l) : tool === 'WebFetch' && own.some((l) => l.includes('://'));
+  return drawn && !draws(own, call.summary) ? null : 1;
 }
 
 /** Letters and digits alone, with one sign for all that stands between two of them: a value is the same quoted, escaped or not. */
@@ -193,31 +229,31 @@ const PATH = /^(?:~|\.{0,2}[\\/]|[A-Za-z]:[\\/]).{0,1000}$/;
 
 /** The server and the name of an MCP tool; of any other its name. */
 const parts = (tool: string): string[] => /^mcp__(.+?)__(.+)$/.exec(tool)?.slice(1) ?? ['', tool];
-/** Whether the dialog names this server. Of a server's own name Claude Code keeps in the tool's name only what is a letter or a digit in English. */
-const hosts = (all: string, server: string): boolean => { const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, ''); return server !== '' && plain(all).includes(plain(server)); };
 /** Whether some of these, one right after the other, are this together: a whole, and never a part of a longer one. */
 const together = (pieces: string[], whole: string): boolean => whole !== '' && pieces.some((_, i) => { let s = ''; return pieces.slice(i).some((p) => (s += p) === whole); });
-/** A call written out, as the dialogs of most tools begin: `Web Search("query")`, `server - tool (MCP)(key: "value")`. */
-const CALL = /\(MCP\)\(|^[^"'`(]+\((?:["'[{)]|[\w-]+:(?:["'[{\d-]|true|false|null))/;
+/** Whether these lines name it, as one word or several. Of a server's own name Claude Code keeps in the tool's name only what is a letter or a digit in English. */
+const names = (said: string[], name: string): boolean => together(said.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), name.toLowerCase().replace(/[^a-z0-9]/g, ''));
+/** A call written out, as the dialogs of most tools begin: `Web Search("query")`, `server - tool (MCP)(key: "value")`. In a sentence a space stands before the bracket. */
+const CALL = /\(MCP\)\(|[\p{L}\p{N}_]\((?!s\))/u;
 /** What the sandbox asks by itself, for no call. */
 const NO_CALL = /^Networkrequestoutsideofsandbox|allowthisconnection\?/;
 
 /**
  * Whether a dialog that `asksFor` finds nothing in can still be this call's, where no other one is asked: Claude Code may draw it in a way that Fleet does
- * not know. No, where it speaks for something else: another tool's title, what no call asks, an MCP tool or a call written out. And a command, a file, an
- * address or the name of a server is always on its own dialog, as a whole: «ls» is no part of «Pays the bills».
+ * not know. Only where it says so: the command, the file, the address, the server or the tool's own name stands there as a whole, and not as a part of a
+ * word («ls» in «Pays the bills»). And never where it speaks for something else: another tool's title, what no call asks, a call written out.
  */
 export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: AskedCall): boolean {
   const { said } = c.dialog, words = close(summary), [server, name] = parts(tool), all = close(said.join(''));
   // (A command can look like a call itself.)
-  const lines = said.map(close), others = SHELL.test(tool) ? lines.filter((l) => !words.includes(l.replace(/^\$/, ''))) : lines;
-  if ((c.dialog.tool && c.dialog.tool !== tool) || NO_CALL.test(all) || others.some((_, i) => CALL.test(others.slice(i).join('')))) return false;
+  const lines = said.map(close), others = SHELL.test(tool) ? said.filter((_, i) => !words.includes(lines[i].replace(/^\$/, ''))) : said;
+  if ((c.dialog.tool && c.dialog.tool !== tool) || NO_CALL.test(all) || CALL.test(others.join('\n'))) return false;
   const pieces = (sign: RegExp, s = said.join(' ')) => s.split(sign).filter(Boolean);
-  if (server) return together(pieces(/[^a-z0-9]+/, said.join(' ').toLowerCase()), server.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  if (others.join('').includes('(MCP)') || all.includes(`${name}(`)) return false;
+  if (server) return names(said, server);
+  if (others.join('').includes('(MCP)')) return false;
   if (ON_FILES.test(tool)) { const sign = /[\s\\/"'`(),:?]+/; return together(pieces(sign), pieces(sign, summary.split(/[\\/]/).at(-1)!).join('')); }
   if (tool === 'WebFetch') return together(pieces(/\s+/), words);
-  return !OWN_DIALOG.test(tool) || together(lines, words) || together(lines, `$${words}`);
+  return OWN_DIALOG.test(tool) ? together(lines, words) || together(lines, `$${words}`) : names(said, name);
 }
 
 /**
@@ -231,7 +267,9 @@ function byWords(said: string[], { tool, values = [] }: AskedCall): number | nul
   /** Only its start is drawn, up to the sign that says so. */
   const cut = (v: string) => all.split('…').slice(0, -1).some((s) => { const i = s.lastIndexOf(v.slice(0, START)); return i >= 0 && v.startsWith(s.slice(i)); });
   const [server, name] = parts(tool), given = [...new Set(values)].filter(size);
-  const named = has(bare(name)) || has(letters(name)), hosted = hosts(all, server);
+  const named = has(bare(name)) || has(letters(name)), hosted = server !== '' && (names(said, server) || !/[a-z0-9]/i.test(server));
+  // It was given nothing, and something stands there that another call was given.
+  if (!given.length && /\(MCP\)\([^)]/.test(all)) return null;
   // The sign of an MCP tool, which a value in quotes can have in it too.
   const signed = given.reduce((s, v) => s.replaceAll(close(JSON.stringify(v)), ''), all).includes('(MCP)');
   if (!hosted && (signed || (server && !named))) return null;

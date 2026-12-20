@@ -1,12 +1,13 @@
 // One session's page: what it asks (Asks.tsx), its live terminal, the composer and key bar, the grant (what Lysica may do)
 // and account controls, its browser and granted secrets, and the session's events.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, NOTE_FROM_FLEET, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, useDraft, wsManager } from '../data/index.ts';
 import { baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
+import { useLoginDone } from './login.ts';
 import { TerminalPane } from './Terminal.tsx';
 
 const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
@@ -27,11 +28,7 @@ const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }
 export function SessionView({ id }: { id: string }) {
   const fleet = useFleet();
   const s = fleet.sessions.find((x) => x.id === id);
-  // A login's session goes once the account is in: there is nothing more to see here (a toast says it is ready).
-  const was = useRef(s);
-  if (s) was.current = s;
-  const loggedIn = !s && was.current?.role === 'login' && fleet.accounts.find((a) => a.id === was.current!.accountId)?.status === 'ready';
-  useEffect(() => { if (loggedIn) closePanel(); }, [loggedIn]);
+  useLoginDone(s, fleet.accounts);
   if (!s) {
     return (
       <div className="card empty">

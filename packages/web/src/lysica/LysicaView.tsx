@@ -167,11 +167,12 @@ export function LysicaView() {
             {tab === 'chat' && <Thread key={s.id} items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
-            {tab === 'chat' && (
-              <Composer onSend={say} onStop={() => void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e)))} busy={busy} disabled={!takesOrders(s)}
-                voice={!!status?.gemini} manifest={manifest} onError={fail} />
-            )}
           </>
+        )}
+        {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
+        {tab === 'chat' && (
+          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e))); }} busy={busy} disabled={!s || !takesOrders(s)} away={!s}
+            voice={!!status?.gemini} manifest={manifest} onError={fail} />
         )}
       </section>
     </div>
