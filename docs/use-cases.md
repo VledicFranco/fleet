@@ -1,17 +1,17 @@
 # What Fleet is for, as use cases Lysica can be measured against
 
-**Of 31 use cases, one works end to end in the tests, 15 exist in part and 15 have nothing yet.** Twelve, the most valuable
-among them, wait for two foundations: the event door (E-1) and the decision card (H-9). Four gaps have no roadmap issue; the
+**Of 31 use cases, one works end to end in the tests, 15 exist in part and 15 have nothing yet.** Of these, 23 wait for one
+of three foundations: domains (A-14), the decision card (H-9) and the event door (E-1). Five gaps have no roadmap issue; the
 worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
 
 **How to read one.** IDs never change; a new use case takes the next number. The heading ends with the state: **works**,
-**part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock.
-A check costs nothing (`[free]`: fakes or local test sites), real Claude sessions (`[tokens]`), or the owner's device,
-account or money (`[owner]`); its numbers are proposals. The order, most screen time saved first, is an opinion: nothing
-counts the owner's minutes until H-12 is built.
+**part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
+(no such line: nothing). A check costs nothing (`[free]`: fakes or local test sites), real Claude sessions (`[tokens]`), or
+the owner's device, account or money (`[owner]`); its numbers are proposals. The order, most screen time saved first, is an
+opinion: nothing counts the owner's minutes until H-12 is built.
 
 ## 1. Watch my chats and inboxes, so I don't have to
 ### UC-1 · Work chat, watched · nothing yet
@@ -40,45 +40,47 @@ counts the owner's minutes until H-12 is built.
 - «The integration tests at work are failing, have someone look.» → one sentence now, one when a check says it is done.
 - **Today:** her page transcribes the owner's recording and speaks her replies (`packages/e2e/tests/lysica.spec.ts:93`,
   `:151`), her tools start a worker on another computer (`supervisor.spec.ts:102`), and a task is solved only when Fleet
-  finds its file. Her choosing to do it is untested: the one live test tells her which tools to call (`live.spec.ts:82`).
-  **Missing:** A-3, A-5, A-14 (which folder is «work»); **no issue:** a done-check for code, such as «the change is merged».
+  finds its file or the owner confirms it. Her choosing to do it is untested: the one live test tells her which tools to
+  call (`live.spec.ts:82`). **Missing:** A-3, A-5, A-14 (which folder is «work»); **no issue:** a done-check for code («merged»).
 - **Passes when** `[tokens]` ten spoken requests each start one worker in the right folder with a done-check she wrote, and
   she asks nothing the request already answered.
 
 ### UC-5 · Several long matters at once · part
 - «Keep the trip, the claim and the release moving.» → each with its steps and smaller matters; one card when one is stuck.
 - **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`), and nothing above a task.
-  **Missing:** A-21 (it does not say what closing a parent does to its children), V-13, H-13, E-3, U-10.
+  **Missing:** A-21 (silent on what closing a parent does to its children), V-13, H-13, E-3, U-10. **Owner:** A-12 (UC-6).
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
 ### UC-6 · Routines and reminders · nothing yet
 - «Check this every Monday, and tell me only if it is off.» → silence, or one card.
-- **Today:** nothing starts work at a time; a task runs once. **Missing:** A-12, A-13, E-3. **Owner:** A-12's open question
-  (a state-machine library, or the task records).
+- **Today:** nothing starts work at a set time; a task does not repeat. **Missing:** A-12, A-13, E-3. **Owner:** A-12's open
+  question (a state-machine library, or the task records).
 - **Passes when** `[free]` with the clock moved four weeks the routine ran four times, one of them due while the hub was
   down, and a run that fails its check raises one card.
 
-### UC-7 · Work goes on when an account or a computer stops · works
-- An account runs out, or a computer restarts → nothing to do: the same conversation goes on.
-- **Today:** `packages/e2e/tests/rotation.spec.ts:34` (an account), `durability.spec.ts:16` (a restart),
-  `lysica.spec.ts:211` (Lysica herself). **Missing:** S-10 (two real accounts), S-5 and S-6 (a restart loses the turn in
-  progress). **Owner:** a second real account.
+### UC-7 · Work goes on when an account runs out or a computer restarts · works
+- Either one → nothing to do: the same conversation goes on.
+- **Today:** `packages/e2e/tests/rotation.spec.ts:34` (an account, with auto-rotate on), `durability.spec.ts:16` (a
+  restart), `lysica.spec.ts:211` (Lysica herself). **Missing:** S-10 (two real accounts), S-5 and S-6 (a restart loses the
+  turn in progress); **no issue:** a computer that stays off. **Owner:** a second real account.
 - **Passes when** `[free]` those three tests pass; `[owner]` S-10 records one real conversation continuing.
 
 ## 3. Ask me once, and only what is mine
 ### UC-8 · One card, wherever I am · part
 - «What do you need from me?» → one card: what, why, options, cost, her advice, how it is undone; one tap.
-- **Today:** one tap answers Claude Code's own questions, suggestions and tasks (`packages/e2e/tests/ux.spec.ts:110`), with
-  no cost, advice or undo, and she cannot raise one. **Missing:** H-9, V-8; **no issue:** a phone whose page is closed. The
-  service worker never listens for a push (`packages/web/src/sw.js:10-23`), and H-9 sends a card «to every open page».
+- **Today:** one tap answers Claude Code's own questions (`packages/e2e/tests/ux.spec.ts:110`), suggestions and tasks
+  (`supervisor.spec.ts:54`, `:130`), with no cost, advice or undo, and she cannot raise such a card. **Missing:** H-9, V-8;
+  **no issue:** a phone whose page is closed. The service worker never listens for a push (`packages/web/src/sw.js:10-23`),
+  and H-9 sends a card «to every open page». **Owner:** whether a push service may carry it.
 - **Passes when** `[free]` a card made through the API is answered in one tap, its asker reads the answer, and one without
   an undo line is refused; `[owner]` on a locked phone it shows within a minute.
 
 ### UC-9 · «Yes, and don't ask me that again» · nothing yet
 - That, said to a card → a rule with a limit, taken back in a word.
-- **Today:** only two switches: she may drive workers (`lysica.spec.ts:330`), she may release (`release.spec.ts:185`).
-  **Missing:** H-10, A-2, H-11 for money, people and the irreversible. **Owner:** letting the gate hold (A-2).
+- **Today:** only switches: she may drive workers (`lysica.spec.ts:330`), release (`release.spec.ts:185`), use a secret or a
+  browser profile (`vault.spec.ts:141`, `:283`). **Missing:** H-10, A-2, H-11 for money, people and the irreversible.
+  **Owner:** letting the gate hold (A-2).
 - **Passes when** `[free]` once a rule is granted the same question raises no card and the audit log names the rule, and
   after «take it back» it raises one again.
 
@@ -113,7 +115,7 @@ counts the owner's minutes until H-12 is built.
 
 ### UC-14 · Workflows that repair themselves · nothing yet
 - A site changed → one line: it changed, it is repaired, it was tested.
-- **Today:** nothing. **Missing:** W-4 (on a failure, and on a schedule such as weekly), W-5.
+- **Today:** nothing. **Missing:** W-4 (on a failure or a weekly schedule), W-5. **Owner:** A-12's question (UC-6).
 - **Passes when** `[free]` a renamed button on a test site fails a run and starts one repair, whose script replaces the old
   one only after passing on the replica, and the weekly walk finds a second change before a run fails; `[tokens]` a real
   session writes that repair.
@@ -198,7 +200,7 @@ counts the owner's minutes until H-12 is built.
 
 ### UC-26 · Who she is · part
 - «Be called something else, and be less formal.» → that name, voice, look and manner everywhere.
-- **Today:** her voice and model are settings (`packages/hub/src/main.ts:64`); her name and character are code
+- **Today:** her voice and model are settings (`packages/hub/src/main.ts:64-65`); her name and character are code
   (`persona.ts`), and 32 of the page's source files name her. **Missing:** V-10, V-11, which start from a file or pictures,
   not from talking to her.
 - **Passes when** `[free]` a hub started with another persona file shows and speaks only that name, and one without a file
@@ -207,8 +209,8 @@ counts the owner's minutes until H-12 is built.
 ### UC-27 · Give me my computer back · part
 - «Why is this computer slow?» → what each session takes, and they shrink while the owner needs it.
 - **Today:** limits by count: 8 sessions per computer by default (`packages/node/src/daemon/daemon.ts:320`), a cap per
-  account (`packages/hub/src/api/caps.test.ts:24`). Nothing in `packages/` reads a session's memory or CPU. **Missing:**
-  S-4, S-18, O-12, E-11, O-13. **Owner:** S-4 spends tokens.
+  account if one is set (`packages/hub/src/api/caps.test.ts:24`). Nothing in `packages/` reads a session's memory or CPU.
+  **Missing:** S-4, S-18, O-12, E-11, O-13. **Owner:** S-4 spends tokens.
 - **Passes when** `[free]` a test process holding 500 MB under a session shows on it within 10 %, past the limit a new
   session is refused with the reason, and a listed program starting parks idle sessions that later return whole.
 
@@ -223,7 +225,7 @@ counts the owner's minutes until H-12 is built.
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
 - **Today:** the hub keeps an audit log, and none of her 29 tools reads it (`supervisor.spec.ts:40`). **Missing:** H-12,
-  O-4, V-5, A-9, V-14, A-10. **Owner:** what the table below lists.
+  O-4, V-5, A-9, V-14, A-10. **Owner:** A-12's question (UC-6), and the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
 
@@ -238,46 +240,45 @@ counts the owner's minutes until H-12 is built.
   back. Until then it has no check.
 
 ## What no issue covers
-1. **A card on a phone whose page is closed** (UC-8). Every «tells me once» rests on it. An installed page can receive
-   pushes, on iOS since 16.4 and through Apple's service
-   ([WebKit, 2023-02-16](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)), so what may pass through
-   an outside party is the owner's decision.
-2. **A done-check for code** (UC-4). ADR-007 left out running commands on purpose; reading a change's state from the code
-   host runs none. Without it, code ends at «a file exists» or at the owner's tap.
+1. **A card on a phone whose page is closed** (UC-8). Pushes reach an installed page, on iOS since 16.4 through
+   Apple ([WebKit, 2023-02-16](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)): the owner decides.
+2. **A done-check for code** (UC-4). ADR-007 left out running commands on purpose; asking the code host runs none. Without
+   it, code ends at «a file exists» or at the owner's tap.
 3. **Digital influencers** (UC-31).
-4. **This list as the test set** (UC-29). V-5 scores scripted scenarios and V-14 numbers of her own; neither names this list
-   or keeps a score per use case.
+4. **A computer that stays off** (UC-7). A conversation moves only between accounts on one computer
+   (`packages/hub/src/fleet/hub.ts:410`).
+5. **This list as the test set** (UC-29). Neither V-5 nor V-14 names this list or scores a use case.
 
 Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 (UC-5) and V-10 (UC-26).
 
 ## How Lysica uses this list to improve herself
 **Score,** at three levels; a use case is as good as its lowest:
-- **Fleet's half, no tokens:** the `[free]` checks, in `npm test` and `npm run e2e`. They never prove her judgement:
-  fake-claude echoes a prompt and calls none of her tools (`packages/fake-claude/src/tui/flows.mjs`), so a plain client
-  plays her.
+- **Fleet's half, no tokens:** the `[free]` checks, in `npm test` and `npm run e2e`. Not her judgement: fake-claude
+  echoes a prompt and calls none of her tools (`packages/fake-claude/src/tui/flows.mjs`), so a plain client plays her.
 - **Her half, real sessions:** the `[tokens]` checks. V-5 gives her rate of success and of false actions, and A-9 repeats
   each case. The live suite runs only when the owner starts it.
 - **What really happened, no tokens to count:** permission questions, tasks sent back and her acts are events already (the
   last 100,000, `packages/hub/src/store/db.ts:57`). Most of her refused calls are not (a refused release is): a session's
-  routes write the audit line once the act succeeded (`packages/hub/src/api/sessions.ts`), so O-4 must count refusals before
-  V-5 can see a false try. V-14 reviews all of it daily.
+  routes log only what their checks let through (`packages/hub/src/api/sessions.ts`), so O-4 must count refusals before V-5
+  can see a false try.
 
-**Improve,** daily (V-14): take the use case that cost the owner most, change one thing, score again, undo it if it got
-worse.
+**Improve,** daily (V-14): take the use case that cost the owner most, change one thing, score again, undo it if worse.
 
 | | By herself | With the owner |
 |---|---|---|
 | Today | the facts she keeps, how she briefs and checks workers, a fix on a branch with its test | rules, the gate, her switches; pushing to `main` (the lane is off); any issue (ADR-009) |
 | With V-14 | routines, saved workflows and proposals, where a rule allows | her charter, this list, runs that spend tokens, accounts, money |
 
-**She must not hold the pen on her own exam; with the lane on, she could.** Its classifier answers `autonomous` for a
-ten-line change to this file and to her charter (`classify()` in `tools/ops/autonomy.mjs`, run here with the switch, CI and
-fast-forward set to pass). The [lane's page](standards/autonomous-lane.md) means the charter to be the owner's, but guards
-only `packages/hub/src/api/`, and the charter now lives in `packages/hub/src/lysica/persona.ts`.
+**She must not hold the pen on her own exam.** With the lane on, only the owner's mandate and a reviewer would stop her: its
+classifier answers `autonomous` for a ten-line change to this file and to her charter (`classify()` in
+`tools/ops/autonomy.mjs`, run here with the switch, CI and fast-forward set to pass). The
+[lane's page](standards/autonomous-lane.md) means the charter to be the owner's, but guards only `packages/hub/src/api/`;
+it now lives in `packages/hub/src/lysica/persona.ts`.
 
 ## Recommendations
-1. **Build E-1 and H-9 first.** Twelve use cases (1, 2, 3, 5, 6, 8, 9, 17, 19, 20, 21, 27) name one of them, or an issue
-   built on one. **Wrong if:** H-12's first month shows most of the owner's minutes on something those twelve do not touch.
+1. **Build A-14, H-9 and E-1 first.** Nothing open blocks them. By GitHub's «blocked by» links (2026-12-20, followed to the
+   end), A-14 holds up 18 use cases, H-9 13 and E-1 12: all but 7, 10, 11, 23, 24, 25, 26 and 31. **Wrong if:** another
+   unblocked issue holds up more than 12, or most of the owner's minutes (H-12) go to those eight.
 2. **Open an issue for the closed-phone card, beside H-9.** **Wrong if:** a card raised with the page closed shows on a
    locked phone today.
 3. **Make this file, her charter and V-5's scenarios owner-only in the lane before switching it on.** **Wrong if:** the
@@ -286,9 +287,8 @@ only `packages/hub/src/api/`, and the charter now lives in `packages/hub/src/lys
    owner still does the work.
 
 ## Not checked
-- No e2e test or real session was run for this page, the owner's live Fleet was not looked at, and unmerged branches were
-  listed, not read.
-- `G-DOCS-SYNC` does not read this file, so a path cited here can go stale unseen; each was checked by hand for this commit.
-- Whether one token may cover several payments (UC-20). Some banks may tie a code to one amount and payee: a guess W-6
-  should settle first.
+- No e2e test or real session was run for this page; the live Fleet and unmerged branches were not looked at.
+- `G-DOCS-SYNC` does not read this file: a path cited here can go stale unseen.
+- Whether one token may cover several payments (UC-20): a bank may tie a code to one. A guess W-6 should settle first.
+- The lane's switch: GitHub did not show it to the account used here; «off» is what `docs/vision.md` says.
 - Android with the page closed, and whether a push can avoid an outside service.
