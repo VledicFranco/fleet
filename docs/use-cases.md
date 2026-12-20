@@ -1,13 +1,13 @@
 # What Fleet is for, as use cases Lysica can be measured against
 
-**Of 31 use cases, one works end to end in the tests, 15 exist in part and 15 have nothing yet.** Of these, 23 wait for one
-of three foundations: domains (A-14), the decision card (H-9) and the event door (E-1). Five gaps have no roadmap issue; the
+**Of 30 use cases, one works end to end in the tests, 15 exist in part and 14 have nothing yet.** Of these, 23 wait for one
+of three foundations: domains (A-14), the decision card (H-9) and the event door (E-1). Four gaps have no roadmap issue; the
 worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
 
-**How to read one.** IDs never change; a new use case takes the next number. The heading ends with the state: **works**,
+**How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20). The heading ends with the state: **works**,
 **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
 (no such line: nothing). A check costs nothing (`[free]`: fakes or local test sites), real Claude sessions (`[tokens]`), or
 the owner's device, account or money (`[owner]`); its numbers are proposals. The order, most screen time saved first, is an
@@ -235,19 +235,14 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 - **Today:** sessions build in repositories that exist. **Missing:** O-11, U-9. **Owner:** where apps run, and the spending.
 - **Passes when** `[owner]` a small idea said aloud answers at an address, and the owner touched nothing but cards.
 
-### UC-31 · Digital influencers · nothing yet
-- The owner named this and wrote nothing more; no issue covers it. **Owner:** what it is, what she would do, what they get
-  back. Until then it has no check.
-
 ## What no issue covers
 1. **A card on a phone whose page is closed** (UC-8). Pushes reach an installed page, on iOS since 16.4 through
    Apple ([WebKit, 2023-02-16](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)): the owner decides.
 2. **A done-check for code** (UC-4). ADR-007 left out running commands on purpose; asking the code host runs none. Without
    it, code ends at «a file exists» or at the owner's tap.
-3. **Digital influencers** (UC-31).
-4. **A computer that stays off** (UC-7). A conversation moves only between accounts on one computer
+3. **A computer that stays off** (UC-7). A conversation moves only between accounts on one computer
    (`packages/hub/src/fleet/hub.ts:410`).
-5. **This list as the test set** (UC-29). Neither V-5 nor V-14 names this list or scores a use case.
+4. **This list as the test set** (UC-29). Neither V-5 nor V-14 names this list or scores a use case.
 
 Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 (UC-5) and V-10 (UC-26).
 
@@ -277,8 +272,8 @@ it now lives in `packages/hub/src/lysica/persona.ts`.
 
 ## Recommendations
 1. **Build A-14, H-9 and E-1 first.** Nothing open blocks them. By GitHub's «blocked by» links (2026-12-20, followed to the
-   end), A-14 holds up 18 use cases, H-9 13 and E-1 12: all but 7, 10, 11, 23, 24, 25, 26 and 31. **Wrong if:** another
-   unblocked issue holds up more than 12, or most of the owner's minutes (H-12) go to those eight.
+   end), A-14 holds up 18 use cases, H-9 13 and E-1 12: all but 7, 10, 11, 23, 24, 25 and 26. **Wrong if:** another
+   unblocked issue holds up more than 12, or most of the owner's minutes (H-12) go to those seven.
 2. **Open an issue for the closed-phone card, beside H-9.** **Wrong if:** a card raised with the page closed shows on a
    locked phone today.
 3. **Make this file, her charter and V-5's scenarios owner-only in the lane before switching it on.** **Wrong if:** the

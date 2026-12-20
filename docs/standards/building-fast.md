@@ -148,6 +148,13 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | A new browser test in the middle of a serial file left state behind and broke the next one | Put tests that change state last in the file |
 | 2026-12-20 | Two sessions agreed the order of their pushes and avoided a second validation | Agree the order before anyone pushes (step 10) |
 | 2026-12-20 | Git failed once for lack of memory; the processor was at 100% with one CI container running | CI is not the only load: check both before a full run (step 7) |
+| 2026-12-20 | Agents told to fix or check another agent's branch could not write to its worktree: ten delivered a patch or a side branch, and a second review would have read the old code | Give each step its own worktree; hand work over by branch, and name the branch to review |
+| 2026-12-20 | Four full runs of one branch failed for reasons outside its change: three on tests that gave something a fixed time, one that fits a real fault in how a release closes connections | A test waits for the thing itself. Look for the cause before you blame the load: one in four was a fault |
+| 2026-12-20 | A test rewritten to hang instead of timing the cut passed a cut that came 4 s late; a reviewer who broke the code on purpose found it | When a test changes, break the code it guards in every way the old one caught |
+| 2026-12-20 | One guard got a new medium finding in each of three reviews: each fix taught it one more case. Turned round, so that a wrong guess only delays a note, it needed one more small fix | After the third, ask what a wrong answer costs and make that side harmless (step 9) |
+| 2026-12-20 | The suspected cause of a failure was tried alone before fixing: it was right, and the planned fix failed the same way | Try the cause and the fix in isolation first |
+| 2026-12-20 | CI's output went through `tail`, whose exit code said success on a red run | Read the recorded verdict (`--status`), never the pipe's exit code |
+| 2026-12-20 | Another session needed the computer calm for a release; agents inside a running workflow take no messages, so the heaviest one was stopped | Commit early, so stopping costs little; say in the brief when heavy runs may start |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every

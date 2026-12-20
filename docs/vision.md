@@ -74,6 +74,8 @@ domains on the map, and the connections to the rest of a life (mail, calendar, c
 Minutes on a screen. A good week is one in which your work shipped, your businesses grew, your household ran, and you
 looked at Fleet for a few minutes a day. The rest of the time you were with the people you love.
 
+What that means in practice is written as 30 use cases with a check each: [`use-cases.md`](use-cases.md).
+
 ## The tests (what a builder checks)
 | Test | A change is right when |
 |---|---|
