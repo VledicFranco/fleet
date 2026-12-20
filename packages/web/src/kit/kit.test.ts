@@ -57,11 +57,9 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
   assert.match(eventText({ ...ev({ withdrawn: true }), kind: 'audit.suggestion.unknown' } as FleetEvent), /; its task had ended$/);
 });
 
-test('a prompt that was typed and never sent says so, and why, and so do keys of the owner\'s that were never sent; a press taken back has words too', () => {
+test('a prompt that was typed and never sent says so, and why; a press taken back has words too', () => {
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
-  const keys = event('session.input.dropped', { inputs: 1, reason: 'typed at a dialog that is not there any more' });
-  assert.deepEqual([eventText(keys), eventTone(keys), eventDetail(keys)], ['Keys you typed in its terminal were not sent', 'warn', 'typed at a dialog that is not there any more']);
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
 });
 

@@ -1,7 +1,8 @@
 // Whether a note of Fleet's own may go into a session now (`session.note`): only into the empty prompt box of an idle session, read
 // off its screen as drawn (@fleet/claude's boxRefusal), where no other prompt of Fleet's is on its way and no key typed into its
 // terminal may still be unseen. Otherwise it is pasted behind somebody's words and goes in with them, in their name. It never
-// guesses what keys wrote: it waits for them to show, and then reads the box.
+// guesses what keys wrote: it waits for them to show, and then reads the box. It never holds keys back either: keys the owner types between
+// its paste and its Enter go in with it, as a prompt that begins with Fleet's mark (`[Fleet]`: Fleet's, untrusted, never the owner's).
 import { boxRefusal, BOX_DRAWING, classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
@@ -14,11 +15,11 @@ export const SECOND_LOOK_MS = 150;
 /** How often keys that keep coming, or a frame being drawn, are waited for before the note is refused. */
 const LOOKS = 5;
 
-/** What the guard reads of its session. `look` brings what the screen shows up to date; `carried`: no prompt of Fleet's is on its way any more. */
-export interface NoteSession { mirror(): TerminalMirror; info(): SessionInfo; sealed(): boolean; look(): Promise<void>; carried(): void }
+/** What the guard reads of its session. `look` brings what the screen shows up to date. */
+export interface NoteSession { mirror(): TerminalMirror; info(): SessionInfo; sealed(): boolean; look(): Promise<void> }
 
 export class NoteGuard {
-  /** Prompts of Fleet's on their way in, from their look (a note's: its paste) to their end, Enters held for a question included. */
+  /** Prompts of Fleet's on their way in, from their paste to their end, Enters held for a question included. */
   private underWay = 0;
   /** A spawn's first prompt is not typed yet. */
   private firstPrompt = false;
@@ -29,16 +30,10 @@ export class NoteGuard {
 
   keys(): void { this.keysAt = Date.now(); }
 
-  /** A prompt of Fleet's is on its way in: from its look (a note's: its paste) until it was taken, queued or given up, an Enter held for a question included. */
-  get carries(): boolean { return this.underWay > 0; }
-
-  /**
-   * Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is typed. The owner's keys wait meanwhile, unless a
-   * dialog takes them, and then for the box (keys.ts): the session hears when none is on its way any more.
-   */
+  /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is typed. */
   async carrying<T>(f: () => Promise<T>, first = false): Promise<T> {
     if (first) this.firstPrompt = true; else this.underWay++;
-    try { return await f(); } finally { if (first) this.firstPrompt = false; else this.underWay--; if (!this.underWay) this.s.carried(); }
+    try { return await f(); } finally { if (first) this.firstPrompt = false; else this.underWay--; }
   }
 
   /** Why a note may not be typed now, by the screen as it is drawn this very moment, or null. Synchronous: the paste follows in the same step. */

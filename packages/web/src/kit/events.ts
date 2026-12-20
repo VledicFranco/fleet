@@ -18,7 +18,6 @@ const EVENT_TEXT: Record<string, string> = {
   'session.initial-prompt.skipped': 'First prompt was not sent',
   'session.submit.retry': 'Prompt confirmed again',
   'session.submit.undelivered': 'A prompt was typed but not sent',
-  'session.input.dropped': 'Keys you typed in its terminal were not sent',
   'rotation.complete': 'Switched accounts and continued',
   'rotation.failed': 'Could not switch accounts',
   'rotation.unavailable': 'No other account has headroom',
@@ -130,7 +129,7 @@ const EVENT_TEXT: Record<string, string> = {
   'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
-  'session.submit.undelivered': 'warn', 'session.input.dropped': 'warn',
+  'session.submit.undelivered': 'warn',
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',

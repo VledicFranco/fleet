@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { boxRefusal, classifyScreen } from '@fleet/claude';
-import { bracketedPaste, KEYS, type SessionInfo } from '@fleet/protocol';
+import { bracketedPaste, KEYS, NOTE_FROM_FLEET, type SessionInfo } from '@fleet/protocol';
 import { TerminalMirror } from '@fleet/terminal';
 import { ManagedSession } from './managed-session.ts';
 import { NoteGuard } from './note.ts';
@@ -240,68 +240,24 @@ test('a note while another prompt is being typed is refused; two notes at once g
   assert.deepEqual(c.prompts, ['the owner\'s words', NOTE]);
 });
 
-test('keys of the owner\'s that come between a note\'s paste and its Enter go in once the note was taken, never in the read of its Enter: never inside the note, read as Fleet\'s', async (t) => {
+// ---------------------------------------------------------------- the owner's keys are never held
+test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
+  // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
   const c = claude(t);
   await c.idle();
-  c.whenPasted(() => c.s.write('rm the old branch', { human: true }));
+  let atOnce: string[] = [];
+  c.whenPasted(() => { c.s.write('x', { human: true }); atOnce = [...c.written]; });
   assert.deepEqual(await c.note(), { accepted: true });
-  await until(() => c.written.length === 3);
-  assert.deepEqual(c.prompts, [NOTE]);
-  assert.deepEqual(c.written, [bracketedPaste(NOTE), KEYS.enter, 'rm the old branch'], 'theirs stand in the box, unsent');
-});
-
-test('keys of the owner\'s held while a note goes in are written as they came, an Enter alone: never read with the keys before it, as a new line', async (t) => {
-  const c = claude(t);
-  await c.idle();
-  c.whenPasted(() => {
-    c.s.write('h', { human: true });
-    setTimeout(() => c.s.write('i', { human: true }), 60);
-    setTimeout(() => c.s.write(KEYS.enter, { human: true }), 120);
-  });
-  assert.deepEqual(await c.note(), { accepted: true });
-  await until(() => c.prompts.length === 2);
-  assert.deepEqual(c.prompts, [NOTE, 'hi'], 'theirs sent as they typed it, in their name');
-});
-
-test('keys of the owner\'s held for one prompt of Fleet\'s stay held while the next one goes in: never written at its look, in the step of its paste', async (t) => {
-  const c = claude(t);
-  await c.idle();
-  c.whenPasted(() => { c.s.write('h', { human: true }); c.s.write('i', { human: true }); });
-  assert.deepEqual(await c.s.submit('first words'), { accepted: true });
-  assert.deepEqual(await c.s.submit('second words'), { accepted: true });
-  await until(() => c.written.length === 6);
-  assert.deepEqual(c.prompts, ['first words', 'second words']);
-  assert.deepEqual(c.written, [bracketedPaste('first words'), KEYS.enter, bracketedPaste('second words'), KEYS.enter, 'h', 'i'], 'theirs stand in the box, unsent');
-});
-
-test('a key of the owner\'s typed as a question opens under a note never answers it: it waits for the note, and a key typed at the drawn dialog answers it', async (t) => {
-  const c = claude(t);
-  await c.idle();
-  // The question's hook and dialog come right behind the paste, the owner's key just before them: meant for the box, it would choose «2» there.
-  c.whenPasted(() => { c.s.write('2', { human: true }); c.asks(RM); });
-  assert.deepEqual(await c.note(), { accepted: false, queued: true });
-  await until(() => c.s.lastClass?.menu === true);
-  assert.deepEqual(c.written, [bracketedPaste(NOTE)], 'nothing answered the dialog');
-  c.s.write('1', { human: true });
-  await until(() => c.written.length === 4);
-  assert.deepEqual(c.written, [bracketedPaste(NOTE), '1', KEYS.enter, '2']);
-  assert.deepEqual(c.prompts, [NOTE]);
-});
-
-test('keys of the owner\'s typed at a dialog over a note go into it one a look while it stands; one that comes as it closes, before a look saw it gone, goes nowhere: never into the note', async (t) => {
-  const c = claude(t);
-  await c.idle();
-  c.whenPasted(() => c.asks(RM));
-  assert.deepEqual(await c.note(), { accepted: false, queued: true });
-  await until(() => c.s.lastClass?.menu === true);
-  // In the step the dialog reads the Enter and is gone, its hooks sent, the box with the note in it drawn again, comes an «x»: the screen as
-  // last read still shows the dialog. Typed into the box, it would go in with the note's Enter, inside Fleet's note.
-  c.whenAnswered(() => c.s.write('x', { human: true }));
-  c.s.write(KEYS.down, { human: true });
-  c.s.write(KEYS.enter, { human: true });
-  await until(() => c.prompts.length === 1);
-  assert.deepEqual([c.prompts, c.written], [[NOTE], [bracketedPaste(NOTE), KEYS.down, KEYS.enter, KEYS.enter]]);
-  assert.deepEqual(c.events.filter((e) => e.kind === 'session.input.dropped').map((e) => e.data), [{ inputs: 1, reason: 'typed at a dialog that is not there any more' }]);
+  assert.deepEqual([atOnce, c.written], [[bracketedPaste(NOTE), 'x'], [bracketedPaste(NOTE), 'x', KEYS.enter]]);
+  assert.deepEqual(c.prompts, [`${NOTE}x`]);
+  assert.ok(c.prompts[0].startsWith(NOTE_FROM_FLEET), 'what joined it is read as Fleet\'s note: untrusted, never the owner\'s words');
+  // The dialog is drawn and the owner answers it before any look of Fleet's has read it: the key goes to the dialog standing there.
+  const d = claude(t);
+  await d.idle();
+  d.whenPasted(() => { d.asks(RM); d.s.write('1', { human: true }); atOnce = [...d.written]; });
+  assert.deepEqual(await d.note(), { accepted: true });
+  assert.deepEqual([atOnce, d.written], [[bracketedPaste(NOTE), '1'], [bracketedPaste(NOTE), '1', KEYS.enter]]);
+  assert.deepEqual([d.prompts, d.events.filter((e) => e.kind === 'hook.PostToolUse').length], [[NOTE], 1], 'the 1 answered the dialog, never the box');
 });
 
 // ---------------------------------------------------------------- the guard's two looks, on a screen of its own
@@ -313,7 +269,7 @@ function guard(t: { after(f: () => void): void }, screen: string, looked: (n: nu
   t.after(() => m.dispose());
   m.write(screen);
   let looks = 0;
-  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); }, carried: () => {} });
+  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); } });
   return { g, m, looks: () => looks };
 }
 

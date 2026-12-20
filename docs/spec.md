@@ -858,18 +858,13 @@ folder without its marker).
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
-by its state or by any menu on its screen, read at that moment. Keys sent to the session (`session.input`) from that look (a note's: from
-its paste) until the prompt is taken, its Enter had 4 s to be (after a second Enter, 6 s), or that Enter is given up, wait for the prompt box,
-and so do keys sent while any wait: they are written as they came, one `session.input` a look, at later looks at the screen that show the box
-with nothing asked, never with the prompt, nor read with its Enter, which would make it a new line, nor an Enter or an Esc read with other
-keys, nor into a dialog drawn since. A look counts only where it read all the terminal printed, no key was typed into it since, and what the
-last key did had the time to show (something was printed after it, or 2 s passed). A key goes into a dialog at once only where such a look
-shows one as the key comes; else the key waits for the next such look and goes in only if it still shows the same dialog, one key a look. Keys
-that came at a dialog that is gone or another one by then, keys that waited 60 s for the box once no prompt was on its way, and keys whose
-claude ended are dropped: the event `session.input.dropped {inputs, reason}` says how many `session.input`s, never what they were. If a question opens between the paste and the Enter, the Enter
+by its state or by any menu on its screen, read at that moment. If a question opens between the paste and the Enter, the Enter
 waits until the prompt box is drawn again, for as long as the question stands and 10 minutes at most after it, and is pressed only after another look at the screen and only into
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
-was swallowed, is pressed only into a drawn prompt box.
+was swallowed, is pressed only into a drawn prompt box. The owner's keys (`session.input`) are never held: each goes into the terminal as
+it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
+screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
+the prompt.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
@@ -886,7 +881,10 @@ A hint begins with a letter or a quote: an inverse cell at the box's start on a 
 letter alone stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
 go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
-(`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). A node from before it answers `unknown method` and types nothing.
+(`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
+its paste and its Enter (a fraction of a second; longer where its Enter waits for a question or is pressed again) go in with it, and the prompt
+then is nobody's message: it begins with `[Fleet]`, so it counts as Fleet's note (`untrusted`), never as the owner's words, and the owner
+sees it in the terminal. A node from before it answers `unknown method` and types nothing.
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.

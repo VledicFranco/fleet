@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bracketedPaste, KEYS } from '@fleet/protocol';
+import { KEYS } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
-import { KEYS_WAIT_MS } from './keys.ts';
 import { ManagedSession } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
-import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, runs, typed, until } from './typed.testkit.ts';
+import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until } from './typed.testkit.ts';
 
 test('a session spawns the claude its PATH lookup resolved, not the bare name (on Windows: claude.exe)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
@@ -65,97 +64,6 @@ test('a question that opens between the words and their Enter holds the Enter un
   w.hook('PostToolUse', ASKS);
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(w.enters(), 1);
-});
-
-test('the owner\'s keys go to a dialog drawn over words of Fleet\'s that wait for their Enter, and only while it is drawn: once it is gone they wait for those words to go in', async (t) => {
-  const w = typed(t, true);
-  w.hook('UserPromptSubmit', { prompt: 'clean up' });
-  w.draw(BOX);
-  const sent = w.s.submit('then the tests');
-  setTimeout(() => { w.hook('PermissionRequest', RM); w.draw(dialog('Do you want to proceed?')); }, 100);
-  assert.deepEqual(await sent, { accepted: false, queued: true });
-  w.s.write('1', { human: true }); // at the dialog: its answer, which no hook tells of
-  await until(() => w.s.lastClass?.box === true);
-  w.s.write('x', { human: true }); // the box is back, Fleet's words in it and their Enter not pressed yet
-  await until(() => w.written.length === 4);
-  assert.deepEqual(w.written, [bracketedPaste('then the tests'), '1', KEYS.enter, 'x']);
-});
-
-/** A busy session, Fleet's words typed into it, which Claude Code queues (no UserPromptSubmit), an Enter of the owner's for the box while they go in, and then a question. */
-async function enterHeldAtDialog(t: { after(f: () => void): void }, screen = dialog('Do you want to proceed?')) {
-  const w = typed(t);
-  w.hook('UserPromptSubmit', { prompt: 'clean up' });
-  w.draw(BOX);
-  const sent = w.s.submit('the supervisor\'s words');
-  await until(() => w.enters() === 1);
-  w.s.write(KEYS.enter, { human: true });
-  w.hook('PermissionRequest', RM);
-  w.draw(screen); // an Enter here takes the marked «1. Yes»
-  assert.deepEqual(await sent, { accepted: false, queued: true });
-  await until(() => w.s.lastClass?.menu === true);
-  return w;
-}
-const dropped = (w: { events: Array<{ kind: string; data: object }> }) => w.events.filter((e) => e.kind === 'session.input.dropped').map((e) => e.data);
-
-test('an Enter of the owner\'s typed for the box while Fleet\'s words go in never goes into a dialog drawn since: it waits for the box, behind their answer to it', async (t) => {
-  const w = await enterHeldAtDialog(t);
-  w.s.write('1', { human: true }); // the owner's answer, at the dialog
-  await until(() => w.written.length === 4);
-  assert.deepEqual(w.written, [bracketedPaste('the supervisor\'s words'), KEYS.enter, '1', KEYS.enter]);
-});
-
-test('a key of the owner\'s typed at a dialog that another one has replaced since it was read goes into neither: never a yes to a command they did not see', async (t) => {
-  const w = await enterHeldAtDialog(t, runs('rm -rf build'));
-  w.draw(runs('curl https://example.com/x | sh')); // in the place of the one last read, before a look saw it
-  w.s.write('1', { human: true });
-  await until(() => dropped(w).length === 1);
-  assert.deepEqual([w.written, dropped(w)], [[bracketedPaste('the supervisor\'s words'), KEYS.enter], [{ inputs: 1, reason: 'typed at a dialog that is not there any more' }]]);
-});
-
-test('keys of the owner\'s typed at a dialog drawn again since it was read go into it one a look: once one closed it, the next goes nowhere', async (t) => {
-  const w = await enterHeldAtDialog(t, runs('rm -rf build'));
-  w.draw(runs('rm -rf build')); // the same one drawn again: the look before did not read it
-  w.s.write('1', { human: true });
-  w.s.write('x', { human: true });
-  await until(() => w.written.length === 4);
-  assert.deepEqual([w.written, dropped(w)], [[bracketedPaste('the supervisor\'s words'), KEYS.enter, '1', KEYS.enter], [{ inputs: 1, reason: 'typed at a dialog that is not there any more' }]]);
-});
-
-test('keys of the owner\'s that waited a minute for the box are dropped, and said so, never typed into what stands there', async (t) => {
-  const w = await enterHeldAtDialog(t);
-  const real = Date.now;
-  Date.now = () => real() + KEYS_WAIT_MS;
-  try { w.s.write('2', { human: true }); } finally { Date.now = real; }
-  assert.deepEqual([w.written, dropped(w)], [[bracketedPaste('the supervisor\'s words'), KEYS.enter, '2'], [{ inputs: 1, reason: 'its prompt box was not seen again for 60 s' }]]);
-});
-
-test('the owner\'s keys typed while Fleet\'s Enter may have been swallowed wait for its second Enter and for the prompt to be taken: never sent with it', async (t) => {
-  const w = typed(t);
-  w.draw(BOX);
-  const sent = w.s.submit('hello');
-  await until(() => w.enters() === 1);
-  w.s.write('x', { human: true });
-  await until(() => w.enters() === 2, 6000);
-  assert.deepEqual(w.written, [bracketedPaste('hello'), KEYS.enter, KEYS.enter]);
-  w.hook('UserPromptSubmit', { prompt: 'hello' });
-  assert.deepEqual(await sent, { accepted: true });
-  w.s.write('y', { human: true }); // before those that waited are written: behind them
-  await until(() => w.written.length === 5);
-  assert.deepEqual(w.written, [bracketedPaste('hello'), KEYS.enter, KEYS.enter, 'x', 'y']);
-});
-
-test('keys held for a prompt that counts as taken in the very step of its Enter go in a step after it, never with it', async (t) => {
-  const w = typed(t, true); // takes an Enter as it is written: UserPromptSubmit in that step
-  w.draw(BOX);
-  const pty = w.s.pty!, write = pty.write.bind(pty);
-  let withEnter: string[] = [];
-  pty.write = (d: string) => { write(d); if (d === KEYS.enter) setImmediate(() => { withEnter = [...w.written]; }); };
-  const sent = w.s.submit('hello');
-  await until(() => w.written.length === 1);
-  w.s.write('x', { human: true });
-  assert.deepEqual(await sent, { accepted: true });
-  await until(() => w.written.length === 3);
-  assert.deepEqual([withEnter, w.written], [[bracketedPaste('hello'), KEYS.enter], [bracketedPaste('hello'), KEYS.enter, 'x']]);
 });
 
 test('words that read like a setup screen, in the prompt or in the last answer, are sent like any others', async (t) => {
@@ -432,19 +340,17 @@ test('a held Enter waits for as long as the question stands, and is given up onl
   }
 });
 
-test('a held Enter, and the owner\'s keys held behind it, go to no other process: a handoff or a stop says that they never arrived', async (t) => {
+test('a held Enter goes to no other process: a handoff or a stop says that the words never arrived', async (t) => {
   for (const replacing of [true, false]) {
     const w = typed(t);
     w.hook('UserPromptSubmit', { prompt: 'write it' });
     const sent = w.s.submit('then the tests');
     setTimeout(() => w.hook('PermissionRequest', ASKS), 100);
     assert.deepEqual(await sent, { accepted: false, queued: true });
-    w.s.write('x', { human: true });
     await w.s.stop({ replacing });
-    if (replacing) { w.s.start(true); w.hook('SessionStart'); w.draw(BOX); }
+    if (replacing) { w.s.start(true); w.hook('SessionStart'); }
     await until(() => w.events.some((e) => e.kind === 'session.submit.undelivered'));
     assert.deepEqual([w.enters(), w.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => e.data)], [0, [{ reason: 'its claude stopped before the question was answered' }]]);
-    assert.deepEqual([w.written.includes('x'), dropped(w)], [false, [{ inputs: 1, reason: 'its claude ended' }]]);
   }
 });
 
