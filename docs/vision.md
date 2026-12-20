@@ -122,8 +122,9 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | The measure | nothing | the owner's minutes on Fleet's pages, cards asked, and acts done without asking, per week, on the map |
 
 ## Build order
-The owner made this order the roadmap on 2026-12-18: each step is a `roadmap` issue, B-1 to B-8 (#236 to #243). The
-order ranks them; a step is built only when the owner names it in their own turn (ADR-009, decision 4).
+The owner made this order the roadmap on 2026-12-18: each step is a `roadmap` epic, B-1 to B-8 (#236 to #243), whose
+tasks are its sub-issues ([`roadmap.md`](standards/roadmap.md)). The order ranks them; a task is built only when the owner
+names it in their own turn (ADR-009, decision 4).
 1. **B-1: decision cards with «make it a rule», and the gate enforced.** They carry the safety of all autonomy after: no
    act on money or toward another person exists without a card or a rule. Cards that move money, and rules of that
    kind, wait for step 2. They generalise what «Needs you» and
@@ -137,6 +138,12 @@ order ranks them; a step is built only when the owner names it in their own turn
 6. **B-6: domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
 7. **B-7: hands-free voice on the phone.**
 8. **B-8: connections to life and the code factory's missing steps,** one at a time, each a component behind a port.
+
+On 2026-12-20 the owner's list of what Fleet should do for their life added seven outcomes, epics like the eight above and
+ordered by their «blocked by» links, not by number: **B-9** Lysica knows the owner's world (memory, knowledge, people,
+documents), **B-10** workstreams she keeps pushing, **B-11** events she reacts to, **B-12** web hands (a browser the owner
+can watch, workflows that repeat and heal), **B-13** Lysica keeps herself (her releases, her own measures, a daily review,
+the computer's resources), **B-14** money, and **B-15** the foundation proven live.
 
 ## Decisions this vision still needs
 The owner's first sketch of the architecture named some technologies. None is decided: a draft binds nothing (Law 5),
