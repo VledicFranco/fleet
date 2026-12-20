@@ -97,11 +97,14 @@ export const supervisorsWords = (hub: Hub, c: Pick<Ctx, 'actor'>): Integrity | u
 
 /**
  * Before kept facts are served to the supervisor: refuses (503) when the hub cannot vouch for a session that may be her
- * to count the read on (`liveSupervisors`, `vouched`), so a read is never served uncounted (after a hub restart, or while
- * her node's link is down); one the keeper replaced, or one that has exited, is no such session.
+ * to count the read on, so a read is never served uncounted. Its words say why, for she passes them on to the owner: no
+ * session that may be her runs (one the keeper replaced, or one that has exited, is none: `liveSupervisors`), or none of
+ * those is on a computer the hub vouches for (`vouched`: after a hub restart, or while her node's link is down).
  */
 export function mustCountReads(hub: Hub): void {
-  if (!liveSupervisors(hub).some((x) => vouched(hub, x))) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
+  const live = liveSupervisors(hub);
+  if (!live.length) throw new HttpError(503, 'what Fleet keeps waits until Lysica runs again: every session of hers has ended or was replaced (her keeper says how it goes: GET /api/lysica)');
+  if (!live.some((x) => vouched(hub, x))) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
 }
 
 /**

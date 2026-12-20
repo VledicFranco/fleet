@@ -4,10 +4,10 @@
 // the hub keeps each prompt it was given to type, with who asked by their credential, until her session takes a prompt of
 // those very words; any other has no sender, what was typed in her terminal included: keys say neither what they leave in
 // her box nor which screen they answer, and the hub keeps none of them (P-3). What the routes were given waits on the hub's
-// file (ADR-016), for a release may replace the hub before her turn ends; a hub on standby, replaced, neither reads nor
-// changes that file (ADR-006): a prompt she takes while her computer is still linked to it has no sender, and stays for
-// the hub that took over. What was given while her session stood at a gate (a login screen) is kept nowhere: it may be a
-// login code.
+// file (ADR-016), for a release may replace the hub before her turn ends, and her computer may still be linked to the hub
+// it replaced (ADR-006): both hubs change it, each in one step the other cannot come between (FeatureState.update), so
+// words sent once are somebody's once, on whichever hub she takes them. What was given while her session stood at a gate
+// (a login screen) is kept nowhere: it may be a login code.
 import type { EventEmitter } from 'node:events';
 import { visible } from '@fleet/memory';
 import type { Actor, FleetEvent, NewFleetEvent, SessionInfo } from '@fleet/protocol';
@@ -51,14 +51,32 @@ function all(prompt: string, whole: unknown): string | null {
   return typeof whole === 'string' && whole.startsWith(prompt) ? whole : null;
 }
 
-type File = Pick<FeatureState<Sent[]>, 'get' | 'set' | 'delete' | 'all'>;
+/** Which of what waits are all these words, one after another, each once; null when some of them nobody sent. */
+function made(seen: string, all: readonly Sent[]): Sent[] | null {
+  // The longest words first, so that one prompt is not taken for two shorter ones; of the same words, the least trusted sender's.
+  const left = all.toSorted((a, b) => b.text.length - a.text.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
+  const took: Sent[] = [];
+  // Prompts that waited for her turn to end may go in as one, one per line.
+  for (let o = 0; o < seen.length;) {
+    const rest = `${seen.slice(o)} `;
+    const s = left.find((x) => rest.startsWith(`${x.text} `));
+    if (!s) return null;
+    left.splice(left.indexOf(s), 1);
+    took.push(s);
+    o += s.text.length + 1;
+  }
+  return took;
+}
+
+/** The hub's file, which the hub it replaced, or that replaced it, changes too (ADR-006). */
+type File = Pick<FeatureState<Sent[]>, 'update' | 'all'>;
 
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly state: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; standingBy(): boolean; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
+  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string): Promise<{ accepted: boolean }> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
-    bus.on('session.removed', (id: string) => this.guarded(() => this.keep(id, [])));
+    bus.on('session.removed', (id: string) => this.guarded(() => this.change(id, () => [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
     this.sweeper.unref();
   }
@@ -94,11 +112,12 @@ export class SentPrompts {
 
   /** What cannot reach her any more goes: a new process has nothing queued, and the /clear she has just run is no prompt. */
   private heard(id: string, e: FleetEvent): void {
-    if (e.kind === 'session.started') this.keep(id, []);
+    if (e.kind === 'session.started') this.change(id, () => []);
     if (e.kind !== 'hook.SessionStart' || e.data.source !== 'clear') return;
-    const all = this.waiting(id);
-    const ran = all.findIndex((s) => /^\/(?:clear|reset|new)\b/.test(s.text));
-    this.keep(id, ran < 0 ? [] : all.slice(ran + 1)); // what was sent behind it still waits for its turn
+    this.change(id, (all) => {
+      const ran = all.findIndex((s) => /^\/(?:clear|reset|new)\b/.test(s.text));
+      return ran < 0 ? [] : all.slice(ran + 1); // what was sent behind it still waits for its turn
+    });
   }
 
   /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
@@ -106,52 +125,41 @@ export class SentPrompts {
     const words = plain(text);
     if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
     const sent: Sent = { at: Date.now(), by, text: words };
-    this.guarded(() => this.keep(s.id, [...this.waiting(s.id), sent]));
-    return () => this.guarded(() => {
-      const left = this.waiting(s.id);
-      const i = left.findIndex((x) => x.at === sent.at && x.by === sent.by && x.text === sent.text);
-      if (i >= 0) this.keep(s.id, left.toSpliced(i, 1));
-    });
+    this.guarded(() => this.change(s.id, (all) => [...all, sent]));
+    return () => this.guarded(() => this.change(s.id, (all) => {
+      const i = all.findIndex((x) => x.at === sent.at && x.by === sent.by && x.text === sent.text);
+      return all.filter((_, j) => j !== i);
+    }));
   }
 
   /** She took this whole prompt: who sent it, or null when its words are not, every one of them, what somebody sent. */
   private taken(id: string, prompt: string): Actor | null {
     return this.guarded(() => {
       const seen = plain(prompt);
-      const all = this.waiting(id);
-      // The longest words first, so that one prompt is not taken for two shorter ones; of the same words, the least trusted sender's.
-      const left = all.toSorted((a, b) => b.text.length - a.text.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
-      const took: Sent[] = [];
-      // Prompts that waited for her turn to end may go in as one, one per line.
-      for (let o = 0; o < seen.length;) {
-        const rest = `${seen.slice(o)} `;
-        const s = left.find((x) => rest.startsWith(`${x.text} `));
-        if (!s) return null;
-        left.splice(left.indexOf(s), 1);
-        took.push(s);
-        o += s.text.length + 1;
-      }
-      this.keep(id, all.filter((s) => !took.includes(s)));
-      return LEAST.find((by) => took.some((s) => s.by === by)) ?? null;
+      let by = null as Actor | null;
+      this.change(id, (all) => {
+        const took = made(seen, all);
+        by = LEAST.find((x) => took?.some((s) => s.by === x)) ?? null;
+        return took ? all.filter((s) => !took.includes(s)) : all;
+      });
+      return by; // only once what she took is no longer waiting
     }) ?? null;
   }
 
   /**
-   * The hub's file, or null while this hub stands by: the file is then the hub's that replaced it (ADR-006), and this one
-   * neither reads it (what it would match there, it could not take) nor changes it.
+   * Changes what waits for her (`f` gets it in the order it was sent, without what is past its time), in one step the
+   * other hub cannot come between; the latest `MOST` are kept.
    */
-  private get file(): File | null { return this.h.standingBy() ? null : this.state; }
-
-  /** What waits for her, in the order it was sent. */
-  private waiting(id: string): Sent[] { return (this.file?.get(id) ?? []).filter(coming); }
-
-  private keep(id: string, all: readonly Sent[]): void {
-    if (all.length) this.file?.set(id, all.slice(-MOST)); else this.file?.delete(id);
+  private change(id: string, f: (all: Sent[]) => readonly Sent[]): void {
+    this.file.update(id, (given) => {
+      const all = f((given ?? []).filter(coming)).slice(-MOST);
+      return all.length ? all : null;
+    });
   }
 
   /** The words are the owner's: past their time they are deleted, not only passed over. */
   private sweep(): void {
-    this.guarded(() => { for (const [id, given] of this.file?.all() ?? []) if (!given.every(coming)) this.keep(id, given.filter(coming)); });
+    this.guarded(() => { for (const [id, given] of this.file.all()) if (!given.every(coming)) this.change(id, (all) => all); });
   }
 
   /** A file that cannot be read or written loses nobody's prompt: it goes in, with no sender. */

@@ -9,7 +9,7 @@ import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
-import { owner, sleep, soon, until, world } from './world.testkit.ts';
+import { arrived, owner, sleep, soon, until, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -386,4 +386,36 @@ test('a rotation\'s resume prompt waits while its session must not be typed into
     assert.equal(w.hub.hasPendingResume('s-n1'), false);
     n1.close();
   } finally { await w.done(); }
+});
+
+test('A-17: the owner\'s prompt Lysica takes on the hub being replaced is theirs there, and the hub that took over does not make the same words theirs again', async () => {
+  const old = await world();
+  let fresh: Awaited<ReturnType<typeof world>> | null = null;
+  const lysica = { id: 'l1', name: 'Lysica', role: 'supervisor' } as const;
+  const took = (n: { send(m: Record<string, unknown>): void }) => n.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n1', sessionId: 'l1', kind: 'hook.UserPromptSubmit', data: { prompt: 'Go ahead and deploy' } } });
+  /** Who the hubs (one file) say sent the latest prompt she took, once they have recorded `count`. */
+  const sender = async (count: number) => {
+    await until(`${count} prompts recorded`, () => old.db.sessionEvents('l1').filter((e) => e.kind === 'hook.UserPromptSubmit').length >= count);
+    return old.db.sessionEvents('l1').findLast((e) => e.kind === 'hook.UserPromptSubmit')!.data.sentBy;
+  };
+  try {
+    const n = await old.node('idle', { hold: ['session.submit'] });
+    n.session('idle', lysica);
+    await until('the old hub to know Lysica', () => old.hub.sessions.get('l1')?.state === 'idle');
+    const { base, cookie } = await owner(old);
+    const sent = fetch(`http://${base}/api/sessions/l1/prompt`, { method: 'POST', headers: { cookie, origin: `http://${base}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Go ahead and deploy' }) })
+      .then((r) => r.status, (e: unknown) => String(e)); // settled even if the test fails before it is awaited
+    await arrived(n, 'session.submit');
+    old.hub.standby(); // a release took the port; her computer's link stays while session.submit waits for its answer
+    took(n); // Claude Code took it: its hook goes out on this link before the answer
+    assert.equal(await sender(1), 'human');
+    n.send({ t: 'rpc.result', id: n.held[0].id, ok: true, result: { accepted: true } });
+    assert.equal(await sent, 200);
+    fresh = await world(old.dir);
+    const n2 = await fresh.node('idle');
+    n2.session('idle', lysica);
+    await until('the new hub to know Lysica', () => fresh!.hub.sessions.get('l1')?.state === 'idle');
+    took(n2); // the same words, later, from somewhere nobody sent them through Fleet
+    assert.equal(await sender(2), null, 'sent once, taken once already');
+  } finally { if (fresh) await fresh.done(true); await old.done(); }
 });

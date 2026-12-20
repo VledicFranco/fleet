@@ -41,7 +41,8 @@ test('only for Lysica: no worker\'s start, and no other hook of hers, asks anyth
   assert.deepEqual(asked, []);
 });
 
-test('she starts at once without a hub that answers: none yet, an older one (a rollback), or a link that broke', async () => {
+test('she starts at once without a hub that answers: none yet, an older one (a rollback), or a link that broke', async (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] }); // no time passes here: nothing waits out the wait
   const { d, asked } = desk();
   assert.equal(await d.forStart('l1', start()), null, 'no hub yet');
   d.heard(welcome());
@@ -54,10 +55,12 @@ test('she starts at once without a hub that answers: none yet, an older one (a r
   assert.equal(await d.forStart('l1', start()), null, 'the link is down');
   assert.deepEqual(asked, []);
   d.heard(welcome(true));
-  const open = d.forStart('l1', start());
+  let started: unknown = 'held';
+  void d.forStart('l1', start()).then((x) => { started = x; });
   assert.equal(asked.length, 1);
   d.unlinked();
-  assert.equal(await open, null, 'the link broke before the answer');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(started, null, 'the link broke before the answer: at once, not once the wait is over');
 });
 
 test('a hub that is slow does not hold her up: after a moment she starts without it, and its late answer goes nowhere', async (c) => {

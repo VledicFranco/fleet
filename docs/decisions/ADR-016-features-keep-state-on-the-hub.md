@@ -38,6 +38,8 @@
   node's next report brings it back.
 - A node killed outright while the hub is down loses the events queued since it last saved its state.
 - Still in memory on purpose, because a restart makes them meaningless: typing windows, long polls, calls in flight, back-offs.
+- A value both hubs of a release change (A-17's `prompts.sent`) is changed with `update`, one transaction, so neither
+  writes back what it read before the other's change.
 
 **Wrong if:** after `prod deploy` something the owner could see on the page before it is missing, and it is not a call in
 flight or a computer away for over 30 days.

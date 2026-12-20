@@ -303,6 +303,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no running supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
+  its `error` says which: none of those runs (`…until Lysica runs again…`), or their computer is reconnecting;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
@@ -337,8 +338,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   - **What waits** is on the hub's file (state `prompts.sent`, the latest 20, each with all its words, one space between each; `audit.prompt` has
     their first 2,000 characters). It is deleted once she takes it, after 24 h, when a process of hers starts
     (`session.started`), and at a `/clear` (`/reset`, `/new`) up to that `/clear` (all of it after a `/clear` typed in her terminal).
-    A hub on standby (ADR-006) neither reads nor changes it: a prompt she takes while her computer is still linked to that hub is
-    nobody's, and what it would have matched waits for the hub that took over.
+    Both hubs of a release (ADR-006) change it, each in one step the other cannot come between (`FeatureState.update`, one SQLite
+    transaction): a prompt she takes on the hub being replaced, while her computer is still linked to it, is the sender's there,
+    and the hub that took over finds it taken.
   - **At a gate** (`state: gate`, a login screen, where the page tells the owner to paste the code), a prompt is typed and nothing of its words is
     kept (P-3): it never waits in `prompts.sent`, and `audit.prompt` is `{gate, reason, accepted}`, without `text`. That goes for every session.
   - A worker's prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update, too, her conversation counts

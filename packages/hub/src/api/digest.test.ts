@@ -337,8 +337,14 @@ test('A-17 AC-3: a read of what Fleet keeps counts on every running session of h
     assert.equal((await f.call('lysica', '/lysica/digest')).status, 200);
     const reads = () => ['l1', 'l-old'].map((id) => w.db.sessionEvents(id).filter((e) => e.kind === 'memory.read').length);
     assert.deepEqual(reads(), [1, 1], 'the replaced one runs until the keeper has stopped it, and may be the one that asked');
+    // Refused, she tells the owner why: the words must not send them waiting for a computer that is not coming back.
+    await f.her('exited');
+    const ended = await f.call('lysica', '/lysica/digest');
+    assert.deepEqual([ended.status, /runs again/.test(ended.body.error), /reconnecting/.test(ended.body.error)], [503, true, false], 'every computer is online: no session that may be her runs');
+    await f.her('idle');
     await f.unlinked();
-    assert.equal((await f.call('lysica', '/lysica/digest')).status, 503, 'her own computer is away: a /clear it holds would land after the read and hide it');
+    const away = await f.call('lysica', '/lysica/digest');
+    assert.deepEqual([away.status, /reconnecting/.test(away.body.error)], [503, true], 'her own computer is away: a /clear it holds would land after the read and hide it');
     assert.deepEqual(reads(), [1, 1]);
   } finally { await w.done(); }
 });
@@ -387,6 +393,8 @@ test('A-17 AC-1, AC-3: a decision on a workstream\'s timeline is among the last 
     await f.heard('hook.PostToolUse', 1);
     await decides('lysica', 'steered decision');
     await decides('lysica', 'steered by a page', { outside: true });
+    assert.equal((await f.call('owner', '/workstreams', { objective: 'Pack light', done: 'packed' })).status, 200);
+    assert.equal('integrity' in (await f.call('owner', '/workstreams/2')).body.workstream, false, 'nothing is kept with the owner\'s words, while hers are untrusted too');
     const text = (await f.start('clear')) ?? '';
     const said = text.split('\n\n').find((s) => s.startsWith('## Last decisions'))!.replace(/\d{4}-\d\d-\d\d/g, 'DAY');
     assert.equal(said, '## Last decisions (3)\n- workstream 1, DAY, you: words held back\n- workstream 1, DAY, you: «Window seats it is»\n- workstream 1, DAY, the owner: «We fly, we do not drive»');

@@ -3,6 +3,7 @@
 // table of its own. Two releases of the hub share the file during a canary (ADR-006) and a rollback reads what the newer
 // one wrote: `parse` checks every value read, and one it refuses reads as absent and is left in the file (the other
 // release may understand it). So a shape only grows by optional fields; a different shape is a new collection name.
+// A value both hubs change at once is changed with `update`, never read on one and written back from what it read.
 import type { DatabaseSync } from 'node:sqlite';
 
 type Row = Record<string, unknown>;
@@ -31,6 +32,26 @@ export class FeatureState<T> {
 
   delete(key: string): void {
     this.db.prepare('DELETE FROM feature_state WHERE feature = ? AND key = ?').run(this.feature, key);
+  }
+
+  /**
+   * Changes one value in a single step that the other hub sharing the file (ADR-006) cannot come between, as get, then
+   * set or delete would let it: `change` is given what is stored (null: nothing, or a value that does not read) and
+   * returns what to store (null: nothing). What it returns unchanged is not written, so a value this release cannot read
+   * stays in the file. `change` must not use the database.
+   */
+  update(key: string, change: (v: T | null) => T | null): T | null {
+    this.db.exec('BEGIN IMMEDIATE'); // the file's write lock first: what is read below is what is changed
+    try {
+      const was = this.get(key);
+      const next = change(was);
+      if (next !== was) { if (next === null) this.delete(key); else this.set(key, next); }
+      this.db.exec('COMMIT');
+      return next;
+    } catch (e) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
 
   /** Every value of the collection that reads, by key. */
