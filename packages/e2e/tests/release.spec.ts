@@ -44,14 +44,14 @@ const toldLysica = async (what: RegExp) => (await fleet.ok<{ events: Array<{ kin
   .filter((e) => e.kind === 'audit.prompt' && e.actor === 'system' && e.data.reason === 'release news').map((e) => String(e.data.text)).filter((t) => what.test(t));
 const event = async (kind: string, release: string) => (await fleet.state()).events.find((e) => e.kind === kind && e.data.release === release);
 
-/** Asks the public port every 100 ms, each time on a new connection, and counts what no hub answered. */
-function watchPort(port: number) {
+/** Asks the public port every 100 ms, each time on a new connection (or on those `agent` keeps), and counts what no hub answered. */
+function watchPort(port: number, agent: http.Agent | false = false) {
   let stop = false;
   const seen = { answered: 0, failed: [] as string[] };
   const loop = (async () => {
     while (!stop) {
       await new Promise<void>((resolve) => {
-        const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: 5000 }, (res) => {
+        const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent, timeout: 5000 }, (res) => {
           if (res.statusCode === 401) seen.answered++; else seen.failed.push(`HTTP ${res.statusCode}`);
           res.resume();
           res.on('end', resolve);
@@ -75,6 +75,8 @@ test('a release reaches the hub and the node with no request dropped and no sess
 
   const since = Math.max(0, ...(await fleet.state()).events.map((e) => e.id));
   const watched = watchPort(fleet.port);
+  // As the MCP tools and the page ask: on a connection kept open, which the old hub still holds at the switch.
+  const watchedKept = watchPort(fleet.port, new http.Agent({ keepAlive: true }));
   // The owner's way: the dashboard's button, then the confirmation.
   await page.getByTestId('release-go').click();
   await page.getByTestId('confirm-yes').click();
@@ -83,6 +85,9 @@ test('a release reaches the hub and the node with no request dropped and no sess
   const seen = await watched();
   expect(seen.failed, 'every request to the public port was answered by a hub').toEqual([]);
   expect(seen.answered).toBeGreaterThan(10);
+  const seenKept = await watchedKept();
+  expect(seenKept.failed, 'nor was one on a kept connection dropped').toEqual([]);
+  expect(seenKept.answered).toBeGreaterThan(10);
 
   const info = await hubInfo();
   expect(info).toMatchObject({ release: main, keeper: true, releasing: false, branch: 'main' });

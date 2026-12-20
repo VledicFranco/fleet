@@ -24,11 +24,15 @@ export interface HubKeeperConfig {
   reconnectMs?: number;
   /** The same for a node restarting into its own release: its start (up to 60 s), maybe a rollback and its start again. */
   restartingMs?: number;
+  /** How long a hub whose release is rolled back stands by before it is stopped. */
+  letGoMs?: number;
 }
 
 const READY_MS = 30_000;
 const RECONNECT_MS = 10_000;
 const RESTARTING_MS = 150_000;
+/** Longer than a hub on standby keeps a silent connection open (its keep-alive timeout, 5 s, and Node's second more). */
+const LET_GO_MS = 7000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
@@ -263,6 +267,9 @@ export class HubKeeper {
           if (next.alive) next.send({ t: 'standby' });
         }
         tell('rolled-back', { reason: verdict.reason, to: old.release });
+        // Stopped in the same breath, it would cut the requests on their way to it. (A hub a release replaced stood by
+        // through the whole watch.)
+        await Promise.race([next.exited, new Promise((r) => setTimeout(r, this.cfg.letGoMs ?? LET_GO_MS).unref())]);
         await next.stop(10_000);
         return;
       }

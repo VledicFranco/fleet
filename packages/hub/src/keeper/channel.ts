@@ -1,7 +1,7 @@
 // The hub's end of the keeper channel (ADR-006), when fleet-keeper runs it. Connections the keeper accepted on the
 // public port are served here. `standby` hands every peer over to the hub that replaced this one: sockets close with
-// 1012, every response closes its connection, idle keep-alive connections are closed and long polls end. `active`
-// takes them back. `health?` answers with the nodes linked here that answer a ping, and those restarting into a
+// 1012, every response closes its connection and long polls end; a silent connection is left to its keep-alive timeout.
+// `active` takes them back. `health?` answers with the nodes linked here that answer a ping, and those restarting into a
 // release of their own. Release requests go up to the keeper, and the steps it
 // reports come back as events. If the keeper goes away, this hub stops (main.ts).
 import type http from 'node:http';
@@ -23,13 +23,14 @@ const PING_MS = 2000;
 
 export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess): { ready(port: number): void } {
   let standby = false;
-  let sweeper: NodeJS.Timeout | null = null;
   let nextId = 1;
   const pending = new Map<number, { resolve: (v: { release: string; current: boolean }) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   const send = (m: ToKeeper) => { try { proc.send?.(m); } catch { /* the keeper is gone: its 'disconnect' stops this hub */ } };
 
-  // In standby a hub finishes what is in flight and nothing more: each response closes its connection, so the client's
-  // next request reaches the active hub.
+  // In standby each response closes its connection, so the client's next request reaches the active hub. A silent
+  // connection is never cut here: to Node one is idle also while a request is on its way to it, or the end of a response
+  // is still being sent, and closeIdleConnections() destroys both. Node itself closes it a second after the keep-alive
+  // time it told the client (5 s), and one that never sent a whole request at its headers timeout (a minute).
   server.prependListener('request', (_req: http.IncomingMessage, res: http.ServerResponse) => { if (standby) res.setHeader('connection', 'close'); });
 
   const port: KeeperPort = {
@@ -56,14 +57,11 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess)
       }
       case 'active':
         standby = false;
-        if (sweeper) { clearInterval(sweeper); sweeper = null; }
         hub.activate();
         break;
       case 'standby':
         standby = true;
         hub.standby();
-        server.closeIdleConnections();
-        if (!sweeper) sweeper = setInterval(() => server.closeIdleConnections(), 500);
         break;
       case 'health?':
         void hub.respondingNodes(PING_MS).then((nodes) => send({ t: 'health', id: m.id, ok: true, detail: '', nodes, restarting: hub.releases.restarting() }));

@@ -549,7 +549,9 @@ folder without its marker).
   2. Switch: new connections go to the new hub. The old one goes to standby: it closes browser sockets with 1012, and
      each node link with 1012 once the RPCs in flight on it have their answers (5 s at most). It closes every
      connection after its response, ends long polls, and answers a WebSocket upgrade that reached it late with 1012 (and a node link's hello that came after the
-     hand-over).
+     hand-over). A silent connection stays open until the keep-alive timeout the client was told (5 s, closed a second
+     later), since closing it sooner could cut a request on its way: the first request on one kept open from before the
+     switch is still answered by the old hub, to which a node already handed over is offline (503).
      Nodes and pages redial at once and land on the new hub. A hub on standby leaves Lysica (her keeper, ADR-008) and
      the tasks to the hub that has the port: they share the database, and two hubs acting at once could each start her.
      Supervisor writes in the first `FLEET_HUMAN_ACTIVE_MS`
@@ -565,7 +567,8 @@ folder without its marker).
      rotation, nor reports one the hand-over cut short as failed; rolled back to, it rotates a session that ran out
      meanwhile and is still limited once its node's inventory says so (a link the hand-over had not closed yet: at
      once), so a session the other hub rotated is not rotated again.
-  4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped.
+  4. Commit (state file, old hub stopped) or roll back: the old hub takes the port back and the new one is stopped
+     after 7 s on standby, so a request on its way to it is answered.
      A hub stopping ends its long polls at once (timedOut) and lets responses being sent finish (5 s at most,
      answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
