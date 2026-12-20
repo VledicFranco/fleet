@@ -7,8 +7,8 @@ can never widen its own permissions (D-3). Level 1
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
-- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fourteen `fleet_*` tools
-  (`fleet_status`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
+- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fifteen `fleet_*` tools
+  (`fleet_status`, `fleet_digest`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
   `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;

@@ -2,7 +2,7 @@
 // `workstreams`, and each timeline in a collection of its own (`workstream.<id>`), a value per entry, so adding an entry
 // never touches an earlier one. A value is checked when read and kept whole: what a newer release added to it survives
 // this one writing it back after a rollback.
-import { Workstream, WorkstreamEntry, type Actor, type TaskInfo } from '@fleet/protocol';
+import { Workstream, WorkstreamEntry, type Actor, type TaskInfo, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { FINAL } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
@@ -46,7 +46,8 @@ export class Workstreams {
     return { entries: all.slice(-Math.min(limit, MAX.timeline.max)), total: all.length };
   }
 
-  open(input: Input, actor: Actor): Workstream {
+  /** `integrity`, here and in `update`: how far Lysica could be trusted when she wrote it, kept with her words (A-17). */
+  open(input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const all = this.all();
     const at = this.iso();
@@ -55,7 +56,7 @@ export class Workstreams {
       id: this.records.count() + 1,
       objective: textOf(input.objective, 'objective', MAX.objective),
       done: textOf(input.done, 'done', MAX.done),
-      by: sourceOf(actor), createdAt: at, updatedAt: at,
+      by: sourceOf(actor), ...(integrity ? { integrity } : {}), createdAt: at, updatedAt: at,
     };
     if (given(input.domain)) w.domain = textOf(input.domain, 'domain', MAX.domain);
     if (given(input.parent)) { w.parent = idOf(input.parent, 'parent'); checkParent(all, null, w.parent); }
@@ -86,12 +87,12 @@ export class Workstreams {
    * Changes the plan or the parent. A new next step replaces what it waited for too (nothing, unless given with it);
    * `null` clears. The timeline keeps every plan.
    */
-  update(id: number, input: Input, actor: Actor): Workstream {
+  update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
     const { next, waits, parent } = input;
     if (next === undefined && waits === undefined && parent === undefined) throw new HttpError(400, 'give next, waits or parent');
-    const said = { by: sourceOf(actor), at: this.iso() };
+    const said = { by: sourceOf(actor), at: this.iso(), ...(integrity ? { integrity } : {}) };
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
     if (next !== undefined || waits !== undefined) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
     if (parent !== undefined) {

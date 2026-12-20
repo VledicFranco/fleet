@@ -42,7 +42,8 @@ Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`,
 reading; `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
-`state.json` keeps, and as what; `update.ts` updating to a release; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
+`state.json` keeps, and as what; `update.ts` updating to a release; `digest.ts` asks the hub what Lysica is told as her conversation starts, for 1.5 s at most (A-17); `watched.ts` the
+terminals the hub shows somebody; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
 end of the keeper channel) ← `main.ts`.
 
 ## Verification
@@ -51,7 +52,8 @@ end of the keeper channel) ← `main.ts`.
 what state.json keeps, a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
-(`daemon/vault-browser.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
+(`daemon/vault-browser.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
+(`daemon/digest.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and

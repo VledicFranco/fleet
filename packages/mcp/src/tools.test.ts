@@ -27,10 +27,10 @@ function stubClient(calls: Array<[string, string, unknown]>, reply: (method: str
   } as unknown as FleetClient;
 }
 
-test('registers the fourteen supervisor tools', () => {
+test('registers the fifteen supervisor tools', () => {
   const { tools, server } = fakeServer();
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
-  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
 });
 
 test('a prompt to an observe-only session comes back as a suggestion, a driven one as accepted', async () => {
@@ -60,6 +60,18 @@ test('status hides probe sessions', async () => {
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
   const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
   assert.deepEqual(st.sessions.map((s: { name: string }) => s.name), ['builder']);
+});
+
+test('A-17: the digest comes as its text, and the status names each prompt that waits for the owner, its words shortened', async () => {
+  const { tools, server } = fakeServer();
+  const calls: Array<[string, string, unknown]> = [];
+  const client = stubClient(calls, () => ({ status: 200, data: { text: 'Where you were\n- «Book the seats»' } }));
+  (await client.fleet()).suggestions.push({ id: 7, sessionId: 's1', text: 'x'.repeat(600), status: 'pending', createdAt: '2026-12-14T10:00:00.000Z', resolvedAt: null });
+  registerFleetTools(server as never, client);
+  assert.equal((await tools.get('fleet_digest')!({})).content[0].text, 'Where you were\n- «Book the seats»');
+  assert.deepEqual(calls, [['GET', '/api/lysica/digest', undefined]]);
+  const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+  assert.deepEqual(st.pendingSuggestions, [{ id: 7, session: 's1', since: '2026-12-14T10:00:00.000Z', text: 'x'.repeat(500) }]);
 });
 
 test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
@@ -93,11 +105,13 @@ test('memory tools: each calls its /api/memory route as the supervisor, with the
   registerMemoryTools(server as never, stubClient(calls, () => ({ status: 200, data: { ok: true } })));
   assert.deepEqual([...tools.keys()], ['memory_search', 'memory_facts', 'memory_remember', 'memory_forget']);
   await tools.get('memory_search')!({ query: 'release pipeline', limit: 5, only: 'episodes' });
+  await tools.get('memory_search')!({ only: 'owner' });
   await tools.get('memory_facts')!({ kind: 'project' });
   await tools.get('memory_remember')!({ subject: 'fleet', text: 'e2e takes three minutes', replaces: 4 });
   await tools.get('memory_forget')!({ id: 7 });
   assert.deepEqual(calls, [
     ['GET', '/api/memory/search?q=release+pipeline&limit=5&only=episodes', undefined],
+    ['GET', '/api/memory/search?only=owner', undefined],
     ['GET', '/api/memory/facts?kind=project', undefined],
     ['POST', '/api/memory/facts', { subject: 'fleet', text: 'e2e takes three minutes', kind: undefined, replaces: 4 }],
     ['POST', '/api/memory/facts/7/forget', {}],

@@ -1,5 +1,5 @@
 // The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked: ADR-013), the REST API (docs/spec.md;
-// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, persona.ts, memory.ts, tasks.ts, release.ts, vault.ts,
+// routes in fleet.ts, sessions.ts, accounts.ts, suggestions.ts, lysica.ts, persona.ts, memory.ts, digest.ts, tasks.ts, release.ts, vault.ts,
 // datastores.ts, state.ts),
 // /ws for browsers and /ws/node for nodes. Who is calling is decided from the credential (auth/; a session's vault token
 // by vault/, on the one route that takes it), and owner-only routes answer anyone else with 403.
@@ -10,6 +10,8 @@ import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { accountRoutes } from './accounts.ts';
+import type { Digest } from '../digest/index.ts';
+import { digestRoutes } from './digest.ts';
 import { fleetRoutes } from './fleet.ts';
 import { countResponses, MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
 import { lysicaRoutes, type LysicaDeps } from './lysica.ts';
@@ -29,8 +31,8 @@ import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastore
 
 const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
 
-/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
-export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
+/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off; and the digest, which works without it. */
+export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number; digest?: Digest }
 const NO_MEMORY: MemoryDeps = { feed: null };
 
 /** The API's whole route table, every area registered on one router. */
@@ -46,6 +48,7 @@ export function apiRouter(
   lysicaRoutes(router, hub, lysica);
   personaRoutes(router, hub, lysica);
   memoryRoutes(router, hub, memory.feed, memory.minSimilarity);
+  digestRoutes(router, hub, memory.digest ?? null);
   taskRoutes(router, hub, tasks);
   releaseRoutes(router, hub);
   vaultRoutes(router, hub, vault);

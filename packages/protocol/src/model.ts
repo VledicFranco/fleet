@@ -155,10 +155,20 @@ export const FleetEvent = z.object({
 export type FleetEvent = z.infer<typeof FleetEvent>;
 export type NewFleetEvent = Omit<FleetEvent, 'id'>;
 
+/**
+ * How far the one who wrote a text could be trusted then (the harness's integrity): `principal` is the owner; `model`
+ * Lysica while nothing from outside was in her conversation, or the hub itself; `untrusted` Lysica after she had read
+ * a worker, a page or a mail. Kept with her words (A-17), so that a later conversation is never handed what an outside
+ * text may have put in them. Absent where nobody recorded it: read as `untrusted`, unless the owner wrote it.
+ */
+export const WrittenWith = z.enum(['untrusted', 'model', 'principal', 'record']);
+export type WrittenWith = z.infer<typeof WrittenWith>;
+
 export const Suggestion = z.object({
   id: z.number(),
   sessionId: z.string(),
   text: z.string(),
+  integrity: WrittenWith.optional(),
   /** `sending`: the owner accepted it and its text is on the way to the worker. */
   status: z.enum(['pending', 'sending', 'accepted', 'dismissed']),
   createdAt: z.string(),
@@ -205,6 +215,8 @@ export const TaskInfo = z.object({
   reason: z.string().nullable(),
   verified: z.boolean(),
   createdBy: z.string(),
+  /** Of the words she gave it (objective, output, folder), when Lysica filed it. */
+  integrity: WrittenWith.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** When the task's first worker started, on its computer's clock: a done file must be newer. */

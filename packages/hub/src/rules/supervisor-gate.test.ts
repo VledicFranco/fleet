@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
-import { conversationTaint, gateModeOf, lowest, supervisorVerdict, toolIntegrity } from './supervisor-gate.ts';
+import { conversationTaint, gateModeOf, lowest, supervisorVerdict, toolIntegrity, trustOfWords } from './supervisor-gate.ts';
 
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
 const fresh = ev('hook.SessionStart', { source: 'startup' });
@@ -14,6 +14,14 @@ test('toolIntegrity: fleet tools that act steer nothing; kept facts count throug
   for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
     assert.equal(toolIntegrity(t), 'untrusted', t);
   }
+});
+
+test('words kept with a record: the owner\'s are the owner\'s; hers are as trusted as when she wrote them; nobody vouches for an older hub\'s (A-17)', () => {
+  assert.equal(trustOfWords(true, undefined), 'principal');
+  assert.equal(trustOfWords(false, 'model'), 'model');
+  assert.equal(trustOfWords(false, 'untrusted'), 'untrusted');
+  assert.equal(trustOfWords(false, undefined), 'untrusted');
+  assert.equal(toolIntegrity('mcp__fleet__fleet_digest'), 'principal', 'counted by the hub when it served it');
 });
 
 test('workstream tools: those that write steer nothing, those that return words count as read (A-21)', () => {

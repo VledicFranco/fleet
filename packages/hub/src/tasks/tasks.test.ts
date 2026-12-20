@@ -21,14 +21,14 @@ function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSp
   let spawned = 0;
   let checks = 0;
   const humans = new Set<string>();
-  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string }> = [];
+  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
   const bus = new EventEmitter();
   const hub = {
     bus, sessions, nodes, reported,
     humanIsActive: (id: string) => humans.has(id),
     db: {
       setting: () => null,
-      addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
+      addSuggestion: (sessionId: string, text: string, integrity?: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending', integrity }; suggestions.push(x); return x; },
       suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
       withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
       resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
@@ -273,6 +273,18 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.store.get(t.id)!.attempts, 2);
   assert.equal(w.suggestions.length, 1, 'a suggestion for the owner, not a prompt');
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
+});
+
+test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
+  for (const [by, integrity, kept] of [['supervisor', 'model', 'model'], ['supervisor', 'untrusted', 'untrusted'], ['supervisor', undefined, 'untrusted']] as const) {
+    const w = world({ check: () => missing });
+    const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, by, integrity)).task;
+    assert.equal(t.integrity, integrity);
+    await w.runner.tick();
+    w.sessions.get('w1')!.grant = 'observe';
+    await w.stop('w1');
+    assert.deepEqual(w.suggestions.map((s) => s.integrity), [kept], `${by} ${integrity}`);
+  }
 });
 
 test('a worker already running under the task\'s name is adopted, not doubled; one task per folder ignores spelling', async () => {

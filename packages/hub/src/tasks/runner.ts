@@ -4,12 +4,12 @@
 // (`task.*` events). Every write names the statuses it may change, so a stale step (a tick that read the task before a
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
 // later tick; nothing here throws into the hub.
-import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus } from '@fleet/protocol';
+import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, retryPrompt, sameFolder, TASK_LIMITS,
-  taskCharter, taskPrompt, type TaskMove,
+  afterCheck, afterLapse, arbitrate, checkVerdict, DRIVE_ALL, FINAL, leaseStep, lowest, retryPrompt, sameFolder, TASK_LIMITS,
+  taskCharter, taskPrompt, trustOfWords, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 
@@ -75,8 +75,11 @@ export class TaskRunner {
     }
   }
 
-  /** Files a task (or returns the one filed under the same key). Refusals are HttpErrors the routes pass on. */
-  async create(input: TaskInput, createdBy: string): Promise<{ task: TaskInfo; existing: boolean }> {
+  /**
+   * Files a task (or returns the one filed under the same key). Refusals are HttpErrors the routes pass on. `integrity`:
+   * how far Lysica could be trusted when she filed it, kept with its words (A-17).
+   */
+  async create(input: TaskInput, createdBy: string, integrity?: WrittenWith): Promise<{ task: TaskInfo; existing: boolean }> {
     const objective = text(input.objective, 'objective', TASK_LIMITS.objectiveMax);
     const output = text(input.output, 'output', TASK_LIMITS.outputMax);
     const parsed = DoneCheck.safeParse(input.done);
@@ -100,7 +103,7 @@ export class TaskRunner {
     const out = this.store.add({
       key, objective, output, done: parsed.data, nodeId, cwd, accountId, model: input.model ? text(input.model, 'model', 100) : null,
       maxAttempts: whole(input.maxAttempts, 'maxAttempts', 1, TASK_LIMITS.attempts.max, TASK_LIMITS.attempts.default),
-      deadlineAt: new Date(this.now() + deadline * 60_000).toISOString(), createdBy,
+      deadlineAt: new Date(this.now() + deadline * 60_000).toISOString(), createdBy, integrity,
     }, this.iso());
     this.announce(out.task, 'task.created');
     queueMicrotask(() => void this.tick());
@@ -330,7 +333,7 @@ export class TaskRunner {
     const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
       this.dropSuggestion(t); // never two pending: verify never sends back while one waits; this guards any other path
-      const sug = this.hub.db.addSuggestion(s.id, prompt);
+      const sug = this.hub.db.addSuggestion(s.id, prompt, lowest(['model', trustOfWords(t.createdBy === 'human', t.integrity)])); // the hub's words, and the task's in them
       this.hub.suggestionChanged(sug);
       this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
       return;

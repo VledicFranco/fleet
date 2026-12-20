@@ -22,7 +22,7 @@ function fakeHub() {
     nodes: new Map([['n1', { ...node, online: true }]]),
     reported: new Set(['n1']),
     humanIsActive: () => false,
-    cfg: { supervisorGate: 'shadow' },
+    cfg: { supervisorGate: 'shadow', rotateResumePrompt: 'continue' },
     event: () => undefined,
     db: { setting: () => null, sessionEvents: () => [] },
     audit: (a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push([a, action, data]); },
@@ -55,13 +55,26 @@ test('memory routes: the credential decides the author, Lysica cannot overwrite 
   assert.deepEqual(facts.facts.map((f) => f.id), [owner.fact.id]);
 });
 
-test('memory routes: off answers 503 except stats; search needs q', async () => {
+test('A-17 AC-2: without words to look for, a search answers the newest, and the owner\'s own alone when asked', async () => {
+  const { hub } = fakeHub();
+  const feed = new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 180, tickMs: 60_000 });
+  const at = (minute: number) => ({ at: `2026-12-14T10:0${minute}:00.000Z` });
+  feed.take(ev('hook.UserPromptSubmit', { prompt: 'Book the window seats' }, { sessionId: 'l1', ...at(1) }));
+  feed.take(ev('hook.UserPromptSubmit', { prompt: 'continue' }, { sessionId: 'l1', ...at(2) }));
+  feed.take(ev('hook.Stop', { lastMessage: 'the worker says hello' }, at(3)));
+  const search = async (query: string) => (await apiRouter(hub, undefined, { feed }).match('GET', '/api/memory/search')!.route.h(ctx('supervisor', { query }))) as { mode: string; hits: Array<{ text: string }> };
+  assert.deepEqual((await search('')).hits.map((h) => h.text), ['the worker says hello', 'continue', 'Book the window seats']);
+  const owner = await search('?only=owner');
+  assert.deepEqual([owner.mode, owner.hits.map((h) => h.text)], ['newest', ['Book the window seats']]);
+  assert.deepEqual((await search('?only=owner&q=hello')).hits, [], 'a worker\'s words are never the owner\'s');
+  await assert.rejects(() => search('?only=gossip'), (e: unknown) => e instanceof HttpError && e.status === 400 && /facts, episodes, owner/.test(e.message));
+});
+
+test('memory routes: off answers 503 except stats', async () => {
   const { hub } = fakeHub();
   const off = apiRouter(hub);
   await assert.rejects(async () => off.match('GET', '/api/memory/search')!.route.h(ctx('human', { query: '?q=x' })), (e: unknown) => e instanceof HttpError && e.status === 503);
   assert.deepEqual(await off.match('GET', '/api/memory/stats')!.route.h(ctx('human')), { enabled: false });
-  const on = apiRouter(hub, undefined, { feed: new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 60_000 }) });
-  await assert.rejects(async () => on.match('GET', '/api/memory/search')!.route.h(ctx('human')), (e: unknown) => e instanceof HttpError && e.status === 400);
 });
 
 test('memory routes: a ?limit= that is not a positive whole number falls back to the default instead of failing or reading everything', async () => {

@@ -67,6 +67,11 @@ dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
 `lysica.ts`, `persona.ts`, `memory.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `datastores.ts`, `state.ts` the routes; `router.ts`, `common.ts`, `http.ts`) ← `main.ts`.
 
+`digest/` (A-17), above `workstreams/` and below `api/`: what Lysica is told as her conversation starts. `records.ts` is what
+goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, none until then); `text.ts` fits it into
+`DIGEST_MAX` and says what was left out, pure; `digest.ts` reads the records, decides whether a start gets one and counts it for the provenance gate. Her
+computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `main.ts`); her tool's route is `api/digest.ts`.
+
 `workstreams/` (A-21), beside `tasks/`: the owner's objectives, each with its timeline, its next step and its end. `rules.ts` is
 what one accepts (whose words, which parent, when it may end, how long), pure; `store.ts` the records, on `db.state`;
 `follow.ts` writes the end of a linked task on them, when it happens and again after every pass of the task runner, for one that ended
@@ -93,9 +98,10 @@ spawn, the session token on its one route (dead while its session is exited; a s
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 Workstreams: what is refused, loops, the timeline that only grows, a linked task's end and a rollback (`workstreams/workstreams.test.ts`); the source from the credential, the audit without words, outside words out of the list and refused on the record, a close undone, a restart and a release, with a task that ends during it (`api/workstreams.test.ts`).
+Her digest: its size at the edge, what gives way, words held back, for which session and when (`digest/*.test.ts`); over a real link, after a `/clear`, before and after she read a worker (`api/digest.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
-Lysica with a fake Gemini (`lysica.spec.ts`), her persona (`persona.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
+Lysica with a fake Gemini (`lysica.spec.ts`), her conversation reset (`digest.spec.ts`), her persona (`persona.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`) and canary releases under `fleet-keeper` (`release.spec.ts`).
 
 ## Observability

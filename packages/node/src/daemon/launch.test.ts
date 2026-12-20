@@ -3,8 +3,9 @@
 // browser and vault grant (ADR-010) resolved into its MCP config, prompt and environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
@@ -16,6 +17,19 @@ test('launch extras: the fleet MCP server for a supervisor, a charter alone, or 
   });
   assert.deepEqual(launchExtras({ appendSystemPrompt: 'be brief' }, cmd), { appendSystemPrompt: 'be brief' });
   assert.equal(launchExtras({}, cmd), undefined);
+});
+
+test('Lysica keeps no notes outside Fleet: Claude Code\'s own memory is off for her, and stays as it was for a worker (A-17)', () => {
+  const env = (x: Parameters<typeof launchExtras>[0]) => resolveLaunch(launchExtras(x, cmd) ?? {}, pw).env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  assert.equal(env({ mcp: { hubUrl: 'http://hub', apiToken: 't' } }), '1');
+  assert.equal(env({ browser: { profile: null } }), undefined);
+  assert.equal(env({}), undefined);
+});
+
+test('a start resumes the conversation under the session\'s own id, not the file a /clear moved Claude Code to (A-17)', () => {
+  const dir = path.join(path.sep, 'acc', 'projects', '-w');
+  assert.equal(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: path.join(dir, 'after-clear.jsonl') }, '/elsewhere'), path.join(dir, 's1.jsonl'));
+  assert.equal(path.basename(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: null }, '/acc')), 's1.jsonl', 'before the first hook');
 });
 
 test('revive guards: shutting down, role, login, the session cap; otherwise allowed', () => {
@@ -47,7 +61,7 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
   assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet', 'playwright']);
   assert.deepEqual(r.allowedTools, ['mcp__fleet', 'mcp__playwright']);
   assert.equal(r.appendSystemPrompt, `<identity>\n\n${vaultPrompt(['A', 'B'])}`);
-  assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' });
+  assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   assert.ok(!r.appendSystemPrompt?.includes('tok'), 'the prompt names secrets, never the token');
   // A worker with a browser only: an MCP config with playwright alone.
   const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw);

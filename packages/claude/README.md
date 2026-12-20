@@ -10,6 +10,8 @@ package builds its command line, environment and per-session settings, and reads
   `CLAUDE_CONFIG_DIR`), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
   statusline relay and its chaining), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
+- **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
+  ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), idle prompt, limit notice,
   permission dialog, `/usage` panel; `parseUsagePanel(text)`. The only screen-text logic in Fleet.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.

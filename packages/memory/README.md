@@ -16,9 +16,10 @@ Three layers, kept apart:
 
 ## Interface
 `@fleet/memory` (`src/index.ts`):
-- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `dropSession`, `pruneEpisodes`; `remember`
+- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `ownerSaid` (the owner's latest messages to Lysica), `dropSession`, `pruneEpisodes`; `remember`
   (with `replaces`), `forget`, `fact`, `facts`; `useEmbedder`, `claimPending`, `setVector`, `failVector`; `stats`.
-- `search(store, embedder | null, query, options)` → `{ mode: 'hybrid' | 'words', hits }`.
+- `search(store, embedder | null, query, options)` → `{ mode: 'hybrid' | 'words' | 'newest', hits }`; `options.only` is one of `ONLY`
+  (`facts`, `episodes`, `owner`: what the owner said to Lysica).
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
 - Types and words: `Embedder` (the port), `Episode`, `Fact`, `Hit`, `Integrity` (`untrusted < model < principal <
   record`, the lattice of `@fleet/harness`), `EPISODE_KINDS`, `FACT_KINDS`, `MemoryRefused` with `REFUSALS`, `redact`,
@@ -48,6 +49,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
   Spanish); the meaning side is exact cosine over stored vectors, keeping a match at or above `minSimilarity`
   (0.55 by default; calibrate per model on real queries); the two are fused by reciprocal rank (k = 60) over four lists
   (facts and episodes × words and meaning); at most 8 hits (25 when asked), 3 from one session, 9,000 characters.
+  With nothing to look for the newest rows answer, newest first (A-17): «the last thing I told you» holds no word to find.
 - **Indexing** (`store.ts` `claimPending`, `indexer.ts`): words are searchable the moment a row lands; a vector follows
   on the next tick. A claim lapses after 2 minutes; a failed batch backs each row off 2^tries minutes (a day at most);
   after 5 tries a row stays words-only. A new embedder model or size clears every vector so two spaces never mix.

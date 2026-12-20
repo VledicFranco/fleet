@@ -12,6 +12,8 @@ export const lower = (a: Integrity, b: Integrity): Integrity => (atLeast(a, b) ?
 /** What an episode is: a prompt a session took, a session's reply, a supervisor suggestion, a note. */
 export const EPISODE_KINDS = ['prompt', 'reply', 'suggestion', 'note'] as const;
 export type EpisodeKind = (typeof EPISODE_KINDS)[number];
+/** Which episodes are the owner's own words to Lysica, in SQL: a prompt nobody else can have written. */
+export const OWNER_SAID = `kind = 'prompt' AND integrity = 'principal'`;
 
 /** What a fact is about. Procedure (how the owner wants things done) is for short rules; long ones belong in git. */
 export const FACT_KINDS = ['preference', 'project', 'person', 'procedure', 'decision', 'note'] as const;
@@ -90,15 +92,18 @@ export interface Hit {
   text: string;
   integrity: Integrity;
   sessionId: string | null;
-  /** The fused score (RRF); only its order means anything. */
+  /** The fused score (RRF); only its order means anything (0 for the newest rows, which are ordered by time). */
   score: number;
-  /** Which sides found it. */
+  /** Which sides found it; neither for the newest rows. */
   by: Array<'words' | 'meaning'>;
 }
 
 export interface SearchResult {
-  /** `hybrid` when the query had a vector; `words` when there is no embedder, it failed or it was too slow. */
-  mode: 'hybrid' | 'words';
+  /**
+   * `hybrid` when the query had a vector; `words` when there is no embedder, it failed or it was too slow; `newest` when
+   * nothing was asked for: the latest rows, newest first.
+   */
+  mode: 'hybrid' | 'words' | 'newest';
   hits: Hit[];
 }
 

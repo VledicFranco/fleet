@@ -8,7 +8,7 @@ import { migrate, type VectorTable } from './schema.ts';
 import { contextLine, digest, fragments, redact, visible } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
-  FACT_KINDS, MemoryRefused, atLeast, integrityOf, lower,
+  FACT_KINDS, MemoryRefused, OWNER_SAID, atLeast, integrityOf, lower,
   type Episode, type EpisodeKind, type Fact, type FactKind, type Integrity, type NewEpisode, type NewFact,
 } from './types.ts';
 
@@ -70,6 +70,13 @@ export class MemoryStore {
   episode(id: number): Episode | null {
     const r = this.db.prepare('SELECT * FROM episodes WHERE id = ?').get(id) as Row | undefined;
     return r ? episodeOf(r) : null;
+  }
+
+  /** The owner's latest messages to Lysica, newest first, each by its first piece, and how many there are in all. */
+  ownerSaid(limit: number): { latest: Episode[]; total: number } {
+    const said = `SELECT min(id) id, at FROM episodes WHERE ${OWNER_SAID} GROUP BY session_id, at`;
+    const ids = this.db.prepare(`${said} ORDER BY at DESC, id DESC LIMIT ?`).all(limit) as Row[];
+    return { latest: ids.map((r) => this.episode(Number(r.id))!), total: Number((this.db.prepare(`SELECT count(*) n FROM (${said})`).get() as Row).n) };
   }
 
   /** Forgets everything a session said and was told (when the owner forgets the session). */

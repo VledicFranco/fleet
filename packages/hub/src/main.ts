@@ -11,6 +11,7 @@ import { allowedHosts, loadSecrets, Auth } from './auth/index.ts';
 import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
+import { Digest } from './digest/index.ts';
 import { attachKeeper } from './keeper/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { gateModeOf, limitFrom } from './rules/index.ts';
@@ -106,6 +107,9 @@ const memory = memoryOn
   })
   : null;
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
+// What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
+const digest = new Digest(hub, memory?.store ?? null);
+hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
 followTasks(hub); // a linked task's end goes on its workstream's timeline (A-21)
@@ -132,7 +136,7 @@ function openVault(): VaultDeps {
 // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health at
 // GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
 const datastores = new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL });
-const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity }, tasks, vault, datastores);
+const server = createServer(hub, auth, webDistDir, lysica, { feed: memory, minSimilarity, digest }, tasks, vault, datastores);
 
 /** A response still being sent when the hub stops gets this long to finish (a second signal stops it at once). */
 const DRAIN_MS = 5000;

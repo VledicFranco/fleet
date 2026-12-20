@@ -127,6 +127,39 @@ test('search caps: three hits from one session at most', async () => {
   assert.ok(r.hits.some((h) => h.sessionId === 's9'));
 });
 
+test('A-17 AC-2: with nothing to look for, the newest rows answer, newest first; the owner\'s own words alone when asked, with or without words', async () => {
+  const m = new MemoryStore(':memory:');
+  const at = (minute: number) => ({ at: `2026-12-14T10:${String(minute).padStart(2, '0')}:00.000Z` });
+  const owner = { kind: 'prompt' as const, integrity: 'principal' as const, sessionId: 'lysica' };
+  for (let i = 0; i < 5; i++) m.addEpisode(ep({ ...owner, ...at(i), text: `seats by the window, request ${i}` }));
+  m.addEpisode(ep({ ...at(6), kind: 'prompt', text: 'seats in a worker\'s prompt' }));
+  m.addEpisode(ep({ ...at(7), text: 'seats in a reply', integrity: 'untrusted' }));
+  m.remember({ kind: 'decision', subject: 'trip', text: 'We fly', author: 'owner' }, at(8).at);
+  const texts = async (q: string, o: Parameters<typeof search>[3] = {}) => (await search(m, null, q, o)).hits.map((h) => h.text);
+  assert.deepEqual((await search(m, bagEmbedder(), '  ')).mode, 'newest');
+  assert.deepEqual((await texts('')).slice(0, 4), ['We fly', 'seats in a reply', 'seats in a worker\'s prompt', 'seats by the window, request 4']);
+  assert.deepEqual(await texts('', { only: 'owner', limit: 2 }), ['seats by the window, request 4', 'seats by the window, request 3']);
+  assert.deepEqual(await texts('', { only: 'facts' }), ['We fly']);
+  assert.deepEqual(await texts('', { sessionId: 's1' }), ['seats in a reply', 'seats in a worker\'s prompt'], 'a session\'s own: no facts');
+  assert.deepEqual(await texts('', { since: at(7).at, only: 'episodes' }), ['seats in a reply']);
+  const found = await search(m, bagEmbedder(), 'window seats', { only: 'owner' });
+  assert.equal(found.hits.length, 5, 'she talks with the owner in one session: no cap of three');
+  assert.ok(found.hits.every((h) => h.integrity === 'principal'));
+});
+
+test('A-17 AC-2: the owner\'s latest messages, each once by its first piece, and how many there are', () => {
+  const m = new MemoryStore(':memory:');
+  const said = (minute: number, text: string) => m.addEpisode(ep({ kind: 'prompt', integrity: 'principal', at: `2026-12-14T10:0${minute}:00.000Z`, text }));
+  assert.deepEqual(m.ownerSaid(3), { latest: [], total: 0 });
+  said(1, 'first');
+  assert.ok(said(2, `A long one. ${'word '.repeat(2000)}`) > 1, 'kept in pieces');
+  said(3, 'third');
+  m.addEpisode(ep({ kind: 'prompt', at: '2026-12-14T10:04:00.000Z', text: 'to a worker' }));
+  const { latest, total } = m.ownerSaid(2);
+  assert.equal(total, 3);
+  assert.deepEqual(latest.map((e) => e.text.slice(0, 11)), ['third', 'A long one.']);
+});
+
 test('facts: a writer\'s taint lowers what is stored, a writer replaces their own fact, caps are per author, forget erases the subject', () => {
   const m = new MemoryStore(':memory:');
   const owned = m.remember({ kind: 'note', subject: 'owner', text: 'Owner wrote this one', author: 'owner' }).fact;

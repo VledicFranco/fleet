@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
-import { guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
+import { guard, limitParam, mustSession, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
@@ -140,7 +140,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
     if (guard(hub, c, s, 'prompt', 'prompt') === 'suggest') {
-      const sug = hub.db.addSuggestion(s.id, text);
+      const sug = hub.db.addSuggestion(s.id, text, supervisorsWords(hub, c));
       hub.suggestionChanged(sug);
       hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
       c.res.statusCode = 202;

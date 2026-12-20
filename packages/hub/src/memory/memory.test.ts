@@ -25,6 +25,15 @@ test('episodeOfEvent: prompts and replies of workers and the supervisor; never p
   assert.equal(episodeOfEvent(ev('hook.Stop', { lastMessage: 'x' }), undefined, node), null);
 });
 
+test('A-17 AC-2: only what the owner typed to Lysica is the owner\'s word: not the hub\'s own prompt after a rotation, nor one she may have typed', () => {
+  const said = (prompt: string, over: Partial<SessionInfo> = {}) => episodeOfEvent(ev('hook.UserPromptSubmit', { prompt }), session({ role: 'supervisor', grant: 'observe', ...over }), node, 'continue')?.integrity;
+  assert.equal(said('Window seats, please'), 'principal');
+  assert.equal(said('continue'), 'model', 'the hub types it when an account ran out');
+  assert.equal(said('continue with the flights'), 'principal');
+  assert.equal(said('Window seats, please', { grant: 'drive' }), 'model', 'a session she may drive herself: the hook does not say who typed');
+  assert.equal(episodeOfEvent(ev('hook.UserPromptSubmit', { prompt: 'x' }), session({ role: 'supervisor' }), node, '')?.integrity, 'principal', 'a hub that types nothing after a rotation');
+});
+
 function fakeHub() {
   const audits: Array<[Actor, string, Record<string, unknown>]> = [];
   const hub = {
@@ -32,6 +41,7 @@ function fakeHub() {
     sessions: new Map([['s1', session()]]),
     nodes: new Map([['n1', node]]),
     humanIsActive: () => false,
+    cfg: { rotateResumePrompt: 'continue' },
     db: { setting: () => null },
     audit: (a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push([a, action, data]); },
   } as unknown as Hub;

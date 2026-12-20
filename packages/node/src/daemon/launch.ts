@@ -2,6 +2,8 @@
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
 // the session's first record, and whether an exited session may be started again.
+import path from 'node:path';
+import { transcriptPath } from '@fleet/claude';
 import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
@@ -73,7 +75,8 @@ export function vaultUrlFor(hubUrl: string): string {
 /**
  * One start's launch: the saved extras with the `playwright` server added for a browser (`browserServer` builds it
  * for the code that runs now, so a resume after an update gets this release's paths), the vault paragraph appended to
- * the charter, and the vault grant (its token, and `vaultUrl`) as variables for this session alone.
+ * the charter, the vault grant (its token, and `vaultUrl`) as variables for this session alone, and Claude Code's own
+ * notes switched off for a supervisor.
  */
 export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = ''): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
@@ -85,6 +88,9 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
   if (prompt) out.appendSystemPrompt = prompt;
   if (x.vault) out.env = { FLEET_VAULT_URL: vaultUrl, FLEET_VAULT_TOKEN: x.vault.token };
+  // Lysica's memory is Fleet's alone (A-17): Claude Code would keep notes of its own beside it, in files no rule of
+  // Fleet's reaches (https://code.claude.com/docs/en/memory). A worker keeps them: they belong to its project.
+  if (servers.fleet) out.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   return out;
 }
 
@@ -116,6 +122,14 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
     if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
   }
   return null;
+}
+
+/**
+ * The transcript `--resume` reads for this session: the one under its own id. Claude Code's last word on the path
+ * (`transcriptPath`) says which folder, and after a `/clear` it names another file there, or one not written yet.
+ */
+export function ownTranscript(info: Pick<SessionInfo, 'id' | 'cwd' | 'transcriptPath'>, configDir: string): string {
+  return info.transcriptPath ? path.join(path.dirname(info.transcriptPath), `${info.id}.jsonl`) : transcriptPath(configDir, info.cwd, info.id);
 }
 
 /** Why an exited session cannot be revived now, or null when it can. */

@@ -4,7 +4,7 @@
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
-import { limitParam, shadowGate } from './common.ts';
+import { limitParam, shadowGate, supervisorsWords } from './common.ts';
 import type { Router } from './router.ts';
 
 function need(t: TaskRunner | null): TaskRunner {
@@ -29,7 +29,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     // if the task is refused or turns out to be one already filed.
     const spent = hub.budget.start(c.actor, 'task');
     let out;
-    try { out = await runner.create(c.body, c.actor); } catch (e) { spent?.refused(); throw e; }
+    try { out = await runner.create(c.body, c.actor, supervisorsWords(hub, c)); } catch (e) { spent?.refused(); throw e; }
     if (out.existing) { spent?.refused(); return out; }
     spent?.done();
     hub.audit(c.actor, 'task', { nodeId: out.task.nodeId }, { task: out.task.id, cwd: out.task.cwd, done: out.task.done.kind });

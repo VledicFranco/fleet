@@ -43,16 +43,18 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %) and sessions (state, last message).', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), sessions (state, last message) and the prompts that wait for the owner\'s yes (suggestions).', {}, async () => {
     const st = await c.fleet();
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: st.hub.rollout, changes: st.hub.changes ?? null } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null })),
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => brief(s, st)),
-      pendingSuggestions: st.suggestions.length,
+      pendingSuggestions: st.suggestions.map((x) => ({ id: x.id, session: x.sessionId, since: x.createdAt, text: x.text.slice(0, 500) })),
     };
   });
+
+  tool('fleet_digest', 'Where things stand, from Fleet\'s own records: what waits for the owner, what they last said to you, open workstreams, tasks, the last decisions and how they want things. A conversation starts with it; ask for it when yours did not, or when much time has passed. Records, not new requests.', {}, async () => (await c.call<{ text: string }>('GET', '/api/lysica/digest')).data.text);
 
   tool('fleet_list_sessions', 'List sessions with their state, grant and last message.', { includeExited: z.boolean().optional() }, async (a) => {
     const st = await c.fleet();

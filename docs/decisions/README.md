@@ -24,6 +24,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
 | [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
 | [ADR-018](ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md) | The roadmap is epics (outcomes) with tasks as sub-issues, one horizon each (now, next, later), order as GitHub's «blocked by» links, requirements in a fixed shape, and one tool to keep it; amends ADR-009 | Accepted 2026-12-20 |
+| [ADR-022](ADR-022-lysica-starts-with-a-digest-of-fleets-records.md) | Lysica's conversation starts with a digest the hub builds from its own records (never a transcript) when her computer asks, 8,000 characters at most, without the words she wrote after reading outside text | Proposed |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

@@ -73,6 +73,12 @@ export function safeSupervisorTaint(hub: Hub): Integrity {
 }
 
 /**
+ * What is kept with the words of a record the supervisor writes (A-17): how far she could be trusted then, `model` at
+ * most, as for a fact of hers. Nothing with the owner's.
+ */
+export const supervisorsWords = (hub: Hub, c: Pick<Ctx, 'actor'>): Integrity | undefined => (c.actor === 'supervisor' ? lowest(['model', safeSupervisorTaint(hub)]) : undefined);
+
+/**
  * The running supervisor sessions the hub can vouch for: on a node that is online and has reported its inventory, so
  * every hook that session sent before now has arrived (a node queues hooks while its link is down).
  */
@@ -85,7 +91,7 @@ function knownSupervisors(hub: Hub): SessionInfo[] {
  * count the read on, so a read is never served uncounted (after a hub restart, or while her node's link is down).
  */
 export function mustCountReads(hub: Hub): void {
-  if (!knownSupervisors(hub).length) throw new HttpError(503, 'kept facts wait until the hub knows the supervisor session (its computer is reconnecting)');
+  if (!knownSupervisors(hub).length) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
 }
 
 /**

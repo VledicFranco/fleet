@@ -23,8 +23,8 @@ const BUILTIN_ACTS_ONLY = new Set(['TodoWrite']);
 const MCP_FLEET_TOOL = 'mcp__fleet__';
 
 /** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them. */
-const COUNTED_BY_HUB = new Set(['memory_facts']);
-/** The kind of event the hub records on each running supervisor session when it serves kept facts to the supervisor. */
+const COUNTED_BY_HUB = new Set(['memory_facts', 'fleet_digest']);
+/** The kind of event the hub records on a running supervisor session when it serves it kept facts or the digest (A-17). */
 export const MEMORY_READ = 'memory.read';
 
 /** The integrity of what a tool returns to the model. */
@@ -72,6 +72,12 @@ export const SUPERVISOR_EFFECTS: EffectRules = {
 export function supervisorVerdict(action: string, taint: Integrity): EffectVerdict {
   return decideEffect(SUPERVISOR_EFFECTS, { capability: `fleet.${action}`, taint }, 'write', true, false);
 }
+
+/**
+ * How far a record's words can be trusted: the owner's always; anyone else's as recorded when they were written, and
+ * `untrusted` when nobody recorded it (an older hub).
+ */
+export const trustOfWords = (byOwner: boolean, integrity: Integrity | undefined): Integrity => (byOwner ? 'principal' : integrity ?? 'untrusted');
 
 /** The least trusted of several integrities (`principal` for none). */
 export const lowest = (xs: readonly Integrity[]): Integrity => xs.reduce<Integrity>((low, t) => meet(low, t), 'principal');

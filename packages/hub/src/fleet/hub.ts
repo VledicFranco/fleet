@@ -3,7 +3,7 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
+import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub, DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
@@ -68,6 +68,8 @@ export class Hub {
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
   /** A handoff of this session succeeded with `launch`, relaunchFor's answer for that very handoff (the keeper records what Lysica now runs with). */
   relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
+  /** What Lysica is told as Claude Code starts her conversation (digest/, set by main.ts), or null: nothing, or not hers to ask. */
+  digestFor: (nodeId: string, ask: DigestAsk) => string | null = () => null;
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
   /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
@@ -324,6 +326,7 @@ export class Hub {
         }
         this.event({ ...m.event, nodeId });
         break;
+      case 'digest.ask': this.links.send(nodeId, { t: 'digest', id: m.id, text: this.digestFor(nodeId, m) }); break;
       default: break; // hello again, or rpc.result (the links settle those)
     }
   }

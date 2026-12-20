@@ -29,7 +29,7 @@ behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, ux, vault, hygiene, release, release-sessions, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, digest, ux, vault, hygiene, release, release-sessions, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside): `tools/ci-local.sh` runs it before anything
