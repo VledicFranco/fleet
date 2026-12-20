@@ -14,6 +14,8 @@ test('whose dialog it is: of another tool never, of its own by the words right u
   assert.equal(bash(RUN('git commit -m "Fix it"'), 'git commit -m "$(cat <<\'EOF\'\nFix it\nEOF\n)"'), 1.5 + 'gitcommit-m"Fixit"'.length, 'drawn otherwise than it was given');
   assert.deepEqual([bash(RUN('rm -rf build', 'npm test'), 'npm test'), bash(RUN('rm -rf build'), 'npm run lint')], [null, null], 'a description is no command');
   assert.equal(asks(RUN('tail -f log'), 'Monitor', 'tail -f log'), 1.5 + 'tail-flog'.length, 'another tool that runs a command');
+  const given = (tool: string, input: Record<string, string>) => asksFor(classifyScreen(RUN('/opt/tools/deploy.sh', 'Deploys')), { tool, summary: '/opt/tools/deploy.sh', values: Object.values(input), args: Object.entries(input).map(([k, v]) => [k, JSON.stringify(v)]) });
+  assert.deepEqual([given('Monitor', { command: '/opt/tools/deploy.sh' }) !== null, given('Read', { file_path: '/opt/tools/deploy.sh' }), given('mcp__shell__exec', { command: '/opt/tools/deploy.sh' })], [true, null, null], 'never by a file or what an MCP tool was given');
   // What a command prints between rules of its own is no title.
   assert.equal(bash(RUN(`rm -rf / #\n${'─'.repeat(40)}\nBash command\n\nnpm test`), 'npm test'), null);
   for (const [screen, tool, summary] of [[PLAN, 'ExitPlanMode', '{"plan":"…"}'], [FETCH, 'WebFetch', 'https://example.com/prices'], [PERMISSION, 'Write', '/w/perm-test.txt'], [PERMISSION, 'Edit', 'C:\\w\\perm-test.txt']]) {

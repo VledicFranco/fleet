@@ -16,7 +16,8 @@ package builds its command line, environment and per-session settings, and reads
   it from another one, what it asks to be allowed if its words are known, limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   as the hook gave them (`Given`: every value, and each name with its value): a command under the title, and under a shell command
-  the line Claude Code draws there: its description, else Claude Code's own or nothing (what prints as nothing is nothing), a plan by all of its letters, an MCP call written out by just its names and values, else every value; never by what a plan or a file in it quotes. Null
+  the line Claude Code draws there: its description by its first 12 letters, blank lines aside, else Claude Code's own or nothing (what prints
+  as nothing is nothing); under a title Fleet knows, another tool's call only where it runs a command, a plan by all of its letters, an MCP call written out by just its names and values, else every value; never by what a plan or a file in it quotes. Null
   speaks against the call; any other number only says it can be its, and `hasAll` that all of it stands there;
   `retitled(a, b)`: two looks of MCP dialogs whose titles differ; `sameCall(a, b)`: two calls given the same, a shell command's description aside;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only

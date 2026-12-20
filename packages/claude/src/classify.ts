@@ -236,17 +236,20 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
     return end ? ALL + end.length : 1;
   }
   const whole = written(it).find(stand);
-  if (whole) {
+  // (Under a title that Fleet knows, another tool's call only where that one runs a command, as Monitor does: never by a file, an address or what an MCP
+  // tool was given.)
+  if (whole && (!tool || tool === call.tool || (!call.tool.startsWith('mcp__') && (!call.args || valueOf(call, 'command') !== undefined)))) {
     // Right under a shell command Claude Code draws the description it was given, or its own line where it was given none (as much of its start as is not
-    // cut): a longer command's next line there speaks against it. An explanation comes only after a blank line. Other tools draw their own line there,
+    // cut): a longer command's next line there speaks against it. A description is read across blank lines (a command's own last line break draws one,
+    // and a description can hold some); Claude Code's explanation comes only after a blank line, so its own line is read up to that. Other tools draw their own line there,
     // such as a fetch's host, and where what a call was given is not known nothing tells.
     if (call.args && SHELL.test(call.tool)) {
       const given = plain(valueOf(call, 'description') ?? ''), rest = own.slice(ends(whole) + 1), blank = rest.findIndex((l) => !close(l));
-      const under = plain(rest.slice(0, blank < 0 ? rest.length : blank).join('')), about = (given || plain(UNDESCRIBED[call.tool] ?? '')).slice(0, START);
+      const under = plain((given ? rest : rest.slice(0, blank < 0 ? rest.length : blank)).join('')), about = (given || plain(UNDESCRIBED[call.tool] ?? '')).slice(0, START);
       const cut = under.indexOf('…'), told = cut >= 0 ? under.slice(0, cut) : under;
       if ((given || under) && !(told.startsWith(about) || (cut >= 0 && about.startsWith(told)))) return null;
     }
-    return ALL + whole.length; // of another tool too, where that one runs a command
+    return ALL + whole.length;
   }
   if (tool !== call.tool) return null;
   if (tool === 'ExitPlanMode') { const plan = planIn(end.slice(0, end.length - asks.length), call.args); return plan ? ALL + plan.length : 1; }

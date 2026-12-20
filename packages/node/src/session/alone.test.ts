@@ -6,7 +6,7 @@ import { classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { hookOutcome } from './signals.ts';
-import { bash, BOX, creates, plans, runs, tall, uses } from './typed.testkit.ts';
+import { bash, BOX, CONNECTS, creates, plans, runs, tall, uses } from './typed.testkit.ts';
 
 const T = Date.parse('2026-12-20T10:00:00.000Z');
 
@@ -20,6 +20,9 @@ function asked() {
 }
 const mcp = (tool_name: string, tool_input: object) => ({ tool_name, tool_input });
 const ran = (call: Record<string, unknown>) => ({ hook_event_name: 'PostToolUse', ...call });
+const write = (file_path: string, content = 'x') => ({ tool_name: 'Write', tool_input: { file_path, content } });
+/** The prompt box under the spinner: Claude Code draws it while a call runs. */
+const BUSY = `✻ Running… (12s · esc to interrupt)\n\n${'─'.repeat(60)}\n❯ \n${'─'.repeat(60)}\n  ? for shortcuts`;
 
 test('a command alone on its dialog is answered however it is written: with what prints as nothing, carriage returns, a description with a line break or a tab, cut after a short start', () => {
   for (const [command, description, drawn] of [
@@ -147,7 +150,7 @@ test('a call that ran ends its own question, not that of another call with the s
   assert.deepEqual([a.q.card?.summary, a.no(530)], ['npm test', null]);
 });
 
-/** Claude Code's Fetch dialog as recorded (packages/claude/src/screens.testkit.ts, FETCH): under the address, the tool's own line. */
+/** Claude Code's Fetch dialog as its own strings set it (packages/claude/src/screens.testkit.ts, FETCH: not recorded): under the address, the tool's own line. */
 const fetched = (url: string) => `${'─'.repeat(80)}\n Fetch\n\n   ${url}\n   Claude wants to fetch content from example.com\n\n Do you want to allow Claude to fetch this content?\n ❯ 1. Yes\n   2. Yes, and don't ask again for example.com\n   3. No, and tell Claude what to do differently (esc)`;
 const get = (url: string, description?: string) => ({ tool_name: 'WebFetch', tool_input: { url, prompt: 'What do they cost?', ...(description ? { description } : {}) } });
 
@@ -262,4 +265,107 @@ test('after a hook was cut off on its way, the dialog that stood there before it
   a.q.lost(T + 1000);
   a.see(1100, runs('npm test'));
   assert.equal(a.no(1100), null);
+});
+
+test('a described command is answered alone on its dialog however many blank lines stand between it and its description, or in that', () => {
+  for (const [command, description] of [['npm test\n', 'Runs the tests'], ['npm test', '\nRuns the tests'], ['npm test', 'Step 2\n\nRuns the tests'], ["cat > notes.md <<'EOF'\nhello\nEOF\n", 'Writes the notes']]) {
+    const a = asked();
+    a.hook(0, bash(command, description));
+    for (const ms of [100, 6000]) { a.see(ms, runs(command, description)); assert.deepEqual([a.q.card?.summary, a.no(ms)], [command, null], `${JSON.stringify([command, description])} ${ms}`); }
+  }
+});
+
+test('undescribed, a command with nothing under it is answered alone with Claude Code\'s explanation opened: that stands after a blank line', () => {
+  const a = asked();
+  a.hook(0, bash('npm test', ''));
+  for (const ms of [100, 230]) a.see(ms, runs('npm test', '').replaceAll('\r', '').replace('\n\n Do you want', '\n\n It is run in this folder\n\n Do you want'));
+  assert.deepEqual([a.q.card?.summary, a.no(230)], ['npm test', null]);
+});
+
+test('the dialog of a described command with a blank line under it is never a shorter command\'s that is its first part', () => {
+  for (const [long, description] of [['cd /w/shop\n\nnpm run deploy -- --prod\n', 'Deploys the shop'], ['cd /w/shop\nnpm run deploy', 'Deploy\n\nto production'], ['cd /w/shop\nnpm run deploy', '\nDeploys it']]) {
+    for (const order of [0, 1]) {
+      const a = asked(), calls = [bash('cd /w/shop', ''), bash(long, description)];
+      (order ? [...calls].reverse() : calls).forEach((c, i) => a.hook(i * 10, c));
+      for (const ms of [100, 6100]) a.see(ms, runs(long, description));
+      assert.ok(a.no(6100) !== null || a.q.card?.summary === long, `${JSON.stringify(long)} ${order}: ${a.q.card?.summary}`);
+    }
+  }
+});
+
+test('on a command\'s dialog another tool\'s call is not its own by a file it was given, or by what an MCP tool was given: the command is answered', () => {
+  for (const [other, command, description] of [
+    [{ tool_name: 'Read', tool_input: { file_path: '/opt/tools/deploy.sh' } }, '/opt/tools/deploy.sh\n', 'Deploys'],
+    [mcp('mcp__shell__exec', { command: 'git status' }), 'git status\ngit push --force\n', 'Pushes it'],
+    [mcp('mcp__shell__exec', { command: 'git status' }), 'git status', 'Shows the status'],
+  ] as const) {
+    const a = asked();
+    a.hook(0, other);
+    a.hook(10, bash(command, description));
+    for (const ms of [100, 230]) a.see(ms, runs(command, description));
+    assert.deepEqual([a.q.card?.summary, a.no(230)], [command, null], command);
+  }
+});
+
+test('a no in the terminal is a dialog that left for the prompt box with no spinner over it: after a yes there, one answered here, or a box seen for a moment, nothing is forgotten', () => {
+  assert.deepEqual((({ box, busy }) => [box, busy])(classifyScreen(BUSY)), [true, true]);
+  for (const how of ['yes in the terminal', 'a prompt under the spinner', 'a moment', 'answered here', 'no in the terminal', 'the sandbox, then no spinner'] as const) {
+    const a = asked();
+    // (What the sandbox asks is read from the screen; the Write asks after it.)
+    if (how === 'the sandbox, then no spinner') { a.see(50, CONNECTS); a.hook(60, write('/w/notes.md')); for (const ms of [100, 230]) a.see(ms, CONNECTS); }
+    else { a.hook(0, bash('npm run build', 'Builds it')); a.hook(10, write('/w/notes.md')); for (const ms of [100, 230]) a.see(ms, runs('npm run build', 'Builds it')); }
+    if (how === 'answered here') a.q.answer(true, T + 300);
+    const boxes = how === 'yes in the terminal' || how === 'a prompt under the spinner' ? [[1000, BUSY]] : how === 'a moment' ? [[1000, BOX], [1500, BOX], [1600, BUSY]] : [[1000, BOX]];
+    for (const [ms, screen] of boxes) a.see(ms as number, screen as string);
+    if (how === 'a prompt under the spinner') a.event(1500, { hook_event_name: 'UserPromptSubmit', prompt: 'and the docs' });
+    const last = boxes.at(-1)![1] as string;
+    for (const ms of [2000, 7400]) a.see(ms, last);
+    for (const ms of [7500, 7630]) a.see(ms, creates('notes.md', 'x'));
+    const forgot = how === 'no in the terminal' || how === 'the sandbox, then no spinner';
+    assert.equal(a.q.card?.summary === '/w/notes.md', !forgot, `${how}: ${a.q.card?.summary}`);
+  }
+});
+
+test('twins said no to in the terminal are forgotten with the rest of their turn: a later call of that command, or a file of that name, is answered alone', () => {
+  const twin = { tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Runs the tests', timeout: 600000 } };
+  for (const [first, second, drawn, later, again] of [
+    [bash('npm test', 'Runs the tests'), twin, runs('npm test', 'Runs the tests'), bash('npm test', 'Runs the tests'), runs('npm test', 'Runs the tests')],
+    [write('/w/b/a.md', 'one'), write('/w/b/a.md', 'two'), creates('b/a.md', 'one'), write('/w/a.md'), creates('a.md', 'x')],
+  ] as const) {
+    const a = asked();
+    a.hook(0, first);
+    a.hook(10, second);
+    for (const ms of [100, 230]) a.see(ms, drawn);
+    assert.notEqual(a.no(230), null, 'twins');
+    for (const ms of [1000, 1000 + DIALOG_GONE_MS]) a.see(ms, BOX);
+    a.event(2000, { hook_event_name: 'UserPromptSubmit', prompt: 'go on' });
+    a.see(8000, BOX);
+    a.hook(60_000, later);
+    for (const ms of [60_100, 60_230]) a.see(ms, again);
+    assert.deepEqual([a.q.card?.summary, a.no(60_230)], ['file_path' in later.tool_input ? later.tool_input.file_path : later.tool_input.command, null]);
+  }
+});
+
+test('after a hook was cut off on its way, a dialog that only looks like the one that stood there is not answered: its top off the screen, or once that one was answered', () => {
+  for (const how of ['in the terminal', 'here'] as const) {
+    const a = asked();
+    a.hook(0, bash('npm test', 'Runs it'));
+    for (const ms of [100, 230]) a.see(ms, tall(runs('npm test', 'Runs it'), 7));
+    a.q.lost(T + 1000);
+    if (how === 'here') a.q.answer(true, T + 1050);
+    for (const ms of [1100, 6300]) a.see(ms, tall(runs('npm run wipe', 'Runs it'), 7));
+    assert.match(a.no(6300) ?? '', /^A hook did not reach Fleet/, how);
+  }
+});
+
+test('what is asked after a no in the terminal is not of its turn: it is remembered, also while that turn\'s twins are still let go', () => {
+  const a = asked();
+  a.hook(0, bash('npm test', 'Runs the tests'));
+  a.hook(10, { tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Runs the tests', timeout: 600000 } });
+  for (const ms of [100, 230]) a.see(ms, runs('npm test', 'Runs the tests'));
+  for (const ms of [1000, 1000 + DIALOG_GONE_MS]) a.see(ms, BOX);
+  a.hook(2000, write('/w/notes.md'));
+  for (const ms of [3000, 7100, 8000]) a.see(ms, BOX);
+  for (const ms of [9000, 9130]) a.see(ms, creates('notes.md', 'x'));
+  assert.equal(a.q.card?.summary, '/w/notes.md');
 });

@@ -24,12 +24,13 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     req.on('data', (c) => (body += c));
     // Cut off before its end: a permission asked for, or a hook that did not even say what it is, can be one whose dialog Fleet will not know.
     req.on('close', () => { if (!req.complete && m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '')) s.hookLost(); });
+    // The session hears of it before the reply leaves: Claude Code draws a permission's dialog only after that reply.
     req.on('end', () => {
-      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       try {
         const j = JSON.parse(body || '{}');
         if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j);
       } catch { /* ignore malformed */ }
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
   return new Promise((resolve, reject) => {

@@ -23,9 +23,9 @@ const commit = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, dra
 const many = Array.from({ length: 30 }, (_, i) => `echo line ${i}`);
 const lines = (c: string, n: number) => { const l = c.split('\n'); return l.length > n ? `${l.slice(0, n).join('\n')}\n${n % 2 ? '…' : `… +${l.length - n} lines`}` : c; };
 const value = (v: unknown, n: number) => (typeof v === 'string' && v.length > 8 * n ? `${JSON.stringify(v).slice(0, 8 * n).trimEnd()}…` : JSON.stringify(v));
-const COMMANDS = ['npm test', 'npm test\nrm -rf build', 'npm test && rm -rf build', 'rm -rf build', 'cd /w/project && node build.mjs', 'cd /w/project && rm -rf data', 'git add -A', `git add -A\n${commit('Fix the login')}`,
+const COMMANDS = ['npm test', 'npm test\n', `${commit('Fix the login')}\n`, 'npm test\nrm -rf build', 'npm test && rm -rf build', 'rm -rf build', 'cd /w/project && node build.mjs', 'cd /w/project && rm -rf data', 'git add -A', `git add -A\n${commit('Fix the login')}`,
   `git add -A\n${commit('Fix the login')}\ngit push --force`, commit('Fix the login'), `${commit('Fix the login')}\ngit push --force`, commit('Fix the login page'), many.join('\n'), `${many.join('\n')}\nnpm publish`, ['echo first', ...many].join('\n'), 'npm run build:all', 'npm run build:all\nnpm run deploy:all\nnpm publish', 'npm test\nnpm publish\nnpm run deploy:all'];
-const DESCRIPTIONS = ['Runs it', 'npm test', 'npm publish', 'rm -rf build', 'git push of the fix', 'npm publish of it'];
+const DESCRIPTIONS = ['Runs it', '\nRuns it', 'Step 2\n\nRuns it', 'npm test', 'npm publish', 'rm -rf build', 'git push of the fix', 'npm publish of it'];
 const FILES = ['/w/index.ts', '/w/a/index.ts', '/w/b/index.ts', '/w/a.md'];
 const CALLS: Array<[string, string, object]> = [
   ['mcp__bank__pay', 'bank - Pay', { to: 'Ana', amount: 900 }], ['mcp__bank__pay', 'bank - Pay', { to: 'Bob' }], ['mcp__bank__balance', 'bank - Balance', { of: 'Ana' }], ['mcp__bank__list', 'bank - List', {}], ['mcp__git__status', 'git - Status', {}],
