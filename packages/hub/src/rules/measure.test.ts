@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { dayOf, MAX_REPORT_MS, newTime, sessionAsk, unaskedAct, weekOf } from './index.ts';
+import { addLooked, dayOf, HER_REQUESTS, MAX_REPORT_MS, sessionAsk, unaskedAct, weekOf, type Span } from './index.ts';
 
 test('a week runs from Monday to Sunday in the local time of the hub, across months and clock changes', () => {
   const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -14,19 +14,30 @@ test('a week runs from Monday to Sunday in the local time of the hub, across mon
   assert.equal(dayOf(at(2026, 3, 8, 23, 59)), '2026-03-08');
 });
 
-test('looking counts once: two screens together, a report sent twice, a late one', () => {
+test('looking counts once: two screens together, a report sent twice, a short glance between long ones', () => {
   const s = 1000;
-  assert.equal(newTime(30 * s, 1000 * s, null), 30 * s);
-  assert.equal(newTime(30 * s, 1000 * s, 990 * s), 10 * s, 'another page had counted up to 10 s ago');
-  assert.equal(newTime(30 * s, 1000 * s, 1000 * s), 0, 'the same report again');
-  assert.equal(newTime(30 * s, 1000 * s, 900 * s), 30 * s, 'a gap nobody looked in stays out');
-  assert.equal(newTime(8 * 3600 * s, 100_000 * s, null), MAX_REPORT_MS, 'one report adds two minutes at most');
-  assert.equal(newTime(30 * s, 1000 * s, 5000 * s), 30 * s, 'the clock was set back: counting goes on');
+  /** The total after these reports: [seconds, when it arrived]. */
+  const total = (...reports: Array<[number, number]>) => {
+    let sum = 0; let counted: Span[] = [];
+    for (const [ms, at] of reports) { const r = addLooked(ms * s, at * s, counted); sum += r.fresh; counted = r.counted; }
+    return sum / s;
+  };
+  assert.equal(total([30, 1000]), 30);
+  assert.equal(total([30, 1000], [30, 1000]), 30, 'the same report again');
+  assert.equal(total([30, 1000], [30, 1010]), 40, 'two screens, ten seconds apart');
+  assert.equal(total([30, 1000], [30, 1100]), 60, 'a gap nobody looked in stays out');
+  assert.equal(total([1, 1020], [30, 1030]), 30, 'a glance at the phone hides nothing of the computer\'s report');
+  assert.equal(total([0.001, 1010], [0.001, 1020], [30, 1030]), 30, 'nor do reports made up to hide time');
+  assert.equal(total([30, 1000], [30, 1030.4], [30, 1060.1]), 90.1, 'late by a moment: one stretch');
+  assert.equal(total([8 * 3600, 100_000]), MAX_REPORT_MS / s, 'one report adds two minutes at most');
+  assert.equal(total([30, 5000], [30, 1000]), 60, 'the clock was set back: counting goes on');
+  assert.equal(addLooked(30 * s, 5000 * s, [[0, 900 * s], [4900 * s, 4910 * s]]).counted.length, 2, 'what no report can reach any more is dropped');
 });
 
 test('acts done without asking: what Lysica or Fleet did in the owner\'s place, not what only reads or did not happen', () => {
   const act = (actor: FleetEvent['actor'], kind: string, data: Record<string, unknown> = {}) => unaskedAct({ actor, kind, data });
-  for (const k of ['spawn', 'kill', 'prompt', 'answer', 'interrupt', 'handoff', 'task', 'task.cancel', 'release']) assert.equal(act('supervisor', `audit.${k}`), true, k);
+  for (const k of ['spawn', 'prompt', 'task', 'task.cancel', 'release']) assert.equal(act('supervisor', `audit.${k}`), true, k);
+  for (const k of HER_REQUESTS) assert.equal(act('supervisor', `audit.${k}`), false, `${k}: recorded before its computer is asked`);
   assert.equal(act('human', 'audit.spawn'), false, 'the owner did it');
   assert.equal(act('supervisor', 'audit.prompt', { accepted: false }), false);
   assert.equal(act('supervisor', 'audit.release', { refused: 'no', status: 409 }), false);

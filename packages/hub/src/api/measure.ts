@@ -11,7 +11,7 @@ export function measureRoutes(r: Router, hub: Hub): void {
   const book = () => new MeasureBook(hub.db);
   r.route('GET', '/api/measure', () => ({
     thisWeek: weekOf(Date.now()),
-    weeks: book().weeks().map(({ lookedMs, ...w }) => ({ ...w, seconds: Math.round(lookedMs / 1000) })),
+    weeks: book().weeks().map((w) => ({ week: w.week, since: w.since, seconds: Math.round(w.lookedMs / 1000), cards: w.cards, acts: w.acts })),
   }), true);
   r.route('POST', '/api/measure/looked', (c) => {
     const s = c.body.seconds;

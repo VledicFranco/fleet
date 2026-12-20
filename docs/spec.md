@@ -483,25 +483,30 @@ line above the map (or the list). Code: `packages/hub/src/measure/`, rules in `r
   view, a key, a touch, the wheel, the pointer moving) in the last 2 minutes; whoever walks away is counted 2 minutes
   more at most. The page reports every 30 s, and once more as it is hidden or closed, how long that was; it never says
   which page. The hub reads each report as the stretch that ends now and adds only the part nobody had counted, so two
-  tabs, or a phone and a computer, count once (when two screens overlap, up to one 30 s report can be lost). A report
-  the hub did not take goes with the next one; one report adds 2 minutes at most, so a longer outage is not counted,
-  nor is a page that has no cookie or cannot reach the hub. A browser killed outright loses its last 30 s.
+  tabs, or a phone and a computer, count once; stretches a second apart or less are one. A report the hub did not take
+  goes with that page's next one; one report adds 2 minutes at most, so a longer outage is not counted, nor is a page
+  that has no cookie or cannot reach the hub. A browser killed outright loses its last 30 s.
 - **Cards asked** (`cards`): one per question, counted by the hub, never by a page: a permission, a folder to trust, a
   setup screen, an account out of usage, a suggestion of Lysica's, a task whose check is the owner (what the page draws as
   decision cards, and Lysica's own folder question). It counts when it has waited 30 s for the owner, or at once when the
-  owner answers it sooner (on the page, or by typing in that session); one that Lysica, a rotation or Claude Code settles
-  before that was never the owner's. It is judged only while its computer is linked and has reported. Questions counted
-  and still open are kept as hashes until they end, so a restart or a release does not count them again.
+  owner answers it sooner (on the page, or by typing in that session in the 10 s before the question ended); one that
+  Lysica, a rotation or Claude Code settles before that was never the owner's. One answer counts one question. It is
+  judged only while its computer is linked and has reported; one whose computer goes away before it counted starts
+  waiting again when it is back. Questions counted and still open are kept as hashes until they end (or their computer
+  has been away for 30 days), so a restart or a release does not count them again.
 - **Acts done without asking** (`acts`): one per recorded event that did something the owner would otherwise have done
   or been asked for. Lysica's (actor `supervisor`): `audit.spawn`, `kill`, `prompt`, `answer`, `interrupt`, `handoff`,
-  `task`, `task.cancel`, `release`. Fleet's (actor `system`): `rotation.complete` and `audit.lysica.trust`. Not counted:
-  an act that did not happen (a release refused, a prompt Claude did not take); what only reads or is her own (secrets,
+  `task`, `task.cancel`, `release`. Fleet's (actor `system`): `rotation.complete` and `audit.lysica.trust`. A `kill`,
+  `answer`, `interrupt` or `handoff` is recorded before its computer is asked, so it counts once the computer says it did
+  it. Not counted: an act that did not happen (a computer that refused or was away, a release refused, a prompt Claude
+  did not take) or whose outcome never came back; what only reads or is her own (secrets,
   the web, pictures, usage, memory); keystrokes and `forget`; suggestions (they ask); keeping Lysica awake; a rotation's
   handoff and resume prompt (the rotation is the act); a task's worker (its filing is the act). Work the owner ordered by
   voice or text counts: it was done without a question.
-- **Kept** (`db.state`, ADR-016): four values a week for 53 weeks (`measure.weeks`), the moment up to which looking was
-  counted (`measure.clock`) and the hashes above (`measure.cards`). No page, visit, word or name. During a release the
-  two hubs add to the same rows; only the one whose computers are linked counts cards.
+- **Kept** (`db.state`, ADR-016): four values a week for 53 weeks (`measure.weeks`), the stretches of the last 2
+  minutes already counted as looked at (`measure.clock`) and the hashes above (`measure.cards`). No page, visit, word or name. During a release the
+  two hubs add to the same rows, each change in one step; a week another release wrote in a way this one cannot read is
+  left as it is, and not counted in. Only the one whose computers are linked counts cards.
 - **What it is not:** proof. A report takes the owner's credential, and a worker's shell can take the owner's cookie
   (ADR-013); it could add time, never more than the clock's own. Nor the owner's screen time: only Fleet's own pages are
   seen, and the page says so, because being sent to another screen is not a saving.

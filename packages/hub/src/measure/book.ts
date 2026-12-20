@@ -1,7 +1,7 @@
 // The weeks of the measure, on the hub's file (`db.state`, ADR-016): per week, the time the owner looked at Fleet's pages,
 // the cards asked and the acts done without asking. Counts only: no page, no visit, no word of what was asked. Nothing is
-// cached, so during a release the two hubs that share the file add to the same numbers.
-import { dayOf, newTime, weekOf } from '../rules/index.ts';
+// cached and every change is one step on the file, so during a release the two hubs that share it add to the same numbers.
+import { addLooked, dayOf, weekOf, type Span } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
 
 /** One week as kept. `since` is the day counting began in it: its Monday, unless Fleet started counting later. */
@@ -17,39 +17,41 @@ const count = (v: unknown): number => {
 const parseWeek = (v: unknown): Week => {
   const w = v as Record<string, unknown>;
   if (typeof w.since !== 'string') throw new Error('no since');
-  return { since: w.since, lookedMs: count(w.lookedMs), cards: count(w.cards), acts: count(w.acts) };
+  // What a newer release added to the week stays in it.
+  return { ...w, since: w.since, lookedMs: count(w.lookedMs), cards: count(w.cards), acts: count(w.acts) };
 };
+const parseSpans = (v: unknown): Span[] => {
+  if (!Array.isArray(v)) throw new Error('not a list of stretches');
+  return v.map((s: unknown) => { if (!Array.isArray(s)) throw new Error('not a stretch'); return [count(s[0]), count(s[1])]; });
+};
+const empty = (now: number): Week => ({ since: dayOf(now), lookedMs: 0, cards: 0, acts: 0 });
 
 export class MeasureBook {
   private readonly kept: FeatureState<Week>;
-  /** Up to when looking was counted (one number, replaced each time). */
-  private readonly clock: FeatureState<number>;
+  /** The stretches of the last two minutes already counted as looked at (one list, replaced each time). */
+  private readonly clock: FeatureState<Span[]>;
 
   constructor(db: Db) {
     this.kept = db.state('measure.weeks', parseWeek);
-    this.clock = db.state('measure.clock', count);
+    this.clock = db.state('measure.clock', parseSpans);
   }
 
   /** This week's row, made when there is none: from here on an empty count is a true zero, not a week without data. */
-  open(now = Date.now()): Week {
+  open(now = Date.now()): void {
     const key = weekOf(now);
-    const found = this.kept.get(key);
-    if (found) return found;
-    const fresh: Week = { since: dayOf(now), lookedMs: 0, cards: 0, acts: 0 };
-    this.kept.set(key, fresh);
+    if (this.kept.get(key) || !this.kept.update(key, (w) => w ?? empty(now))) return;
     for (const old of [...this.kept.all().keys()].sort().slice(0, -WEEKS_KEPT)) this.kept.delete(old);
-    return fresh;
   }
 
   add(what: 'lookedMs' | 'cards' | 'acts', n: number, now = Date.now()): void {
-    const w = this.open(now);
-    this.kept.set(weekOf(now), { ...w, [what]: w[what] + n });
+    this.open(now);
+    this.kept.update(weekOf(now), (kept) => { const w = kept ?? empty(now); return { ...w, [what]: w[what] + n }; });
   }
 
   /** A page was looked at for the last `ms`: adds what no other page reported already. */
   looked(ms: number, now = Date.now()): void {
-    const fresh = newTime(ms, now, this.clock.get('looked'));
-    this.clock.set('looked', now);
+    let fresh = 0;
+    this.clock.update('looked', (counted) => { const r = addLooked(ms, now, counted ?? []); fresh = r.fresh; return r.counted; });
     if (fresh > 0) this.add('lookedMs', fresh, now);
   }
 

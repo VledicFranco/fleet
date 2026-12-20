@@ -35,7 +35,8 @@ or `<data>/vault.key`; unopenable: its routes answer 503 with why), MongoDB and 
 503), and the clock. Configuration comes in as `HubConfig`, built from the environment in `main.ts` only.
 
 A feature that must remember something takes `db.state('<feature>', parse)` (`store/state.ts`, ADR-016): JSON by key, kept
-across restarts and releases. Its shape grows by optional fields only, since two releases share the file.
+across restarts and releases. Its shape grows by optional fields only, since two releases share the file; a value both
+add to is changed with `update`, in one step.
 
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while

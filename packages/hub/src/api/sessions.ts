@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest } from '../rules/index.ts';
-import { guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
+import { acted, guard, limitParam, mustSession, refs, shadowGate, str } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
@@ -116,7 +116,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'kill');
     hub.audit(c.actor, 'kill', refs(s));
-    return hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+    return acted(hub, c, 'kill', hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id }));
   });
   r.route('POST', '/api/sessions/:id/forget', async (c) => {
     const s = mustSession(hub, c.params[0]);
@@ -164,14 +164,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'interrupt');
     hub.audit(c.actor, 'interrupt', refs(s));
-    return hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id });
+    return acted(hub, c, 'interrupt', hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id }));
   });
   r.route('POST', '/api/sessions/:id/answer', async (c) => {
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'answer');
     const choice = Number(c.body.choice);
     hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ?? null });
-    return hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice });
+    return acted(hub, c, 'answer', hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice }));
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
   r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
@@ -204,7 +204,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // reports it.
     const restart = s.state === 'exited' ? hub.budget.start(c.actor, 'restart', s.id) : null;
     try {
-      const moved = await hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor);
+      const moved = await acted(hub, c, 'handoff', hub.handoff(s.id, c.body.accountId ? String(c.body.accountId) : undefined, c.actor));
       restart?.done();
       return moved;
     } catch (e) {

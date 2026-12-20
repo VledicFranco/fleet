@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
+import { WebSocket } from 'ws';
 import { MeasureBook, MeasureWatch, WEEKS_KEPT } from '../measure/index.ts';
-import { weekOf } from '../rules/index.ts';
+import { DRIVE_ALL, weekOf } from '../rules/index.ts';
 import { Auth, loadSecrets } from '../auth/index.ts';
 import { owner, sleep, world } from './world.testkit.ts';
 
@@ -105,27 +106,124 @@ test('one settled without the owner is no card; one the owner answers at once is
     w.hub.audit('supervisor', 'answer', { sessionId: 's-n1' }, { choice: 1 });
     await go();
     c.later(60_000);
-    assert.deepEqual([c.cards(), c.week().acts], [0, 1], 'Lysica answered it: an act, not a card');
+    assert.equal(c.cards(), 0, 'Lysica answered it');
 
     await ask('ls');
     assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
     await go();
     c.later(60_000);
-    assert.deepEqual([c.cards(), c.week().acts], [1, 1]);
+    assert.deepEqual([c.cards(), c.week().acts], [1, 0]);
 
     await ask('ls');
-    w.hub.markHuman('s-n1'); // keystrokes in its terminal
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] })).status, 200);
     await go();
     c.later(60_000);
     assert.equal(c.cards(), 2);
 
+    // Typed into its terminal on the page, the way a browser sends it.
+    await ask('ls');
+    const { base, cookie } = await owner(w);
+    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data: '1' }));
+    await sleep(50);
+    ws.close();
+    await go();
+    assert.equal(c.cards(), 3);
+
     // A trust is recorded after the node did it: the question is over by then.
     n.session('gate', { gate: 'trust' });
-    await sleep(300); // past this hub's typing window
+    await sleep(50);
     await go();
-    assert.equal(c.cards(), 2);
-    w.hub.audit('human', 'trust', { sessionId: 's-n1' });
     assert.equal(c.cards(), 3);
+    w.hub.audit('human', 'trust', { sessionId: 's-n1' });
+    assert.equal(c.cards(), 4);
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
+test('the owner being about is no answer: a limit a rotation ends, a folder Fleet trusts, a link that drops, a limit worded twice', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle');
+    await sleep(50);
+    const c = watching(w);
+    const now = async (st: SessionInfo['state'], extra: Partial<SessionInfo> = {}) => { n.session(st, extra); await sleep(50); };
+    const limit = (message: string): Partial<SessionInfo> => ({ limitHit: { at: new Date().toISOString(), message } });
+
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/prompt', { text: 'go on' })).status, 200);
+    await now('limited', limit('5-hour limit reached'));
+    w.hub.markHuman('s-n1');
+    await now('busy');
+    assert.equal(c.cards(), 0, 'the rotation moved it');
+
+    w.hub.activate(); // a release: every session counts as the owner's for a while
+    await now('gate', { gate: 'trust' });
+    await now('idle');
+    assert.equal(c.cards(), 0, 'the keeper let her in');
+
+    await now('limited', limit('5-hour limit reached'));
+    c.later(31_000);
+    for (const m of ['limit reached', '5-hour limit reached']) { w.hub.markHuman('s-n1'); await now('limited', limit(m)); c.later(31_000); }
+    assert.equal(c.cards(), 1, 'one limit, whatever the words');
+
+    await now('awaiting-permission', asks('ls'));
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['Up'] })).status, 200);
+    n.close();
+    await sleep(100);
+    c.later(31_000);
+    assert.equal(c.cards(), 1, 'its computer went away, the question did not end');
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
+test('one answer of the owner is one card: not the question Lysica had just answered', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('busy');
+    await sleep(50);
+    const c = watching(w);
+    const now = async (st: SessionInfo['state'], extra: Partial<SessionInfo> = {}) => { n.session(st, extra); await sleep(50); };
+    await now('awaiting-permission', asks('ls'));
+    w.hub.audit('supervisor', 'answer', { sessionId: 's-n1' }, { choice: 1 });
+    await now('busy');
+    c.later(3_000);
+    await now('awaiting-permission', asks('rm notes.txt'));
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
+    await now('busy');
+    c.later(60_000);
+    assert.equal(c.cards(), 1);
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
+test('an act counts when its computer did it, not when it refused or was away', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle', { accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], refuse: { 'session.kill': 'no', 'session.answer': 'no', 'session.interrupt': 'no', 'session.handoff': 'no' } });
+    await sleep(50);
+    const c = watching(w);
+    const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const tries = async () => [
+      (await call(w, 'POST', '/api/sessions/s-n1/interrupt', {}, supervisor)).status,
+      (await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status,
+      (await call(w, 'POST', '/api/sessions/s-n1/handoff', { accountId: 'a3' }, supervisor)).status,
+      (await call(w, 'DELETE', '/api/sessions/s-n1', undefined, supervisor)).status,
+    ];
+    assert.ok((await tries()).every((s) => s >= 400), 'the node refuses');
+    assert.equal(n.calls.length, 4, 'and was asked each time');
+    n.close();
+    await sleep(100);
+    assert.ok((await tries()).every((s) => s >= 400), 'the node is away');
+    assert.equal(c.week().acts, 0);
+
+    await w.node('idle', { accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }] });
+    await sleep(50);
+    assert.deepEqual(await tries(), [200, 200, 200, 200]);
+    assert.equal(c.week().acts, 4);
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/interrupt', {})).status, 200);
+    assert.equal(c.week().acts, 4, 'the owner\'s own is not one');
     c.m.stop();
   } finally { await w.done(); }
 });
@@ -142,9 +240,17 @@ test('suggestions and tasks: one card each, however the owner answers', async ()
     assert.deepEqual([c.cards(), c.week().acts], [1, 0], 'the one dismissed, not the other; a suggestion asks');
     c.later(31_000);
     assert.equal(c.cards(), 2);
+    n.session('exited'); await sleep(50);
+    c.later(60_000);
+    n.session('idle'); await sleep(50);
+    c.later(60_000);
+    assert.equal(c.cards(), 2, 'its session ended and was started again: the same suggestion');
     assert.equal((await call(w, 'POST', `/api/suggestions/${b.id}/accept`, {})).status, 200);
     c.later(60_000);
     assert.equal(c.cards(), 2);
+    const quiet = w.db.addSuggestion('s-n1', 'a task sends its worker back'); // no event says so
+    assert.equal((await call(w, 'POST', `/api/suggestions/${quiet.id}/dismiss`, {})).status, 200);
+    assert.equal(c.cards(), 3, 'answered before the watch saw it');
 
     const at = new Date().toISOString();
     const { task } = w.db.tasks.add({ key: 'k', objective: 'o', output: 'o', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/x', accountId: null, model: null, maxAttempts: 1, deadlineAt: at, createdBy: 'supervisor' }, at);
@@ -152,8 +258,18 @@ test('suggestions and tasks: one card each, however the owner answers', async ()
     w.hub.event({ kind: 'task.suspended', actor: 'system', data: { task: task.id } });
     assert.equal((await call(w, 'POST', `/api/tasks/${task.id}/confirm`, { ok: true })).status, 200);
     c.later(60_000);
-    assert.equal(c.cards(), 3);
+    assert.equal(c.cards(), 4);
+
+    const kept = () => w.db.state('measure.cards', (v) => v).count();
+    n.session('gate', { gate: 'trust' }); await sleep(50);
+    c.later(31_000);
+    assert.deepEqual([c.cards(), kept()], [5, 1]);
     n.close();
+    await sleep(100);
+    c.later(86_400_000);
+    assert.equal(kept(), 1, 'away for a day: it may come back with the same question');
+    c.later(31 * 86_400_000);
+    assert.equal(kept(), 0, 'away for good: nothing stays behind');
     c.m.stop();
   } finally { await w.done(); }
 });
@@ -190,5 +306,24 @@ test('the book: weeks apart, the first one marked as begun midway, a year kept, 
     assert.ok(!book.weeks().some((x) => x.week === weekOf(monday)));
     w.db.state('measure.weeks', (v) => v).set('2099-01-05', { since: 1 });
     assert.equal(book.weeks().length, WEEKS_KEPT);
+  } finally { await w.done(); }
+});
+
+test('the book shared with another release: a week it wrote otherwise is left alone, what it added to one stays', async () => {
+  const w = await world();
+  try {
+    const raw = w.db.state('measure.weeks', (v) => v as Record<string, unknown>);
+    const at = new Date(2026, 2, 4, 12).getTime();
+    const book = new MeasureBook(w.db);
+    raw.set('2026-03-02', { began: '2026-03-02', cards: 'seven' });
+    book.open(at);
+    book.add('cards', 1, at);
+    assert.deepEqual(raw.get('2026-03-02'), { began: '2026-03-02', cards: 'seven' });
+    raw.set('2026-03-02', { since: '2026-03-02', lookedMs: 0, cards: 7, acts: 0, spoken: 3 });
+    book.add('cards', 1, at);
+    assert.deepEqual(raw.get('2026-03-02'), { since: '2026-03-02', lookedMs: 0, cards: 8, acts: 0, spoken: 3 });
+    raw.set(weekOf(Date.now()), { since: '2026-03-02', lookedMs: 0, cards: 7, acts: 0, spoken: 3 });
+    const served = (await call(w, 'GET', '/api/measure')).body.weeks[0];
+    assert.deepEqual(Object.keys(served).sort(), ['acts', 'cards', 'seconds', 'since', 'week'], 'the route says only what it means to');
   } finally { await w.done(); }
 });

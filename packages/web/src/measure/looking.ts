@@ -11,15 +11,15 @@ export function startLooking(): () => void {
   const looked = new Looked();
   const report = () => {
     const due = looked.due(Date.now());
-    if (due) void sendLooked(due.seconds).then((ok) => { if (ok) looked.sent(due.to); });
+    if (due) void sendLooked(due.seconds).then((ok) => { if (ok) looked.sent(due.upTo); });
   };
   const onView = () => {
     if (document.visibilityState === 'visible') looked.show(Date.now());
-    else { report(); looked.hide(); }
+    else { report(); looked.hide(Date.now()); }
   };
   // A browser also moves the pointer when the page shifts under a still hand: that is no sign of anyone.
   const onSign = (e: Event) => { if (!(e instanceof PointerEvent && e.type === 'pointermove' && !e.movementX && !e.movementY)) looked.touch(Date.now()); };
-  const onGone = () => { report(); looked.hide(); };
+  const onGone = () => { report(); looked.hide(Date.now()); };
 
   onView();
   const timer = setInterval(report, BEAT_MS);

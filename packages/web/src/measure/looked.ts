@@ -6,32 +6,39 @@ import type { MeasureInfo, MeasureWeek } from '../data/index.ts';
 export const IDLE_MS = 120_000;
 
 /**
- * The stretch of looking not reported yet. It starts when the page comes into view or is used, and ends when the page is
- * hidden or IDLE_MS after the last sign of the owner. `due` says how much there is; `sent` drops it once the hub has it,
- * so a report the hub missed goes with the next one.
+ * The time of looking not reported yet. A stretch starts when the page comes into view or is used, and ends when the page
+ * is hidden or IDLE_MS after the last sign of the owner. `due` says how much there is; `sent` drops it once the hub has
+ * it, so a report the hub missed goes with the next one.
  */
 export class Looked {
   private visible = false;
   private from: number | null = null;
   private sign = 0;
+  /** All the stretches that ended, and how much of all the looking the hub has. */
+  private ended = 0;
+  private reported = 0;
 
   show(now: number): void { this.visible = true; this.touch(now); }
 
   touch(now: number): void {
     if (!this.visible) return;
-    if (this.from === null || now - this.sign > IDLE_MS) this.from = now;
+    if (this.from !== null && now - this.sign > IDLE_MS) this.end(now);
+    this.from ??= now;
     this.sign = now;
   }
 
-  hide(): void { this.visible = false; this.from = null; }
+  hide(now: number): void { this.visible = false; this.end(now); }
 
-  due(now: number): { seconds: number; to: number } | null {
-    if (this.from === null) return null;
-    const to = Math.min(now, this.sign + IDLE_MS);
-    return to > this.from ? { seconds: (to - this.from) / 1000, to } : null;
+  due(now: number): { seconds: number; upTo: number } | null {
+    const upTo = this.ended + this.running(now);
+    return upTo > this.reported ? { seconds: (upTo - this.reported) / 1000, upTo } : null;
   }
 
-  sent(to: number): void { if (this.from !== null && to > this.from) this.from = to; }
+  sent(upTo: number): void { this.reported = Math.max(this.reported, upTo); }
+
+  private running(now: number): number { return this.from === null ? 0 : Math.max(0, Math.min(now, this.sign + IDLE_MS) - this.from); }
+
+  private end(now: number): void { this.ended += this.running(now); this.from = null; }
 }
 
 export function lookedText(seconds: number): string {

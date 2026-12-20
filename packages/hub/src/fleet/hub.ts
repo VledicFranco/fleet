@@ -119,7 +119,7 @@ export class Hub {
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); },
+      markHuman: (id) => { this.markHuman(id); this.terminalTyped.set(id, Date.now()); this.bus.emit('typed', id); },
     }, cfg.heartbeatMs);
     this.releases = new ReleaseDesk({
       webBuild: () => cfg.webBuild?.() ?? null,

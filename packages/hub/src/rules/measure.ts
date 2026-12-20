@@ -17,35 +17,51 @@ export function weekOf(now: number): string {
   return day(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)));
 }
 
+/** A stretch of time already counted, from and to. */
+export type Span = [number, number];
+/** Stretches this close are one: what lies between two reports of a page is the network's delay, not the owner leaving. */
+const JOIN_MS = 1000;
+
 /**
- * How much of a stretch of `ms` that ends now is time nobody counted yet, when everything up to `until` was counted: two
- * tabs, or a phone and a computer, looked at together count once. An `until` ahead of now is a clock that was set back.
+ * Adds the stretch of `ms` that ends now to what was counted, and says how much of it is new: two tabs, or a phone and a
+ * computer, looked at together count once. Only what a later report can still reach is kept; a stretch that ends after now
+ * is from before the clock was set back, and is dropped.
  */
-export function newTime(ms: number, now: number, until: number | null): number {
-  const from = now - Math.min(ms, MAX_REPORT_MS);
-  return now - (until === null || until > now ? from : Math.max(from, until));
+export function addLooked(ms: number, now: number, counted: Span[]): { fresh: number; counted: Span[] } {
+  const reach = counted.filter(([, to]) => to <= now && to >= now - MAX_REPORT_MS);
+  const long = (spans: Span[]) => spans.reduce((sum, [from, to]) => sum + to - from, 0);
+  const all: Span[] = [];
+  for (const [from, to] of [...reach, [now - Math.min(ms, MAX_REPORT_MS), now] as Span].sort((a, b) => a[0] - b[0])) {
+    const last = all.at(-1);
+    if (last && from - last[1] <= JOIN_MS) last[1] = Math.max(last[1], to);
+    else all.push([from, to]);
+  }
+  return { fresh: long(all) - long(reach), counted: all };
 }
 
-/** What Lysica does that the owner would otherwise have done, or been asked for, themself. */
-const HER_ACTS = new Set(['audit.spawn', 'audit.kill', 'audit.prompt', 'audit.answer', 'audit.interrupt', 'audit.handoff', 'audit.task', 'audit.task.cancel', 'audit.release']);
+/** What Lysica does that the owner would otherwise have done, or been asked for, themself: recorded once it happened. */
+const HER_ACTS = new Set(['audit.spawn', 'audit.prompt', 'audit.task', 'audit.task.cancel', 'audit.release']);
+/** The same, but recorded before the computer is asked: these count when it did them (`acted` in api/common.ts). */
+export const HER_REQUESTS = ['kill', 'answer', 'interrupt', 'handoff'] as const;
 /** What the hub does in the owner's place: moves a session off an account that ran out, lets Lysica into her folder. */
 const FLEETS_ACTS = new Set(['rotation.complete', 'audit.lysica.trust']);
 
 /**
  * An act done without asking. Not counted: what the owner did or accepted, what only reads (secrets, pictures, the web,
  * usage), her memory, pictures and suggestions, single keystrokes, the hub keeping her awake, and an act that did not
- * happen (a release refused, a prompt Claude did not take).
+ * happen (a release refused, a prompt Claude did not take). HER_REQUESTS are counted apart, by their outcome.
  */
 export function unaskedAct(e: Pick<FleetEvent, 'kind' | 'actor' | 'data'>): boolean {
   if (e.actor === 'supervisor') return HER_ACTS.has(e.kind) && e.data.accepted !== false && e.data.refused === undefined;
   return e.actor === 'system' && FLEETS_ACTS.has(e.kind);
 }
 
-/** What a session asks the owner now, in words that stay the same while it is the same question; null when nothing. */
+/** What a session asks the owner now, in words that stay the same while it is the same question; null when nothing. A
+ *  limit has none: its time and text are stamped anew each time the screen words it otherwise. */
 export function sessionAsk(s: SessionInfo): { kind: 'permission' | 'limited' | 'trust' | 'gate'; about: string } | null {
   if (s.role !== 'worker' && s.role !== 'supervisor') return null;
   if (s.state === 'awaiting-permission') return { kind: 'permission', about: s.pendingPermission ? `${s.pendingPermission.tool} ${s.pendingPermission.summary}` : '' };
-  if (s.state === 'limited') return { kind: 'limited', about: s.limitHit?.at ?? '' };
+  if (s.state === 'limited') return { kind: 'limited', about: '' };
   if (s.state === 'gate') return { kind: s.gate === 'trust' ? 'trust' : 'gate', about: '' };
   return null;
 }

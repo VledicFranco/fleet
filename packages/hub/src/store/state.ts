@@ -29,6 +29,22 @@ export class FeatureState<T> {
       .run(this.feature, key, JSON.stringify(value), new Date().toISOString());
   }
 
+  /**
+   * Changes one value in a single step: two hubs on the file (a release) never undo each other's change. `change` gets the
+   * value, null when there is none. One this release cannot read is left as it is: null is returned and nothing written.
+   */
+  update(key: string, change: (v: T | null) => T): T | null {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = this.db.prepare('SELECT value FROM feature_state WHERE feature = ? AND key = ?').get(this.feature, key) as Row | undefined;
+      const cur = r ? this.read(key, r.value) : null;
+      const next = r && cur === null ? null : change(cur);
+      if (next !== null) this.set(key, next);
+      this.db.exec('COMMIT');
+      return next;
+    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+  }
+
   delete(key: string): void {
     this.db.prepare('DELETE FROM feature_state WHERE feature = ? AND key = ?').run(this.feature, key);
   }
