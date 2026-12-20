@@ -52,7 +52,8 @@ export interface ResolvedLaunch {
 
 export class ManagedSession {
   readonly mirror: TerminalMirror;
-  readonly secret = secret();
+  /** Its hooks' bearer token, new at each start: a late hook of the process before says nothing of this one. */
+  secret = secret();
   pty: PtyProcess | null = null;
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
@@ -76,10 +77,10 @@ export class ManagedSession {
   /**
    * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
    * target account asks again for what the owner already trusted on the source account. It lasts until
-   * SessionStart: the question only comes before it, and an account that trusts the folder never asks.
+   * its first hook: the question only comes before any, and an account that trusts the folder never asks.
    */
   autoTrustOnce = false;
-  /** Its SessionStart came: from here on, a trust question on the screen is text somebody quoted. */
+  /** A hook of this process came (SessionStart is the first, and can be lost): from here on, a trust question on the screen is text somebody quoted. */
   private started = false;
   private autoTrustReason = 'folder already trusted by the owner on the previous account';
 
@@ -115,6 +116,7 @@ export class ManagedSession {
       const hint = process.platform === 'win32' ? " to Claude Code's .exe; an npm .cmd or sh shim is refused" : '';
       throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN${hint})`);
     }
+    this.secret = secret();
     fs.mkdirSync(this.dir, { recursive: true });
     const base = this.host.hookBaseUrl();
     const settingsFile = path.join(this.dir, 'settings.json');
@@ -152,8 +154,11 @@ export class ManagedSession {
       throw new Error(`could not start ${claudeFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.pty = p;
+    // The screen of the process before says nothing of this one: clear it (the scrollback stays), read or not.
+    if (this.classifyTimer) { clearTimeout(this.classifyTimer); this.classifyTimer = null; }
+    this.mirror.write('\x1b[2J\x1b[H');
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
-    p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
+    p.onData((d) => { if (this.pty && this.pty !== p) return; this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {
       if (this.pty !== p) return;
       this.pty = null;
@@ -270,7 +275,8 @@ export class ManagedSession {
   handleHook(p: Record<string, unknown>): void {
     const o = hookOutcome(this.info, p);
     if (!o) return;
-    if (p.hook_event_name === 'SessionStart') { this.started = true; this.autoTrustOnce = false; }
+    this.started = true;
+    this.autoTrustOnce = false;
     if (o.promptTaken) this.promptSubmits++;
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
     if (o.patch) this.set(o.patch);
@@ -309,8 +315,9 @@ export class ManagedSession {
   lastClass: ScreenClass | null = null;
 
   private async classify(): Promise<void> {
+    const p = this.pty;
     await this.mirror.flush();
-    if (this.disposed) return;
+    if (this.disposed || (this.pty && this.pty !== p)) return; // another process started meanwhile
     const c = classifyScreen(this.mirror.screenText());
     this.lastClass = c;
     const { patch, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);

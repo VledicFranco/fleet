@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
-import { classifyScreen } from '@fleet/claude';
 import { ManagedSession, type SessionHost } from './managed-session.ts';
 
 function host(dir: string, claudeBin: string, spawned: PtyOptions[]): SessionHost {
@@ -65,7 +64,7 @@ const yes = (text: string) => text.replace('❯ No, exit', '  No, exit').replace
 const ENTER = '\r', DOWN = '\x1b[B';
 
 /** A session on a stub terminal: `show` replaces its screen and waits for it to be read; `keys` is what Fleet pressed. */
-async function onStub(over: Partial<SessionInfo>, run: (x: { s: ManagedSession; keys: string[]; show: (text: string) => Promise<void> }) => Promise<void>) {
+async function onStub(over: Partial<SessionInfo>, run: (x: { s: ManagedSession; keys: string[]; show: (text: string, clear?: boolean) => Promise<void> }) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
   const keys: string[] = [];
   let data: (d: string) => void = () => {};
@@ -73,9 +72,9 @@ async function onStub(over: Partial<SessionInfo>, run: (x: { s: ManagedSession; 
   const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: () => pty }, { ...info(dir), ...over });
   try {
     s.start(false);
-    await run({ s, keys, show: async (text) => {
+    await run({ s, keys, show: async (text, clear = true) => {
       const before = s.lastClass;
-      data(`\x1b[2J\x1b[H${text.replace(/\r?\n/g, '\r\n')}`);
+      data(`${clear ? '\x1b[2J\x1b[H' : ''}${text.replace(/\r?\n/g, '\r\n')}`);
       while (s.lastClass === before) await new Promise((r) => setTimeout(r, 10));
     } });
   } finally {
@@ -99,15 +98,32 @@ test('a moved session answers its new account\'s trust question, for a folder an
 test('once a session has started, no text on its screen makes Fleet press a key: the unused answer is gone', { timeout: 10_000 }, async () => {
   await onStub({}, async ({ s, keys, show }) => {
     s.autoTrustOnce = true;
-    s.handleHook({ hook_event_name: 'SessionStart' });
+    s.handleHook({ hook_event_name: 'UserPromptSubmit' }); // any hook says so: SessionStart can be lost
     assert.equal(s.autoTrustOnce, false);
-    const quoted = `❯ Yes, I trust this folder\n${recorded('2.1.341/permission')}`;
-    assert.ok(classifyScreen(quoted).trust?.yesSelected, 'the screen does read as the question');
-    await show(quoted);
-    await show(yes(recorded('2.1.353/trust')));
+    await show(`❯ Yes, I trust this folder\n${recorded('2.1.341/permission')}`);
+    s.handleHook({ hook_event_name: 'Stop' });
+    for (const f of ['2.1.341/trust', '2.1.353/trust']) {
+      await show(yes(recorded(f)));
+      assert.ok(s.lastClass?.trust?.yesSelected, 'the screen does read as the question');
+    }
     assert.equal(s.info.gate, 'trust');
     assert.throws(() => s.trustFolder(), /not asking to trust/);
     assert.deepEqual(keys, []);
+  });
+});
+
+test('a new process is judged by its own screen, not by what the one before left, and has its own hook secret', { timeout: 10_000 }, async () => {
+  await onStub({}, async ({ s, keys, show }) => {
+    await show(yes(recorded('2.1.341/trust')));
+    const before = s.secret, read = s.lastClass;
+    s.pty = null; // as after a stop
+    s.autoTrustOnce = true;
+    s.start(true);
+    assert.notEqual(s.secret, before);
+    await show('starting', false);
+    assert.notEqual(s.lastClass, read);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual([keys, s.info.state, s.autoTrustOnce], [[], 'spawning', true]);
   });
 });
 

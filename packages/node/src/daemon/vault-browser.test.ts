@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { NodeToHub, SpawnParams } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
+import { transcriptPath } from '@fleet/claude';
 import { ManagedSession, type SessionHost } from '../session/index.ts';
 import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
@@ -230,7 +231,8 @@ test("a handoff answers the new account's trust question only for a session that
     for (const started of [false, true]) {
       const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' });
       const s = f.d.session(id);
-      if (started) s.handleHook({ hook_event_name: 'SessionStart', transcript_path: path.join(f.dir, 'none.jsonl') });
+      const file = transcriptPath(path.join(f.dir, 'acc'), f.work, id);
+      if (started) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}\n'); } // and its SessionStart was lost
       else s.set({ state: 'gate', gate: 'trust' });
       f.spawned.at(-1)!.end(1);
       await tick();

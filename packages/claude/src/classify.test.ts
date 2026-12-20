@@ -58,7 +58,8 @@ test('a version is recorded only with a capture of every required screen', () =>
   }
 });
 
-test('the question about a repository is the trust gate only as a dialog, whichever option is selected', () => {
+test('the trust question is a gate only as a dialog, whichever option is selected', () => {
+  assert.equal(classifyScreen(screen('2.1.341', 'idle').replace('⏺ Yes, I can see this.', screen('2.1.341', 'trust'))).gate, null, 'a folder, quoted');
   const trust = screen('2.1.353', 'trust');
   assert.deepEqual(classifyScreen(trust.replace('❯ No', '  No').replace('  Yes', '❯ Yes')).trust, { about: 'repository', yesSelected: true });
   assert.equal(classifyScreen(trust.slice(0, trust.indexOf('   Yes'))).gate, null, 'half drawn');

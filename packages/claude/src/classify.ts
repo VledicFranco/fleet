@@ -22,6 +22,8 @@ const RULE = /^\s*[─━]{10,}/;
 const CHROME_TITLE = /Claude in Chrome extension detected/;
 const CHROME_OPTION = /^\s*(?:❯\s*)?(?:No, keep browser tools off|Yes, use my browser)\s*$/m;
 
+/** The trust question: about a folder (2.1.341), and about a repository (2.1.353). */
+const FOLDER_WORDS = /Quick safety check|Yes, I trust this folder|Do you trust the files in this folder/;
 const REPO_TITLE = /^\s*Trust this repository\?\s*$/m;
 const REPO_OPTION = /^\s*(?:❯\s*)?Yes, I trust this repository\s*$/m;
 
@@ -29,8 +31,7 @@ export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
   const usagePanel = /Current week \(all models\)/.test(text) && /esc to close|to switch/.test(text);
   let gate: GateKind | null = null;
-  if (/Quick safety check|Yes, I trust this folder|Do you trust the files in this folder/.test(text)) gate = 'trust';
-  else if (/Select login method:|Paste code here if prompted|Browse to the following URL to sign in|Login successful\. Press Enter/.test(text)) gate = 'login';
+  if (/Select login method:|Paste code here if prompted|Browse to the following URL to sign in|Login successful\. Press Enter/.test(text)) gate = 'login';
   else if (/Choose the text style that looks best with your terminal|Let's get started\./.test(text)) gate = 'onboarding';
 
   let permission: ScreenClass['permission'] = null;
@@ -54,9 +55,9 @@ export function classifyScreen(text: string): ScreenClass {
   }
   // These take the prompt box's place: with the box (or another dialog) on screen, the same words are a conversation quoting
   // them. The Chrome one is a setup question only the owner answers, so it is an onboarding gate.
-  if (!gate && !promptBox && !permission && !usagePanel) {
-    if (REPO_TITLE.test(text) && REPO_OPTION.test(text)) gate = 'trust';
-    else if (CHROME_TITLE.test(text) && CHROME_OPTION.test(text)) gate = 'onboarding';
+  if (!promptBox && !permission && !usagePanel) {
+    if (FOLDER_WORDS.test(text) || (REPO_TITLE.test(text) && REPO_OPTION.test(text))) gate = 'trust';
+    else if (!gate && CHROME_TITLE.test(text) && CHROME_OPTION.test(text)) gate = 'onboarding';
   }
   const yes = gate === 'trust' ? text.match(/❯\s*(?:\d\.\s*)?Yes, I trust this (folder|repository)/) : null;
   const trust: ScreenClass['trust'] = gate === 'trust' ? { about: REPO_TITLE.test(text) ? 'repository' : 'folder', yesSelected: yes !== null } : null;
