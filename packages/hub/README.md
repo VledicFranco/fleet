@@ -97,7 +97,8 @@ closes; `features.ts` every ability, in the order they start; `router.ts`, `comm
 abilities are made of, opened from the configuration `config.ts` read) ← `main.ts`.
 
 `digest/` (A-17), above `workstreams/` and below `api/`: what Lysica is told as her conversation starts. `records.ts` is what
-goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, none until then); `text.ts` fits it into
+goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, none until then); `tray.ts` what the owner's tray shows of the plugins' state
+(the board's lines that ask the owner, the other plugins' that wait, the connections to mend), ids and counts only, pure; `text.ts` fits it into
 `DIGEST_MAX` and says what was left out, pure; `digest.ts` reads the records, decides whether a start gets one and counts it for the provenance gate. Her
 computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `parts.ts`); her tool's route is `api/digest.ts`, one line in `api/features.ts`.
 

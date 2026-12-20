@@ -524,22 +524,32 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her working memory (A-17):** whenever Claude Code starts her conversation (`startup`, `clear`, `compact`,
   `resume`, `fork`) her computer asks the hub for the *digest* and the SessionStart hook puts it in the conversation before
   her first prompt. Code: `packages/hub/src/digest/`. No other session gets one.
-  - **What is in it,** in this order, each with a limit of its own: what waits for the owner (suggestions, tasks waiting for
-    their word, and workers and supervisors the page asks their attention for, never a login or a usage check: at a permission question, with its tool's name and never what it wants to run, at a
-    gate, or limited; decision cards plug in here with H-9), what the owner last said to her, the open workstreams, the tasks running
+  - **What is in it,** in this order, each with a limit of its own: what waits for the owner, the outside events that wait for her
+    (by id, source and when each arrived, the oldest first: never their kind or summary, which the sender wrote), what the owner last said to her, the open workstreams, the tasks running
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
+  - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from
+    the same records by the same rules: first the cards that ask the owner, which until decision cards (H-9) exist are the board's
+    lines with `needsOwner` (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
+    pinned it); then the accounts to log in to Claude on a computer that answers; suggestions, tasks waiting for their word, and
+    workers and supervisors at a permission question (with its tool's name, never what it wants to run), at a gate or limited,
+    never a login or a usage check; the plugins' connections to log in again or finish setting up; last, the other plugins' cards
+    with lines that wait (`card <plugin>:<card>`). Of a plugin's card it gives no word: other people wrote them, or she did with
+    nothing kept of what she had read; accounts and connections by their ids. Unlike the tray it also lists sessions and suggestions
+    on a computer that does not answer now, as last reported. Code: `digest/tray.ts`.
   - **Its size** is 8,000 characters at most (`DIGEST_MAX`; Claude Code takes 10,000 from a hook). What does not fit is
     left out from the end of a section, and each section says how many there are, how many it left out and which tool has them.
   - **Whose words:** the owner's are quoted, one line each between « », cut and with secrets redacted. Hers are quoted only
     if her conversation could be trusted (`model` or above, «Provenance gate») when she wrote them: the hub keeps that as
     `integrity` on a suggestion, a task and a workstream's objective, next step, wait and entries. Otherwise the digest gives the record's id and
     state and says «words held back»; so does a record without `integrity` (an older hub wrote it). She reads those words with
-    `fleet_status` (a suggestion's), `fleet_workstream` (a workstream's) or `fleet_task_brief` (a task's), and each counts as reading text
+    `fleet_status` (a suggestion's), `fleet_workstream` (a workstream's), `fleet_task_brief` (a task's) or `board_list` (a board card's title), and each counts as reading text
     from outside. What the owner said is what they sent («Who sent a prompt»): prompts remembered before the hub told senders apart are not among it, and when
     there is none the digest says so instead of «None.».
   - **Not twice for nothing:** after a `resume` or a `fork`, where she still has her context, she gets one only if a record changed
-    after her last reply in that conversation (Claude Code says how long ago it was), or nobody knows when that was.
+    after her last reply in that conversation (Claude Code says how long ago it was), or nobody knows when that was. A board card
+    counts from when she pinned it, an event from when it arrived; another plugin's card, an account and a connection carry no
+    time of their own (a card is read again all the time), so they alone never bring it back.
   - **It never holds her up:** her computer asks only a hub that said it answers, waits 1.5 s at most and starts her without
     it otherwise (an older hub, one on standby, a link that is down, records that cannot be read: the hub logs that; the node logs a digest that came too late). She can ask
     again with `fleet_digest` (`GET /api/lysica/digest`).
@@ -845,7 +855,8 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
   marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
-  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say. An event never becomes a prompt, and nothing wakes her for one yet (E-2).
+  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say, and her digest lists those that wait by id and
+  source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
 ## Browser WebSocket `/ws`
 

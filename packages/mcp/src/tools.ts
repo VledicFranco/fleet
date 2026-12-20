@@ -75,7 +75,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     };
   });
 
-  tool('fleet_digest', 'Where things stand, from Fleet\'s own records: what waits for the owner, what they last said to you, open workstreams, tasks, the last decisions and how they want things. A conversation starts with it; ask for it when yours did not, or when much time has passed. Records, not new requests.', {}, async () => (await c.call<{ text: string }>('GET', '/api/lysica/digest')).data.text);
+  tool('fleet_digest', 'Where things stand, from Fleet\'s own records: what waits for the owner, what they last said to you, the outside events waiting for you, open workstreams, tasks, the last decisions and how they want things. A conversation starts with it; ask for it when yours did not, or when much time has passed. Records, not new requests.', {}, async () => (await c.call<{ text: string }>('GET', '/api/lysica/digest')).data.text);
 
   tool('fleet_list_sessions', 'List sessions with their state, grant, last message and domain (which of the owner\'s lives a worker works for, by its folder; default: none of them).', { includeExited: z.boolean().optional() }, async (a) => {
     const st = await c.fleet();

@@ -74,7 +74,12 @@
 - The hub keeps all the words of each message sent to her until she takes it (24 h at most), and her computer hands it the whole of each long
   prompt she takes, matched and not recorded: her session's `lastPrompt` held it on the hub's file before this. A worker's is never handed
   over, nor one of hers to a hub from before this, which would record it.
-- Decision cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then.
+- What waits for the owner is every kind their tray shows (`packages/web/src/decisions/decide.ts`), read from the same records: the
+  plugins' state as the page gets it (`digest/tray.ts`, wired in `parts.ts`), the accounts, the sessions, suggestions and tasks. Decision
+  cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then; meanwhile the board's lines that need the owner stand
+  for them, as an event `carded` there says (`board:<id>`), without their words: the hub keeps no integrity for them. The outside events
+  that wait for her are listed by id and source, never by what their sender wrote. **Wrong if:** a board line pinned with `needsOwner`,
+  or a waiting event, is missing from a digest built after it (`packages/hub/src/parts.test.ts`, `packages/hub/src/digest/digest.test.ts`).
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.
 
 **Wrong if:** after a `/clear`, her first answer lacks a prompt that waits for the owner or the owner's last message

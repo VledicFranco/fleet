@@ -33,10 +33,12 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
   const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona, run: keeper };
   const { feed, local } = openMemory(hub, c, gemini);
-  // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
-  const digest = new Digest(hub, feed?.store ?? null);
-  hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   const vault = openVault(hub, c);
+  const plugins = openPlugins(hub, c, vault);
+  // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
+  // What the owner's tray shows of the plugins is in it: until decision cards exist, the board's lines that ask the owner stand for them.
+  const digest = new Digest(hub, feed?.store ?? null, { plugins: () => plugins.host?.state() ?? [] });
+  hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   return {
     parts: {
       lysica,
@@ -47,7 +49,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
-      plugins: openPlugins(hub, c, vault),
+      plugins,
       events: openEvents(hub, vault),
     },
     more: [{

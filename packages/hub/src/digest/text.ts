@@ -11,8 +11,8 @@ import { redact } from '@fleet/memory';
  */
 export const DIGEST_MAX = 8000;
 
-/** One record. `at`: when it last changed. `integrity`: the least trusted of the words it quotes, `principal` for none. */
-export interface Item { text: string; at: string; integrity: Integrity }
+/** One record. `at`: when it last changed, absent when nobody knows. `integrity`: the least trusted of the words it quotes, `principal` for none. */
+export interface Item { text: string; at?: string; integrity: Integrity }
 
 export interface Section {
   title: string;
