@@ -6,10 +6,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { limited, linuxReader, procOf } from './linux.ts';
+import { limited, linuxReader, procOf, weightOf } from './linux.ts';
 import { cpuTimeMs, psTable, usedBytes } from './macos.ts';
 import { osMachine } from './port.ts';
-import { cpuPct, sessionProcs } from './rules.ts';
+import { cpuPct, memoryOf, sessionProcs } from './rules.ts';
 import { systemReader } from './system.ts';
 import { processLines } from './windows.ts';
 
@@ -29,6 +29,34 @@ test('Linux: a process from its stat and status, whatever its name holds; shared
   assert.equal(procOf('', ''), null, 'it ended between the two reads');
   // 3 of its 6 GB swapped out by a computer that runs short: it takes 6 all the same.
   assert.equal(procOf(STAT, 'RssAnon:\t 3145728 kB\nRssFile:\t 1024 kB\nRssShmem:\t 0 kB\nVmSwap:\t 3145728 kB\n')!.memBytes, 6144 * MB);
+});
+
+test('Linux: a page that several processes share is split among them; a process that cannot be weighed keeps what its status says', async () => {
+  const rollup = (anon: number, shmem: number, swap: number) => `55d0c0000000-7ffd5a5ff000 ---p 00000000 00:00 0    [rollup]\nRss:\t  300000 kB\nPss:\t  120000 kB\nPss_Anon:\t ${anon * 1024} kB\nPss_File:\t 90000 kB\nPss_Shmem:\t ${shmem * 1024} kB\nSwap:\t 999999 kB\nSwapPss:\t ${swap * 1024} kB\nLocked:\t 0 kB\n`;
+  assert.equal(weightOf(rollup(50, 7, 3)), 60 * MB);
+  assert.equal(weightOf('Rss:\t 300000 kB\nPss:\t 120000 kB\nSwapPss:\t 0 kB\n'), null, 'a kernel that does not split it up');
+  assert.equal(weightOf(''), null);
+  const stat = (pid: number) => STAT.replace('4242', String(pid));
+  const box = tree({ 'proc/10/stat': stat(10), 'proc/10/status': STATUS, 'proc/10/smaps_rollup': rollup(50, 7, 3), 'proc/11/stat': stat(11), 'proc/11/status': STATUS });
+  try {
+    const reader = linuxReader(path.join(box, 'proc'));
+    const own = [...(await reader.processes()).values()];
+    await reader.weigh!(own);
+    assert.deepEqual(own.map((p) => [p.pid, p.memBytes / MB]), [[10, 60], [11, 201]]);
+  } finally { fs.rmSync(box, { recursive: true, force: true }); }
+});
+
+test('Linux, for real: a program that holds 200 MB and forks takes that once, not once in each', { skip: process.platform !== 'linux', timeout: 60_000 }, async () => {
+  const child = spawn('perl', ['-e', '$| = 1; my $x = "a"; $x x= 200 * 1048576; for (1 .. 4) { if (!fork) { sleep 60; exit } } print "held\\n"; sleep 60'], { stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  const reader = systemReader();
+  try {
+    await new Promise((r) => child.stdout.once('data', r));
+    const own = sessionProcs(await reader.processes(), [{ id: 's', pid: child.pid! }], new Map()).get('s')!;
+    assert.equal(own.length, 5);
+    assert.ok(memoryOf(own) > 900 * MB, `each has it whole in its status: ${memoryOf(own) / MB} MB`);
+    await reader.weigh!(own);
+    assert.ok(memoryOf(own) > 190 * MB && memoryOf(own) < 400 * MB, `they hold 200 MB together and read ${memoryOf(own) / MB} MB`);
+  } finally { process.kill(-child.pid!, 'SIGKILL'); }
 });
 
 test('Linux: the container\'s own limit and use stand for the computer\'s, and so do a service\'s; without a limit the computer\'s do', async () => {

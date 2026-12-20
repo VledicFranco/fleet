@@ -710,7 +710,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   while none runs) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
   one core (250 is two and a half cores; null in its first reading), with the node's own total.
 - Memory is what its processes hold for themselves, in RAM or paged out, so sessions can be added up and one the computer
-  paged out because it ran short takes no less: Linux `RssAnon` + `RssShmem` + `VmSwap`; Windows the private bytes
+  paged out because it ran short takes no less: Linux `Pss_Anon` + `Pss_Shmem` + `SwapPss` of `smaps_rollup`, where a page that
+  several processes share (a program that forked, a browser) is split among them, or `RssAnon` + `RssShmem` + `VmSwap` of `status`,
+  which count it whole in each, for a process the node may not look into; Windows the private bytes
   committed (Task Manager's «Commit size»: more than its «Memory», as it counts what a process asked for and has not used
   yet). macOS has only `ps`'s resident size, which counts shared program files too and so reads higher, and leaves out what
   macOS compressed or swapped, so on a Mac that runs short it reads lower.
@@ -718,7 +720,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   a limit (`memory.max`, `cpu.max`); under cgroup v1 it is the whole computer's. Its `memMb` is RAM in use, so the sessions
   of a computer that pages can take more than that.
 - A command that starts and ends between two readings counts on Linux only, where its parent is given its CPU time.
-- The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started); Windows 10 to 40 ms with
+- The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started), and 1 to 9 ms more, off the node's
+  own thread, for each process of a session; Windows 10 to 40 ms with
   650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
   short commands per reading (`ps`, `vm_stat`), not measured. A reading takes a twentieth of the time at most: a slow one
   moves the next one away, by 100 s at most. One that fails or takes over 5 s is logged once and not sent, and holds nothing up.
@@ -730,7 +733,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   a worker that is not running.
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
-  (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused.
+  (it takes what it took), a login or a usage check. Nothing that runs is stopped or paused. What a restart resumes comes back
+  all at once, also after the system killed the node's container for its memory: idle, without what it had started. That
+  this then fits is not measured.
 - A spawn, and the handoff of a worker that is not running, is judged on a reading taken for it (waiting 3 s at most); a
   revive on the last one. A session counts as what it takes now, so several started within seconds can pass it together;
   `FLEET_MAX_SESSIONS` still bounds them.

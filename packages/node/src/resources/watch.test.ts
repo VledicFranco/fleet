@@ -82,6 +82,21 @@ test('under a limit, a start is judged on a reading of now, and only new work is
   assert.equal(w.refusal('worker'), null, 'one stopped: its memory counts no more, without another reading');
 });
 
+test('what is sent and judged is what the sessions\' own processes weigh, and no other process is weighed', async () => {
+  const f = fake(async () => new Map([...(await two()), [900, proc(900, 1, 5000)]]));
+  const weighed: number[] = [];
+  f.reader.weigh = async (own) => { for (const p of own) { weighed.push(p.pid); p.memBytes = 100 * MB; } };
+  const { h, sent } = host();
+  const w = new ResourceWatch(f.reader, h, { mb: 250, problem: null });
+  try {
+    w.start();
+    await sleep(20);
+    assert.deepEqual(weighed.sort(), [100, 101, 200]);
+    assert.deepEqual(sent[0].sessions.map((s) => [s.sessionId, s.memMb]), [['a', 200], ['b', 100]]);
+    assert.match(w.refusal('worker')!, /take 300 MB and may take 250 MB together .* The most: build 200 MB, web 100 MB/);
+  } finally { w.stop(); }
+});
+
 test('without a limit a start asks nothing', async () => {
   const f = fake(two);
   const w = new ResourceWatch(f.reader, host().h);

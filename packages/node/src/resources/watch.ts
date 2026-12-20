@@ -95,8 +95,10 @@ export class ResourceWatch {
     if (!sessions.length) this.reader.rest();
     const [table, machine] = await Promise.all([sessions.length ? this.reader.processes() : new Map<number, ProcUse>(), this.reader.machine()]);
     const at = performance.now();
+    const procs = sessionProcs(table, sessions, this.last?.procs ?? new Map());
+    await this.reader.weigh?.([...procs.values()].flat());
     this.readAt = at;
-    this.last = { at, tookMs: at - from, procs: sessionProcs(table, sessions, this.last?.procs ?? new Map()), machine };
+    this.last = { at, tookMs: performance.now() - from, procs, machine };
   }
 
   private report(t: Taken): void {

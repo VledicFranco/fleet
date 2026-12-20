@@ -1,8 +1,10 @@
-// Linux: every process from /proc, with no process started for it (about 6 ms for 300 processes). Memory is RssAnon +
-// RssShmem + VmSwap, what a process keeps of its own, in RAM or swapped out: a computer that runs short swaps sessions
-// out, and they take no less for it. In a container (or under a systemd limit) the computer is the cgroup that
-// is limited: its memory less the file cache it can drop, as `docker stats` counts it, and its CPU (cgroup v2 only; on a
-// v1 host the figures are the whole computer's).
+// Linux: every process from /proc, with no process started for it (about 6 ms for 300 processes). Memory is what a
+// process keeps of its own, in RAM or swapped out: a computer that runs short swaps sessions out, and they take no less
+// for it. `status` says it for every process (RssAnon + RssShmem + VmSwap), but whole in each of those that share a page: a
+// 400 MB program forked 8 times read 3,614 MB. So a session's own are weighed from `smaps_rollup`, where a shared page is
+// split among them: 413 MB, the kernel's own figure for that container. In a container (or under a systemd limit) the
+// computer is the cgroup that is limited: its memory less the file cache it can drop, as `docker stats` counts it, and its
+// CPU (cgroup v2 only; on a v1 host the figures are the whole computer's).
 import fs from 'node:fs';
 import path from 'node:path';
 import { osMachine, type MachineUse, type ProcUse, type ResourceReader } from './port.ts';
@@ -24,6 +26,16 @@ export function procOf(stat: string, status: string): ProcUse | null {
     memBytes: (kb('RssAnon') + kb('RssShmem') + kb('VmSwap')) * 1024, cpuMs: (Number(f[11]) + Number(f[12])) * TICK_MS, endedCpuMs: (Number(f[13]) + Number(f[14])) * TICK_MS,
   };
   return Object.values(p).every(Number.isFinite) ? p : null;
+}
+
+/**
+ * What a process holds, from its `smaps_rollup`: its part of each page it shares. Null where that does not say it: an
+ * older kernel, or a process the node may not look into (another user's, a browser's sandboxed one), which keeps `status`'s.
+ */
+export function weightOf(rollup: string): number | null {
+  const kb = ['Pss_Anon', 'Pss_Shmem', 'SwapPss'].map((key) => Number(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm').exec(rollup)?.[1] ?? NaN));
+  const bytes = (kb[0] + kb[1] + kb[2]) * 1024;
+  return Number.isNaN(bytes) ? null : bytes;
 }
 
 /** The cgroups this process is in, its own first and then each one above it, as folders of `root`. */
@@ -74,6 +86,10 @@ export function linuxReader(proc = '/proc', cgroup = '/sys/fs/cgroup'): Resource
       return table;
     },
     async machine() { return limited(osMachine(), proc, cgroup); },
+    // The kernel walks all of a process's memory for this (1 to 9 ms each): off the daemon's thread, and one at a time.
+    async weigh(own) {
+      for (const p of own) p.memBytes = weightOf(await fs.promises.readFile(path.join(proc, String(p.pid), 'smaps_rollup'), 'utf8').catch(() => '')) ?? p.memBytes;
+    },
     rest() { /* keeps nothing */ },
   };
 }
