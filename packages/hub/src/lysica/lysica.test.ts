@@ -27,6 +27,12 @@ test('the charter joins every layer once, in order, each tagged', () => {
   assert.match(c, /Never change grants/);
 });
 
+test('A-17 AC-1: her charter says where she finds how things stand, also on a computer that gives her neither a digest nor the tool', () => {
+  const c = lysicaCharter();
+  assert.match(c, /If yours started without one, or much time has passed, call fleet_digest; if you have no such tool, read memory_facts/);
+  assert.match(c, /fleet_task_brief/);
+});
+
 test('findLysica: the newest live supervisor named Lysica on an online computer, never a worker or an exited one', () => {
   const s = (id: string, over: Partial<SessionInfo>) => ({ id, role: 'supervisor', name: LYSICA_NAME, state: 'idle', createdAt: '2026-12-01T00:00:00Z', ...over }) as SessionInfo;
   assert.equal(findLysica([]), null);

@@ -52,8 +52,8 @@
   answering with worker text (high), and a gate failure blocking a memory write (medium); the third found reads served uncounted after a hub restart and a
   usage probe answering with a worker's line (medium); the fourth, untested replaces paths (medium). All fixed with
   tests in the same branch.
-- Lysica's `memory_facts`, and `memory_remember` with `replaces`, answer 503 for the moments her computer is reconnecting to the hub (a read is never served
-  without being counted).
+- Lysica's `memory_facts`, and `memory_remember` with `replaces`, answer 503 for the moments her computer is reconnecting to the hub, and
+  while every session of hers that runs is one the keeper replaced, each refusal saying which (a read is never served without being counted).
 
 **Wrong if:** `gate.shadow` ever changes whether a write happens; a supervisor prompt after a `fleet_read_screen` result
 and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps after reading untrusted text is stored
@@ -72,13 +72,31 @@ per folder, and a worker's «done» is a claim until its done-check holds.
 ### The gate's known gaps (RFC 002 §2a; whoever builds A-2 closes or accepts each)
 - **Not judged yet:** account probe and refresh, and Lysica's Gemini routes (pictures, look, ask), which send text
   she chose to Google (the harness's `external` rule).
-- **The `/clear` reset** rests on `SessionStart` carrying `source: clear`: documented by Claude Code, not yet captured
-  in a spike or taught to fake-claude.
+- **The `/clear` reset** rests on `SessionStart` carrying `source: clear`: documented by Claude Code and taught to fake-claude
+  (A-17), not yet captured in a spike. It holds until her process starts again: a restart resumes the conversation from before
+  the `/clear` (a session keeps one conversation id), so the gate then reads on past it, to the start before.
+- **A message that reaches her in the middle of a turn:** Claude Code runs `UserPromptSubmit` for a background agent's report and for
+  another session's message, and the hub counts one nobody sent through Fleet as `untrusted` (A-17). Whether the hook also runs for
+  one handed to her while she works is not verified; if it does not, that text is not counted. `crossSessionInbound: refuse` in her
+  settings file closes the half that other sessions send; the node writes that file without knowing the session's role yet.
+- **Text that comes without a tool call:** a file named with `@` in a prompt, and what a skill's own commands print, reach her with no
+  `PreToolUse` (<https://code.claude.com/docs/en/hooks>, read 2026-12-20), so nothing counts them. Nor does anything count other MCP servers'
+  instructions (up to 4,096 characters each) and tool names: her launch passes `--mcp-config` without `--strict-mcp-config`, so the servers
+  of her account (claude.ai connectors) and of her folder load too, and with tool search those words are in her context from the start
+  (<https://code.claude.com/docs/en/mcp>, «Scale with MCP tool search», read 2026-12-20). Their full definitions come only through
+  `ToolSearch`, which counts (A-17). `--strict-mcp-config` would close most of it, at the cost of those servers for her.
 - **A queued `/clear` can hide a read.** A node sends its inventory before its queued events, so a `/clear` queued
-  while the link was down can land after a read served in between (narrow: the request must fall inside the flush).
-  Flushing before the inventory closes it: a node↔hub change, to make with its e2e test.
+  while the link was down can land after a read served in between, and what she writes while they are handed over is
+  labelled without the reads among them (narrow: the request must fall inside the flush; while the link is down, reads
+  are refused and what she writes counts as `untrusted`). Flushing before the inventory closes both: a node↔hub change,
+  to make with its e2e test.
 - **Two supervisor sessions after a hub restart:** a read by the one whose computer has not reported yet is counted
   only on the other. Refusing while any computer that hosted a supervisor has not reported closes it.
+- **A replaced session that still writes:** once her computer was away long enough for the keeper to start her on another
+  (ADR-008), the session it replaced counts for nothing until its computer reports it again, so that what the new one
+  writes is not held back for as long as that computer stays away. Should that session still run, with its node's link
+  down while its tools still reach the hub over HTTP, what it writes is labelled as the new conversation's. A credential
+  per supervisor session, so the hub knows which one writes, closes it.
 - **Out of scope:** the gate defends against text that steers Lysica, not against a hostile process on the same
   computer. A worker's shell runs as the same user and could read her hook secret and API token from her settings,
   forge a fresh start, or act as her. Separating them is OS-level work.

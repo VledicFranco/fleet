@@ -211,6 +211,18 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
 });
 
+test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
+  for (const [by, integrity, kept] of [['supervisor', 'model', 'model'], ['supervisor', 'untrusted', 'untrusted'], ['supervisor', undefined, 'untrusted']] as const) {
+    const w = world({ check: () => missing });
+    const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, by, integrity)).task;
+    assert.equal(t.integrity, integrity);
+    await w.runner.tick();
+    w.sessions.get('w1')!.grant = 'observe';
+    await w.stop('w1');
+    assert.deepEqual(w.suggestions.map((s) => s.integrity), [kept], `${by} ${integrity}`);
+  }
+});
+
 test('a worker already running under the task\'s name is adopted, not doubled; one task per folder ignores spelling', async () => {
   const w = world();
   w.reported.delete('n1'); // filed while its computer has not reported: nothing is claimed yet

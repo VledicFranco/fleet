@@ -44,7 +44,9 @@ the hub starts: its own settings in `config.ts` (the `Hub` gets them as `HubConf
 tokens and the names it answers to in `auth/`.
 
 A feature that must remember something takes `db.state('<feature>', parse)` (`store/state.ts`, ADR-016): JSON by key, kept
-across restarts and releases. Its shape grows by optional fields only, since two releases share the file. What must be written together, such as a change and its audit, goes in `db.atomic`.
+across restarts and releases. Its shape grows by optional fields only, since two releases share the file; a value both
+hubs of a release change is changed with `update`, in one transaction, never read on one and written back from what it read.
+What must be written together, such as a change and its audit, goes in `db.atomic` (`update` is not called inside it).
 
 `EventSource` (`events/port.ts`, ADR-020 §3) is the port of whatever brings outside events: a new source is its own folder that
 implements it and one element of the list in `parts.ts`, never a change in `events/`. It runs only while this hub has the port
@@ -81,7 +83,7 @@ have, `ask.ts` a computer asked about one folder at a time) ← `lysica/` (her
 charter, the owner's persona file, finding her session, what keeps her awake, the words she is told a release in, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
 per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
-`recall.ts` sessions and accounts as last reported, listed after a restart while their computer is away; `keeper.ts` keeps Lysica awake; `news.ts` what became of Fleet's releases and she has not heard, `teller.ts` tells her, never over a message the owner has not sent (`drafts.ts`); `nodes.ts` the node links;
+`recall.ts` sessions and accounts as last reported, listed after a restart while their computer is away; `keeper.ts` keeps Lysica awake, and names the sessions of hers it replaced, which the gate leaves out while their computer is away; `news.ts` what became of Fleet's releases and she has not heard, `teller.ts` tells her, never over a message the owner has not sent (`drafts.ts`); `prompts.ts` who sent each prompt Lysica takes (A-17): only what a route sent has a sender, every word of it, a long one's too; nothing typed in her terminal is kept, and words sent once are somebody's once on either hub of a release; `nodes.ts` the node links;
 `relay.ts` browsers and the
 terminal splice; `resources.ts` what sessions take, as each node last said; `waits.ts` the long polls; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
@@ -89,10 +91,15 @@ to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' va
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors
 redacted; ADR-012), `plugins/`, `workstreams/`, `events/` and `webhook/` (below) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `persona.ts`, `memory.ts`, `workstreams.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
+`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
 `feature.ts` the one shape of an ability: its routes, and what it does when the hub starts, serves, stands by, stops and
 closes; `features.ts` every ability, in the order they start; `router.ts`, `common.ts`, `http.ts`) ← `parts.ts` (what the
 abilities are made of, opened from the configuration `config.ts` read) ← `main.ts`.
+
+`digest/` (A-17), above `workstreams/` and below `api/`: what Lysica is told as her conversation starts. `records.ts` is what
+goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, none until then); `text.ts` fits it into
+`DIGEST_MAX` and says what was left out, pure; `digest.ts` reads the records, decides whether a start gets one and counts it for the provenance gate. Her
+computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `parts.ts`); her tool's route is `api/digest.ts`, one line in `api/features.ts`.
 
 `workstreams/` (A-21), beside `tasks/`: the owner's objectives, each with its timeline, its next step and its end. `rules.ts` is
 what one accepts (whose words, which parent, when it may end, how long), pure; `store.ts` the records, on `db.state`;
@@ -132,6 +139,7 @@ spawn, the session token on its one route (dead while its session is exited; a s
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 Workstreams: what is refused, loops, the timeline that only grows, a linked task's end and a rollback (`workstreams/workstreams.test.ts`); the source from the credential, the audit without words, outside words out of the list and refused on the record, a close undone, a restart and a release, with a task that ends during it (`api/workstreams.test.ts`).
+Her digest: its size at the edge, what gives way, words held back, each state in which a session waits for the owner, for which session and when (`digest/*.test.ts`); over a real link, after a `/clear`, before and after she read a worker, and with prompts nobody sent through Fleet, hers under the API token, what is typed in her terminal, a long message with a report behind it, a tool that failed, tools looked up, and a login code typed in her terminal or sent from the page at a login screen found in no file, event nor memory (`api/digest.test.ts`; how a prompt is matched to its sender, and for how long one waits, `fleet/prompts.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`); a folder's domain and the
@@ -144,7 +152,7 @@ used once, whose words reach Lysica, what is left of a connection that was remov
 and its child process can reach (`plugins/reach.test.ts`), who reads for it (`plugins/desk.test.ts`), the decisions
 (`plugins/rules.test.ts`), and the routes' audit and login address (`api/plugins.test.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
-Lysica with a fake Gemini (`lysica.spec.ts`), her persona (`persona.spec.ts`), workstreams (`workstreams.spec.ts`), the domains (`domains.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
+Lysica with a fake Gemini (`lysica.spec.ts`), her conversation reset (`digest.spec.ts`), her persona (`persona.spec.ts`), workstreams (`workstreams.spec.ts`), the domains (`domains.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`), canary releases under `fleet-keeper` (`release.spec.ts`) and the plugins against
 `@fleet/fake-providers` (`plugins.spec.ts`).
 

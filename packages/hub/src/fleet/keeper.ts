@@ -7,7 +7,7 @@
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import { createHash } from 'node:crypto';
 import type { Persona, SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, type Superseded, addToList, handoffRefusal, isLysica, keepBackoffMs, letIn, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, type Superseded, addToList, handoffRefusal, isLysica, keepBackoffMs, letIn, lysicaCharter, planKeep, readLaunched, readList, readSuperseded, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub, Relaunch } from './hub.ts';
 import { NewsTeller } from './teller.ts';
@@ -27,6 +27,14 @@ export const LYSICA_CURRENT = 'lysica.current';
 export const LYSICA_SUPERSEDING = 'lysica.superseding';
 /** What her session was last launched with by this hub ({id, fp} JSON; fp hashes charter, MCP server and model). */
 export const LYSICA_LAUNCHED = 'lysica.launched';
+
+/**
+ * Her sessions the keeper has replaced: retired, or superseded by a start and waiting for their computer to report. It
+ * counts them as gone and stops any of them still running once its computer has reported.
+ */
+export function replacedSessions(hub: Pick<Hub, 'db'>): Set<string> {
+  return new Set([...readList(hub.db.setting(LYSICA_RETIRED)), ...readSuperseded(hub.db.setting(LYSICA_SUPERSEDING)).map((x) => x.id)]);
+}
 
 export interface KeeperOptions {
   /** The API token her `fleet` MCP server uses (she acts as the supervisor). */
@@ -195,12 +203,7 @@ export class LysicaKeeper {
     return new Set([...this.hub.sessions.keys()].filter((id) => this.hub.humanIsActive(id)));
   }
 
-  private superseding(): Superseded[] {
-    try {
-      const v: unknown = JSON.parse(this.hub.db.setting(LYSICA_SUPERSEDING) ?? '[]');
-      return Array.isArray(v) ? v.filter((x): x is Superseded => !!x && typeof x.id === 'string' && typeof x.nodeId === 'string') : [];
-    } catch { return []; }
-  }
+  private superseding(): Superseded[] { return readSuperseded(this.hub.db.setting(LYSICA_SUPERSEDING)); }
 
   /** List these as retired. Never pruned against the hub's sessions: after a hub restart those are only what nodes have
    *  reported so far, and a retired session on a computer still away must stay retired (an id is a few bytes). */

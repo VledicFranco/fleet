@@ -32,6 +32,8 @@ export interface SessionHost {
   chainStatuslineFor(accountId: string): string | null;
   changed(s: ManagedSession): void;
   event(s: ManagedSession, kind: string, data: Record<string, unknown>): void;
+  /** The hub on the current link reads a long prompt's `whole` (its welcome says `digest`): only such a hub is sent it. */
+  hubReadsWhole(): boolean;
   usage(s: ManagedSession, u: Usage): void;
   limit(s: ManagedSession, message: string): void;
   exited(s: ManagedSession): void;
@@ -367,7 +369,7 @@ export class ManagedSession {
 
   // ------------------------------------------------------------------ signals
   handleHook(p: Record<string, unknown>): void {
-    const o = hookOutcome(this.info, p);
+    const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.promptTaken) this.promptSubmits++;

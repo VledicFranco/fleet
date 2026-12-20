@@ -11,6 +11,8 @@ package builds its command line, environment and per-session settings, and reads
   `CLAUDE_CONFIG_DIR`), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
   statusline relay and its chaining), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
+- **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
+  ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
   proof that nothing is asked), whether it works, whether a menu stands open in the box's place, its options, the words that tell
   it from another one, what it asks to be allowed if its words are known, limit notice, `/usage` panel; `asksFor(screen, call)`: how well the

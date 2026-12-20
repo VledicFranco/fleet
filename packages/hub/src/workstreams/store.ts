@@ -2,7 +2,7 @@
 // `workstreams`, and each timeline in a collection of its own (`workstream.<id>`), a value per entry, so adding an entry
 // never touches an earlier one. A value is checked when read and kept whole: what a newer release added to it survives
 // this one writing it back after a rollback.
-import { Workstream, WorkstreamEntry, type Actor, type TaskInfo } from '@fleet/protocol';
+import { Workstream, WorkstreamEntry, type Actor, type TaskInfo, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { FINAL } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
@@ -46,7 +46,15 @@ export class Workstreams {
     return { entries: all.slice(-Math.min(limit, MAX.timeline.max)), total: all.length };
   }
 
-  open(input: Input, actor: Actor): Workstream {
+  /** Every decision on the open ones' timelines, newest first; never one whose words are somebody else's (`outside`). */
+  decisions(): Array<{ workstream: number; entry: WorkstreamEntry }> {
+    return [...this.all().values()].filter((w) => !w.closed)
+      .flatMap((w) => [...this.entries(w.id).all().values()].filter((e) => e.kind === 'decision' && !e.outside).map((entry) => ({ workstream: w.id, entry })))
+      .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
+  }
+
+  /** `integrity`, here and in every write below: how far Lysica could be trusted when she wrote it, kept with her words (A-17). */
+  open(input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const all = this.all();
     const at = this.iso();
@@ -55,7 +63,7 @@ export class Workstreams {
       id: this.records.count() + 1,
       objective: textOf(input.objective, 'objective', MAX.objective),
       done: textOf(input.done, 'done', MAX.done),
-      by: sourceOf(actor), createdAt: at, updatedAt: at,
+      by: sourceOf(actor), ...(integrity ? { integrity } : {}), createdAt: at, updatedAt: at,
     };
     if (given(input.domain)) w.domain = textOf(input.domain, 'domain', MAX.domain);
     if (given(input.parent)) { w.parent = idOf(input.parent, 'parent'); checkParent(all, null, w.parent); }
@@ -66,14 +74,14 @@ export class Workstreams {
     return w;
   }
 
-  add(id: number, input: Input, actor: Actor): WorkstreamEntry {
+  add(id: number, input: Input, actor: Actor, integrity?: WrittenWith): WorkstreamEntry {
     const w = this.mustOpen(id);
     const kind = kindOf(input.kind);
     // Only a plain true or false: a mark that does not read must not pass someone else's words off as the caller's.
     if (given(input.outside) && typeof input.outside !== 'boolean') throw new HttpError(400, 'outside is true or false');
     if ((kind === 'task_started') !== given(input.task)) throw new HttpError(400, 'task_started names its task by id, and no other kind does');
     const task = given(input.task) ? this.task(idOf(input.task, 'task')) : null;
-    const e = this.entry(actor, kind, textOf(input.text, 'text', MAX.entry));
+    const e = this.entry(actor, kind, textOf(input.text, 'text', MAX.entry), integrity);
     if (input.outside) e.outside = true;
     if (!task) { this.append(w, e); return e; }
     e.task = task.id;
@@ -86,12 +94,12 @@ export class Workstreams {
    * Changes the plan or the parent. A new next step replaces what it waited for too (nothing, unless given with it);
    * `null` clears. The timeline keeps every plan.
    */
-  update(id: number, input: Input, actor: Actor): Workstream {
+  update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
     const { next, waits, parent } = input;
     if (next === undefined && waits === undefined && parent === undefined) throw new HttpError(400, 'give next, waits or parent');
-    const said = { by: sourceOf(actor), at: this.iso() };
+    const said = { by: sourceOf(actor), at: this.iso(), ...(integrity ? { integrity } : {}) };
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
     if (next !== undefined || waits !== undefined) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
     if (parent !== undefined) {
@@ -99,16 +107,16 @@ export class Workstreams {
       if (w.parent !== undefined) checkParent(this.all(), id, w.parent);
     }
     if (next === undefined && waits === undefined) return this.save({ ...w, updatedAt: said.at });
-    return this.append(w, this.entry(actor, 'plan', planText(w)));
+    return this.append(w, this.entry(actor, 'plan', planText(w), integrity));
   }
 
   /** Ends it with what was learned; it stays readable and takes nothing more until it is taken up again. */
-  close(id: number, input: Input, actor: Actor): Workstream {
+  close(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = this.mustOpen(id);
     checkClose(this.all(), id);
-    const e = this.entry(actor, 'closed', lessonOf(input.lesson));
-    return this.append({ ...w, next: undefined, waits: undefined, closed: { lesson: e.text, by: e.source, at: e.at } }, e);
+    const e = this.entry(actor, 'closed', lessonOf(input.lesson), integrity);
+    return this.append({ ...w, next: undefined, waits: undefined, closed: { lesson: e.text, by: e.source, at: e.at, ...(integrity ? { integrity } : {}) } }, e);
   }
 
   /** Takes a closed one up again, under the parent it had. The timeline keeps the close, its lesson and the plan it had. */
@@ -167,8 +175,8 @@ export class Workstreams {
     return `${String(this.entries(id).count() + 1).padStart(6, '0')}-${by}`;
   }
 
-  private entry(actor: Actor, kind: WorkstreamEntry['kind'], text: string): WorkstreamEntry {
-    return { at: this.iso(), kind, source: sourceOf(actor), text };
+  private entry(actor: Actor, kind: WorkstreamEntry['kind'], text: string, integrity?: WrittenWith): WorkstreamEntry {
+    return { at: this.iso(), kind, source: sourceOf(actor), text, ...(integrity ? { integrity } : {}) };
   }
 
   private save(w: Workstream): Workstream { this.records.set(String(w.id), w); return w; }

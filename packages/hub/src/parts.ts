@@ -1,4 +1,4 @@
-// What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder,
+// What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder, her digest,
 // the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, V
 import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
+import { Digest } from './digest/index.ts';
 import { EventDesk } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
@@ -32,11 +33,14 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const keeper = new LysicaKeeper(hub, { apiToken, enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
   const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona, run: keeper };
   const { feed, local } = openMemory(hub, c, gemini);
+  // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
+  const digest = new Digest(hub, feed?.store ?? null);
+  hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   const vault = openVault(hub, c);
   return {
     parts: {
       lysica,
-      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1) },
+      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1), digest },
       // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
       tasks: new TaskRunner(hub, hub.db.tasks),
       vault,

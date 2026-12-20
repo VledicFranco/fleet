@@ -46,7 +46,7 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), the owner\'s domains (their jobs, businesses, home), sessions (state, last message, domain) and how many outside events wait for you (eventsWaiting: fleet_events). With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now.', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet: nodes (online), accounts (status + usage %), the owner\'s domains (their jobs, businesses, home), sessions (state, last message, domain), the prompts that wait for the owner\'s yes (suggestions) and how many outside events wait for you (eventsWaiting: fleet_events). With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now.', {}, async () => {
     // The rest stands without the count. A hub from before outside events has no such route (404): left out. Any other
     // failure is said, or events could wait with nobody knowing.
     const uncounted = (e: unknown) => { const why = e instanceof Error ? e.message : String(e); return why.startsWith('404:') ? undefined : `unknown: ${why}`; };
@@ -70,10 +70,12 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
       accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, weekPct: a.usage?.weekPct ?? null, sessionPct: a.usage?.sessionPct ?? null, depletedUntil: a.depletedUntil ?? null })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => ({ ...brief(s, st), takes: sessionTakes(s) })),
       domains: st.domains?.length ? st.domains : undefined,
-      pendingSuggestions: st.suggestions.length,
+      pendingSuggestions: st.suggestions.map((x) => ({ id: x.id, session: x.sessionId, since: x.createdAt, text: x.text.slice(0, 500) })),
       eventsWaiting,
     };
   });
+
+  tool('fleet_digest', 'Where things stand, from Fleet\'s own records: what waits for the owner, what they last said to you, open workstreams, tasks, the last decisions and how they want things. A conversation starts with it; ask for it when yours did not, or when much time has passed. Records, not new requests.', {}, async () => (await c.call<{ text: string }>('GET', '/api/lysica/digest')).data.text);
 
   tool('fleet_list_sessions', 'List sessions with their state, grant, last message and domain (which of the owner\'s lives a worker works for, by its folder; default: none of them).', { includeExited: z.boolean().optional() }, async (a) => {
     const st = await c.fleet();

@@ -8,7 +8,7 @@ import { migrate, type VectorTable } from './schema.ts';
 import { contextLine, digest, fragments, redact, visible } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
-  FACT_KINDS, MemoryRefused, atLeast, integrityOf, lower,
+  FACT_KINDS, MemoryRefused, OWNER_SAID, atLeast, integrityOf, lower, trustOfRow,
   type Episode, type EpisodeKind, type Fact, type FactKind, type Integrity, type NewEpisode, type NewFact,
 } from './types.ts';
 
@@ -27,7 +27,7 @@ const NEVER = '9999-12-31T00:00:00.000Z';
 const episodeOf = (r: Row): Episode => ({
   id: Number(r.id), at: String(r.at), kind: r.kind as EpisodeKind, sessionId: (r.session_id as string) ?? null,
   nodeId: (r.node_id as string) ?? null, title: String(r.title), context: String(r.context), text: String(r.text),
-  integrity: r.integrity as Integrity,
+  integrity: trustOfRow(r),
 });
 
 const factOf = (r: Row): Fact => ({
@@ -57,12 +57,13 @@ export class MemoryStore {
   addEpisode(e: NewEpisode): number {
     const clean = redact(visible(e.text)).text;
     const context = contextLine(e.title, e.where, e.at);
-    const ins = this.db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash, by_owner)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const byOwner = e.kind === 'prompt' && e.integrity === 'principal' ? 1 : null;
     let added = 0;
     for (const [i, frag] of fragments(clean).entries()) {
       const hash = digest(e.kind, e.sessionId ?? '', e.at, String(i), frag);
-      added += Number(ins.run(e.at, e.kind, e.sessionId, e.nodeId, e.title.slice(0, 120), context, frag, e.integrity, hash).changes);
+      added += Number(ins.run(e.at, e.kind, e.sessionId, e.nodeId, e.title.slice(0, 120), context, frag, e.integrity, hash, byOwner).changes);
     }
     return added;
   }
@@ -70,6 +71,13 @@ export class MemoryStore {
   episode(id: number): Episode | null {
     const r = this.db.prepare('SELECT * FROM episodes WHERE id = ?').get(id) as Row | undefined;
     return r ? episodeOf(r) : null;
+  }
+
+  /** The owner's latest messages to Lysica, newest first, each by its first piece, and how many there are in all. */
+  ownerSaid(limit: number): { latest: Episode[]; total: number } {
+    const said = `SELECT min(id) id FROM episodes WHERE ${OWNER_SAID} GROUP BY at, session_id`;
+    const ids = this.db.prepare(`${said} ORDER BY at DESC, session_id DESC LIMIT ?`).all(limit) as Row[];
+    return { latest: ids.map((r) => this.episode(Number(r.id))!), total: Number((this.db.prepare(`SELECT count(*) n FROM (${said})`).get() as Row).n) };
   }
 
   /** Forgets everything a session said and was told (when the owner forgets the session). */

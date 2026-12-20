@@ -2,7 +2,7 @@
 
 A scripted stand-in for the Claude Code CLI, so Fleet's tests run real hubs and nodes without spending a token or
 touching a real login. It shows the same screens as real Claude Code 2.1.341, fires the same hooks, runs the
-statusline, draws `/usage`, hits limits and writes transcripts (`docs/spec.md` «Screens fake-claude must reproduce»).
+statusline, draws `/usage`, hits limits, knows what its SessionStart hooks tell it until a `/clear` or a `/compact`, and writes transcripts (`docs/spec.md` «Screens fake-claude must reproduce»).
 Level 1 ([`architecture.md`](../../docs/standards/architecture.md)): it imports no other Fleet package and has no
 dependencies at run time.
 
@@ -25,21 +25,22 @@ and the files of its config folder.
 
 ## Domain
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
-permission dialog for "create file …" or the plan dialog for "plan …" (a no ends that turn with no hook), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
+permission dialog for "create file …" or the plan dialog for "plan …" (a no ends that turn with no hook), calls a tool for "use <tool>" (its hooks alone), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
 notice and `StopFailure`; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
-`--tools ""`, as Fleet's reader is, it creates no file, and a prompt with a fenced `json` example is answered in
+`--tools ""`, as Fleet's reader is, it creates no file and calls no tool, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 
 ## Inside
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
 `config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
-trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks and statusline), `flows.mjs`
+trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks and statusline), `context.mjs` (what SessionStart hooks tell the
+conversation, `/clear` and `/compact`), `flows.mjs`
 (onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
 `npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`): drives it through a real PTY and a headless xterm
-exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume and hooks. The
+exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume, hooks and what they tell it. The
 whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two
 honest.
 

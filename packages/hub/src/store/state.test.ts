@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Db } from './index.ts';
 
 const num = (v: unknown): number => { if (typeof v !== 'number') throw new Error('not a number'); return v; };
@@ -42,4 +43,29 @@ test('what is written together is there whole or not at all, and the next writes
     assert.equal(both(() => undefined), 'x');
     assert.deepEqual([a.get('k'), db.recentEvents().length], [2, 1]);
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('update changes a value in one step another hub on the file cannot come between; a value it cannot read stays', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-state-'));
+  const db = new Db(dir);
+  // The other hub of a release, on the same file (ADR-006), told not to wait for the lock.
+  const other = new DatabaseSync(path.join(dir, 'fleet.db'));
+  other.exec('PRAGMA busy_timeout = 0');
+  const write = (v: number) => other.prepare("INSERT INTO feature_state (feature, key, value, updated_at) VALUES ('a', 'k', ?, '') ON CONFLICT(feature, key) DO UPDATE SET value = excluded.value").run(String(v));
+  try {
+    const a = db.state('a', num);
+    assert.equal(a.update('k', (v) => (v ?? 0) + 1), 1);
+    assert.equal(a.update('k', (v) => { assert.throws(() => write(9), /locked|busy/, 'the other hub waits until it is done'); return v! + 1; }), 2);
+    write(7);
+    assert.equal(a.update('k', (v) => v! + 1), 8, 'what the other hub wrote is what it changes');
+    assert.throws(() => a.update('k', () => { throw new Error('no'); }), /no/);
+    assert.equal(a.get('k'), 8, 'a change that throws changes nothing');
+    write(9);
+    assert.equal(a.get('k'), 9, 'nor holds the file');
+    assert.equal(a.update('k', () => null), null);
+    assert.equal(a.count(), 0, 'null deletes it');
+    db.state('a', any).set('newer', { shape: 'of another release' });
+    assert.equal(a.update('newer', (v) => v), null);
+    assert.deepEqual(db.state('a', any).get('newer'), { shape: 'of another release' }, 'left for the release that wrote it');
+  } finally { other.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

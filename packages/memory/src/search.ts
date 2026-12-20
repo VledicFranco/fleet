@@ -1,18 +1,22 @@
 // Hybrid search over Fleet's memory: words (FTS5's BM25, keeping a hit only when it holds at least half the words looked
 // for) and meaning (cosine over stored vectors, keeping a match only above a similarity floor), fused by reciprocal rank
 // over four lists (facts and episodes, each side), then capped: at most `limit` hits, three from one session, and a
-// character budget. With no embedder, or one that fails or is slow, it answers by words and says so (`mode`).
+// character budget. With no embedder, or one that fails or is slow, it answers by words and says so (`mode`). With
+// nothing to look for it answers the newest rows: «what did I just tell you?» holds no word to find (A-17).
 import type { MemoryStore } from './store.ts';
 import { cosine, fromBlob, rrf, top } from './rank.ts';
 import { fold, ftsQuery, words, wordsHeld } from './text.ts';
-import type { Embedder, Hit, Integrity, SearchResult } from './types.ts';
+import { OWNER_SAID, trustOfRow, type Embedder, type Hit, type Integrity, type SearchResult } from './types.ts';
+
+export const ONLY = ['facts', 'episodes', 'owner'] as const;
+export type Only = (typeof ONLY)[number];
 
 export interface SearchOptions {
   limit?: number;
   /** Only this session's episodes (facts are always searched). */
   sessionId?: string;
-  /** Only facts, or only episodes. */
-  only?: 'facts' | 'episodes';
+  /** Only facts, only episodes, or only what the owner said to Lysica. */
+  only?: Only;
   /** Only episodes at or after this ISO time. */
   since?: string;
   /** Similarity floor for the meaning side (cosine); measured per model, see the README. */
@@ -55,20 +59,29 @@ function snippet(text: string, ws: readonly string[]): string {
   return `${start > 0 ? '…' : ''}${text.slice(start, start + SNIPPET)}${start + SNIPPET < text.length ? '…' : ''}`;
 }
 
+/** Which episodes may be found at all, as SQL and its arguments. */
+function episodeFilter(o: SearchOptions): { sql: string[]; args: string[] } {
+  const sql: string[] = [];
+  const args: string[] = [];
+  if (o.sessionId) { sql.push('session_id = ?'); args.push(o.sessionId); }
+  if (o.since) { sql.push('at >= ?'); args.push(o.since); }
+  if (o.only === 'owner') sql.push(OWNER_SAID);
+  return { sql, args };
+}
+
+const factsToo = (o: SearchOptions): boolean => o.only === undefined || o.only === 'facts';
+
 function wordSide(store: MemoryStore, ws: string[], o: SearchOptions): Candidate[][] {
   if (!ws.length) return [[], []];
   const need = Math.ceil(ws.length / 2);
   const match = ftsQuery(ws);
-  const facts = o.only === 'episodes' ? [] : (store.db.prepare(`SELECT f.* FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid
+  const facts = !factsToo(o) ? [] : (store.db.prepare(`SELECT f.* FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid
     WHERE facts_fts MATCH ? AND f.valid_to IS NULL ORDER BY bm25(facts_fts, 2.0, 1.0) LIMIT ?`).all(match, SEARCH_DEFAULTS.side * 2) as Row[])
     .filter((r) => wordsHeld(`${r.subject} ${r.text}`, ws) >= need).slice(0, SEARCH_DEFAULTS.side)
     .map((row) => ({ key: `f${row.id}`, source: 'fact' as const, row }));
-  const filters: string[] = [];
-  const args: string[] = [];
-  if (o.sessionId) { filters.push('e.session_id = ?'); args.push(o.sessionId); }
-  if (o.since) { filters.push('e.at >= ?'); args.push(o.since); }
+  const { sql, args } = episodeFilter(o);
   const episodes = o.only === 'facts' ? [] : (store.db.prepare(`SELECT e.* FROM episodes_fts JOIN episodes e ON e.id = episodes_fts.rowid
-    WHERE episodes_fts MATCH ? ${filters.map((x) => `AND ${x}`).join(' ')} ORDER BY bm25(episodes_fts, 0.5, 1.0) LIMIT ?`)
+    WHERE episodes_fts MATCH ? ${sql.map((x) => `AND ${x}`).join(' ')} ORDER BY bm25(episodes_fts, 0.5, 1.0) LIMIT ?`)
     .all(match, ...args, SEARCH_DEFAULTS.side * 2) as Row[])
     .filter((r) => wordsHeld(`${r.context} ${r.text}`, ws) >= need).slice(0, SEARCH_DEFAULTS.side)
     .map((row) => ({ key: `e${row.id}`, source: 'episode' as const, row }));
@@ -81,12 +94,9 @@ function meaningSide(store: MemoryStore, v: Float32Array, o: SearchOptions, mode
     top((store.db.prepare(sql).iterate(...args) as Iterable<Row>), SEARCH_DEFAULTS.side, (r) => cosine(v, fromBlob(r.embedding as Uint8Array)))
       .filter((x) => x.score >= floor)
       .map(({ item }) => ({ key: `${source === 'fact' ? 'f' : 'e'}${item.id}`, source, row: item }));
-  const facts = o.only === 'episodes' ? [] : scan('SELECT * FROM facts WHERE embedding IS NOT NULL AND valid_to IS NULL', [], 'fact');
-  const filters: string[] = ['embedding IS NOT NULL'];
-  const args: string[] = [];
-  if (o.sessionId) { filters.push('session_id = ?'); args.push(o.sessionId); }
-  if (o.since) { filters.push('at >= ?'); args.push(o.since); }
-  const episodes = o.only === 'facts' ? [] : scan(`SELECT * FROM episodes WHERE ${filters.join(' AND ')}`, args, 'episode');
+  const facts = !factsToo(o) ? [] : scan('SELECT * FROM facts WHERE embedding IS NOT NULL AND valid_to IS NULL', [], 'fact');
+  const { sql, args } = episodeFilter(o);
+  const episodes = o.only === 'facts' ? [] : scan(`SELECT * FROM episodes WHERE ${['embedding IS NOT NULL', ...sql].join(' AND ')}`, args, 'episode');
   return [facts, episodes];
 }
 
@@ -97,11 +107,37 @@ function hitOf(c: Candidate, score: number, by: Hit['by'], ws: readonly string[]
       text: String(r.text), integrity: r.integrity as Integrity, sessionId: null, score, by };
   }
   return { source: 'episode', id: Number(r.id), at: String(r.at), kind: String(r.kind), title: String(r.title), context: String(r.context),
-    text: snippet(String(r.text), ws), integrity: r.integrity as Integrity, sessionId: (r.session_id as string) ?? null, score, by };
+    text: snippet(String(r.text), ws), integrity: trustOfRow(r), sessionId: (r.session_id as string) ?? null, score, by };
 }
 
-/** Searches facts and episodes by words and, when a vector is at hand, by meaning. Never throws for the embedder. */
+/**
+ * The newest rows, whoever's they are: facts by when they were kept, episodes by when they were said, the pieces of one
+ * long text in its own order. A session's own (`sessionId`) are its episodes alone.
+ */
+function newest(store: MemoryStore, o: SearchOptions): SearchResult {
+  const limit = Math.min(o.limit ?? SEARCH_DEFAULTS.limit, 25);
+  const { sql, args } = episodeFilter(o);
+  const facts = !factsToo(o) || o.sessionId ? [] : (store.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT ?').all(limit) as Row[])
+    .map((row) => ({ key: `f${row.id}`, source: 'fact' as const, row }));
+  const episodes = o.only === 'facts' ? [] : (store.db.prepare(`SELECT * FROM episodes ${sql.length ? `WHERE ${sql.join(' AND ')}` : ''} ORDER BY at DESC, id LIMIT ?`).all(...args, limit) as Row[])
+    .map((row) => ({ key: `e${row.id}`, source: 'episode' as const, row }));
+  const hits: Hit[] = [];
+  let chars = 0;
+  // A stable sort: rows of one moment keep the order they came in.
+  for (const c of [...episodes, ...facts].sort((a, b) => timeOf(b).localeCompare(timeOf(a))).slice(0, limit)) {
+    const hit = hitOf(c, 0, [], []);
+    if (chars + hit.text.length > SEARCH_DEFAULTS.maxChars) break;
+    chars += hit.text.length;
+    hits.push(hit);
+  }
+  return { mode: 'newest', hits };
+}
+
+const timeOf = (c: Candidate): string => String(c.source === 'fact' ? c.row.valid_from : c.row.at);
+
+/** Searches facts and episodes by words and, when a vector is at hand, by meaning; the newest rows for an empty query. Never throws for the embedder. */
 export async function search(store: MemoryStore, embedder: Embedder | null, query: string, o: SearchOptions = {}): Promise<SearchResult> {
+  if (!query.trim()) return newest(store, o);
   const ws = words(query);
   const vector = await queryVector(embedder, query, o.embedTimeoutMs ?? SEARCH_DEFAULTS.embedTimeoutMs);
   const lexical = wordSide(store, ws, o);
@@ -120,7 +156,7 @@ export async function search(store: MemoryStore, embedder: Embedder | null, quer
   let chars = 0;
   for (const [key, score] of [...scores].sort((a, b) => b[1] - a[1])) {
     const hit = hitOf(byKey.get(key)!, score, [...found.get(key)!], ws);
-    if (hit.sessionId) {
+    if (hit.sessionId && o.only !== 'owner') { // the owner talks to Lysica in one session
       const n = perSession.get(hit.sessionId) ?? 0;
       if (n >= SEARCH_DEFAULTS.perSession) continue;
       perSession.set(hit.sessionId, n + 1);

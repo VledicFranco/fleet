@@ -265,7 +265,7 @@ test('the grant and the browser survive a node restart: state.json keeps them, t
     const host: SessionHost = {
       claudeBin: claude, dataDir: dir, hookBaseUrl: () => 'http://127.0.0.1:1', spawner: (o) => { spawned.push(o); throw new Error('stub'); },
       configDirFor: () => path.join(dir, 'acc'), chainStatuslineFor: () => null,
-      changed: () => {}, event: () => {}, usage: () => {}, limit: () => {}, exited: () => {},
+      changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {},
       launch: (x) => resolveLaunch(x, (b) => browserServer(dir, b, null)),
     };
     assert.throws(() => new ManagedSession(host, { ...ps.info }, back).start(true), /stub/);

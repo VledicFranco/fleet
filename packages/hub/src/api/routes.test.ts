@@ -64,6 +64,8 @@ function stubHub(session: Partial<SessionInfo>) {
     db: { setting: () => null },
     audit: (_a: Actor, action: string) => { audits.push(action); },
     rpc: async (_n: string, method: string) => { rpcs.push(method); return { ok: true }; },
+    // Prompts go through the hub's record of who sent them (fleet/prompts.ts), which types them with `rpc`.
+    prompts: { submit: (x: SessionInfo, text: string) => hub.rpc(x.nodeId, 'session.submit', { sessionId: x.id, text }) },
   } as unknown as Hub;
   return { hub, audits, rpcs };
 }

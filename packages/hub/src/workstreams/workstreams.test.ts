@@ -247,6 +247,14 @@ test('two hubs that share the database during a release and write the same end a
   assert.deepEqual(ws.timeline(1).entries.map((e) => e.kind), ['task_started', 'task_finished']);
 }));
 
+test('what she writes keeps how far she was trusted then, text by text; the owner\'s carries nothing (A-17)', () => on((ws) => {
+  ws.open(trip, 'supervisor', 'untrusted');
+  ws.update(1, { next: 'Pack', waits: { kind: 'person', what: 'the agent' } }, 'supervisor', 'model');
+  assert.deepEqual([ws.get(1)!.integrity, ws.get(1)!.next?.integrity, ws.get(1)!.waits?.integrity], ['untrusted', 'model', 'model']);
+  ws.update(1, { next: 'Pack less' }, 'human');
+  assert.deepEqual([ws.get(1)!.integrity, 'integrity' in ws.get(1)!.next!], ['untrusted', false]);
+}));
+
 test('after a rollback: what a newer release wrote is kept, what it alone can read is left, and ids never repeat', () => on((ws, db) => {
   ws.open(trip, 'human');
   ws.add(1, { kind: 'note', text: 'first' }, 'human');

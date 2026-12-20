@@ -1,12 +1,14 @@
 // Every feature of the hub, in the order they start (ADR-017): a new one is its own route file and one line here. Each is
 // given its part of the hub; a hub that runs without one (no key, switched off, a test) leaves it out of `parts`, and
 // its routes answer so.
+import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
+import { digestRoutes } from './digest.ts';
 import { domainRoutes } from './domains.ts';
 import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
 import type { Feature } from './feature.ts';
@@ -26,8 +28,8 @@ import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
 import { webhookRoutes } from './webhooks.ts';
 import { workstreamRoutes } from './workstreams.ts';
 
-/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
-export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
+/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off; and the digest, which works without it. */
+export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number; digest?: Digest }
 
 export interface Parts {
   lysica?: LysicaDeps & { run?: Pick<LysicaKeeper, 'start' | 'stop'> };
@@ -55,6 +57,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
     { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
+    { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
     { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },

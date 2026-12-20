@@ -22,9 +22,11 @@ function runCommand(command, input, timeoutMs = 5000) {
   });
 }
 
+/** Runs an event's hooks; answers with what its commands that succeeded printed. */
 async function fireHook(event, extra = {}) {
   const groups = settings.hooks?.[event];
-  if (!Array.isArray(groups)) return;
+  const printed = [];
+  if (!Array.isArray(groups)) return printed;
   const payload = { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: event, permission_mode: S.mode, ...extra };
   const body = JSON.stringify(payload);
   for (const g of groups) {
@@ -33,12 +35,14 @@ async function fireHook(event, extra = {}) {
         if (h.type === 'http' && h.url) {
           await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(5000) }).then((r) => r.text()).catch(() => {});
         } else if (h.type === 'command' && h.command) {
-          await runCommand(h.command, body);
+          const { code, out } = await runCommand(h.command, body);
+          if (code === 0 && out) printed.push(out);
         }
       } catch (e) { log('hook error', event, String(e)); }
     }
   }
   log('hook', event);
+  return printed;
 }
 
 async function runStatusline() {

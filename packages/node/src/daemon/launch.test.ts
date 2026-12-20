@@ -3,19 +3,40 @@
 // browser and vault grant (ADR-010) resolved into its MCP config, prompt and environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
 
-test('launch extras: the fleet MCP server for a supervisor, a charter alone, or nothing', () => {
+test('launch extras: the fleet MCP server for a supervisor, its tools loaded with her conversation (A-17: never behind ToolSearch), a charter alone, or nothing', () => {
   const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>' }, cmd);
   assert.deepEqual(sup, {
-    mcpConfig: { mcpServers: { fleet: { command: '/bin/node', args: ['--import', 'file:///tsx', '/mcp/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 'tok-2' } } } },
+    mcpConfig: { mcpServers: { fleet: { command: '/bin/node', args: ['--import', 'file:///tsx', '/mcp/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 'tok-2' }, alwaysLoad: true } } },
     appendSystemPrompt: '<identity>', allowedTools: ['mcp__fleet'],
   });
   assert.deepEqual(launchExtras({ appendSystemPrompt: 'be brief' }, cmd), { appendSystemPrompt: 'be brief' });
   assert.equal(launchExtras({}, cmd), undefined);
+});
+
+test('a supervisor saved before her tools loaded with her conversation gets them so at her next start (A-17)', () => {
+  const saved = { mcpConfig: { mcpServers: { fleet: { command: '/old/node', args: ['/old/main.ts'], env: { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 't' } } } } };
+  const fleet = (currentExtras(saved)!.mcpConfig as { mcpServers: { fleet: { alwaysLoad?: boolean; env: object } } }).mcpServers.fleet;
+  assert.deepEqual([fleet.alwaysLoad, fleet.env], [true, { FLEET_HUB_URL: 'http://hub', FLEET_API_TOKEN: 't' }]);
+});
+
+test('Lysica keeps no notes outside Fleet: Claude Code\'s own memory is off for her, and stays as it was for a worker (A-17)', () => {
+  const env = (x: Parameters<typeof launchExtras>[0]) => resolveLaunch(launchExtras(x, cmd) ?? {}, pw).env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  assert.equal(env({ mcp: { hubUrl: 'http://hub', apiToken: 't' } }), '1');
+  assert.equal(env({ browser: { profile: null } }), undefined);
+  assert.equal(env({}), undefined);
+});
+
+test('a start resumes the conversation under the session\'s own id, not the file a /clear moved Claude Code to (A-17)', () => {
+  const dir = path.join(path.sep, 'acc', 'projects', '-w');
+  assert.equal(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: path.join(dir, 'after-clear.jsonl') }, '/elsewhere'), path.join(dir, 's1.jsonl'));
+  assert.equal(path.basename(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: null }, '/acc')), 's1.jsonl', 'before the first hook');
 });
 
 test('revive guards: shutting down, role, login, no room on the computer; otherwise allowed', () => {
@@ -47,7 +68,7 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
   assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet', 'playwright']);
   assert.deepEqual(r.allowedTools, ['mcp__fleet', 'mcp__playwright']);
   assert.equal(r.appendSystemPrompt, `<identity>\n\n${vaultPrompt(['A', 'B'])}`);
-  assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' });
+  assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   assert.ok(!r.appendSystemPrompt?.includes('tok'), 'the prompt names secrets, never the token');
   // A worker with a browser only: an MCP config with playwright alone.
   const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw);

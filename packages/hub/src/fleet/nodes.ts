@@ -73,7 +73,7 @@ export class NodeLinks {
         conn = { ws, nodeId: msg.nodeId };
         this.conns.set(msg.nodeId, conn);
         this.events.hello(msg);
-        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release }));
+        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release, digest: true } satisfies HubToNode));
         for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
         this.helloWaiters.delete(msg.nodeId);
         return;

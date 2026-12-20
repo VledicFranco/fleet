@@ -1,4 +1,4 @@
-// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts): a real hub and API server
+// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts, digest.test.ts): a real hub and API server
 // on a temp data dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a
 // source file that imports it.
 import fs from 'node:fs';
@@ -8,7 +8,10 @@ import path from 'node:path';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
+import { MemoryStore } from '@fleet/memory';
+import { Digest } from '../digest/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
+import { MemoryFeed } from '../memory/index.ts';
 import { Db } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
 import { hubFeatures } from './features.ts';
@@ -20,15 +23,19 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-/** `more`: Lysica's routes (her studio) and a task runner, for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean } = {}) {
+/** `more`: Lysica's routes (her studio), a task runner, and memory with her digest (A-17), for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {} }) : null;
   const deps = vault?.(hub, db, dir);
-  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), tasks, vault: deps });
+  const feed = more.digest ? new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
+  const digest = feed ? new Digest(hub, feed.store) : undefined;
+  if (digest) hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
+  feed?.start();
+  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps });
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -40,15 +47,16 @@ export async function world(shared?: string, release: string | null = null, vaul
     ws.on('error', () => undefined);
   });
   /**
-   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls.
+   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, and the digests it is sent (`told`).
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
    */
-  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void };
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void };
   const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; inventoryDelayMs?: number } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const held: Array<{ method: string; id: number }> = [];
+    const told: StandIn['told'] = [];
     const t = new Date().toISOString();
     const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
     ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
@@ -59,12 +67,13 @@ export async function world(shared?: string, release: string | null = null, vaul
         welcomed = true;
         const inventory = () => {
           ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
-          resolve({ calls, held, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
+          resolve({ calls, held, told, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
         };
         if (o.inventoryDelayMs) setTimeout(inventory, o.inventoryDelayMs); else inventory();
-      } else if (m.t === 'rpc') {
+      } else if (m.t === 'digest') told.push(m as unknown as StandIn['told'][number]);
+      else if (m.t === 'rpc') {
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
@@ -78,7 +87,7 @@ export async function world(shared?: string, release: string | null = null, vaul
     ws.on('close', (code) => { if (!welcomed) reject(new Error(`the hub closed the stand-in node's link before its welcome (${code})`)); });
   });
   // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
-  const done = async (keep = false) => { tasks?.stop(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
   return { dir, hub, db, server, dial, node, done, tasks };
 }
 

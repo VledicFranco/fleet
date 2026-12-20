@@ -27,6 +27,7 @@ new ADR that names it, never edited to say something else.
 | [ADR-018](ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md) | The roadmap is epics (outcomes) with tasks as sub-issues, one horizon each (now, next, later), order as GitHub's «blocked by» links, requirements in a fixed shape, and one tool to keep it; amends ADR-009 | Accepted 2026-12-20 |
 | [ADR-020](ADR-020-one-door-for-what-happens-outside.md) | What happens outside Fleet comes in through one door (`EventSource`), waits in one queue and gets one of five outcomes; a signed webhook is the first source, and a signature is a credential on that route alone (amends ADR-013) | Accepted 2026-12-20, by an agent; not read by the owner yet |
 | [ADR-021](ADR-021-a-domain-is-the-owners-configuration.md) | The owner describes each domain (a job, a business, the home) in one JSON file the hub reads when it starts and refuses with the line of a mistake; a worker belongs to the domain with the deepest folder around its own, for as long as its conversation lasts | Accepted 2026-12-20, by an agent; not read by the owner yet |
+| [ADR-022](ADR-022-lysica-starts-with-a-digest-of-fleets-records.md) | Lysica's conversation starts with a digest the hub builds from its own records (never a transcript) when her computer asks, 8,000 characters at most, without the words she wrote after reading outside text | Accepted 2026-12-20, by an agent; not read by the owner yet |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

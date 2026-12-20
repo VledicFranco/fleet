@@ -21,14 +21,14 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   let spawned = 0;
   let checks = 0;
   const humans = new Set<string>();
-  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string }> = [];
+  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
   const bus = new EventEmitter();
   const hub = {
     bus, sessions, nodes, reported,
     humanIsActive: (id: string) => humans.has(id),
     db: {
       setting: () => null,
-      addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
+      addSuggestion: (sessionId: string, text: string, integrity?: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending', integrity }; suggestions.push(x); return x; },
       suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
       withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
       resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },

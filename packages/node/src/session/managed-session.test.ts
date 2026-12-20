@@ -6,7 +6,7 @@ import path from 'node:path';
 import { KEYS } from '@fleet/protocol';
 import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
-import { ManagedSession } from './managed-session.ts';
+import { ManagedSession, type SessionHost } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
 import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until } from './typed.testkit.ts';
 
@@ -378,4 +378,21 @@ test('a prompt typed while it works is queued, not refused; one to a session tha
   const back = limited.s.submit('go on');
   setTimeout(() => limited.hook('UserPromptSubmit', { prompt: 'go on' }), 600);
   assert.deepEqual(await Promise.all([busy.s.submit('and then this'), back]), [{ accepted: false, queued: true }, { accepted: true }]);
+});
+
+test('A-17: her long prompt carries its whole only while the hub on the link says it reads it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
+  try {
+    const prompts: Array<Record<string, unknown>> = [];
+    let reads = false;
+    const h: SessionHost = { ...host(dir, 'claude', []), event: (_s, kind, data) => { if (kind === 'hook.UserPromptSubmit') prompts.push(data); }, hubReadsWhole: () => reads };
+    const s = new ManagedSession(h, { ...info(dir), role: 'supervisor' });
+    const prompt = 'a line of the list\n'.repeat(140);
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt });
+    reads = true;
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt });
+    assert.deepEqual(prompts.map((d) => d.whole), [undefined, prompt]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

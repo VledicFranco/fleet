@@ -32,8 +32,16 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
   ResourcesMessage,
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
+  /**
+   * Claude Code (re)started Lysica's conversation and holds its first prompt for a moment: what must she know to go on
+   * (A-17)? The hub answers `digest` with the same `id`. `source` is the SessionStart hook's; `idleSeconds`, how long ago
+   * her last reply was, comes only with a conversation that still has its context. Sent only to a hub whose `welcome` said
+   * it answers.
+   */
+  z.object({ t: z.literal('digest.ask'), id: z.number(), sessionId: z.string(), source: z.string(), idleSeconds: z.number().nonnegative().optional() }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;
+export type DigestAsk = Extract<NodeToHub, { t: 'digest.ask' }>;
 
 // ---------------------------------------------------------------- hub -> node
 export const SpawnParams = z.object({
@@ -161,10 +169,14 @@ export interface TermSnapshot { sessionId: string; seq: number; cols: number; ro
 
 export const HubToNode = z.discriminatedUnion('t', [
   // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
-  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional() }),
+  // `digest`: it answers `digest.ask`, and reads a supervisor's long prompt's `whole` (older hubs omit it: they are
+  // neither asked nor sent it, which they would record).
+  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional(), digest: z.boolean().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),
+  /** The answer to `digest.ask`: the text Claude Code adds to her conversation, or null for nothing (A-17). */
+  z.object({ t: z.literal('digest'), id: z.number(), text: z.string().nullable() }),
 ]);
 export type HubToNode = z.infer<typeof HubToNode>;
 

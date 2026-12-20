@@ -6,25 +6,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
-import { encodeTermFrame } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, roomRefusal, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, reviveRefusal, roomRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
+import { DigestDesk } from './digest.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
 import { Updater } from './update.ts';
+import { WatchedTerminals } from './watched.ts';
 
 export class Daemon implements RpcTarget {
   nodeId = '';
@@ -38,7 +39,7 @@ export class Daemon implements RpcTarget {
   private hooks: HookReceiver | null = null;
   private link: HubLink | null = null;
   private readonly outbox: Outbox;
-  private readonly termSubs = new Map<string, () => void>();
+  private readonly watched = new WatchedTerminals((frame) => this.link?.sendBinary(frame));
   private readonly sendTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastScannedState = new Map<string, string>();
   private persistTimer: NodeJS.Timeout | null = null;
@@ -48,6 +49,8 @@ export class Daemon implements RpcTarget {
   private readonly updater: Updater;
   /** What each session takes, told to the hub, and the owner's limit on their memory together (O-12). */
   readonly resources: ResourceWatch;
+  /** What Lysica is told as her conversation starts (A-17). The hub must know of her session before it is asked. */
+  private readonly digests = new DigestDesk({ role: (id) => this.sessions.get(id)?.info.role, send: (ask) => { this.flushSessionUpdates(); this.send(ask); } });
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
   /**
@@ -107,7 +110,7 @@ export class Daemon implements RpcTarget {
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
     this.outbox.load();
-    this.hooks = await startHookReceiver((id) => this.sessions.get(id));
+    this.hooks = await startHookReceiver((id) => this.sessions.get(id), (id, hook) => this.digests.forStart(id, hook));
     this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
     // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
@@ -141,7 +144,7 @@ export class Daemon implements RpcTarget {
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
       onMessage: (m) => { this.onHubMessage(m).catch((e) => console.error('[fleet-node] hub message failed:', e)); },
-      onClose: () => { for (const off of this.termSubs.values()) off(); this.termSubs.clear(); },
+      onClose: () => { this.digests.unlinked(); this.watched.leaveAll(); },
     }, this.cfg.heartbeatMs);
     this.link.connect();
   }
@@ -198,6 +201,7 @@ export class Daemon implements RpcTarget {
   private send(m: NodeToHub): void { this.outbox.send(m); }
 
   private async onHubMessage(m: HubToNode): Promise<void> {
+    this.digests.heard(m);
     if (m.t === 'welcome') {
       this.updater.hubRuns(m.release);
       if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
@@ -206,13 +210,9 @@ export class Daemon implements RpcTarget {
         (e) => console.error(`[fleet-node] flush session updates: ${e instanceof Error ? e.message : e}`));
       this.send(answer);
     } else if (m.t === 'term.sub') {
-      if (this.termSubs.has(m.sessionId)) return;
-      const off = this.sessions.get(m.sessionId)?.watch((c) => this.link?.sendBinary(encodeTermFrame({ sessionId: m.sessionId, seq: c.seq, data: c.data })));
-      if (off) this.termSubs.set(m.sessionId, off);
-    } else if (m.t === 'term.unsub') {
-      this.termSubs.get(m.sessionId)?.();
-      this.termSubs.delete(m.sessionId);
-    }
+      const s = this.sessions.get(m.sessionId);
+      if (s) this.watched.watch(s);
+    } else if (m.t === 'term.unsub') this.watched.leave(m.sessionId);
   }
 
   // ================================================================== what the hub may call (rpc.ts)
@@ -272,6 +272,7 @@ export class Daemon implements RpcTarget {
       chainStatuslineFor: (id) => this.accounts.statuslineFor(id),
       changed: (s) => this.sessionChanged(s),
       event: (s, kind, data) => this.emit(s, kind, data),
+      hubReadsWhole: () => this.digests.answers,
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
@@ -289,8 +290,7 @@ export class Daemon implements RpcTarget {
   /** Throws (and leaves the session not running) if the process cannot be started. */
   private startSession(s: ManagedSession): void {
     const acc = this.accounts.must(s.info.accountId);
-    const resume = fs.existsSync(s.info.transcriptPath ?? transcriptPath(acc.configDir, s.info.cwd, s.id));
-    s.start(resume);
+    s.start(fs.existsSync(ownTranscript(s.info, acc.configDir)));
   }
 
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
@@ -337,8 +337,7 @@ export class Daemon implements RpcTarget {
   forget(id: string): { ok: true } {
     const s = this.session(id);
     if (s.pty) throw new Error('session is still running; kill it first');
-    this.termSubs.get(id)?.();
-    this.termSubs.delete(id);
+    this.watched.leave(id);
     const pending = this.sendTimers.get(id);
     if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
     this.lastScannedState.delete(id);

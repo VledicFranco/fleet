@@ -2,6 +2,7 @@
 // so the text is stored once) and a vector column filled later by the indexer; `meta` records which embedding model
 // and size the vectors were made with, so a change of model clears them instead of mixing spaces.
 import type { DatabaseSync } from 'node:sqlite';
+import { OWNER_SAID } from './types.ts';
 
 const TOKENIZE = `tokenize='unicode61 remove_diacritics 2'`;
 
@@ -50,6 +51,11 @@ export function migrate(db: DatabaseSync): void {
       INSERT INTO facts_fts(rowid, subject, text) VALUES (new.id, new.subject, new.text);
     END;
   `);
+  // Later columns. The release before this one may write here for a while more (ADR-006): it names its columns and leaves these empty.
+  const have = db.prepare('PRAGMA table_info(episodes)').all().map((c) => c.name);
+  if (!have.includes('by_owner')) db.exec('ALTER TABLE episodes ADD COLUMN by_owner INTEGER');
+  // What the owner said is read at every start of Lysica's conversation: a handful among every worker's prompts and replies.
+  db.exec(`CREATE INDEX IF NOT EXISTS episodes_owner ON episodes(at, session_id) WHERE ${OWNER_SAID}`);
 }
 
 /** The tables the indexer fills with vectors. */

@@ -3,7 +3,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Db } from './index.ts';
+
+test('a suggestion keeps how far its words were trusted; one an older hub wrote, before or after a rollback, says nothing (A-17)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-sug-'));
+  const file = path.join(dir, 'fleet.db');
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, resolved_at TEXT)");
+  const write = "INSERT INTO suggestions (session_id, text, status, created_at) VALUES ('s1', 'older', 'pending', '2026-12-01T00:00:00.000Z')";
+  old.exec(write);
+  old.close();
+  const db = new Db(dir);
+  try {
+    db.addSuggestion('s1', 'hers', 'model');
+    db.addSuggestion('s1', 'steered', 'untrusted');
+    const back = new DatabaseSync(file);
+    back.exec(write);
+    back.close();
+    assert.deepEqual(db.pendingSuggestions().map((s) => [s.id, s.text, s.integrity]), [[1, 'older', undefined], [2, 'hers', 'model'], [3, 'steered', 'untrusted'], [4, 'older', undefined]]);
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('a suggestion is settled once: accepting goes through sending; a settled one is never revived; a restart settles a sending one', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-sug-'));
