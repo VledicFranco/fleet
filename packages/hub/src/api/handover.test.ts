@@ -9,7 +9,7 @@ import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
-import { owner, sleep, soon, world } from './world.testkit.ts';
+import { owner, sleep, soon, until, world } from './world.testkit.ts';
 
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
@@ -278,6 +278,59 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
     for (let i = 0; i < 20 && !n1.calls.some((c) => c.method === 'session.input'); i++) await sleep(50);
     await assert.rejects(w.hub.releases.request('main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409 && /owner is typing/.test(e.message));
     ws.close();
+    n1.close();
+  } finally { await w.done(); }
+});
+
+test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or Claude Code starts anew', async () => {
+  const old = await world();
+  const next = await world(old.dir); // started for its canary while the old one serves
+  try {
+    const n1 = await old.node('idle');
+    const { base, cookie } = await owner(old);
+    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
+    await new Promise((r) => ws.once('open', r));
+    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); await until('the keys to reach the node', () => n1.calls.length > before); };
+    const event = async (kind: string) => { const heard = new Promise<void>((r) => old.hub.bus.on('event', (e: { kind: string }) => { if (e.kind === kind) r(); })); n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await heard; };
+    await keys('tell the build ses');
+    assert.equal(next.hub.drafts.has('s-n1'), true, 'the new hub, which saw no key, knows');
+    await event('hook.UserPromptSubmit');
+    assert.equal(next.hub.drafts.has('s-n1'), true, 'an earlier message, queued while it worked, went in');
+    await keys('sion\r');
+    await event('hook.UserPromptSubmit');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'sent');
+    await keys('again');
+    await event('hook.SessionStart');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'started again: its box is empty');
+    n1.session('gate');
+    await until('the question', () => old.hub.sessions.get('s-n1')?.state === 'gate');
+    await keys('1');
+    assert.equal(next.hub.drafts.has('s-n1'), false, 'the answer to a question is no message');
+    ws.close();
+    n1.close();
+  } finally { await old.done(true); await next.done(); }
+});
+
+test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompts of anyone else are judged and typed as before', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle', { hold: ['session.submit'] });
+    const { base, cookie } = await owner(w);
+    const texts = () => n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text);
+    const took = () => { const { id } = n1.held.shift()!; n1.send({ t: 'rpc.result', id, ok: true, result: { accepted: true } }); };
+    const prompt = (text: string) => fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ text }) });
+    let noted!: () => void;
+    w.hub.telling.set('s-n1', new Promise<void>((r) => { noted = r; }));
+    const sent = prompt('the owner\'s words');
+    await sleep(100);
+    assert.deepEqual(texts(), [], 'not typed behind the note');
+    w.hub.telling.delete('s-n1');
+    noted();
+    await until('the prompt to reach the node', () => texts().length === 1);
+    const second = prompt('and more');
+    await until('the next one, which waits for no prompt of theirs', () => texts().length === 2);
+    took(); took();
+    assert.deepEqual([(await sent).status, (await second).status], [200, 200]);
     n1.close();
   } finally { await w.done(); }
 });

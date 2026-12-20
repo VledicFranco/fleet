@@ -1,7 +1,8 @@
 // The keeper of Lysica (ADR-008): she is the fleet's one supervisor and is always awake. Whenever nodes, accounts or
 // sessions change (and every few seconds, for timers), it asks lysica/keep.ts what to do and does it: revive her
 // session, move it to an account with headroom, start her, retire a duplicate, or answer the folder question for a
-// folder the owner already let her into. Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
+// folder the owner already let her into. Once she runs as she should, it tells her what became of Fleet's releases
+// (teller.ts). Failures back off (5 s doubling, at most 5 minutes) and are shown to the owner;
 // every act is audited as the system. It never gives up her conversation by itself: a session that keeps failing is
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import { createHash } from 'node:crypto';
@@ -9,6 +10,7 @@ import type { Persona, SessionInfo } from '@fleet/protocol';
 import { LYSICA_NAME, type Superseded, addToList, campKey, handoffRefusal, isLysica, keepBackoffMs, lysicaCharter, planKeep, readLaunched, readList, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub, Relaunch } from './hub.ts';
+import { NewsTeller } from './teller.ts';
 
 /** The owner's earlier "let her in" answers, as a JSON list of camp keys (lysica/keep.ts campKey). */
 export const LYSICA_TRUSTED = 'lysica.trusted';
@@ -87,11 +89,13 @@ export class LysicaKeeper {
   private staleSince: { id: string; at: number } | null = null;
   /** Her session being restarted for the current launch: prompts to it are refused (409) until she is back. */
   private refreshing: { id: string; at: number } | null = null;
+  private readonly teller: NewsTeller;
   private readonly onChange = () => this.poke();
   /** Her remembered session was removed from the list: nothing to wait for any more. */
   private readonly onRemoved = (id: string) => { if (this.current()?.id === id) this.hub.db.setSetting(LYSICA_CURRENT, 'null'); };
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
+    this.teller = new NewsTeller(hub);
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
     hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
     // ...recorded as what she runs with once that handoff succeeded (a refused one leaves her as she was).
@@ -279,7 +283,7 @@ export class LysicaKeeper {
       });
       this.settleRefresh(plan, now);
       await this.carry(plan);
-      if (plan.do === 'nothing') await this.refreshIfStale(plan.session, now); else this.staleSince = null;
+      if (plan.do === 'nothing') { await this.refreshIfStale(plan.session, now); if (this.launchedNow(plan.session.id) && !this.typing().has(plan.session.id)) await this.teller.tell(plan.session.id); } else this.staleSince = null;
     } catch (e) {
       this.fail(e, this.acting);
     }

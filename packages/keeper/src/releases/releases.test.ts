@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { RELEASE_ANSWER_MS, RELEASE_PREPARE_MS } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, RELEASE_PREPARE_MS, RELEASE_SUBJECTS } from '@fleet/protocol';
 import { linksLeavingRelease, Releases, removeTree, SLOWEST_ANSWER_MS, SLOWEST_BUILD_MS } from './releases.ts';
 import { StateFile } from './state.ts';
 
@@ -73,6 +73,33 @@ test('resolve refuses what is not a commit; a local branch\'s tip is its ref', a
     assert.equal(await w.releases.tip('side'), side);
     assert.equal(await w.releases.tip('--all'), null);
     await assert.rejects(w.releases.prepare('f'.repeat(40)), /is not in/);
+  } finally { w.done(); }
+});
+
+test('what a release changes: the subjects it adds, newest first and cut, how many, and what it leaves out; null when unknown', async () => {
+  const w = world();
+  try {
+    const first = await w.releases.resolve('main');
+    const commit = (message: string) => { fs.appendFileSync(path.join(w.repo, 'log.txt'), `${message}\n`); w.git('add', '-A'); w.git('commit', '-q', '-m', message); return w.git('rev-parse', 'HEAD'); };
+    commit('One change\n\nIts body says more, and is never told.');
+    w.git('checkout', '-q', '-b', 'side');
+    const side = commit('A change made aside');
+    w.git('checkout', '-q', 'main');
+    const other = commit('Another change');
+    w.git('merge', '-q', '--no-ff', '-X', 'ours', '-m', 'Merge pull request #7 from someone/a-branch', 'side');
+    const merged = w.git('rev-parse', 'HEAD');
+    const all = await w.releases.changes(first, merged);
+    assert.deepEqual([...all!.subjects].sort(), ['A change made aside', 'Another change', 'One change'], 'the merge itself says nothing new');
+    assert.equal(all!.subjects.at(-1), 'One change', 'newest first');
+    assert.deepEqual([all!.total, all!.dropped], [3, 0]);
+    assert.deepEqual(await w.releases.changes(other, side), { subjects: ['A change made aside'], total: 1, dropped: 1 });
+    assert.deepEqual(await w.releases.changes(merged, first), { subjects: [], total: 0, dropped: 3 }, 'an older commit released again');
+    for (let i = 0; i < RELEASE_SUBJECTS + 5; i++) commit(`change ${i}`);
+    const many = await w.releases.changes(merged, w.git('rev-parse', 'HEAD'));
+    assert.deepEqual([many!.subjects.length, many!.subjects[0], many!.total], [RELEASE_SUBJECTS, `change ${RELEASE_SUBJECTS + 4}`, RELEASE_SUBJECTS + 5]);
+    assert.equal(await w.releases.changes(null, merged), null, 'the checkout ran before: nothing to compare with');
+    assert.equal(await w.releases.changes('f'.repeat(40), merged), null, 'a commit git does not have');
+    assert.match(w.lines.at(-1) ?? '', /could not tell what .* changes against ffffffffffff/);
   } finally { w.done(); }
 });
 
