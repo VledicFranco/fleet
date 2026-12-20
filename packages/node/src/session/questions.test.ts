@@ -41,6 +41,27 @@ test('a prompt that is taken beside a menu takes no question away, not even for 
   assert.deepEqual([a.says(), a.q.next], [null, 'busy']);
 });
 
+test('the top of a dialog comes into view by a new size of the terminal, soon after it and with no prompt box between; else it is the next dialog', () => {
+  for (const [ms, box, its] of [[300, false, true], [4000, false, false], [300, true, false]] as const) {
+    const a = asked();
+    a.hook(0, 'PermissionRequest', PLANNED);
+    a.see(100, tall(plans('Fill the table'), 6));
+    a.q.resized(T + 1000);
+    if (box) a.see(1050, BOX);
+    a.see(1000 + ms, plans('Fill the table'));
+    assert.equal(a.q.refusesAnswer(a.q.card!, T + 1000 + ms) === null, its, `${ms} ${box}`);
+  }
+});
+
+test('of a command that is cut in its dialog the start alone does not say that the next dialog is its', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `echo line ${i}`), a = asked(), cut = (n: number) => `${lines.slice(0, n).join('\n')}\n…`;
+  a.hook(0, 'PermissionRequest', bash([...lines, 'echo done'].join('\n')));
+  a.see(100, runs(cut(8), 'Counts'));
+  assert.equal(a.q.refusesAnswer(a.q.card!, T + 100), null);
+  a.see(300, runs(cut(8), 'Counts, then clears the disk')); // answered in the terminal; this one's hook is late
+  assert.match(a.q.refusesAnswer(a.q.card!, T + 300)!, /^It asks for more than one thing at once/);
+});
+
 test('a question ends when the prompt box is back, read or not; that its dialog is not recognised ends nothing', () => {
   const a = asked(), ask = dialog('Do you want to proceed?');
   a.hook(0, 'PermissionRequest', RM);

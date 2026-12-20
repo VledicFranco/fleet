@@ -154,20 +154,21 @@ const OWN_DIALOG = /^(?:Bash|PowerShell|Write|WebFetch|ExitPlanMode)$|Edit$/, ON
 const START = 12;
 /** So much of a command that is the same makes it the same one, whatever is drawn of the rest. */
 const ENOUGH = 200;
+/** A command as it can stand in its dialog, set close: as it was given, or a commit's message in the place of the `$(cat <<'EOF' … )` around it. */
+const written = (command: string): string[] => [command, command.replace(/"\$\(cat <<-?\s*(['"]?)(\w+)\1\n([\s\S]*?)(?:\n\s*\2\s*\)"|$)/g, '"$3"')].map(close);
 /**
- * Whether the lines under the title draw this command or address, where it does not stand there as it was given: as far as one of the two is cut, or a long one that
- * is drawn otherwise further on. Agents that work in one project begin their commands alike, so a start says nothing. A commit's message stands there in
- * the place of the `$(cat <<'EOF' … )` that it was given in.
+ * How many letters of a command or an address that does not stand there whole the lines under the title draw: as far as one of the two is cut, or of a long
+ * one that is drawn otherwise further on. 0: it is another one, such as one that goes on in the line this one ends in. Agents that work in one project
+ * begin their commands alike, so a start says nothing.
  */
-function draws(own: string[], command: string): boolean {
-  const drawn = close(own.join('')).replace(/^\$/, ''), given = command.indexOf('"$(cat <<');
-  const plain = command.replace(/"\$\(cat <<-?\s*(['"]?)(\w+)\1\n([\s\S]*?)(?:\n\s*\2\s*\)"|$)/g, '"$3"'), message = given < 0 ? Infinity : close(command.slice(0, given)).length + 1;
-  return [command, plain].some((text) => {
-    const words = close(text);
+function draws(own: string[], command: string): number {
+  const drawn = close(own.join('')).replace(/^\$/, ''), given = command.indexOf('"$(cat <<'), message = given < 0 ? Infinity : close(command.slice(0, given)).length + 1;
+  return Math.max(...written(command).map((words) => {
     let n = 0;
     while (n < words.length && words[n] === drawn[n]) n++;
-    return n >= ENOUGH || (n >= START && (words[n] === '…' || drawn[n] === '…')) || (n > message && (n >= message + START || n === words.length || drawn[n] === '"'));
-  });
+    const cut = n >= START && (words[n] === '…' || drawn[n] === '…');
+    return n < words.length && (cut || n >= Math.min(ENOUGH, message + START) || (n > message && drawn[n] === '"')) ? n : 0;
+  }));
 }
 /** What a dialog shows of a path: all of it, or only its end. */
 const endsOf = (path: string): string[] => path.split(/(?<=[\\/])/).map((_, i, all) => all.slice(i).join(''));
@@ -177,14 +178,16 @@ export interface AskedCall { tool: string; summary: string; values?: readonly st
 
 /**
  * How well the open dialog says that it asks for this call. Null: it speaks against that. 0: it cannot tell, because its top is off the screen, say.
- * Above 0: the call's own words stand there, the more of them the better; from 1 on it is a dialog of its own tool, or has all of them. In the dialog
+ * Above 0: the call's own words stand there, the more of them the better; from 1 on it is a dialog of its own tool, or has all of them (`hasAll`, a whole
+ * number: what is drawn of a command that is cut counts to the half letter, so that a short one which it begins with is not taken for it). In the dialog
  * of a tool that has its own, the words count as a whole and right under the title alone: below stand a description and, in a frame, a file or a plan,
  * which can quote any command. Under a title that Fleet does not know stands any other tool's call, or no call at all (the sandbox asks for a
  * connection): such a dialog is never a command's only because nothing says whose it is.
  */
+export const hasAll = (fits: number): boolean => fits > 1 && Number.isInteger(fits);
 export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number | null {
   const { tool, own, said, file } = c.dialog, words = close(call.summary);
-  const stand = (s: string) => { let read = ''; return s !== '' && own.some((l) => (read += close(l)) === s); };
+  const stand = (s: string) => { let read = ''; return s !== '' && own.some((l) => (read += close(l)) === s || read === `$${s}`); };
   if (!tool && !said.length) return 0;
   if (!tool && !OWN_DIALOG.test(call.tool)) return byWords(said, call);
   if (tool && ON_FILES.test(tool)) {
@@ -198,10 +201,12 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
     if (!ON_FILES.test(call.tool)) return tool === 'Edit' && call.tool === 'Bash' && named ? 0 : null;
     return 1 + (endsOf(words).find((e) => stand(e) || path(e) === named)?.length ?? 0);
   }
-  if (stand(words)) return 1 + words.length; // of another tool too, where that one runs a command
+  const whole = written(call.summary).find(stand);
+  if (whole) return 1 + whole.length; // of another tool too, where that one runs a command
   if (tool !== call.tool) return null;
   const drawn = SHELL.test(tool) ? own.some((l) => l) : tool === 'WebFetch' && own.some((l) => l.includes('://'));
-  return drawn && !draws(own, call.summary) ? null : 1;
+  const n = drawn ? draws(own, call.summary) : 0;
+  return !drawn ? 1 : n ? n + 0.5 : null;
 }
 
 /** Letters and digits alone, with one sign for all that stands between two of them: a value is the same quoted, escaped or not. */
@@ -261,7 +266,7 @@ export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, { tool, summary }: Ask
  * stands there speaks for the call, and so does its name beside one; with none there it is another call's, of the same tool or not, and so it is where
  * the dialog of an MCP tool does not name its server.
  */
-function byWords(said: string[], { tool, values = [] }: AskedCall): number | null {
+function byWords(said: string[], { tool, summary, values = [] }: AskedCall): number | null {
   const all = close(said.join('')), has = finder(said), size = (v: string) => letters(v).length;
   const stands = (v: string) => has(bare(v)) || has(bare(JSON.stringify(v)));
   /** Only its start is drawn, up to the sign that says so. */
@@ -269,7 +274,7 @@ function byWords(said: string[], { tool, values = [] }: AskedCall): number | nul
   const [server, name] = parts(tool), given = [...new Set(values)].filter(size);
   const named = has(bare(name)) || has(letters(name)), hosted = server !== '' && (names(said, server) || !/[a-z0-9]/i.test(server));
   // It was given nothing, and something stands there that another call was given.
-  if (!given.length && /\(MCP\)\([^)]/.test(all)) return null;
+  if (!summary && /\(MCP\)\([^)]/.test(all)) return null;
   // The sign of an MCP tool, which a value in quotes can have in it too.
   const signed = given.reduce((s, v) => s.replaceAll(close(JSON.stringify(v)), ''), all).includes('(MCP)');
   if (!hosted && (signed || (server && !named))) return null;

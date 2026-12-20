@@ -28,7 +28,7 @@ export async function tell(sid: string | null, words: string): Promise<boolean> 
   const s = wsManager.getState().sessions.find((x) => x.id === sid);
   if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours() }).text); return false; }
   // Sent now they would be lost, or come back after the owner has gone on writing.
-  if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now. Your words are still in the line.'); return false; }
+  if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now: nothing was sent.'); return false; }
   speaker.unlock();
   speaker.stop();
   const r = await lysicaApi.say(s.id, words);

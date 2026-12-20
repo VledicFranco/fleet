@@ -3,7 +3,7 @@
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
 import { promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
-import { asksFor, mayAskFor, sameDialog, type ScreenClass } from '@fleet/claude';
+import { asksFor, hasAll, mayAskFor, sameDialog, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
 /** A dialog is gone after this long without one: longer than it takes to draw the screen anew. */
@@ -16,6 +16,8 @@ const DIALOG_DRAWN_MS = 5000;
 const ANSWER_MS = 5000;
 /** How long a question that is not asked any more is remembered, for its dialog to come or its call to end. */
 const REMEMBERED_MS = 10 * 60_000;
+/** Claude Code has drawn its dialog anew this long after its terminal changed its size. */
+const REDRAWN_MS = 3000;
 
 const NOTHING = 'It asks for nothing now';
 const WHICH = 'It asks for more than one thing at once, or its screen shows another question than this: answer in its terminal';
@@ -28,8 +30,8 @@ interface Question {
   values: readonly string[];
   /** Only its dialog is known, with the little that says: its hook has not come. */
   read: boolean;
-  /** What Fleet typed into its dialog. */
-  answered: { at: number; yes: boolean } | null;
+  /** What Fleet typed into its dialog, and all that was on the screen of that one then; null: no dialog was. */
+  answered: { at: number; yes: boolean; end: string | null } | null;
   /** Its turn ended beside it: from then on a screen without a menu is enough to end it. */
   ended: boolean;
   /** The dialog it was last seen with, all of it if it ever was on the screen; null: none was drawn yet. */
@@ -42,10 +44,6 @@ interface Question {
 
 const at = (q: Question): number => Date.parse(q.asked.at ?? '') || 0;
 const same = (a: Asked, b: { tool: string; summary: string }): boolean => a.tool === b.tool && a.summary === b.summary;
-/** Whether the dialog that stands there is the one it was last seen with. */
-const still = (q: Question, c: ScreenClass): boolean => q.dialog !== null && sameDialog(q.dialog, c.dialog);
-/** It is seen with this one: of the same dialog the look that had all of it is kept. */
-const seen = (q: Question, c: ScreenClass): void => { if (c.dialog.text || !q.dialog?.text || !still(q, c)) q.dialog = c.dialog; };
 
 export class Questions {
   /** The screen as last read. */
@@ -58,6 +56,9 @@ export class Questions {
   private menuAt = 0;
   private boxAt = 0;
   private noMenuAt: number | null = null;
+  /** When the terminal last changed its size with no prompt box seen since, and whether what is drawn now is drawn because of that. */
+  private sizedAt = -Infinity;
+  private sized = false;
   /** When Fleet last typed a no. */
   private noAt = 0;
   /** How the turn goes on once nothing is asked, where a hook or an answer has said it. */
@@ -96,6 +97,18 @@ export class Questions {
   }
 
   // ------------------------------------------------------------------ what the screen says
+  /** The terminal has another size: of the dialog that stands there more or less is on the screen now. */
+  resized(now: number): void { this.sizedAt = now; }
+
+  /** Whether the dialog that stands there is the one it was last seen with. Of two looks with a new size between them one may have no more than the question. */
+  private still(q: Question, c: ScreenClass): boolean {
+    if (!q.dialog) return false;
+    const { end } = q.dialog, now = c.dialog.end;
+    return sameDialog(q.dialog, c.dialog) || (this.sized && (end.endsWith(now) || now.endsWith(end)));
+  }
+  /** It is seen with this one: of the same dialog the look that had all of it is kept, which the next one can be told from. */
+  private seen(q: Question, c: ScreenClass): void { if (c.dialog.text || !q.dialog?.text || !this.still(q, c)) q.dialog = c.dialog; }
+
   /**
    * Whose dialog stands there, and what is over because none does. True: look again in a moment, time alone can end one. That a dialog is not
    * recognised (any more) proves nothing: only the prompt box does, or the turn's end or an answer where no menu stands, so that a box
@@ -103,6 +116,8 @@ export class Questions {
    */
   see(c: ScreenClass, now: number): boolean {
     this.screen = c;
+    if (c.box) this.sizedAt = -Infinity;
+    this.sized = now - this.sizedAt < REDRAWN_MS;
     this.all = this.all.filter((q) => q.goneAt === null || now - q.goneAt < REMEMBERED_MS);
     if (c.menu) { this.menuAt = now; this.noMenuAt = null; this.look(c, now); return false; }
     this.noMenuAt ??= now;
@@ -120,18 +135,19 @@ export class Questions {
   private look(c: ScreenClass, now: number): void {
     const was = this.waiting.find((q) => q === this.shown && q.answered);
     if (was?.answered) {
-      // Answered, it is over once another dialog stands there, or the same one again after the prompt box did. (An Esc can come before its dialog.)
-      if ((was.dialog && !still(was, c)) || this.boxAt > was.answered.at) this.leave(was, now);
+      // Answered, it is over once anything else stands there, be it only its end, which the next one can have too; or the same again after the prompt
+      // box did. (An Esc can come before its dialog.)
+      if ((was.answered.end ?? c.dialog.end) !== c.dialog.end || this.boxAt > was.answered.at) this.leave(was, now);
       else if (now - was.answered.at < ANSWER_MS) return;
       else was.answered = null; // the key was lost: it still asks
     }
     // One that was only read is no more than its dialog.
-    this.all = this.all.filter((q) => !q.read || still(q, c));
+    this.all = this.all.filter((q) => !q.read || this.still(q, c));
     const q = this.whose(c);
     this.told = q !== null;
     if (q && this.shown && this.shown !== q) {
       // The very dialog that it was thought to have is this one's: it was not seen yet, and waits for its own.
-      if (this.shown.goneAt === null && still(this.shown, c)) Object.assign(this.shown, { dialog: null, passed: false });
+      if (this.shown.goneAt === null && this.still(this.shown, c)) Object.assign(this.shown, { dialog: null, passed: false });
       else this.shown.passed = this.shown.dialog !== null;
     }
     if (q) { this.shown = q; q.goneAt = null; q.passed = false; }
@@ -146,19 +162,21 @@ export class Questions {
   /**
    * The question that the open dialog asks: the one whose words stand on it best, at every look anew, so that a hook that comes after its dialog still
    * takes it from one that only could be it; else the only one that it can be. Null: the screen does not tell. One that left counts too, after those
-   * that wait: if its dialog never came and this one has its words, or if this is the very dialog it was seen with. One that was seen with another
-   * dialog needs all its words on this one. And where nothing fits, a dialog that Fleet cannot read is still the only question's, if it was not seen yet.
+   * that wait: if its dialog never came and this one has its words, or if this is the very dialog it was seen with. And where nothing fits, a dialog that
+   * Fleet cannot read is still the only question's, if it was not seen yet.
+   * A question is ruled out only by what speaks against it. One that was seen with another dialog can still be what is asked (the same one drawn taller,
+   * shorter or otherwise) and needs all its words on this one to be it: without them it is in doubt, and nothing that fits no better is answered.
    */
   private whose(c: ScreenClass): Question | null {
     const open = this.all.filter((q) => !q.answered).flatMap((q) => {
       const gone = q.goneAt !== null, fits = q.read ? 1 : asksFor(c, { ...q.asked, values: q.values });
-      const other = !q.read && q.dialog !== null && !still(q, c);
-      return fits === null || (other && fits <= 1) || (gone && !(q.dialog === null ? fits > 0 : c.dialog.text && still(q, c))) ? [] : [{ q, gone, fits }];
+      if (fits === null || (gone && !(q.dialog === null ? fits > 0 : c.dialog.text && this.still(q, c)))) return [];
+      return [{ q, gone, fits, doubt: q.dialog !== null && !this.still(q, c) && !hasAll(fits) }];
     }).sort((a, b) => b.fits - a.fits || Number(a.gone) - Number(b.gone));
     const best = open.filter((o) => o.fits === open[0].fits && o.gone === open[0].gone);
-    const [lone, more] = this.asking, only = lone && !more && !lone.answered && (lone.dialog === null || still(lone, c)) && mayAskFor(c, lone.asked) ? lone : null;
-    const q = !best.length ? only : best.every((o) => same(o.q.asked, best[0].q.asked)) ? best[0].q : null;
-    if (q) seen(q, c);
+    const [lone, more] = this.asking, only = lone && !more && !lone.answered && (lone.dialog === null || this.still(lone, c)) && mayAskFor(c, lone.asked) ? lone : null;
+    const q = !best.length ? only : best.every((o) => !o.doubt && same(o.q.asked, best[0].q.asked)) ? best[0].q : null;
+    if (q) this.seen(q, c);
     return q;
   }
 
@@ -182,9 +200,10 @@ export class Questions {
     const q = this.current;
     if (!q) return;
     this.shown = q;
-    q.answered = { at: now, yes };
+    const c = this.screen?.menu ? this.screen : null;
+    q.answered = { at: now, yes, end: c?.dialog.end ?? q.dialog?.end ?? null };
     if (!yes) this.noAt = now;
-    if (this.screen?.menu) seen(q, this.screen);
+    if (c) this.seen(q, c);
     // After a yes the turn goes on, whatever the screen shows of it, unless it ended beside the question. A no can end it with no hook at all.
     this.then = yes ? this.then ?? 'busy' : this.then === 'idle' ? 'idle' : null;
   }

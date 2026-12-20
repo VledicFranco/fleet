@@ -343,6 +343,7 @@ export class ManagedSession {
   resize(cols: number, rows: number): void {
     this.pty?.resize(cols, rows);
     this.mirror.resize(cols, rows);
+    if (cols !== this.info.cols || rows !== this.info.rows) { this.questions.resized(Date.now()); this.scheduleClassify(); }
     this.set({ cols, rows });
   }
 

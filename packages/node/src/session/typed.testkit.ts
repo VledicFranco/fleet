@@ -89,3 +89,11 @@ export const PLANNED = { tool_name: 'ExitPlanMode', tool_input: { plan: '1. Fill
 
 /** As if it had happened a while ago. */
 export const longAgo = (f: () => void): void => { const real = Date.now; Date.now = () => real() - 60_000; try { f(); } finally { Date.now = real; } };
+
+export type Typed = ReturnType<typeof typed>;
+/** What it is asked, as its card has it. */
+export const card = (w: Typed) => [w.s.info.state, w.s.info.pendingPermission?.summary ?? null];
+export const asks = (w: Typed, summary: string) => until(() => w.s.info.pendingPermission?.summary === summary);
+/** As the page does it: the answer names the question on the card. */
+export const answer = (w: Typed, choice: number) => w.s.answerPermission(choice, w.s.info.pendingPermission!);
+export const menu = (w: Typed) => until(() => w.s.lastClass?.menu === true);

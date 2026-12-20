@@ -54,6 +54,19 @@ test('a prompt the hub typed took whatever stood in the box with it, unless a ke
   assert.equal(t.has(), true);
 });
 
+test('half a message that a prompt of the hub\'s was sent behind is gone once a prompt goes in, unless the owner wrote on', () => {
+  for (const [key, left] of [['', false], ['more', true]] as const) {
+    const t = drafts('busy');
+    t.type('half a message');
+    const answer = t.d.sending('her');
+    if (key) t.type(key);
+    answer({ accepted: false, queued: true });
+    assert.equal(t.has(), true, 'it waits in her queue');
+    t.hook('UserPromptSubmit');
+    assert.equal(t.has(), left);
+  }
+});
+
 test('a prompt the hub typed whose Enter waits for a question stands in the box until one goes in, or Claude Code starts anew', () => {
   for (const [kind, data] of [['UserPromptSubmit', {}], ['SessionStart', { source: 'clear' }]] as const) {
     const t = drafts('busy');

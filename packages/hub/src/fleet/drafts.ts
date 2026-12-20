@@ -60,8 +60,9 @@ export class Drafts {
   lost(id: string): void { this.guarded(() => { if (!this.h.standingBy() && this.has(id)) this.mark(id, 0); }); }
 
   /**
-   * The hub types a prompt into this session. Call what this returns with the answer. It went in: no key since, the box is empty. It waits, and a
-   * question stands open: its Enter waits for that (the node's submit), and the box holds it until a prompt goes in. Keys since then say more than that.
+   * The hub types a prompt into this session. Call what this returns with the answer. It went in: no key since, the box is empty. It waits: what stood in
+   * the box was sent with it, and is gone once a prompt goes in; where a question stands open its own Enter waits for that (the node's submit), and the
+   * box holds it until then. Keys since then say more than that.
    */
   sending(id: string): (r: RpcResults['session.submit']) => void {
     const before = this.keys.get(id);
@@ -69,7 +70,7 @@ export class Drafts {
       const untouched = this.keys.get(id) === before;
       if (r.accepted) { if (untouched) this.empty(id); return; }
       const asked = this.asked.get(id) || this.h.session(id)?.state === 'awaiting-permission';
-      if (r.queued && asked && !this.h.standingBy() && (untouched || !this.has(id))) this.mark(id, Date.now() + FORGET_MS);
+      if (r.queued && !this.h.standingBy() && (this.has(id) ? untouched : asked)) this.mark(id, Date.now() + FORGET_MS);
     };
   }
 

@@ -2,15 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sleep } from '../util.ts';
-import { DIALOG_GONE_MS } from './questions.ts';
-import { bash, BOX, CONNECTS, creates, dialog, longAgo, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, until, uses, whole } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, type Typed, until, uses, whole } from './typed.testkit.ts';
 
-type Typed = ReturnType<typeof typed>;
-const card = (w: Typed) => [w.s.info.state, w.s.info.pendingPermission?.summary ?? null];
-const asks = (w: Typed, summary: string) => until(() => w.s.info.pendingPermission?.summary === summary);
-/** As the page does it: the answer names the question on the card. */
-const answer = (w: Typed, choice: number) => w.s.answerPermission(choice, w.s.info.pendingPermission!);
-const menu = (w: Typed) => until(() => w.s.lastClass?.menu === true);
 const write = (file_path: string) => ({ tool_name: 'Write', tool_input: { file_path } });
 const planned = JSON.stringify(PLANNED.tool_input), paid = JSON.stringify(PAY.tool_input);
 
@@ -150,89 +143,21 @@ test('the only question there is takes the answer to a dialog that Fleet cannot 
   for (const w of [seen, two]) { await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
 });
 
-test('a dialog whose top comes into view only later, as in a terminal that grows, is still its question\'s', async (t) => {
-  const long = Array.from({ length: 120 }, (_, i) => `echo "line ${i} of a file that is written as a heredoc"`).join('\n'), mail = { tool_name: 'mcp__mail__send', tool_input: { to: 'Ana', body: long } };
-  const all: Array<[object, string]> = [[PLANNED, plans('Fill the table')], [bash(long), runs(`${long.split('\n').slice(0, 8).join('\n')}\n…`)], [mail, uses(`mail - Send (MCP)(to: "Ana", body: "${long.slice(0, 40).replaceAll('"', '\\"')}…")`)]];
-  for (const [call, screen] of all) for (const late of [false, true]) {
-    const w = typed(t);
-    if (late) { w.draw(tall(screen, 9)); await menu(w); }
+test('a call that was given no words is answered too, and a long command before the short one that it begins with', async (t) => {
+  for (const [name, drawn, input] of [['mcp__fs__list', 'fs - List (MCP)(path: ".")', { path: '.' }], ['mcp__web__shot', 'web - Shot (MCP)(full: true)', { full: true }], ['mcp__web__shot', 'web - Shot (MCP)()', {}]] as const) for (const late of [false, true]) {
+    const w = typed(t), call = { tool_name: name, tool_input: input };
+    if (late) { w.draw(uses(drawn)); await menu(w); }
     w.hook('PermissionRequest', call);
-    if (!late) { w.draw(tall(screen, 9)); await menu(w); }
-    const said = card(w);
-    w.draw(screen);
-    await until(() => w.s.lastClass?.dialog.text !== '');
-    await sleep(150);
-    assert.deepEqual(card(w), said);
+    if (!late) { w.draw(uses(drawn)); await menu(w); }
+    assert.equal(w.s.info.pendingPermission?.tool, name);
     await answer(w, 1);
-    assert.equal(w.written.length, 1);
+    assert.deepEqual(w.written, ['1']);
   }
-});
-
-test('a question whose dialog was seen without its top takes no yes to the next one, whose hook is late: only the end of the very same dialog is its', async (t) => {
-  const balance = { tool_name: 'mcp__bank__balance', tool_input: { of: 'Ana' } }, list = { tool_name: 'mcp__bank__list_accounts', tool_input: {} }, build = 'cd /w/project && node build.mjs', wipe = 'cd /w/project && rm -rf data';
-  const pay = uses('bank - Pay (MCP)(to: "Ana", amount: 900)'), shell = (c: string) => whole('Shell', `$ ${c}`, '', 'Do you want to proceed?', ['Yes', 'No']);
-  const all: Array<[object, string, string]> = [
-    [balance, uses('bank - Balance (MCP)(of: "Ana")'), pay], [list, uses('bank - List accounts (MCP)()'), pay], [bash(build), runs(build), runs(wipe, 'Clears it')], [PLANNED, plans('Fill the table'), plans('Empty the table')],
-  ];
-  for (const [call, screen, next] of all) for (const lines of [7, 9, Infinity]) for (const top of [Infinity, 9]) {
-    const w = typed(t);
-    w.hook('PermissionRequest', call);
-    w.draw(tall(screen, lines));
-    await menu(w);
-    w.draw(tall(next, top)); // answered in the terminal
-    await sleep(200);
-    await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/, `${lines} then ${top}`);
-    assert.deepEqual(w.written, []);
-  }
-  const w = typed(t);
-  w.hook('PermissionRequest', bash(build));
-  w.draw(shell(build));
-  await menu(w);
-  w.draw(shell(wipe));
-  await sleep(200);
-  await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
-  assert.deepEqual(w.written, []);
-});
-
-test('a question seen without its top and answered in the terminal is not the card again, and is not in the way of the next one of its tool', async (t) => {
-  const note = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, long = note(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join('\n'));
-  for (const [next, screen] of [['npm install', runs('npm install', 'Installs')], ['git commit -m "two"', runs('git commit -m "two"', 'Commits it')]] as const) {
-    const w = typed(t), cards: Array<string | null> = [];
-    w.hook('PermissionRequest', bash(long));
-    w.draw(tall(runs(long, 'Commits all of it'), 12));
-    await menu(w);
-    w.hook('PermissionRequest', bash(next));
-    w.draw(screen);
-    await asks(w, next);
-    await answer(w, 1);
-    for (let i = 0; i < 60; i++) { cards.push(card(w)[1]); await sleep(20); }
-    assert.ok(!cards.includes(long), next);
-    // What the sandbox asks for that command can be answered.
-    w.draw(CONNECTS);
-    await asks(w, 'Do you want to allow this connection?');
-    await answer(w, 3);
-    assert.deepEqual(w.written, ['1', '3']);
-  }
-});
-
-test('a question that was taken for another one\'s dialog, of which only the end was on the screen, waits for its own', async (t) => {
-  const FLOW = { tool_name: 'Workflow', tool_input: { script: 'export const meta = {}' } }, flow = whole('Run a dynamic workflow?', 'It will spin up several agents: 1. Review', '', '', ['Yes, run it', 'View raw script', 'No']);
-  const w = typed(t), pays = uses('bank - Pay (MCP)(to: "Ana")\nPays the bills');
-  w.hook('PermissionRequest', FLOW);
-  w.draw(tall(pays, 8));
-  await menu(w);
-  w.hook('PermissionRequest', PAY); // late: it was this one's dialog
-  await sleep(150);
-  await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
-  w.draw(pays);
-  await asks(w, paid);
-  await answer(w, 1);
-  await until(() => w.s.lastClass?.box === true);
-  await sleep(DIALOG_GONE_MS + 300); // longer than a question whose dialog was seen is still asked
-  w.draw(flow);
-  await asks(w, JSON.stringify(FLOW.tool_input));
-  await answer(w, 1);
-  assert.deepEqual(w.written, ['1', '1']);
+  const both = `git add -A\ngit commit -m "$(cat <<'EOF'\nFix it\nEOF\n)"\ngit push --force`, w = typed(t);
+  for (const c of ['git add -A', both]) w.hook('PermissionRequest', bash(c));
+  w.draw(runs('git add -A\ngit commit -m "Fix it"\n… +1 line'));
+  await asks(w, both);
+  assert.equal(card(w)[1], both);
 });
 
 test('a short command takes no yes to a payment whose hook is late, though its letters stand in what the payment says', async (t) => {
@@ -314,16 +239,6 @@ test('of two tools, or two calls of one, the words the dialog draws tell which i
   await asks(two, '{"query":"hotels"}');
   await answer(two, 1);
   assert.deepEqual(two.written, ['1']);
-});
-
-test('a dialog that is taller than the screen is the only question there is', async (t) => {
-  const w = typed(t);
-  w.draw(tall(runs('npm test')));
-  await asks(w, 'Do you want to proceed?');
-  w.hook('PermissionRequest', bash('npm test'));
-  assert.equal(card(w)[1], 'npm test', 'also where it was read before its hook came');
-  await answer(w, 1);
-  assert.deepEqual(w.written, ['1']);
 });
 
 test('an answered question is never the card again: the next one is, at once, though the command failed or still runs', async (t) => {

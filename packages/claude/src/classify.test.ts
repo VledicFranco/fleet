@@ -229,9 +229,10 @@ test('whose dialog it is: of another tool never, of its own by the words right u
   const asks = (screen: string, tool: string, summary: string) => asksFor(classifyScreen(screen), { tool, summary });
   const bash = (screen: string, command: string) => asks(screen, 'Bash', command);
   assert.equal(bash(RUN('npm te\nst'), 'npm test'), 1 + 'npmtest'.length, 'wrapped');
+  assert.equal(bash(RUN('$ npm test'), 'npm test'), 1 + 'npmtest'.length, 'behind a prompt\'s sign');
   assert.ok(bash(RUN('npm test\nrm -rf build'), 'npm test\nrm -rf build')! > bash(RUN('npm test\nrm -rf build'), 'npm test')!);
   assert.equal(bash(RUN('npm test && rm -rf build'), 'npm test'), null, 'only a part of it');
-  assert.equal(bash(RUN('git commit -m "Fix it"'), 'git commit -m "$(cat <<\'EOF\'\nFix it\nEOF\n)"'), 1, 'drawn otherwise than it was given');
+  assert.equal(bash(RUN('git commit -m "Fix it"'), 'git commit -m "$(cat <<\'EOF\'\nFix it\nEOF\n)"'), 1 + 'gitcommit-m"Fixit"'.length, 'drawn otherwise than it was given');
   assert.deepEqual([bash(RUN('rm -rf build', 'npm test'), 'npm test'), bash(RUN('rm -rf build'), 'npm run lint')], [null, null], 'a description is no command');
   assert.equal(asks(RUN('tail -f log'), 'Monitor', 'tail -f log'), 1 + 'tail-flog'.length, 'another tool that runs a command');
   // What a command prints between rules of its own is no title.
@@ -276,7 +277,7 @@ test('a dialog that Fleet cannot read can be the only question\'s, unless it spe
 });
 
 test('a tool with no dialog of its own is known by what it was given: every value that is drawn, as a whole, on any width', () => {
-  const fits = (drawn: string, tool: string, ...values: string[]) => asksFor(classifyScreen(RUN(drawn, 'It does that', 'Tool use')), { tool, summary: JSON.stringify(values), values }) ?? -1;
+  const fits = (drawn: string, tool: string, ...values: string[]) => asksFor(classifyScreen(RUN(drawn, 'It does that', 'Tool use')), { tool, summary: values.length ? JSON.stringify(values) : '', values }) ?? -1;
   const pay = 'mcp__bank__pay', drawn = 'bank - Pay (MCP)(to: "Ana", amount: 90)';
   assert.ok(fits(drawn, pay, 'Ana', '90') > 1);
   for (const [tool, values] of [[pay, ['Bob', '9']], [pay, ['An', '0']], [pay, ['https://example.com/Ana']], ['mcp__shop__pay', ['Ana', '90']], ['WebSearch', ['Ana']], ['mcp__shop__pay', []]] as const) assert.equal(fits(drawn, tool, ...values), -1, `${tool} ${values}`);
@@ -380,7 +381,8 @@ test('a command is known by all that is drawn of it and not by its start; a file
     [`${many.slice(0, 5).join('\n   ')}\n   … +85 lines`, many.join('\n')], [many.join('\n   '), `${many.join('\n').slice(0, 500)}… (900 more characters: read them in the terminal)`], [`${many.slice(0, 40).join('\n   ')}\n   and more`, many.join('\n')],
   ]) assert.ok((fits(RUN(drawn), 'Bash', command) ?? 0) >= 1, command.slice(0, 60));
   for (const [drawn, command] of [
-    [cd('rm -rf data'), cd('node build.mjs')], [cd('npm run 4'), cd('npm run 5')], [cd('rm -rf data'), cd(many.join('\n'))], ['git commit -m "Two"', commit('One')], ['git commit --amend', commit('One')], ['npm test && rm -rf build', 'npm test'],
+    [cd('rm -rf data'), cd('node build.mjs')], [cd('npm run 4'), cd('npm run 5')], [cd('rm -rf data'), cd(many.join('\n'))], ['git commit -m "Two"', commit('One')], ['git commit --amend', commit('One')], ['npm test && rm -rf build', 'npm test'], ['git commit -m "One" && git push --force', commit('One')],
+    [`${many.join('\n   ')} && rm -rf data`, many.join('\n')],
   ]) assert.equal(fits(RUN(drawn), 'Bash', command), null, command.slice(0, 60));
   const url = (s: string) => FETCH.replace('https://example.com/prices', s);
   for (const [drawn, asked, yes] of [['https://example.com/prices', 'https://example.com/prices', true], ['https://example.com/a', 'https://example.com/ab', false], ['https://example.com/ab', 'https://example.com/a', false], ['https://example.com/pri…', 'https://example.com/prices', true]] as const) {
