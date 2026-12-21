@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
-import { bracketedPaste, KEYS, typedKeys } from '@fleet/protocol';
+import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
@@ -315,15 +315,15 @@ export class ManagedSession {
 
   /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
   private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
-    const before = this.notes.submits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
-    const taken = () => this.notes.tookSince(before, text); // by its own UserPromptSubmit alone
+    const before = this.notes.submits, at = Date.now(), sent = pasteable(text), wasLimited = this.info.state === 'limited';
+    const working = this.info.state === 'busy', taken = () => this.notes.tookSince(before, sent, at); // by its own UserPromptSubmit alone
     const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
     // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
-    if (note) this.notes.pasted(text);
+    if (note) this.notes.pasted(sent);
     const typed = this.notes.typed(), pastedAt = Date.now();
     p.write(bracketedPaste(text));
     try {
@@ -350,8 +350,10 @@ export class ManagedSession {
         await this.waiters.wait(settled, 6000);
       }
       if (taken()) return { accepted: true };
-      // Typed while it works: it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
-      return { accepted: false, ...(working && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
+      // Typed while it works, or while another prompt (a report) took its turn: it stands in Claude Code's own queue, also when a
+      // question of that turn came meanwhile.
+      const other = working || this.notes.submits > before;
+      return { accepted: false, ...(other && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
     } finally { typed(); }
   }
 

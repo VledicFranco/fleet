@@ -317,6 +317,42 @@ test('a prompt of Fleet\'s is taken only by its own UserPromptSubmit: another th
   await until(() => c.prompts.includes('Book the window seats'));
 });
 
+test('a report that takes the turn of an idle session as a prompt of Fleet\'s is pasted leaves it in the queue, said so: never "not taken", which would have it sent again', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a2 done</task-notification>'));
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
+  c.endTurn();
+  await until(() => c.prompts.includes('Book the window seats'));
+});
+
+test('a short prompt is taken by its own words, whole: "no" is not in a report\'s "notification", nor "1" in its "b1x"', async (t) => {
+  for (const [text, report] of [['no', '<task-notification>a2 done</task-notification>'], ['1', '<task-notification><task-id>b1x</task-id> done</task-notification>']]) {
+    const c = claude(t, { queue: true });
+    await c.idle();
+    c.turn('<task-notification>a1 done</task-notification>');
+    c.whenPasted(() => c.hook('UserPromptSubmit', { prompt: report }));
+    assert.deepEqual(await c.s.submit(text), { accepted: false, queued: true }, text);
+    c.endTurn();
+    await until(() => c.prompts.includes(text));
+  }
+});
+
+test('a key the owner types as a prompt of Fleet\'s is pasted joins its last word, and the prompt is still taken', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => c.s.write('!', { human: true }));
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: true });
+  assert.deepEqual(c.prompts, ['Book the window seats!']);
+});
+
+test('a prompt with an escape character in it is taken as its paste carries it, without the escapes: no second Enter', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  assert.deepEqual(await c.s.submit('fix the \x1b[31mred\x1b[0m line'), { accepted: true });
+  assert.deepEqual([c.prompts, c.events.filter((e) => e.kind === 'session.submit.retry')], [['fix the [31mred[0m line'], []]);
+});
+
 // ---------------------------------------------------------------- the owner's keys are never held
 test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
   // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
