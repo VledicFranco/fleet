@@ -109,7 +109,7 @@ test('node SIGKILL: a claude that outlived the daemon is ended before its sessio
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'before the crash' });
   await expect.poll(async () => (await fleet.session('w-orphan')).lastMessage).toBe('Echo: before the crash');
   const p = procs(cwdOf('w-orphan'));
-  await fleet.stopNode('alpha', 'SIGKILL');
+  await fleet.endNode('alpha', 'SIGKILL');
   await online(false);
   await sleep(1000);
   // It ignored the PTY hangup. Without the reaper it would keep running next to the resumed process.
@@ -127,7 +127,7 @@ test('node SIGKILL: what a claude started that outlives it is ended when the nod
   const s = await fleet.readyWorker('alpha', 'w-strand');
   const p = procs(cwdOf('w-strand'));
   await sleep(2500); // the node records what each claude started shortly after every state change
-  await fleet.stopNode('alpha', 'SIGKILL');
+  await fleet.endNode('alpha', 'SIGKILL');
   await online(false);
   // claude exits on the PTY hangup; its helpers (one ignores SIGHUP in its group, one left the group) do not.
   await expect.poll(() => alive(p.claude), { timeout: 10_000 }).toBe(false);
@@ -144,9 +144,10 @@ test('graceful node stop ends every session tree; the sessions come back on rest
   await fleet.readyWorker('alpha', 'w-two');
   const before = [procs(cwdOf('w-orphan')), procs(cwdOf('w-two'))];
   expect(before.flatMap(all).every(alive)).toBe(true);
-  await fleet.stopNode('alpha', 'SIGTERM');
+  await fleet.endNode('alpha', 'SIGTERM');
   expect(living(before.flatMap(all))).toEqual([]);
   expect(fleet.leftovers()).toEqual([]);
+  await online(false);
   await fleet.startNode('alpha');
   await online(true);
   for (const name of ['w-orphan', 'w-two']) {
@@ -249,7 +250,7 @@ test('after everything above, stopping the fleet leaves no process behind', asyn
   const s = await fleet.readyWorker('alpha', 'w-last');
   procs(cwdOf('w-last'));
   expect(alive(s.pid)).toBe(true);
-  await fleet.stopNode('alpha');
+  await fleet.endNode('alpha');
   await fleet.stopHub();
   expect(fleet.leftovers()).toEqual([]);
   expect(living(seen)).toEqual([]);

@@ -149,7 +149,22 @@ export class Fleet {
     return out.split('\n').filter((l) => l.includes(this.dir) && !l.includes('ps -A'));
   }
 
+  /**
+   * Ends the node's process and, with the hub up, waits until the hub counts no node of that name online: until it has seen
+   * the link close its state still says online, and a test that starts the node again and waits for "online" would read
+   * the old link's word and then find the node offline. 10 s, as long as a link's close may take to be seen.
+   */
   async stopNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+    await this.endNode(name, signal);
+    // A hub that ended by itself is asked nothing: the error to read is the one that ended it.
+    if (this.hub && this.hub.exitCode === null && this.hub.signalCode === null) await this.waitFor((s) => !s.nodes.some((n) => n.name === name && n.online), 10_000, `the hub to count ${name} offline`);
+  }
+
+  /**
+   * Ends the node's process and nothing more: for a test that measures, from the kill, how soon the hub sees it go, and for
+   * the end of a spec. It never throws, so the end of a spec leaves no other part running.
+   */
+  async endNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     const h = this.nodes.get(name);
     if (!h) return;
     await stopProc(h.proc, signal);
@@ -157,7 +172,7 @@ export class Fleet {
   }
 
   async stop(): Promise<void> {
-    for (const n of this.nodes.keys()) await this.stopNode(n);
+    for (const n of this.nodes.keys()) await this.endNode(n, 'SIGTERM');
     await this.stopHub();
     if (!process.env.FLEET_E2E_KEEP) fs.rmSync(this.dir, { recursive: true, force: true });
   }

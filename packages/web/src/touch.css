@@ -5,9 +5,11 @@
 :root { --press: 24px; }
 :is(.btn, .link-btn, summary, label:has(> input[type='checkbox'])) { min-height: var(--press); }
 .link-btn { min-width: var(--press); }
-/* A link inside words keeps its line and takes the presses around it. */
-:is(.table, .field-hint, .fineprint, .lys-bubble) a:not(.lys-pic) { position: relative; }
-:is(.table, .field-hint, .fineprint, .lys-bubble) a:not(.lys-pic)::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--press)); height: max(100%, var(--press)); transform: translate(-50%, -50%); }
+/* A plain link inside words (in a table, a hint, fine print, Lysica's bubbles and notes) is one box, so it never breaks
+   across two lines, whose middle is the words between its halves: it goes to the next line whole, or, longer than a
+   line, fills one. It takes the presses around it. A link with a class of its own is drawn by that class. */
+:where(.table, .field-hint, .fineprint, .lys-bubble, .lys-note) a:not([class]) { position: relative; display: inline-block; }
+:where(.table, .field-hint, .fineprint, .lys-bubble, .lys-note) a:not([class])::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--press)); height: max(100%, var(--press)); transform: translate(-50%, -50%); }
 
 @media (pointer: coarse) {
   :root { --press: 44px; }

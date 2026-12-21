@@ -91,7 +91,7 @@ export function VaultView() {
             </tbody>
           </table>
         )}
-        {ofPlugins > 0 && <p className="fineprint" data-testid="vault-of-plugins"><Icon name="plug" size={13} /><span>It also keeps what your plugins' accounts need ({ofPlugins}), sealed and only for them: <a href="#/plugins">change those in Plugins</a>.</span></p>}
+        {ofPlugins > 0 && <p className="fineprint" data-testid="vault-of-plugins"><Icon name="plug" size={13} /><span>It also keeps what your plugins' accounts need ({ofPlugins}), sealed and only for them: <a href="#/plugins">change those in Plugins</a></span></p>}
       </section>
 
       <Profiles profiles={profiles} error={profilesError} onChanged={reload} />
