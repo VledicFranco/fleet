@@ -35,11 +35,14 @@ const REPORTS = /\u001b\[(?:[IO]|<[\d;]+[Mm]|[?>]?[\d;]*(?:[cnRt]|\$y))|\u001b[\
 export const typedKeys = (data: string): string => data.replace(REPORTS, '');
 
 /**
- * Bracketed paste wrapper: multi-line text is inserted as one paste, not submitted line by line. Escape characters are
- * taken out: one that spells the end marker would end the paste early, and what follows it would be typed as keys.
+ * What a paste carries of a text, and so what Claude Code takes of it: its escape characters taken out, as one that spells
+ * the end marker would end the paste early, and what follows it would be typed as keys.
  */
+export const pasteable = (text: string): string => text.replace(/[\x1b\x9b]/g, '');
+
+/** Bracketed paste wrapper: multi-line text is inserted as one paste (`pasteable`), not submitted line by line. */
 export function bracketedPaste(text: string): string {
-  return `\x1b[200~${text.replace(/[\x1b\x9b]/g, '')}\x1b[201~`;
+  return `\x1b[200~${pasteable(text)}\x1b[201~`;
 }
 
 /**
