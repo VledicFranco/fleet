@@ -70,13 +70,16 @@ let closeAfter: string | null = null;
  * dialog's, a panel opened from the canvas), and a time limit would bring the race back on a loaded machine.
  */
 let stepping: Array<() => void> | null = null;
+/** Ends the step on its way, its listeners with it: for `freshPage`. */
+let endStep: (() => void) | null = null;
 /** Keeps `then` for after the step on its way, if one is: true when it did. */
 const inTurn = (then: () => void): boolean => !!stepping?.push(then);
 /** One step back; once it has landed, what waited runs in turn, and what starts a step of its own holds the rest for it. */
 function stepBack(): void {
   const waiting: Array<() => void> = [];
   stepping = waiting;
-  const end = () => { window.removeEventListener('popstate', landed); window.removeEventListener('pageshow', away); stepping = null; };
+  const end = () => { window.removeEventListener('popstate', landed); window.removeEventListener('pageshow', away); stepping = null; endStep = null; };
+  endStep = end;
   const landed = () => {
     end();
     while (waiting.length && !stepping) waiting.shift()!();
@@ -88,6 +91,11 @@ function stepBack(): void {
   window.addEventListener('pageshow', away);
   history.back();
 }
+/**
+ * For kit/route.test.ts alone, and not through the kit's door: this module as a page just loaded has it, no step on its
+ * way and nothing waiting, so a case that failed leaves nothing to the next.
+ */
+export function freshPage(): void { endStep?.(); shown = null; dialogs = 0; closeAfter = null; }
 /** Steps back off a closed dialog's entry, if it is still there once no step is on its way. */
 function offDialog(): void {
   if (!inTurn(offDialog) && !dialogs && entry().dialog) stepBack();

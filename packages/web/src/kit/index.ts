@@ -5,7 +5,8 @@ export * from './format.ts';
 export * from './events.ts';
 export * from './attention.ts';
 export * from './host.tsx';
-export * from './route.ts';
+// Not freshPage: it is for the tests of route.ts alone.
+export { useFleet, parseRoute, sessionPath, connectPath, connectionPath, cardPath, useRoute, useBackCloses, navigate, closePanel, useTick, useLost, useMedia, type Route, type PanelName } from './route.ts';
 export * from './tone.tsx';
 export * from './plugins.ts';
 export { Safe } from './safe.tsx';

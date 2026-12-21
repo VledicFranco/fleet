@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { draw, happens, happensNow, newPage, put, wait, type Drawn } from '../page.testkit.ts';
-import { closePanel, navigate, parseRoute, useBackCloses, useRoute } from './route.ts';
+import { closePanel, freshPage, navigate, parseRoute, useBackCloses, useRoute } from './route.ts';
 import { PageLink } from './widgets.tsx';
 
 interface Kept { hash: string; state: unknown }
@@ -81,7 +81,7 @@ async function settled(name: string, where: number): Promise<void> {
   await page.close();
 }
 
-beforeEach(() => { newPage(); entries = [{ hash: '#/', state: null }]; at = 0; asked = 0; told.length = 0; closed = 0; });
+beforeEach(() => { newPage(); freshPage(); entries = [{ hash: '#/', state: null }]; at = 0; asked = 0; told.length = 0; closed = 0; });
 
 test('an Escape that comes before a closed dialog\'s entry is gone closes the panel: it steps off that entry first', async () => {
   await vault();
@@ -376,6 +376,26 @@ test('from one panel to the next, Escape puts the canvas in the second\'s place,
   await vault();
   navigate('/list'); // its key, from the vault
   await tell();
+  closePanel();
+  await settled('fleet', 2);
+});
+
+test('a page put in the place of a panel opened from another panel: Escape puts the canvas in its place', async () => {
+  await vault();
+  navigate('/list');
+  await tell();
+  navigate('/audit', true);
+  await tell();
+  closePanel();
+  await settled('fleet', 2);
+});
+
+test('a page opened in a dialog\'s place, over a panel: Escape puts the canvas in its place, and does not step back to the panel', async () => {
+  await vault();
+  await dialog(true);
+  navigate('/list'); // the form opened what it made, in its own place
+  await tell();
+  await dialog(false);
   closePanel();
   await settled('fleet', 2);
 });
