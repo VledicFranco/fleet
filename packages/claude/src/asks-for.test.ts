@@ -182,6 +182,13 @@ test('of two commands that begin alike the one has it whose lines are drawn, wha
   const deploy = 'cd /w/shop\n\nnpm run deploy -- --prod\nnpm publish\ngit push --force', push = 'git status\n\ngit push --force';
   assert.deepEqual([given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', 'cd /w/shop', 'Goes to the shop'), given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', deploy, 'Deploys the shop')! > 0, given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', 'cd /w/shop')], [null, true, null], 'cut after a blank line');
   assert.deepEqual([given(push, '…then pushes', push, '…then pushes')! > 1, given('npm test', 'Ru…', 'npm test', 'Goes home'), given('git status', '…then pushes', 'git status', 'Shows it')], [true, null, null], 'a description that begins with it, one cut, and another\'s');
+  // A description that is the sign itself is the call's own: it fits its dialog whole, and a longer command that begins alike still can be the one drawn.
+  for (const mark of ['…', '… +1 line']) assert.deepEqual([given('rm -rf ./dist/', mark, 'rm -rf ./dist/', mark)! > 1, given('rm -rf ./dist/', mark, 'rm -rf ./dist/build', 'Cleans the build')! > 1], [true, true], mark);
+  assert.ok(given('git status', '…then pushes the who…', 'git status', '…then pushes the whole release')! > 1, 'one that begins with it, cut where its line ends');
+  // No real screen of the sign is recorded: any line that begins with '…' says that there is more, whatever follows it.
+  assert.deepEqual([given('cd /w/shop\n\n… +3 lines (ctrl+o to expand)', 'Deploys the shop', 'cd /w/shop'), given('cd /w/shop\n\n… +3 lines (ctrl+o to expand)', 'Deploys the shop', deploy, 'Deploys the shop')! > 0], [null, true], 'a longer sign');
+  // A description cut where its line ends, and not where a '…' stands in the middle of a line under the command.
+  assert.deepEqual([given('npm test\nRuns… ; rm -rf ~', 'Tests', 'npm test', 'Runs the tests'), given('npm test\nRuns… ; rm -rf ~', 'Tests', 'npm test\nRuns… ; rm -rf ~', 'Tests')! > 1], [null, true], 'a \'…\' mid-line');
 });
 
 test('what the sandbox asks by itself is no call\'s, also where only its question is on the screen', () => {

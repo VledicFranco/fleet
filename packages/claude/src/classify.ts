@@ -217,8 +217,9 @@ const forNoCall = ({ text, asks }: Dialog): boolean => text.startsWith('Networkr
  */
 export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number | null {
   const { tool, own, said, file, end, asks } = c.dialog, it = subject(call), words = close(it);
-  // (Claude Code's sign under it that it is cut, blank lines between or not, says that there is more to it: a line that only begins with '…' is no sign.)
-  const ends = (s: string) => { let read = ''; return s === '' ? -1 : own.findIndex((l, i) => ((read += close(l)) === s || read === `$${s}`) && !CUT.test(close(own.slice(i + 1).find((x) => close(x)) ?? ''))); };
+  // (Claude Code's sign under it that it is cut, blank lines between or not, says that there is more to it; not where that line is the call's own description.)
+  const described = plain(valueOf(call, 'description') ?? ''), mine = (l: string) => { const x = plain(l); return x !== '' && (described.startsWith(x) || (x.length > 1 && x.endsWith('…') && described.startsWith(x.slice(0, -1)))); };
+  const ends = (s: string) => { let read = ''; return s === '' ? -1 : own.findIndex((l, i) => { const next = own.slice(i + 1).find((x) => close(x)) ?? ''; return ((read += close(l)) === s || read === `$${s}`) && !(CUT.test(close(next)) && !mine(next)); }); };
   const stand = (s: string) => ends(s) >= 0;
   if (forNoCall(c.dialog)) return null;
   if (!tool && !said.length) return 0;
@@ -246,9 +247,9 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
     if (call.args && SHELL.test(call.tool)) {
       const given = plain(valueOf(call, 'description') ?? ''), rest = own.slice(ends(whole) + 1), blank = rest.findIndex((l) => !close(l));
       const under = plain((given ? rest : rest.slice(0, blank < 0 ? rest.length : blank)).join('')), about = (given || plain(UNDESCRIBED[call.tool] ?? '')).slice(0, START);
-      // (Where Claude Code cut it, as much as it drew, a letter at least: a description can begin with '…' itself.)
-      const cut = under.indexOf('…');
-      if ((given || under) && !(under.startsWith(about) || (cut > 0 && about.startsWith(under.slice(0, cut))))) return null;
+      // (Where Claude Code cut it at the end of its line, as much as it drew, a letter at least: a description can have '…' in it anywhere.)
+      const first = plain(rest.find((l) => close(l)) ?? ''), cut = first.endsWith('…') ? first.length - 1 : 0;
+      if ((given || under) && !(under.startsWith(about) || (cut > 0 && about.startsWith(first.slice(0, cut))))) return null;
     }
     return ALL + whole.length;
   }
@@ -259,8 +260,9 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
   return n === null ? null : 1 + n;
 }
 const ALL = 1.5, WRITTEN = 1_000_000;
-/** The line with which Claude Code says that it cut a command, set close: '…', or '… +3 lines'. */
-const CUT = /^…(?:\+\d+lines?)?$/;
+/** The line with which Claude Code says that it cut a command, set close: '…', '… +3 lines', or more after that. No real screen of it is recorded, so any
+ *  line that begins with '…' is taken for it: where it is not, a call is only not told from a longer one that begins alike. */
+const CUT = /^…/;
 /** All of the plan it was given, set close, where its letters stand in what is drawn of the dialog above its question; else ''. Of one longer than a screen the hook keeps only a start. */
 function planIn(drawn: string, args: AskedCall['args']): string {
   const given = args?.find(([key]) => key === 'plan')?.[1];

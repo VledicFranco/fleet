@@ -7,7 +7,8 @@ import http from 'node:http';
 export interface HookTarget {
   readonly secret: string;
   handleHook(p: Record<string, unknown>): void;
-  /** A hook was cut off on its way (Claude Code or the relay gave up on it): Claude Code can draw a dialog that no hook told of. */
+  /** A permission's hook was lost: cut off on its way (Claude Code or the relay gave up on it), malformed, or failed in the session. Claude Code can
+   *  draw a dialog that no hook told of. */
   hookLost(): void;
   handleStatusline(j: Record<string, unknown>): void;
 }

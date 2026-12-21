@@ -151,7 +151,7 @@ test('a question that left with its dialog seen still stands in the way of a loo
   }
 });
 
-test('after a hook was cut off on its way no dialog is answered here until the prompt box came back: the one that stands there can be its', () => {
+test('after a hook was lost no dialog is answered here for ten minutes, the prompt box or not: the one that stands there can be its, and so can one drawn after the turn', () => {
   const a = asked();
   a.hook(0, bash('npm test'));
   a.see(100, runs('npm test'));
@@ -161,5 +161,9 @@ test('after a hook was cut off on its way no dialog is answered here until the p
   a.see(6100, BOX);
   a.hook(6200, bash('npm run build'));
   a.see(6300, runs('npm run build'));
-  assert.equal(a.no(6300), null);
+  assert.match(a.no(6300) ?? '', /^A hook did not reach Fleet/, 'after the prompt box');
+  a.see(7000, BOX);
+  a.hook(600_200, bash('npm run lint'));
+  a.see(600_300, runs('npm run lint'));
+  assert.equal(a.no(600_300), null);
 });

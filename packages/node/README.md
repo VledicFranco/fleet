@@ -46,7 +46,8 @@ process or not at all. A question ends with the very call it was about, done or 
 after an answer another dialog stands there. A dialog that is not recognised is still a dialog. Another call's end, the turn's, or a queued prompt
 takes nothing from a question whose menu stands there; where no menu does, the turn's end is enough, or a few seconds after an answer that Fleet
 typed, so that a prompt box Fleet does not know holds nothing for good. An answered question is never asked again, unless its key was lost; one whose
-dialog never came is remembered for a while, so that a late dialog still asks all that its hook said, and is in no other question's way. Agents ask side
+dialog never came is remembered for 10 minutes, so that a late dialog still asks all that its hook said, and no other question is answered
+on a dialog that can be its; nor any after a hook was lost, for as long. Agents ask side
 by side: the card is the question whose own words the dialog on the screen draws, judged anew at every look, and an answer is typed only into the dialog
 of the question it was given to, as the key of the option that says it (a no where the menu has it, else Esc; a yes only where there is one). That a
 question is the only one known is no proof: where the dialog speaks against it (another tool's, other values, the sandbox's own question about a

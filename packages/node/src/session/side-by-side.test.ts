@@ -365,7 +365,7 @@ test('an answer given the moment a dialog comes waits for a hook that is still o
   }
 });
 
-test('after a hook was cut off on its way, a dialog that comes after it is answered in the terminal until the prompt box is back', async (t) => {
+test('after a hook was lost, a dialog that comes after it is answered in the terminal, the prompt box back or not', async (t) => {
   const w = typed(t);
   w.hook('PermissionRequest', bash('npm test'));
   w.s.hookLost();
@@ -377,8 +377,8 @@ test('after a hook was cut off on its way, a dialog that comes after it is answe
   w.hook('PermissionRequest', bash('npm run build'));
   w.draw(runs('npm run build'));
   await asks(w, 'npm run build');
-  await answer(w, 1);
-  assert.deepEqual(w.written, ['1']);
+  await assert.rejects(answer(w, 1), /^Error: A hook did not reach Fleet/);
+  assert.deepEqual(w.written, []);
 });
 
 test('an answer given without the card it is for is judged against the card that stood: a dialog that takes its place meanwhile is not answered', async (t) => {

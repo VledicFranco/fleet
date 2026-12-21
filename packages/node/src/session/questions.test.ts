@@ -363,13 +363,13 @@ test('a question that left is in nobody\'s way: the next one of its tool is aske
     b.see(7100, shows);
     assert.deepEqual([next ? b.q.card?.tool.split('__')[2] : b.says(), b.q.refusesAnswer(undefined, T + 7100)], [says, null]);
   }
-  // Nor is a plan that was never drawn in the next one's, whose dialog says no more than that it is a plan's.
+  // A plan that was never drawn is kept in mind: the next one's dialog, which does not speak against it, is answered in the terminal for ten minutes.
   const c = asked(), next = { ...PLANNED, tool_input: { plan: 'Empty the table' } };
   c.hook(0, 'PermissionRequest', PLANNED);
   c.see(6000, BOX);
   c.hook(7000, 'PermissionRequest', next);
   c.see(7100, plans('Empty the table'));
-  assert.deepEqual([c.says(), c.q.refusesAnswer(c.q.card!, T + 7100)], [JSON.stringify(next.tool_input), null]);
+  assert.deepEqual([c.says(), /keeps in mind/.test(c.q.refusesAnswer(c.q.card!, T + 7100) ?? '')], [JSON.stringify(next.tool_input), true]);
   // Of a dialog taller than the screen only its question is read, which is every one's: it brings none back.
   const d = asked();
   d.hook(0, 'PermissionRequest', RM);
@@ -379,16 +379,16 @@ test('a question that left is in nobody\'s way: the next one of its tool is aske
   assert.equal(d.says(), 'Do you want to proceed?');
 });
 
-test('what was not drawn after a no is forgotten: asked again, it is one question and not two', () => {
+test('what was not drawn after a no is kept in mind: asked again, the new question is the one on the screen, and its end leaves nothing asked', () => {
   const a = asked();
   a.hook(0, 'PermissionRequest', RM);
   a.hook(10, 'PermissionRequest', search('hotels'));
   a.see(100, runs('rm -rf build'));
   a.q.answer(false, T + 200);
   for (const ms of [300, 6200]) a.see(ms, BOX);
-  a.see(10_000, searches('hotels'));
-  a.hook(10_100, 'PermissionRequest', search('hotels'));
-  assert.deepEqual([a.says(), a.q.card?.at], ['{"query":"hotels"}', new Date(T + 10_100).toISOString()]);
+  a.hook(10_000, 'PermissionRequest', search('hotels'));
+  a.see(10_100, searches('hotels'));
+  assert.deepEqual([a.says(), a.q.card?.at, a.q.refusesAnswer(a.q.card!, T + 10_100)], ['{"query":"hotels"}', new Date(T + 10_000).toISOString(), null]);
   a.q.answer(true, T + 11_000);
   a.hook(12_000, 'PostToolUse', search('hotels'));
   assert.equal(a.says(), null);
