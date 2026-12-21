@@ -441,10 +441,12 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
     trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
     The rule is one, `promptWords` and `promptMadeOf` of `@fleet/protocol` (`packages/protocol/src/prompts.ts`), and the page reads her prompts by it too: a
     message of the owner's waits in her conversation as «sending…» until a prompt she took is made of it, alone or with others, each
-    taken once, the longest first, whoever the hub records sent it, of the prompts she took after it was sent. A note of Fleet's takes none: a
-    message whose words stand as whole lines of one (one line or several, one after another, as words) is shown read as Fleet's, «She read
-    this inside a note of Fleet's, not as yours», for she did, with «Send as yours», which sends it again in its place (the same words sent
-    again never make a second entry), and as the owner's that one goes in. Her node types no prompt beside a note (§ «A note of Fleet's»); a node
+    taken once, the longest first, whoever the hub records sent it, of the prompts she took after it was sent. Each send is an entry of its own,
+    the same words sent twice too (they may go in as one prompt, or each fail; a send that fails takes back only its own). A note of Fleet's
+    takes none: a message whose words stand as whole lines of one (one line or several, one after another, as words) is shown read as Fleet's,
+    «She read this inside a note of Fleet's, not as yours», for she did, and no later prompt is made of it (the hub took its words with the
+    note); «Send as yours», or the same words typed again, sends it in its place (back if that send fails), and as the owner's that one goes
+    in. Her node types no prompt beside a note (§ «A note of Fleet's»); a node
     before that, or a note whose wait ran out, can let them go in as one. A prompt the node cut (its first 2,000 characters) may end in
     the beginning of one, in a paste's mark too, and its last line is no whole line; the hub never reads one so, as it has `whole` (below).
   - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of a supervisor's of 2,000 or more passes on the
@@ -1157,7 +1159,9 @@ was swallowed, is pressed only into a drawn prompt box. The owner's keys (`sessi
 it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
 screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
 the prompt. No prompt is pasted while a note of Fleet's is on its way into the session (below): it waits for the note, 10 s at most, and is
-then refused with nothing typed (409, `a note of Fleet's is on its way into it, …`); a question opened meanwhile refuses it at once.
+then refused with nothing typed (409, `a note of Fleet's is on its way into it, …`: `send it again once the note is in`, or, the note's
+typing over and its idle session's box not drawn empty, `… may stand in its prompt box …`, as its words may stand there until someone sends
+or clears them); a question opened meanwhile, by the screen as it is then, refuses it at once.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

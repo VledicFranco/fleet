@@ -150,14 +150,14 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
         if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
         return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
       })}
-      {pending.map((p, i) => (p.read === 'fleets' ? (
-        <div key={`p${i}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
+      {pending.map((p) => (p.read === 'fleets' ? (
+        <div key={`p${p.id}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
           <div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div>
           <p className="lys-unread small"><span>She read this inside a note of Fleet's, not as yours</span>
             <AnswerButton answers={`send «${p.text}» as yours`} className="btn btn-small" onClick={() => onResend(p.text)} data-testid="lys-send-as-yours">Send as yours</AnswerButton></p>
         </div>
       ) : (
-        <div key={`p${i}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div><time>sending…</time></div>
+        <div key={`p${p.id}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div><time>sending…</time></div>
       )))}
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">

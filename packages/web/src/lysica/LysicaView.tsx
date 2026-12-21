@@ -8,7 +8,7 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, stillPending, threadFrom, withSent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, stillPending, threadFrom, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -26,6 +26,7 @@ export function LysicaView() {
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<Pending[]>([]);
+  const sends = useRef(0); // each send's own id (Pending.id)
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
   const [lastTouch, setLastTouch] = useState(Date.now());
@@ -83,10 +84,11 @@ export function LysicaView() {
     lastInteractionAt: lastTouch, now, hour: new Date(now).getHours(),
   });
 
-  // The same words sent again (`Send as yours`, or typed) take the place of what waits with them: never a second entry for them.
+  // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
+  // takes back only itself (withUnsent).
   const say = async (text: string) => {
-    const was = pending.find((p) => p.text === text), mine: Pending = { text, after: newestId(items) };
-    const drop = () => setPending((p) => p.flatMap((x) => (x !== mine ? [x] : was ? [was] : [])));
+    const mine: Pending = { id: ++sends.current, text, after: newestId(items) };
+    const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
     try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) { drop(); throw e; }

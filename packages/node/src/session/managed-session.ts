@@ -10,7 +10,7 @@ import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawne
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { NoteGuard } from './note.ts';
+import { NOTE_WAIT_MS, NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
@@ -304,10 +304,13 @@ export class ManagedSession {
       return this.notes.carrying(() => this.typeIn(p, text, true), 'note');
     }
     return this.notes.carrying(async () => {
-      await this.notes.afterNote(() => this.asking() !== null);
-      const p = await this.typable(), refused = this.notes.noteOut();
-      if (refused) throw new Error(refused);
-      return this.typeIn(p, text, false);
+      // A question as last read ends the wait; the screen as it is now says whether one is asked (refused at once) or was answered meanwhile.
+      for (const end = Date.now() + NOTE_WAIT_MS; ;) {
+        await this.notes.afterNote(() => this.asking() !== null, end - Date.now());
+        const p = await this.typable(), refused = this.notes.noteOut();
+        if (!refused) return this.typeIn(p, text, false);
+        if (Date.now() >= end) throw new Error(refused);
+      }
     });
   }
 

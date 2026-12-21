@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, safeImage, speechChunks, speechText, stillPending, threadFrom, withSaid, withSent, type Pending, type ThreadItem } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, safeImage, speechChunks, speechText, stillPending, threadFrom, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
@@ -12,7 +12,7 @@ import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER
 
 const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
 /** What the owner sent, as her page keeps it, before any of the events here. */
-const sent = (texts: string[]): Pending[] => texts.map((text) => ({ text, after: 0 }));
+const sent = (texts: string[]): Pending[] => texts.map((text, k) => ({ id: k + 1, text, after: 0 }));
 /** What of it still waits, by its words: «sending…», or read inside a note of Fleet's. */
 const waits = (texts: string[], items: ThreadItem[]): string[] => stillPending(sent(texts), items).map((p) => (p.read === 'fleets' ? `${p.text} (read as Fleet's)` : p.text));
 
@@ -54,18 +54,19 @@ test('a message that went in with a note of Fleet\'s is read as Fleet\'s, not «
   const note = ev(1, 'hook.UserPromptSubmit', { prompt: `${NOTE_OPENING}, not the owner: news.\nBook the window seats`, sentBy: 'system' });
   const t = threadFrom([note]);
   assert.deepEqual(t.map((i) => i.kind), ['note'], 'the owner\'s words are shown where she read them, in Fleet\'s note');
-  const mine: Pending = { text: 'Book the window seats', after: 0 };
+  const mine: Pending = { id: 1, text: 'Book the window seats', after: 0 };
   const read = stillPending([mine], t);
   assert.deepEqual(read, [{ ...mine, read: 'fleets' }]);
   // «Send as yours»: the same words again take the place of that entry, never a second one beside it.
-  const again: Pending = { text: 'Book the window seats', after: newestId(t) };
+  const again: Pending = { id: 2, text: 'Book the window seats', after: newestId(t) };
   const resent = withSent(read, again);
-  assert.deepEqual(resent, [again], 'one entry, «sending…» again: the note before it is not read again');
-  assert.deepEqual(stillPending(resent, t), [again]);
+  assert.deepEqual(resent, [{ ...again, resends: read[0] }], 'one entry, «sending…» again: the note before it is not read again');
+  assert.deepEqual(stillPending(resent, t), resent);
   const taken = threadFrom([note, ev(2, 'hook.UserPromptSubmit', { prompt: 'Book the window seats', sentBy: 'human' })]);
   assert.deepEqual(stillPending(resent, taken), [], 'taken as the owner\'s: nothing waits');
+  assert.deepEqual(stillPending(read, taken), read, 'no prompt after it takes one read as Fleet\'s: the hub took its words with the note');
   // Before the hub's record, at the start of the note, or as several lines among others: whole lines, as words.
-  const inside = (prompt: string, text: string, by = 'system') => stillPending([{ text, after: 0 }], threadFrom([ev(3, 'hook.UserPromptSubmit', { prompt, sentBy: by })])).map((p) => p.read ?? 'sending');
+  const inside = (prompt: string, text: string, by = 'system') => stillPending([{ id: 1, text, after: 0 }], threadFrom([ev(3, 'hook.UserPromptSubmit', { prompt, sentBy: by })])).map((p) => p.read ?? 'sending');
   assert.deepEqual(inside(`Book the window seats\n${NOTE_OPENING}, not the owner: news.`, 'Book the window seats'), ['fleets'], 'pasted before the note');
   assert.deepEqual(inside(`${NOTE_OPENING}: news.\nfirst line\n  second   line\nmore news`, 'first line\nsecond line'), ['fleets'], 'two lines of a message');
   assert.deepEqual(inside(`${NOTE_OPENING}: news.\nBook the window seats please`, 'Book the window seats'), ['sending'], 'part of a line is no message');
@@ -75,7 +76,40 @@ test('a message that went in with a note of Fleet\'s is read as Fleet\'s, not «
   assert.deepEqual(inside(cut, cut.split('\n')[1]), ['sending'], 'the last line of a cut record may be the beginning of one');
   assert.deepEqual(inside(`${cut.split('\n')[1]}\n${cut}`.slice(0, PROMPT_CAP), cut.split('\n')[1]), ['fleets'], 'a whole line before it is read');
   // Sent after a note, a message is not read in it.
-  assert.deepEqual(stillPending([{ text: 'Book the window seats', after: 1 }], t).map((p) => p.read ?? 'sending'), ['sending']);
+  assert.deepEqual(stillPending([{ id: 1, text: 'Book the window seats', after: 1 }], t).map((p) => p.read ?? 'sending'), ['sending']);
+});
+
+test('each send of the owner\'s waits as its own entry: the same words twice are two, taken together or one by one, and a send that fails takes back only itself', () => {
+  const a: Pending = { id: 1, text: 'yes', after: 0 }, b: Pending = { id: 2, text: 'yes', after: 0 };
+  const both = withSent(withSent([], a), b);
+  assert.deepEqual(both, [a, b], 'a second «yes» (typed, or the same sticker tapped again) waits beside the first');
+  const took = (...prompts: string[]) => threadFrom(prompts.map((prompt, k) => ev(k + 1, 'hook.UserPromptSubmit', { prompt, sentBy: 'human' })));
+  assert.deepEqual(stillPending(both, took('yes\nyes')), [], 'both waited for her turn and went in as one prompt: both are taken');
+  assert.deepEqual(stillPending(both, took('yes')), [b], 'one went in, one still waits');
+  assert.deepEqual(stillPending(both, took('yes', 'yes')), []);
+  assert.deepEqual(withUnsent(withUnsent(both, a.id), b.id), [], 'both failed: nothing waits, «sending…» for none');
+  assert.deepEqual(withUnsent(withUnsent(both, b.id), a.id), [], 'in either order');
+  assert.deepEqual(withUnsent(both, a.id), [b], 'one failed: the other still waits');
+  assert.deepEqual(withUnsent(stillPending(both, took('yes')), a.id), [b], 'one her session took and whose answer failed after: nothing comes back');
+  // «Send as yours» takes the place of the entry she read inside a note; failed, that entry is back, and a send of the same words meanwhile
+  // waits beside it. No prompt is made of an entry read as Fleet's (the hub took its words with the note): the one sent since is taken.
+  const read: Pending = { id: 3, text: 'Book the window seats', after: 0, read: 'fleets' };
+  const again: Pending = { id: 4, text: 'Book the window seats', after: 5 }, typed: Pending = { id: 5, text: 'Book the window seats', after: 5 };
+  const resent = withSent([read, a], again);
+  assert.deepEqual(resent, [{ ...again, resends: read }, a]);
+  assert.deepEqual(withUnsent(resent, again.id), [read, a]);
+  const beside = withSent(resent, typed);
+  assert.deepEqual(beside, [...resent, typed], 'one «sending…» already stands for those words: this one waits beside it');
+  const back = withUnsent(beside, again.id);
+  assert.deepEqual(back, [read, a, typed]);
+  assert.deepEqual(stillPending(back, threadFrom([ev(6, 'hook.UserPromptSubmit', { prompt: 'Book the window seats', sentBy: 'human' })])), [read, a]);
+});
+
+test('a prompt she took before a message was sent is not that message: only one after it is', () => {
+  const yes: Pending = { id: 1, text: 'yes', after: 4 };
+  const earlier = ev(4, 'hook.UserPromptSubmit', { prompt: 'yes', sentBy: 'human' });
+  assert.deepEqual(stillPending([yes], threadFrom([earlier])), [yes], 'an earlier «yes» in her loaded history');
+  assert.deepEqual(stillPending([yes], threadFrom([earlier, ev(5, 'hook.UserPromptSubmit', { prompt: 'yes', sentBy: 'human' })])), []);
 });
 
 test('messages sent while she was busy go in as one prompt, one per line: each is taken, as the hub reads it; a prompt that is more than them takes none', () => {

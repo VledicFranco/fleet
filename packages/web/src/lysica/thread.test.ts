@@ -52,7 +52,7 @@ test('her helpers go on while she asks: the conversation grows and scrolls above
 
 test('a message she read inside a note of Fleet\'s says so, in place of «sending…», and «Send as yours» sends it again, once it has been there a moment', async () => {
   const note: ThreadItem = { kind: 'note', id: 1, at: '', text: 'This is Fleet itself, not the owner: news.\nBook the window seats' };
-  const p = await draw(thread(her(null), [note], [{ text: 'Book the window seats', after: 0, read: 'fleets' }, { text: 'and a taxi', after: 1 }]));
+  const p = await draw(thread(her(null), [note], [{ id: 1, text: 'Book the window seats', after: 0, read: 'fleets' }, { id: 2, text: 'and a taxi', after: 1 }]));
   assert.match(p.text('lys-read-as-fleets') ?? '', /^Book the window seatsShe read this inside a note of Fleet's, not as yoursSend as yours$/);
   assert.equal(p.text('lys-pending'), 'and a taxisending…', 'the other one is still on its way');
   await p.tap('lys-send-as-yours');

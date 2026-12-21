@@ -21,7 +21,9 @@ const LOOKS = 5;
 /** How long a prompt that is no note waits for a note of Fleet's on its way (afterNote): well within the hub's wait for its answer. */
 export const NOTE_WAIT_MS = 10_000;
 /** Why a prompt that is no note is refused while a note of Fleet's is on its way: it waited for it (afterNote) and it is still there. */
-export const NOTE_OUT = 'a note of Fleet\'s is on its way into it, and a prompt typed now would go in with it as one: send it again once the note is in (its terminal shows where it stands)';
+export const NOTE_OUT = 'a note of Fleet\'s is on its way into it, and a prompt typed now would go in with it as one: send it again once the note is in';
+/** The same, where the note's typing is over and its idle session's box is not drawn empty: its words may stand there, and wait for a key. */
+export const NOTE_LEFT = 'a note of Fleet\'s is on its way into it and may stand in its prompt box, where a prompt typed now would join it: send it again once what stands there is sent or cleared';
 
 /**
  * What the guard reads of its session. `look` brings what the screen shows up to date; `wait` waits until `until` holds, as far as `ms`,
@@ -80,21 +82,21 @@ export class NoteGuard {
   }
 
   /**
-   * Why a prompt must not be pasted now (NOTE_OUT), by the screen as drawn this very moment, or null: a note of Fleet's is out, not
-   * seen taken, and still being typed (its paste, its Enter, an Enter held for a question), or its session is not idle (it may wait in
-   * Claude Code's queue), or its box is not drawn empty (its words may stand there). Synchronous: the paste follows in the same step.
+   * Why a prompt must not be pasted now, by the screen as drawn this very moment, or null: a note of Fleet's is out, not seen taken, and
+   * still being typed (its paste, its Enter, an Enter held for a question) or its session is not idle (it may wait in Claude Code's
+   * queue): NOTE_OUT; or its box is not drawn empty (its words may stand there): NOTE_LEFT. Synchronous: the paste follows in the same step.
    */
   noteOut(): string | null {
     if (this.out === null) return null;
-    if (!this.notesUnderWay && this.s.info().state === 'idle') {
-      const m = this.s.mirror();
-      if (boxRefusal(classifyScreen(m.screenText()), m.drawn()) === null) { this.out = null; return null; }
-    }
-    return NOTE_OUT;
+    if (this.notesUnderWay || this.s.info().state !== 'idle') return NOTE_OUT;
+    const m = this.s.mirror();
+    if (boxRefusal(classifyScreen(m.screenText()), m.drawn()) !== null) return NOTE_LEFT;
+    this.out = null;
+    return null;
   }
 
-  /** A prompt that is no note waits, as far as NOTE_WAIT_MS, for a note on its way to end, or until `refused` (a question opened: it is refused at once). */
-  afterNote(refused: () => boolean): Promise<boolean> { return this.s.wait(() => !this.noteOut() || refused(), NOTE_WAIT_MS); }
+  /** A prompt that is no note waits, as far as `ms`, for a note on its way to end, or until `refused` (a question opened: it is refused at once). */
+  afterNote(refused: () => boolean, ms: number): Promise<boolean> { return this.s.wait(() => !this.noteOut() || refused(), ms); }
 
   /** Why a note may not be typed now, by the screen as it is drawn this very moment, or null. Synchronous: the paste follows in the same step. */
   refusal(): string | null {

@@ -85,12 +85,14 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
   i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
 
 /**
- * A message of the owner's on its way to her: «sending…» until her session takes it. `after`: the newest event this page had as it was
- * sent; only a prompt after that can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took,
- * so she read them as Fleet's, never as the owner's (her charter: a note is never the owner speaking). Her computer types no prompt
- * beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the two go in as one.
+ * A message of the owner's on its way to her: «sending…» until her session takes it. `id`: this send's own, never its words (the same
+ * words sent twice wait as two, each for its own end). `after`: the newest event this page had as it was sent; only a prompt after that
+ * can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
+ * as the owner's (her charter: a note is never the owner speaking). `resends`: the entry read so that this send took the place of.
+ * Her computer types no prompt beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the
+ * two go in as one.
  */
-export interface Pending { text: string; after: number; read?: 'fleets' }
+export interface Pending { id: number; text: string; after: number; read?: 'fleets'; resends?: Pending }
 
 /** Whether these words stand as whole lines of a note she took: one or more of its lines, one after another, are those words and no more. */
 function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): boolean {
@@ -113,22 +115,32 @@ function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): bool
  * aside; messages that waited for her turn go in as one, one per line, the longest first, each once. A record the node cut at
  * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could not keep
  * is nobody's (`unsigned`), and still arrived. A note of Fleet's takes none: a message whose words stand as whole lines in one is
- * `read: 'fleets'`, and still waits to be sent again as the owner's. Unchanged ones are the same objects.
+ * `read: 'fleets'`, and no later prompt of hers is made of it, as the hub took its words with the note (hub fleet/prompts.ts): it waits
+ * only to be sent again as the owner's (`withSent`). Unchanged ones are the same objects.
  */
 export function stillPending(pending: readonly Pending[], items: readonly ThreadItem[]): Pending[] {
   let left = [...pending];
   for (const i of items) {
     if (!isPrompt(i)) continue;
-    const since = left.filter((p) => p.after < i.id);
-    if (i.kind === 'note') left = left.map((p) => (!p.read && since.includes(p) && inNote(p.text, i) ? { ...p, read: 'fleets' } : p));
+    const since = left.filter((p) => !p.read && p.after < i.id);
+    if (i.kind === 'note') left = left.map((p) => (since.includes(p) && inNote(p.text, i) ? { ...p, read: 'fleets' } : p));
     else for (const t of promptMadeOf(i.text, since, (p) => promptWords(p.text), { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
   }
   return left;
 }
 
-/** What waits once the owner sent `mine`'s words: one entry for the same words, never two; sent again, `mine` takes its place. */
-export const withSent = (pending: readonly Pending[], mine: Pending): Pending[] =>
-  (pending.some((p) => p.text === mine.text) ? pending.map((p) => (p.text === mine.text ? mine : p)) : [...pending, mine]);
+/**
+ * What waits once the owner sent `mine`: words she read inside a note of Fleet's, sent again («Send as yours», or typed), take the place
+ * of the first entry read so; any other send waits beside what waits, the same words too (both may go in as one prompt, or each fail).
+ */
+export function withSent(pending: readonly Pending[], mine: Pending): Pending[] {
+  const at = pending.findIndex((p) => p.read === 'fleets' && p.text === mine.text);
+  return at < 0 ? [...pending, mine] : pending.map((p, k) => (k === at ? { ...mine, resends: p } : p));
+}
+
+/** What waits once the send `id` failed: that send is gone, and the entry it took the place of is back. One her session took stays taken. */
+export const withUnsent = (pending: readonly Pending[], id: number): Pending[] =>
+  pending.flatMap((p) => (p.id !== id ? [p] : p.resends ? [p.resends] : []));
 
 /** The newest event of the conversation's, or 0. */
 export const newestId = (items: readonly ThreadItem[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
