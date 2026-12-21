@@ -68,7 +68,7 @@ export class ManagedSession {
   private disposed = false;
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
-  get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for the owner's typing too (daemon/update.ts)
+  get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for typing too (daemon/update.ts)
   /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
   stateChangedAt = Date.now();
   /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */

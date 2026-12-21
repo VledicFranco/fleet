@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import { decisions, Decisions, type PluginActs } from './index.ts';
+import { Decisions, type PluginActs } from './index.ts';
+import { decide } from './decide.testkit.ts';
 
 const session = (name: string, asks: string | null, at = '2026-01-01T00:00:01Z') => ({
   id: name, name, nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: at, state: asks ? 'awaiting-permission' : 'busy', pendingPermission: asks ? { tool: 'Bash', summary: asks, at } : null,
@@ -13,7 +14,7 @@ const acts: PluginActs = { press: async () => undefined, mend: async () => undef
 /** As Mission draws it: there for as long as no panel covers the canvas. */
 const tray = (sheet: boolean, ...sessions: SessionInfo[]) => withChat(sheet, [], ...sessions);
 const withChat = (sheet: boolean, plugins: PluginState[], ...sessions: SessionInfo[]) => {
-  const items = decisions({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
+  const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
   return createElement(Decisions, { items, count: items.length, lost: false, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
 };
 const sent = () => calls.map((c) => (c.body.asked as { summary: string }).summary);
@@ -116,7 +117,7 @@ test('H-9 AC-2: a tap on a decision card\'s option answers that card through the
     asker: { kind: 'session', name: 'builder', sessionId: 'builder', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open',
   } as DecisionCard;
   const view = (cards: DecisionCard[]) => {
-    const items = decisions({ online: new Set(['n']), sessions: [session('api', 'npm test')], suggestions: new Map(), tasks: [], cards });
+    const items = decide({ online: new Set(['n']), sessions: [session('api', 'npm test')], suggestions: new Map(), tasks: [], cards });
     return createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
   };
   const p = await draw(view([card]));
