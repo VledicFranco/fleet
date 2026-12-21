@@ -2,7 +2,8 @@
 
 Fleet's memory, so Lysica and the owner can find what any session was told or answered, on any computer, and keep the
 few facts worth keeping. Level 1 ([`architecture.md`](../../docs/standards/architecture.md)), kind adapter: it wraps
-one outside thing, a SQLite file through Node's built-in `node:sqlite`, and imports no other package. Designed in
+one outside thing, a SQLite file through Node's built-in `node:sqlite`, and of Fleet's packages imports only the contract,
+`@fleet/protocol`, for the characters that print as nothing (`visible`), one rule with the hub's and the page's. Designed in
 [ADR-007](../../docs/decisions/ADR-007-harness-kernel-and-fleet-memory.md) (RFC 002 §3) from CreditComex's memory and transcript search and the state
 of the art.
 
@@ -23,7 +24,7 @@ Three layers, kept apart:
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
 - Types and words: `Embedder` (the port), `Episode`, `Fact`, `Hit`, `Integrity` (`untrusted < model < principal <
   record`, the lattice of `@fleet/harness`), `EPISODE_KINDS`, `FACT_KINDS`, `MemoryRefused` with `REFUSALS`, `redact`,
-  `visible` (the text without the characters that print as nothing), `words`, `fragments`, `rrf`, `cosine`, `FACT_LIMITS`, `SEARCH_DEFAULTS`.
+  `words`, `fragments`, `rrf`, `cosine`, `FACT_LIMITS`, `SEARCH_DEFAULTS`.
 
 ## Boundary
 Reads and writes one SQLite file the caller names (the hub: `<hub data>/memory.db`). Never reads `~/.claude`, a

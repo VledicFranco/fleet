@@ -415,14 +415,15 @@ export class LysicaKeeper {
 
   /**
    * Running with an older launch (a node's release resumed her with the charter it saved; a hub restarted with a new
-   * charter or model): once she has sat idle for the typing window, with no rotation's resume prompt waiting and her
-   * computer not updating, she is stopped and revived in the same conversation with the current launch (next step).
+   * charter or model): once she has sat idle for the typing window, with no rotation's resume prompt waiting, no note of
+   * Fleet's on its way in and her computer not updating, she is stopped and revived in the same conversation with the
+   * current launch (next step).
    */
   private async refreshIfStale(s: SessionInfo, now: number): Promise<void> {
     const hub = this.hub;
     const stale = staleLaunch(s, readLaunched(hub.db.setting(LYSICA_LAUNCHED)), this.fingerprint(), this.typing());
     const busyNode = hub.releases.updating(s.nodeId) !== null || hub.releases.restarting().includes(s.nodeId);
-    if (!stale || busyNode || hub.hasPendingResume(s.id)) { this.staleSince = null; return; }
+    if (!stale || busyNode || hub.hasPendingResume(s.id) || hub.telling.has(s.id)) { this.staleSince = null; return; }
     if (this.staleSince?.id !== s.id) this.staleSince = { id: s.id, at: now };
     if (now - this.staleSince.at < (this.o.refreshQuietMs ?? hub.cfg.humanActiveMs)) return; // a later tick decides
     // The step took time: a hub gone to standby meanwhile, or the owner typing now, leaves her alone.

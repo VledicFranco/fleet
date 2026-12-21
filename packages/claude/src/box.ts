@@ -27,11 +27,13 @@ export const BOX_NOT_DRAWN = 'its prompt box is not drawn';
 export const BOX_HAS_WORDS = 'words stand in its prompt box';
 export const BOX_DRAWING = 'its screen is being drawn';
 export const BOX_UNSURE = 'something greyed stands in its prompt box: no hint Fleet knows, or no caret before it';
+/** Its box is empty but for Claude Code's hint that a message waits in its queue: a prompt would go in after that one. */
+export const BOX_QUEUED = 'a message waits in its queue';
 /** Hints of an empty box that say a prompt would go elsewhere than into this conversation, or after something else. */
 const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/^describe a task for a new session/i, 'its agent view is open: a prompt would start a new agent'],
   [/^Message @/, 'it shows one of its agents: a prompt would go to that agent'],
-  [/^Press up to edit queued/i, 'a message waits in its queue'],
+  [/^Press up to edit queued/i, BOX_QUEUED],
 ];
 /** The hints of an empty box that Claude Code is known to draw where a prompt goes into this conversation: 2.1.112's code drew `Try "…"`. */
 const HINTS: readonly RegExp[] = [/^Try "[^"]+"$/];

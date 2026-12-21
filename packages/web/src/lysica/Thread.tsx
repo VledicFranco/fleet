@@ -8,9 +8,12 @@ import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, clockTime, Host, PageLink, saysHost, useQuestion } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
-import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
+import { blocks, isPrompt, type ActIcon, type Inline, type Pending, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
+
+/** Who sent a prompt that is not the owner's, by the hub's record (chat.ts). */
+const SENT_BY = { note: 'A note from Fleet', hers: 'She sent this herself', unsigned: 'Not from your message box; who sent it is not known' } as const;
 
 const ACT_GLYPH: Record<ActIcon, string> = { fleet: '☾', spawn: '⚔', order: '➤', wait: '⧗', read: '◉', stop: '■', swap: '⇄', paint: '✎', look: '◎', search: '⌕', tool: '✦' };
 
@@ -72,9 +75,12 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
   );
 }
 
-export function Thread({ items, pending, session, history, manifest, onRetry }: {
-  /** `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). */
-  items: ThreadItem[]; pending: string[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void;
+export function Thread({ items, pending, session, history, manifest, onRetry, onResend }: {
+  /**
+   * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
+   * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place.
+   */
+  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void; onResend: (text: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
@@ -85,8 +91,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
     let prompt = '';
     let since = 99;
     for (const it of items) {
-      if (it.kind === 'you') prompt = it.text;
-      if (it.kind === 'note') prompt = '';
+      if (isPrompt(it)) prompt = it.kind === 'you' ? it.text : '';
       if (it.kind !== 'her') continue;
       const s = stickerFor({ prompt, reply: it.text, sinceLast: since, hour: new Date(it.at).getHours(), available });
       if (s) { out.set(it.id, s); since = 0; } else since++;
@@ -135,13 +140,25 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
             </div>
           </div>
         );
-        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p>{r.cut && <p className="muted small">… the rest is in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}</details>;
+        if (r.kind === 'note' || r.kind === 'hers' || r.kind === 'unsigned') return (
+          <details key={r.id} className="lys-note" data-testid={`lys-${r.kind}`}>
+            <summary>{SENT_BY[r.kind]}</summary>
+            <p className="lys-told">{r.text}</p>
+            {r.cut && <p className="muted small">… the rest is in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}
+          </details>
+        );
         if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
         return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
       })}
-      {pending.map((p, i) => (
-        <div key={`p${i}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p} manifest={manifest} /></div><time>sending…</time></div>
-      ))}
+      {pending.map((p) => (p.read === 'fleets' ? (
+        <div key={`p${p.id}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
+          <div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div>
+          <p className="lys-unread small"><span>She read this inside a note of Fleet's, not as yours</span>
+            <AnswerButton answers={`send «${p.text}» as yours`} className="btn btn-small" onClick={() => onResend(p.text)} data-testid="lys-send-as-yours">Send as yours</AnswerButton></p>
+        </div>
+      ) : (
+        <div key={`p${p.id}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div><time>sending…</time></div>
+      )))}
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">
           <Portrait manifest={manifest} size={26} mood="thinking" />

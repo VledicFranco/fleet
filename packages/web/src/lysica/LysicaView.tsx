@@ -4,11 +4,11 @@
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { SessionInfo } from '@fleet/protocol';
-import { errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
+import { ApiError, errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -25,7 +25,9 @@ export function LysicaView() {
   const [hist, setHist] = useState<History | null>(null);
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each history request is a new load (History.gen)
-  const [pending, setPending] = useState<string[]>([]);
+  const [pending, setPending] = useState<readonly Pending[]>([]);
+  const sends = useRef(0); // each send's own id (Pending.id)
+  const [toasted, setToasted] = useState<readonly number[]>([]); // the hub's records of refusals said in a toast, which the thread says no more
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
   const [lastTouch, setLastTouch] = useState(Date.now());
@@ -54,15 +56,8 @@ export function LysicaView() {
   useVoice();
 
   const items = useMemo(() => threadFrom([...shown.events, ...fleet.events.filter((e) => e.sessionId === sid)]), [shown.events, fleet.events, sid]);
-  // A message shows as "sending…" until her session says it received it.
-  useEffect(() => {
-    if (!pending.length) return;
-    const got = items.filter((i) => i.kind === 'you').map((i) => i.text);
-    setPending((p) => {
-      const left = p.filter((t) => !got.some((g) => sameMessage(t, g)));
-      return left.length === p.length ? p : left; // unchanged: no new render
-    });
-  }, [items]);
+  // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
+  useEffect(() => { if (pending.length) setPending((p) => stillPending(p, items)); }, [items]);
 
   // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
   // load of her history (speechBaseline).
@@ -76,7 +71,7 @@ export function LysicaView() {
   });
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
-  const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;
+  const turnStart = [...items].reverse().find(isPrompt)?.id ?? 0;
   const commanding = items.some((i) => i.kind === 'act' && i.id > turnStart && /^fleet_(spawn|send_prompt|wait|kill|handoff|answer_permission|interrupt)$/.test(i.tool));
   const now = Date.now();
   const mood = moodFor({
@@ -85,14 +80,23 @@ export function LysicaView() {
     lastInteractionAt: lastTouch, now, hour: new Date(now).getHours(),
   });
 
+  // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
+  // takes back only itself (withUnsent), and is said once, in its toast: the hub's record of it that its answer names is not shown here (withoutToasted).
   const say = async (text: string) => {
-    const drop = () => setPending((p) => p.filter((x) => x !== text));
+    const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)) };
+    const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
-    setPending((p) => [...p, text]);
-    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) { drop(); throw e; }
+    setPending((p) => withSent(p, mine));
+    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) {
+      drop();
+      const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
+      if (record !== null) setToasted((x) => [...x, record]);
+      throw e;
+    }
   };
   const fail = (e: string) => ui.toast('err', e);
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
+  const asked = askedBy(fleet.cards);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const busy = s?.state === 'busy' || s?.state === 'spawning';
@@ -104,7 +108,7 @@ export function LysicaView() {
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
         <div className="lys-name"><h1 data-testid="lys-name">{name}</h1><span>Commander of your fleet</span>
           <button className="pill lys-persona" onClick={() => ui.open({ kind: 'personas' })} title="Choose another commander, or make your own" aria-label="Change who commands" data-testid="lys-persona"><Icon name="user" /><span className="lys-persona-text">Change</span></button></div>
-        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} />
+        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} />
         {s && (
           <div className="lys-controls">
             <button className={`pill${voiceOn ? ' on' : ''}`} onClick={() => { speaker.unlock(); if (voiceOn) speaker.stop(); setVoiceOn(!voiceOn); }} disabled={!status?.gemini}
@@ -140,7 +144,7 @@ export function LysicaView() {
           <div className="lys-legion" data-testid="lys-legion">
             <h3><Icon name="bot" /> Her legion <span className="count">{workers.length}</span></h3>
             {workers.slice(0, 8).map((w) => (
-              <PageLink key={w.id} to={`/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} /></PageLink>
+              <PageLink key={w.id} to={`/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} asks={asked.get(w.id) ?? null} /></PageLink>
             ))}
           </div>
         )}
@@ -166,7 +170,8 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread key={s.id} items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest} />}
+            {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
+              onResend={(t) => void say(t).catch((e) => fail(errorText(e)))} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
           </>
@@ -181,8 +186,8 @@ export function LysicaView() {
   );
 }
 
-function StatusLine({ s, keeper, commanding, speaking, recording }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean }) {
-  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours() });
+function StatusLine({ s, keeper, commanding, speaking, recording, cards }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[] }) {
+  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours(), cards });
   return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 

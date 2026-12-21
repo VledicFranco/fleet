@@ -180,6 +180,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     return r;
   }, true);
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {
+    const asked = Date.now(); // its sender's wait begins here, the hub's for a note on its way in included (`waitedMs`)
     await hub.telling.get(c.params[0]); // before anything is decided: who may prompt it is judged as it is afterwards
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
@@ -195,14 +196,27 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3). At a gate the words may be a
     // login code too, pasted here as the page says: the act is audited, never its words.
     const gate = s.state === 'gate' ? s.gate ?? 'gate' : null;
-    const r = await hub.prompts.submit(s, text, c.actor);
-    const kept = s.role === 'login' ? { login: true }
+    const kept = (r: object) => (s.role === 'login' ? { login: true }
       : gate ? { gate, reason: 'at a setup screen: its words are not kept', ...r }
-        : s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r };
-    hub.audit(c.actor, 'prompt', refs(s), kept);
-    return r;
+        : s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r });
+    try {
+      const r = await hub.prompts.submit(s, text, c.actor);
+      hub.audit(c.actor, 'prompt', refs(s), kept(r));
+      return r;
+    } catch (e) {
+      // Refused with nothing typed, its computer's word or the hub's, maybe after a wait for its turn (node session/note.ts): written down,
+      // as the page that sent it may be gone by then, and its toast was all that said so. With how long its sender waited for the
+      // refusal (`waitedMs`, from its request on): the events then say how often a message of the owner's had to be sent again, and what that cost.
+      // The answer names that record (`refusedEvent`): the page that sent it says it in its toast, and so leaves that one out of her thread.
+      if (!(e instanceof HttpError && e.unsent)) throw e;
+      const written = hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message, waitedMs: Date.now() - asked });
+      c.res.statusCode = e.status;
+      return { error: e.message, refusedEvent: written.id };
+    }
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {
+    // As a prompt does: keys of the supervisor's would go in with a note of Fleet's. The owner's own keys wait for nothing.
+    if (c.actor !== 'human') await hub.telling.get(c.params[0]);
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'keys');
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
