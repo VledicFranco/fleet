@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB_EXIT_REFUSED, type AccountInfo, type DomainsReport } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT } from '../src/harness.ts';
-import { login, openPanel, openSession } from '../src/ui.ts';
+import { drawnIn, login, openPanel, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 let mine: AccountInfo;
@@ -255,30 +255,11 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
   await page.setViewportSize({ width: 360, height: 740 });
   const body = page.getByTestId('panel').locator('.panel-body');
   // Each name is there whole, as text; the panel scrolls nowhere sideways; and each name's words are drawn on more than one line,
-  // inside its card and with nothing of them hidden: a name cut with «…» stays on one line, one cut sideways by a hidden overflow
-  // is drawn past its box, and one cut at its foot (a height kept short, a clamp) has a line below a box that clips it, from the
-  // text's own box up to its card. Not measured: a name faded out by a mask, or cut by paint containment.
+  // inside its card and with nothing of them hidden (drawnIn, ui.ts, says what each measure catches and what it does not).
   const wrap = async (where: string, names: Locator[]) => {
     await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: `how far ${where} scrolls sideways` }).toBeLessThanOrEqual(1);
     for (const n of names) {
-      const drawn = await n.evaluate((e) => {
-        const card = e.closest('.card')!, box = card.getBoundingClientRect(), cs = getComputedStyle(card);
-        const edge = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
-        const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-        let hidden = 0;
-        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
-          const r = document.createRange(); r.selectNodeContents(t);
-          const own = [...r.getClientRects()], foot = Math.max(...own.map((x) => x.bottom));
-          rects.push(...own);
-          // How far its last line reaches below a box that clips it, from its own box up to its card.
-          for (let b: Element | null = t.parentElement; b && b !== card.parentElement; b = b.parentElement) {
-            const st = getComputedStyle(b);
-            const clips = st.overflowX !== 'visible' || st.overflowY !== 'visible';
-            if (clips) hidden = Math.max(hidden, foot - (b.getBoundingClientRect().top + b.clientTop + b.clientHeight));
-          }
-        }
-        return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past: Math.max(...rects.map((r) => r.right)) - edge, hidden };
-      });
+      const drawn = await drawnIn(n);
       const said = `${where}: «${await n.textContent()}»`;
       expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
       expect(drawn.past, `${said} inside its card`).toBeLessThanOrEqual(1);

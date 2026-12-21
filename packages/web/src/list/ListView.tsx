@@ -38,7 +38,7 @@ export function ListView() {
         <h2><Icon name="terminal" /> Sessions <span className="count">{live.length}</span></h2>
         {live.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} domain={domainShown(s, fleet.domains)} suggestions={waiting(s.id)} />)}
         {!live.length && <p className="muted">None running.</p>}
-        {logins.map((s) => <button key={s.id} className="btn btn-small" onClick={() => navigate(sessionPath(s.id))}><Icon name="login" size={14} /> Continue login: {account.get(s.accountId) ?? s.name}</button>)}
+        {logins.map((s) => <button key={s.id} className="btn btn-small btn-wrap" onClick={() => navigate(sessionPath(s.id))} data-testid="continue-login"><Icon name="login" size={14} /> <span className="name">Continue login: {account.get(s.accountId) ?? s.name}</span></button>)}
       </section>
       <TasksPanel tasks={tasks} online={online} />
       {life.length > 0 && (

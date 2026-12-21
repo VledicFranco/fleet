@@ -1,5 +1,5 @@
 // Browser helpers shared by specs.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Fleet } from './harness.ts';
 
 /** Opens the fleet: no password (ADR-013), the page gets its cookie on its own. */
@@ -41,4 +41,32 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
     const [b, s] = await Promise.all([browserScreen(page), fleet.ok<{ text: string }>('GET', `/api/sessions/${sessionId}/screen`)]);
     return norm(b) === norm(s.text) ? 'same' : `browser:\n${norm(b)}\n---- server:\n${norm(s.text)}`;
   }, { timeout: 15_000 }).toBe('same');
+}
+
+/**
+ * How a text is drawn in what holds it (its card, else the panel's body): on how many lines, how far past that box's inner
+ * right edge (the text's or its own box's, a menu or a button being a box), and how far a line of it reaches below a box that
+ * clips it, from the text's own box up to that one. A name cut with «…» stays on one line, one cut sideways is drawn past its
+ * box, one cut at its foot (a short height, a clamp) has a line below a box that clips it. Not measured: a mask, a clip-path
+ * or paint containment.
+ */
+export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hidden: number }> {
+  return el.evaluate((e) => {
+    const card = e.closest('.card') ?? e.closest('.panel-body')!, box = card.getBoundingClientRect(), cs = getComputedStyle(card);
+    const edge = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    let hidden = 0;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      const r = document.createRange(); r.selectNodeContents(t);
+      const own = [...r.getClientRects()], foot = Math.max(...own.map((x) => x.bottom));
+      rects.push(...own);
+      for (let b: Element | null = t.parentElement; b && b !== card.parentElement; b = b.parentElement) {
+        const st = getComputedStyle(b);
+        // A box that scrolls hides nothing for good (the panel's body scrolls down to it); one that hides or clips does.
+        const clips = [st.overflowX, st.overflowY].some((o) => o === 'hidden' || o === 'clip');
+        if (clips) hidden = Math.max(hidden, foot - (b.getBoundingClientRect().top + b.clientTop + b.clientHeight));
+      }
+    }
+    return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past: Math.max(e.getBoundingClientRect().right, ...rects.map((r) => r.right)) - edge, hidden };
+  });
 }
