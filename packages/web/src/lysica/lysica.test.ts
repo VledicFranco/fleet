@@ -46,6 +46,12 @@ test('what the owner sent is taken once her session took those words, whoever th
   assert.deepEqual(stillPending([], t), []);
 });
 
+test('a message that went in with a note of Fleet\'s stays «sending…»: she read it as Fleet\'s, and sent again it goes in as the owner\'s', () => {
+  const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: `${NOTE_OPENING}, not the owner: news.\nBook the window seats`, sentBy: 'system' })]);
+  assert.deepEqual(t.map((i) => i.kind), ['note'], 'the owner\'s words are shown where she read them, in Fleet\'s note');
+  assert.deepEqual(stillPending(['Book the window seats'], t), ['Book the window seats']);
+});
+
 test('messages sent while she was busy go in as one prompt, one per line: each is taken, as the hub reads it; a prompt that is more than them takes none', () => {
   const merged = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: 'check the build\nand the docs', sentBy: 'human' })]);
   assert.deepEqual(merged.map((i) => i.kind), ['you'], 'one prompt, one bubble');

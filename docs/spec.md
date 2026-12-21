@@ -441,7 +441,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
     trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
     The rule is one, `promptWords` and `promptMadeOf` of `@fleet/protocol` (`packages/protocol/src/prompts.ts`), and the page reads her prompts by it too: a
     message of the owner's waits in her conversation as «sending…» until a prompt she took is made of it, alone or with others, each
-    taken once, the longest first, whoever the hub records sent it. A prompt the node cut (its first 2,000 characters) may end in
+    taken once, the longest first, whoever the hub records sent it, a note of Fleet's aside: a message that went in with one stays
+    «sending…», for she read it as Fleet's, not the owner's, and sent again it goes in as theirs. A prompt the node cut (its first 2,000 characters) may end in
     the beginning of one, in a paste's mark too; the hub never reads one so, as it has `whole` (below).
   - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of a supervisor's of 2,000 or more passes on the
     whole of it as `whole`, to a hub whose `welcome` says `digest: true` (an older one would record it), which uses it for this alone and
