@@ -70,6 +70,8 @@ let closeAfter: string | null = null;
  * dialog's, a panel opened from the canvas), and a time limit would bring the race back on a loaded machine.
  */
 let stepping: Array<() => void> | null = null;
+/** The last page asked for in the place of another, and the address of that one, while it waits for its turn. */
+let replacing: { path: string; from: string } | null = null;
 /** Ends the step on its way, its listeners with it: for `freshPage`. */
 let endStep: (() => void) | null = null;
 /** Keeps `then` for after the step on its way, if one is: true when it did. */
@@ -86,16 +88,16 @@ function stepBack(): void {
     stepping?.push(...waiting);
   };
   // The step left the page and Forward brought it back as it was (the browser's cache): what waited is from before.
-  const away = (e: Event) => { if ((e as PageTransitionEvent).persisted) end(); };
+  const away = (e: Event) => { if ((e as PageTransitionEvent).persisted) { end(); replacing = null; } };
   window.addEventListener('popstate', landed);
   window.addEventListener('pageshow', away);
   history.back();
 }
 /**
- * For kit/route.test.ts alone, and not through the kit's door: this module as a page just loaded has it, no step on its
+ * For the routing tests alone (kit/history.testkit.ts), and not through the kit's door: this module as a page just loaded has it, no step on its
  * way and nothing waiting, so a case that failed leaves nothing to the next.
  */
-export function freshPage(): void { endStep?.(); shown = null; dialogs = 0; closeAfter = null; }
+export function freshPage(): void { endStep?.(); shown = null; dialogs = 0; closeAfter = null; replacing = null; }
 /** Steps back off a closed dialog's entry, if it is still there once no step is on its way. */
 function offDialog(): void {
   if (!inTurn(offDialog) && !dialogs && entry().dialog) stepBack();
@@ -128,20 +130,59 @@ export function useBackCloses(open: boolean, close: () => void): void {
         const close = closeAfter !== null && closeAfter === location.hash;
         closeAfter = null;
         if (close) closePanel(); else offDialog();
+        // Then a page asked for in the panel's place meanwhile: in turn, and only if the panel is still there.
+        replaceInTurn();
       });
     };
   }, [open]);
 }
 
-/** `instead`: in the place of the page on show, which «back» then does not return to. */
-export function navigate(path: string, instead = false): void {
-  if (inTurn(() => navigate(path, instead))) return;
+/**
+ * `instead`: the address of the page that asks, which this one then takes the place of, and «back» does not return to (a
+ * connection's card in its form's place). It is that page's own doing, not the owner's: if that page is not on show when the
+ * turn comes (Escape closed it, a link left it, it was put in another's place already), nothing happens; while a dialog
+ * stands over it, or its close waits for one, it waits too, for the history can put a page only in the place of the entry on
+ * show, and that one is the dialog's. Of those asked while one waits, the last comes, in its own turn. The page is known by
+ * its address: closed and opened again there before the turn comes, the one opened again is replaced. Only a panel asks:
+ * nothing is put in the canvas's place, nor is anything asked for by an address that is no page of Fleet's.
+ */
+export function navigate(path: string, instead?: string): void {
+  if (instead === undefined) { go(path); return; }
+  // Nothing is put in the canvas's place, and an address that is no page of Fleet's reads as the canvas.
+  if (parseRoute(instead).name === 'fleet') return;
+  replacing = { path, from: instead };
+  // In its own turn: after what was asked before it, wherever the one it replaces waited.
+  const queued = stepping?.indexOf(replaceInTurn) ?? -1;
+  if (queued >= 0) stepping!.splice(queued, 1);
+  replaceInTurn();
+}
+function go(path: string): void {
+  if (inTurn(() => go(path))) return;
   if (entry().dialog) { location.replace(`#${path}`); return; }
   // Marked as it is made, from where it was made: what comes before its hashchange (an Escape in turn) reads it. The
-  // address on show makes no entry and keeps its mark (opened from the canvas or not); a page put in the place of the one
-  // on show stands where that one stood, over the canvas if it was (a connection's card in its form's place).
-  const over = instead ? !!entry().overCanvas : parseRoute(location.hash).name === 'fleet';
-  if (instead) location.replace(`#${path}`); else location.hash = `#${path}`;
+  // address on show makes no entry and keeps its mark (opened from the canvas or not).
+  const over = parseRoute(location.hash).name === 'fleet';
+  location.hash = `#${path}`;
+  if (history.state === null) history.replaceState({ overCanvas: over }, '');
+}
+/** Whether the page on show is the one at `path`, however its address is written. */
+const onShow = (path: string): boolean => JSON.stringify(parseRoute(location.hash)) === JSON.stringify(parseRoute(path));
+/** The last page asked for in the place of another, once no step is on its way and no dialog stands over that one. */
+function replaceInTurn(): void {
+  if (!replacing) return;
+  // Once in the queue at most (a dialog's cleanup asks again for one that already waits there), so the ask that replaces it
+  // takes it out.
+  if (stepping) { if (!stepping.includes(replaceInTurn)) stepping.push(replaceInTurn); return; }
+  if (dialogs || closeAfter !== null) return;
+  if (!onShow(replacing.from)) { replacing = null; return; }
+  // A dialog's entry still there with no dialog open (closed just now, or come back to by Forward or a reload): off it
+  // first, so that the page under it is the one replaced.
+  if (entry().dialog) { stepBack(); inTurn(replaceInTurn); return; }
+  const { path } = replacing;
+  replacing = null;
+  // It stands where the page it replaces stood, over the canvas if that one was.
+  const over = !!entry().overCanvas;
+  location.replace(`#${path}`);
   if (history.state === null) history.replaceState({ overCanvas: over }, '');
 }
 

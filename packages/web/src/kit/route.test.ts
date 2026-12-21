@@ -1,87 +1,17 @@
-// The history of the browser as the page walks it: a dialog's own entry, a panel closed by a step back, and what comes while
-// a step is on its way. A step back lands a moment after it is asked; here it lands when the test says (`land`), so the
-// order of a timer, a key and a landing in each case is set on purpose rather than by the speed of the machine.
+// The page's routing: a dialog's own entry of the history, a panel closed by a step back, what comes while a step is on its
+// way, and every link to a page of Fleet a PageLink. The history is Chromium's, as history.testkit.ts walks it; a page put in
+// the place of the one on show: route-replace.test.ts.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
-import { draw, happens, happensNow, newPage, put, wait, type Drawn } from '../page.testkit.ts';
-import { closePanel, freshPage, navigate, parseRoute, useBackCloses, useRoute } from './route.ts';
+import { draw, happens, wait } from '../page.testkit.ts';
+import { closePanel, navigate } from './route.ts';
 import { PageLink } from './widgets.tsx';
+import { asked, at, canvas, closed, dialog, fresh, land, leftPage, onCanvas, page, settled, tell, vault } from './history.testkit.ts';
 
-interface Kept { hash: string; state: unknown }
-let entries: Kept[] = [], at = 0, asked = 0;
-/** What the browser tells the page once the script has run: an address changed by the page itself. */
-const told: string[] = [];
-/**
- * As Chromium does it: a new address says popstate at once and hashchange after; the address on show makes no entry,
- * says nothing and keeps its state, and put in its own place (replace) says popstate alone and keeps its state.
- */
-const goTo = (hash: string, instead: boolean) => {
-  const was = entries[at].hash;
-  if (hash === was && !instead) return;
-  if (instead) entries[at] = { hash, state: hash === was ? entries[at].state : null };
-  else { entries = [...entries.slice(0, at + 1), { hash, state: null }]; at++; }
-  happensNow('popstate');
-  if (hash !== was) told.push('hashchange');
-};
-put('history', {
-  get state() { return entries[at].state; },
-  pushState(state: unknown) { entries = [...entries.slice(0, at + 1), { hash: entries[at].hash, state }]; at++; },
-  replaceState(state: unknown) { entries[at] = { ...entries[at], state }; },
-  back() { asked++; },
-});
-put('location', {
-  get hash() { return entries[at].hash; },
-  set hash(v: string) { goTo(v, false); },
-  replace(v: string) { goTo(v, true); },
-  protocol: 'http:', host: 'hub.test',
-});
-const tell = async () => { while (told.length) await happens(told.shift()!); };
-/** The oldest step back asked lands: the browser says popstate, and hashchange when the address is another. */
-async function land(): Promise<void> {
-  assert.ok(asked > 0, 'no step back was on its way');
-  asked--;
-  const was = entries[at].hash;
-  at--;
-  await happens('popstate');
-  if (entries[at].hash !== was) await happens('hashchange');
-  await tell();
-}
-
-/** How often a landing told the dialog it was closed by Back. */
-let closed = 0;
-function Page({ dialog }: { dialog: boolean }) {
-  useBackCloses(dialog, () => { closed++; });
-  return createElement('p', { 'data-testid': 'route' }, useRoute().name);
-}
-let page: Drawn;
-/** The canvas, then the vault opened from it. */
-async function vault(): Promise<void> {
-  page = await draw(createElement(Page, { dialog: false }));
-  navigate('/vault');
-  await tell();
-  assert.equal(page.text('route'), 'vault');
-}
-const dialog = (open: boolean) => page.show(createElement(Page, { dialog: open }));
-/**
- * Everything asked has landed and nothing is left to land or to tell (an address a timer changed is told, then the page has
- * the time to go on from it); the page is where `name` says, as its address is, `at` entries from the start.
- */
-async function settled(name: string, where: number): Promise<void> {
-  await wait(50);
-  await tell();
-  await wait(50);
-  assert.deepEqual(told, [], 'the address changed again after it had been told');
-  assert.equal(asked, 0, 'a step back nobody waited for');
-  assert.equal(page.text('route'), name);
-  assert.equal(parseRoute(entries[at].hash).name, name);
-  assert.equal(at, where);
-  await page.close();
-}
-
-beforeEach(() => { newPage(); freshPage(); entries = [{ hash: '#/', state: null }]; at = 0; asked = 0; told.length = 0; closed = 0; });
+beforeEach(fresh);
 
 test('an Escape that comes before a closed dialog\'s entry is gone closes the panel: it steps off that entry first', async () => {
   await vault();
@@ -154,7 +84,7 @@ test('a panel asked to close under an open dialog closes once the dialog has, un
   await land();
   await settled('fleet', 0);
 
-  entries = [{ hash: '#/', state: null }]; at = 0;
+  onCanvas();
   await vault();
   await dialog(true);
   closePanel();
@@ -204,7 +134,7 @@ test('a dialog opened on a dialog\'s entry come back to by Forward or a reload t
 test('a step that left the page, which Forward brings back from the browser\'s cache, holds nothing up', async () => {
   await vault();
   closePanel();
-  asked = 0; // the step left the page: no popstate comes
+  leftPage(); // the step left the page: no popstate comes
   await happens('pageshow', { persisted: true });
   navigate('/list');
   await tell();
@@ -322,7 +252,7 @@ test('every link to a page of Fleet in the source is a PageLink: a plain one is 
 });
 
 test('a link whose own handler took the press is left to it: no page, and nothing done first', async () => {
-  page = await draw(createElement(Page, { dialog: false }));
+  await canvas();
   let went = 0, prevented = 0;
   const link = await draw(createElement(PageLink, { to: '/list', onGo: () => { went++; }, onClick: (e) => e.preventDefault(), 'data-testid': 'own' }, 'the list'));
   const event = { button: 0, defaultPrevented: false, preventDefault() { event.defaultPrevented = true; prevented++; } };
@@ -330,15 +260,6 @@ test('a link whose own handler took the press is left to it: no page, and nothin
   assert.equal(prevented, 1);
   assert.equal(went, 0);
   await link.close();
-  await settled('fleet', 0);
-});
-
-test('a page put in the place of a panel opened from the canvas is over the canvas too: Escape steps back to it', async () => {
-  await vault();
-  navigate('/list', true); // a connection's card in the place of its form
-  await tell();
-  closePanel();
-  await land();
   await settled('fleet', 0);
 });
 
@@ -375,16 +296,6 @@ test('Escape on a just-closed dialog\'s entry, then N before the step lands: the
 test('from one panel to the next, Escape puts the canvas in the second\'s place, and does not step back to the first', async () => {
   await vault();
   navigate('/list'); // its key, from the vault
-  await tell();
-  closePanel();
-  await settled('fleet', 2);
-});
-
-test('a page put in the place of a panel opened from another panel: Escape puts the canvas in its place', async () => {
-  await vault();
-  navigate('/list');
-  await tell();
-  navigate('/audit', true);
   await tell();
   closePanel();
   await settled('fleet', 2);

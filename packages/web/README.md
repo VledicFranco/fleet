@@ -19,9 +19,13 @@ half of each plugin that draws its own card.
 - Its addresses (`kit/route.ts`): `#/` is the canvas, and every panel has one of its own, so Back closes it, and closing it
   (`closePanel`) goes back rather than on. Every move to a page goes through `navigate` and every link to one is a
   `PageLink`, never a plain `#/` link (`kit/route.test.ts` reads the source for one): a step back on its way lands first,
-  and what came meanwhile waits for it rather than being undone. `/oauth` is where
-  a provider sends the owner back after a login: the page takes the code out of the address before it draws anything
-  (`plugins/login.ts`).
+  and what came meanwhile waits for it rather than being undone. A page put in the place of the one that asks
+  (`navigate(path, instead)`, `instead` that page's own address: a connection's card in its form's place) is that page's
+  own doing: not on show by its turn (closed, left, or put in another's place already), nothing happens; while a dialog
+  stands over it, it waits for the dialog to close; of those asked meanwhile, the last comes. The page is known by its
+  address: one closed and opened again there before the turn comes is the one replaced (`kit/route-replace.test.ts`).
+  `/oauth` is where a provider sends the owner back after a login: the page takes the code out of the address before it
+  draws anything (`plugins/login.ts`).
 - The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
   `assets/icons/`: the `Logo` planet and moons drawn in `icon.svg`, rendered to 192, 512 and 180 px PNGs by
   `npm --workspace @fleet/web run icons`, which records the SVG's hash in `rendered-from.sha256`) and `dist/sw.js`

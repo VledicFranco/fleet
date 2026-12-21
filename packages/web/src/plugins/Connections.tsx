@@ -52,9 +52,9 @@ function Connect({ plugin }: { plugin: PluginState }) {
   const health = instance?.health;
   useEffect(() => {
     if (!made) return;
-    if (card) { navigate(cardPath(plugin.id, card.instance, card.id), true); return; }
+    if (card) { navigate(cardPath(plugin.id, card.instance, card.id), connectPath(plugin.id)); return; }
     // It has no card yet: its page says how it is doing, and after a while so does that of one that only goes on reading.
-    const t = setTimeout(() => navigate(connectionPath(made), true), health && health !== 'starting' ? 0 : 4000);
+    const t = setTimeout(() => navigate(connectionPath(made), connectPath(plugin.id)), health && health !== 'starting' ? 0 : 4000);
     return () => clearTimeout(t);
   }, [made, card?.id, card?.instance, health]);
   if (made) return <div className="card empty" data-testid="connecting"><b>{instance?.title ?? plugin.info?.title}</b><p className="muted">It reads for the first time now.</p></div>;
