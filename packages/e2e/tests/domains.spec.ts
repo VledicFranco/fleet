@@ -238,3 +238,18 @@ test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a
     shop: ['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …'],
   });
 });
+
+test('a name with no space wraps in a session\'s panel on a phone: the domain\'s and the account\'s, never pushing the panel sideways', async ({ page }) => {
+  // A domain's name may be 60 characters (protocol domains.ts), an account's 64; on a 360 px screen neither may widen the panel.
+  const NAME = 'TheBakeryOnTheCornerOfTheSquareAndItsStorefrontAndItsVanToo';
+  expect(NAME.length).toBe(60);
+  await restartWith([{ id: 'bakery', name: NAME, folders: [{ path: folder('bakery') }] }]);
+  await fleet.readyWorker('alpha', 'corner', { accountId: long.id, cwd: folder('bakery') });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openSession(page, fleet, (await fleet.session('corner')).id);
+  const panel = page.getByTestId('panel');
+  await expect(panel.getByTestId('session-domain')).toHaveText(NAME);
+  await expect(panel.getByTestId('session-account')).toHaveText(LONG);
+  const body = panel.locator('.panel-body');
+  await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: 'how far the panel scrolls sideways' }).toBeLessThanOrEqual(1);
+});
