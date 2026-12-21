@@ -65,6 +65,8 @@ const tooSmall = (page: Page, min: number, letters: number) => page.evaluate(({ 
     if (miss.length) bad.push(`${what}: not it at ${miss.map((m) => m.join(',')).join(' and ')}`);
     // Whatever the fonts: a link that can break across two lines has, on some screen, its middle between its halves.
     if (el.matches('a') && getComputedStyle(el).display === 'inline') bad.push(`${what}: it can break across two lines`);
+    // With Lysica off every link here is in our words: no mark follows one, for it would go to the next line alone.
+    if (el.matches('a') && /^\p{P}/u.test(el.nextSibling?.textContent ?? '')) bad.push(`${what}: a mark after it can go to the next line alone`);
     if (el.matches('input:not([type="checkbox"], [type="radio"]), select, textarea') && parseFloat(getComputedStyle(el).fontSize) < letters) bad.push(`${what}: its letters make Safari zoom`);
   }
   return bad;
