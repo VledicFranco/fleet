@@ -12,10 +12,14 @@ import { login, openPanel, openSession } from '../src/ui.ts';
 let fleet: Fleet;
 let mine: AccountInfo;
 let team: AccountInfo;
+/** An account whose name no card has room for (the limit is 64). */
+let long: AccountInfo;
+const LONG = 'work-account-for-the-company-2026-q4';
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'] });
   mine = await fleet.loggedInAccount('alpha', 'mine');
   team = await fleet.loggedInAccount('alpha', 'team');
+  long = await fleet.loggedInAccount('alpha', LONG);
 });
 test.afterAll(async () => { await fleet?.stop(); });
 test.describe.configure({ mode: 'serial' });
@@ -43,19 +47,20 @@ async function cardsNear(page: Page, shot?: string): Promise<void> {
 /** A domain's name a card has no room for (the file allows up to 60 characters). */
 const BAND = 'The band, its gigs, the van and everything around them';
 /**
- * How a card shows one name of its meta line: «whole», «cut with …» (its box ends in a «…» the owner sees, after at least
- * its first letter), or «clipped» (cut off with none, by its own box, its part's or the line's, or left too narrow for a
- * letter and a whole «…»). The text's own width against what is seen of it, to the fraction of a pixel, where a «…» is
- * already drawn.
+ * How a card shows one name of its meta line: «whole», «whole, with a gap» (its part is wider than it, room the next name
+ * did not get), «cut with …» (its box ends in a «…» the owner sees, after at least its first letter), or «clipped» (cut off
+ * with none, by its own box, its part's or the line's, or left too narrow for a letter and a whole «…»). The text's own
+ * width against what is seen of it, to the fraction of a pixel, where a «…» is already drawn.
  */
 const shows = (name: Locator) => name.evaluate((el) => {
   const range = document.createRange();
   range.selectNodeContents(el);
   const text = range.getBoundingClientRect().width;
   const box = el.getBoundingClientRect();
-  const seen = Math.min(box.right, el.parentElement!.getBoundingClientRect().right, el.closest('.mc-meta')!.getBoundingClientRect().right) - box.left;
+  const part = el.parentElement!.getBoundingClientRect();
+  const seen = Math.min(box.right, part.right, el.closest('.mc-meta')!.getBoundingClientRect().right) - box.left;
   if (seen <= 0) return 'not seen';
-  if (text <= seen + 0.01) return 'whole';
+  if (text <= seen + 0.01) return part.right - box.right > 0.5 ? 'whole, with a gap' : 'whole';
   const css = getComputedStyle(el);
   // A letter and a whole «…» in its font, at the camera's scale: the text as drawn against the same text measured flat.
   const pen = document.createElement('canvas').getContext('2d')!;
@@ -63,18 +68,27 @@ const shows = (name: Locator) => name.evaluate((el) => {
   const least = (pen.measureText(`${[...el.textContent!][0]}…`).width * text) / pen.measureText(el.textContent!).width;
   return seen >= box.width - 0.01 && seen >= least && css.textOverflow === 'ellipsis' && css.display === 'block' ? 'cut with …' : 'clipped';
 });
+/** Each name of a card's meta line (folder, account, domain), and how it shows. */
+async function line(page: Page, card: string): Promise<string[]> {
+  const names = await page.getByTestId(`session-card-${card}`).locator('.mc-meta .mc-part > span').all();
+  return Promise.all(names.map(async (name) => `${await name.textContent()}: ${await shows(name)}`));
+}
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
 test('A-14 AC-2: without a domains file the hub has no domains, a worker is in the one built in, and the page shows nothing of them', async ({ page }) => {
   const bakery = await fleet.readyWorker('alpha', 'bakery', { accountId: mine.id });
+  await fleet.readyWorker('alpha', 'storefront', { accountId: long.id });
   expect((await fleet.state()).domains).toEqual([]);
-  expect(await domains()).toEqual({ bakery: 'default' });
+  expect(await domains()).toEqual({ bakery: 'default', storefront: 'default' });
 
   await cardsNear(page);
   const card = page.getByTestId('session-card-bakery');
   // Where its domain would be: after its folder and its account.
   await expect(card.locator('.mc-meta')).toHaveText('bakerymine');
   await expect(card.locator('.mc-meta')).toBeVisible();
+  // As before there were domains, the account gives way to the folder: it is the one cut, now with «…».
+  await expect(page.getByTestId('session-card-storefront').locator('.mc-meta')).toHaveText(`storefront${LONG}`);
+  expect(await line(page, 'storefront')).toEqual(['storefront: whole', `${LONG}: cut with …`]);
   await expect(card).not.toContainText(/domain/i);
   await openPanel(page, 'list');
   await expect(page.getByTestId('session-row-bakery').getByTestId('state-badge')).toBeVisible();
@@ -92,9 +106,12 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
     { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'], secrets: ['SHOP_KEY', 'TILL_KEY'] },
     { id: 'band', name: BAND, folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
   ]);
-  await fleet.readyWorker('alpha', 'band', { accountId: mine.id });
+  const stage = path.join(folder('band'), 'storefront');
+  fs.mkdirSync(stage, { recursive: true });
+  const personal = await fleet.loggedInAccount('alpha', 'personal');
+  await fleet.readyWorker('alpha', 'band', { accountId: personal.id, cwd: stage });
   await fleet.readyWorker('alpha', 'loose', { accountId: mine.id });
-  expect(await domains(), 'the one already running joined too').toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
+  expect(await domains(), 'the one already running joined too').toEqual({ bakery: 'bakery', band: 'band', loose: 'default', storefront: 'default' });
   expect((await fleet.state()).domains).toEqual([{ id: 'bakery', name: 'The bakery' }, { id: 'band', name: BAND }]);
   const report = await fleet.ok<DomainsReport>('GET', '/api/domains');
   expect(report.file).toBe(file());
@@ -106,14 +123,11 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
 
   // Where the owner reads who a session is: its card, its row in the list and its own panel.
   await cardsNear(page, 'domains-cards.png');
-  const said = { bakery: 'The bakery', band: BAND, loose: 'No domain' };
+  const said = { bakery: 'The bakery', band: BAND, loose: 'No domain', storefront: 'No domain' };
   for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-card-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
   await expect(page.getByTestId('session-card-band').getByTestId('session-domain')).toBeVisible();
-  // A name too long for the card is the one cut, with «…»: the account and the folder beside it stay whole (UX.md).
-  const meta = page.getByTestId('session-card-band').locator('.mc-meta');
-  expect(await shows(meta.getByText('mine', { exact: true })), 'its account').toBe('whole');
-  expect(await shows(meta.getByText('band', { exact: true })), 'its folder').toBe('whole');
-  expect(await shows(meta.getByText(BAND, { exact: true })), 'its domain').toBe('cut with …');
+  // A name too long for the card is the one cut, with «…»: the folder and the account before it stay whole (UX.md).
+  expect(await line(page, 'band')).toEqual(['storefront: whole', 'personal: whole', `${BAND}: cut with …`]);
   await openPanel(page, 'list');
   for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-row-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
   await openSession(page, fleet, (await fleet.session('band')).id);
@@ -134,7 +148,7 @@ test('a conversation stays in its domain: on another account, and when the file 
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha');
   await fleet.waitFor((s) => s.nodes.every((n) => n.online) && s.sessions.some((x) => x.id === bakery.id && x.state === 'idle'), 30_000, 'resumed');
-  expect(await domains()).toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
+  expect(await domains()).toEqual({ bakery: 'bakery', band: 'band', loose: 'default', storefront: 'default' });
   expect(await joined(), 'each joined once').toEqual(['bakery', 'band']);
 });
 
@@ -145,7 +159,7 @@ test('the owner is told which conversations the file no longer has where they ar
   expect((await stays()).join()).toContain(`DELETE /api/sessions/${bakery.id}/domain`);
   expect((await fleet.api('DELETE', `/api/sessions/${bakery.id}/domain`, undefined, 'supervisor')).status).toBe(403);
   await fleet.ok('DELETE', `/api/sessions/${bakery.id}/domain`);
-  expect(await domains()).toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+  expect(await domains()).toEqual({ bakery: 'band', band: 'band', loose: 'default', storefront: 'default' });
   expect(await stays(), 'the other one is as it was').toHaveLength(1);
 });
 
@@ -174,28 +188,24 @@ test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub n
   fs.writeFileSync(file(), right);
   await fleet.startHub();
   await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
-  expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+  expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default', storefront: 'default' });
 });
 
-test('A-14 AC-3: a card keeps a letter and a whole «…» of every name, its domain beside a long folder, a short folder beside a long account', async ({ page }) => {
-  await restartWith([{ id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }] }]);
-  // An agent's worktree in the bakery's folder, whose name alone fills the line; a short folder on an account of a long name.
+test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a whole «…» of every name', async ({ page }) => {
+  // A short domain's name, though longer than a floor: it would be whole if the account before it shared the room with it.
+  await restartWith([{ id: 'bakery', name: 'Bakery', folders: [{ path: folder('bakery') }] }]);
+  // An agent's worktree in the bakery's folder, whose name alone fills the line; the shop's folder on an account of a long name.
   const tree = path.join(folder('bakery'), 'storefront-site-v2-worktree');
-  const api = path.join(folder('bakery'), 'api');
-  for (const f of [tree, api]) fs.mkdirSync(f, { recursive: true });
-  const long = await fleet.loggedInAccount('alpha', 'work-account-for-the-company-2026-q4');
-  await fleet.readyWorker('alpha', 'tree', { accountId: mine.id, cwd: tree });
-  await fleet.readyWorker('alpha', 'api', { accountId: long.id, cwd: api });
-  expect([(await fleet.session('tree')).domain, (await fleet.session('api')).domain]).toEqual(['bakery', 'bakery']);
+  const shop = path.join(folder('bakery'), 'storefront');
+  for (const f of [tree, shop]) fs.mkdirSync(f, { recursive: true });
+  await fleet.readyWorker('alpha', 'tree', { accountId: (await fleet.account('personal')).id, cwd: tree });
+  await fleet.readyWorker('alpha', 'shop', { accountId: long.id, cwd: shop });
+  expect([(await fleet.session('tree')).domain, (await fleet.session('shop')).domain]).toEqual(['bakery', 'bakery']);
 
   await cardsNear(page);
-  const tell = async (card: string) => {
-    const meta = page.getByTestId(`session-card-${card}`).locator('.mc-meta');
-    await expect(meta.getByTestId('session-domain')).toHaveText('The bakery');
-    return Promise.all((await meta.locator('.mc-part > span').all()).map(async (name) => `${await name.textContent()}: ${await shows(name)}`));
-  };
-  // The folder gives the domain room for its first letters: both are cut, the short account stays whole.
-  expect(await tell('tree')).toEqual(['storefront-site-v2-worktree: cut with …', 'mine: whole', 'The bakery: cut with …']);
-  // A short folder stays whole beside a long account: the account is cut, for the domain's first letters too.
-  expect(await tell('api')).toEqual(['api: whole', 'work-account-for-the-company-2026-q4: cut with …', 'The bakery: cut with …']);
+  for (const card of ['tree', 'shop']) await expect(page.getByTestId(`session-card-${card}`).getByTestId('session-domain')).toHaveText('Bakery');
+  // The folder is cut last: the account and the domain keep their first letters and a whole «…».
+  expect(await line(page, 'tree')).toEqual(['storefront-site-v2-worktree: cut with …', 'personal: cut with …', 'Bakery: cut with …']);
+  // The folder stays whole beside a long account, and the account takes the room before the domain does.
+  expect(await line(page, 'shop')).toEqual(['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …']);
 });

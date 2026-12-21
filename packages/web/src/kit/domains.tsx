@@ -12,7 +12,7 @@ export interface DomainShown {
   id: string;
   /** What the page says: the name in the owner's file, «No domain» for the built-in one, the id of one the page does not know. */
   name: string;
-  /** Said under the pointer: the whole name, which a card may cut. */
+  /** Said under the pointer (on a card, by the card's own button): the whole name, which a card may cut. */
   about: string;
 }
 

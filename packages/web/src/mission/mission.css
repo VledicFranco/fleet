@@ -96,15 +96,18 @@
 
 .mc-age { flex: none; font-size: 11px; color: var(--muted); }
 .mc-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A session's folder, account and domain: each an icon and a name, cut with «…» where the card has no room, and never to
-   less than its icon, a letter or two and a whole «…» (a shorter name stays whole). That floor is the `width`: a flex item
-   that does not clip shrinks to no less than the smaller of its width and its content, and `flex-basis: content` still
-   sizes it by its content (16px: the icon and its gap). The domain comes last and takes the room the other two leave, and
-   they give it its floor (UX.md, «Whose a session is»). */
-.mc-part { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 content; width: calc(16px + 2.4em); }
-.mc-part + .mc-part { margin-left: 7px; }
+/* A session's folder, account and domain, each an icon and a name, read from the left: a later one gives way first (UX.md,
+   «Whose a session is»). A name is cut, with «…», only once each one after it is down to its floor: its icon, a letter or
+   two and a whole «…», or all of it when that is less. The folder is sized by its name (`flex-basis: content`) and is the
+   only one cut for room. The account and the domain start from their floors (`flex-basis: 0`) and grow, up to their names,
+   into the room the folder leaves: the account a thousand times as fast, so the domain's share stays under its floor (on a
+   line under 44,000px) and the browser holds the domain there until the account is whole, then gives it what is left. A
+   floor is the `width`: a flex item that does not clip shrinks to no less than the smaller of its width and its content,
+   which `max-width` keeps for a short name (16px: the icon and its gap). */
+.mc-part { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 content; width: calc(16px + 2.4em); max-width: max-content; }
 .mc-part > span { overflow: hidden; text-overflow: ellipsis; }
-.mc-domain { flex: 1 1 0; max-width: max-content; }
+.mc-part + .mc-part { flex: 1000 0 0; margin-left: 7px; }
+.mc-part.mc-domain { flex-grow: 1; }
 .mc-task { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; color: #c3c9da; }
 .mc-last, .mc-headline { font-size: 12px; line-height: 1.35; color: #c3c9da; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mc-acts { margin-top: auto; display: flex; gap: 6px; }
