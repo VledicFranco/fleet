@@ -50,7 +50,7 @@ export function VaultFields({ nodeId, nodeName, available, profiles, secrets, se
               })}
             </div>
           ) : (
-            <span className="field-hint">No secrets yet. <a href="#/vault" onClick={(e) => { e.preventDefault(); toVault(); }} data-testid="ns-to-vault">Add them in the vault</a>.</span>
+            <span className="field-hint">No secrets yet. <a href="#/vault" onClick={(e) => { e.preventDefault(); toVault(); }} data-testid="ns-to-vault">Add them in the vault</a></span>
           )}
           {available.length > 0 && <span className="field-hint">The session reads them by name while it runs; the values never go in a prompt.</span>}
         </div>

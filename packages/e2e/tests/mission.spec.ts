@@ -63,6 +63,8 @@ const tooSmall = (page: Page, min: number, letters: number) => page.evaluate(({ 
     const what = `${el.tagName.toLowerCase()} «${el.getAttribute('aria-label') ?? (el.textContent || el.dataset.testid)}» ${Math.round(b.width)}x${Math.round(b.height)}`;
     const miss = [[0, 0], [-d, 0], [d, 0], [0, -d], [0, d]].filter(([dx, dy]) => !isIt(document.elementFromPoint(x + dx, y + dy)));
     if (miss.length) bad.push(`${what}: not it at ${miss.map((m) => m.join(',')).join(' and ')}`);
+    // Whatever the fonts: a link that can break across two lines has, on some screen, its middle between its halves.
+    if (el.matches('a') && getComputedStyle(el).display === 'inline') bad.push(`${what}: it can break across two lines`);
     if (el.matches('input:not([type="checkbox"], [type="radio"]), select, textarea') && parseFloat(getComputedStyle(el).fontSize) < letters) bad.push(`${what}: its letters make Safari zoom`);
   }
   return bad;
@@ -429,7 +431,7 @@ test('a computer goes away with a question on it: it cannot be answered there, s
   await login(page, fleet);
   await expect(page.getByTestId('need-notes')).toBeVisible();
   await expect(page.getByTestId('count-needs-you')).toContainText('1');
-  await fleet.stopNode('beta', 'SIGKILL');
+  await fleet.endNode('beta', 'SIGKILL');
   await expect(page.getByTestId('map-computer-beta')).toHaveAttribute('data-tone', 'unknown', { timeout: 20_000 });
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   await expect(page.getByTestId('count-needs-you')).toHaveCount(0);

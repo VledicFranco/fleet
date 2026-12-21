@@ -144,9 +144,12 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   ([target size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). One sheet says it for the whole
   page: `touch.css`, imported last of the page's own. Two things are not in it: the canvas, where everything is as large
   as the owner zooms («Near», above), and the buttons a plugin's own face draws, which its own sheet sizes. What is drawn
-  may be smaller; the area around it takes the press, and never a neighbour's. `mission.spec.ts` measures every button,
-  link and field over the canvas, in the panels, in a session and in the New session form, on three phones, two tablets
-  and a desktop.
+  may be smaller; the area around it takes the press, and never a neighbour's. A plain link inside words (in a table, a
+  hint, fine print, Lysica's bubbles and notes) is one box, because the middle of one broken across two lines is the
+  words between its halves: it goes to the next line whole, or, longer than a line, fills one, so a narrow bubble's line
+  can end early. No period follows a link that ends a sentence of ours, for it would go to the next line alone.
+  `mission.spec.ts` measures every button, link and field over the canvas, in the panels, in a session and in the New
+  session form, on three phones, two tablets and a desktop.
 - **On a touch screen the letters in a field are 16 px**, in every field, because Safari zooms into one with smaller
   letters and stays there.
 

@@ -129,13 +129,13 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
           <div key={r.id} className="lys-msg her" data-testid="lys-her">
             <Portrait manifest={manifest} size={34} />
             <div className="lys-col">
-              <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}</div>
+              <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a></p>}</div>
               {stickers.has(r.id) && <Sticker manifest={manifest} id={stickers.get(r.id)!} lively />}
               <time>{clockTime(r.at)}</time>
             </div>
           </div>
         );
-        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p>{r.cut && <p className="muted small">… the rest is in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}</details>;
+        if (r.kind === 'note') return <details key={r.id} className="lys-note" data-testid="lys-note"><summary>Fleet told her about a release</summary><p className="lys-told">{r.text}</p>{r.cut && <p className="muted small">… the rest is in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a></p>}</details>;
         if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
         return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
       })}
