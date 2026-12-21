@@ -1,6 +1,34 @@
-# Lysica's sticker table: each sticker's id, its English caption (drawn in code, never by the model), its tags, whether
-# she wears the witch hat, and the scene Gemini paints. The canon and style text every prompt starts with lives here
-# too, so the avatar and the animations describe her in the same words.
+# Lysica's look (docs/lysica/LOOK.md): every word the pipeline sends Gemini about her, her palette, her sticker table and
+# her avatar's moods. The pipeline is the same for every look (look.py). Her canon pictures were imported
+# (`build.py canon --from DIR`); her witch canon is a one-change edit of canon-full (VARIANT_CANON).
+
+NAME = "Lysica"
+WHO = "Lysica, an original chibi night-elf warrior girl"  # how every edit prompt names her
+CANON_FROM = "import"  # canon-full and canon-bust are imported pictures, not painted from a reference
+
+# Her palette: ink outline (also the captions' edge), skin, hair, armor, skirt, accent, war paint, blush.
+INK, SKIN, HAIR, SILVER = "#2a1846", "#b9a3e3", "#f4f1ff", "#d8dbea"
+INDIGO, TEAL, PAINT, BLUSH = "#2b2366", "#5ef2d6", "#8b5cd6", "#f2a7c3"
+ACCENT = TEAL  # the sparkles the animations draw
+SHEET_TINT = "#5a4a7a"  # the contact sheet's second line
+SHEET_DARK_TEXT = "#d9ccff"
+
+# Her variant: the witch hat, worn in the stickers marked witch=True and in the avatar's "witch" mood.
+VARIANT_NAME = "witch hat"
+VARIANT_TAG = "witch"
+
+# The avatar's layout: hair top below the top edge, and her widest part (the ears) across this much of the frame.
+HAIR_TOP, SPAN = 0.16, 0.78
+LAYOUT_FROM, HEAD_PART = "canon-full", 0.42  # cut from canon-full: its top 42% runs from her hair to under her chin
+LAYOUT_ERASE = ()
+
+# The contact sheet's dark row, at chat size.
+SHEET_PICKS = ["hello", "on-it", "done", "thinking", "love", "out-of-mana", "switching", "ship-it", "spell", "good-night"]
+
+
+def S(id_, caption, tags, scene, witch=False):
+    return {"id": id_, "caption": caption, "tags": tags, "witch": witch, "scene": scene}
+
 
 GLAIVE = "her small crescent glaive (a short silver staff topped with a crescent-moon blade)"
 
@@ -14,7 +42,7 @@ CANON = (
     "detail; moon-silver armor with crescent filigree; a teal #5ef2d6 gem at the collar; a dark indigo #2b2366 skirt "
     "with silver trim; silver boots."
 )
-WITCH = (
+VARIANT = (
     " Image 2 shows her witch look: she wears the big floppy dark indigo #2b2366 witch hat with a bent tip, a silver "
     "crescent-moon charm and a band of tiny gold stars, exactly as in Image 2; her long flowing white hair still falls "
     "from under the hat as in Image 1. Her face, chibi proportions and markings follow Image 1; Image 2 only shows "
@@ -32,14 +60,6 @@ RULES = (
     "her props: the only cool accent is teal #5ef2d6. No words, no letters, no numbers, no speech bubbles, no "
     "signature, no white sticker border."
 )
-
-
-def prompt(scene, witch=False):
-    return CANON + (WITCH if witch else "") + STYLE + " Scene: " + scene + RULES
-
-
-def S(id_, caption, tags, scene, witch=False):
-    return {"id": id_, "caption": caption, "tags": tags, "witch": witch, "scene": scene}
 
 
 STICKERS = [
@@ -161,16 +181,113 @@ STICKERS = [
       "a tiny pale-yellow crescent moon above the telescope.", witch=True),
 ]
 
-ROTS = [-4, 3, -2, 4, -3, 2, -5, 3]  # the captions' tilt in degrees, sticker by sticker (cycled)
-
-
-def rot(sid):
-    return ROTS[[s["id"] for s in STICKERS].index(sid) % len(ROTS)]
-
 
 # The WhatsApp pack (a pack holds at most 30), in its order: greetings, acks, moods, then the fleet jokes.
 PACK = ["hello", "good-morning", "good-night", "on-it", "done", "victory", "thinking", "confused", "love", "thanks",
         "sorry", "crying", "facepalm", "laughing", "wink", "working", "commanding", "got-your-back", "ok", "nope",
         "sleepy", "party", "shrug", "out-of-mana", "switching", "bug-hunt", "ship-it", "this-is-fine", "approve", "spell"]
-if len(PACK) != 30 or not set(PACK) <= {s["id"] for s in STICKERS}:
-    raise RuntimeError("PACK must name exactly 30 stickers from STICKERS (WhatsApp's limit for one pack)")
+
+
+FRAMING = (
+    " Framing: keep EXACTLY the framing of Image 1, which is the approved layout: the same head size and the same "
+    "position, the top of her hair well below the top edge with empty green space above it, both long ears fully inside "
+    "the picture with empty green space beside their tips, her long hair falling inside the picture, and her shoulders "
+    "and the top of her armor cut off by the bottom edge. Do not zoom in."
+)
+GROUND = (
+    " Background: perfectly flat solid pure green #00FF00, no gradient, no shadow, no scenery. No green anywhere on her. "
+    "No text, no letters, no white border."
+)
+LOCK = (
+    "Lock: the framing (the same head size, the same position, the same crop), her long flowing snow-white hair, her "
+    "long ears, face shape, lavender skin, the two violet war-paint stripes over her right eye and cheek, the teal "
+    "crescent-moon mark under her left eye, her armor and teal collar gem, the colours, the bold dark-violet outlines, "
+    "the kawaii cel-shaded style and the flat pure green #00FF00 background. "
+)
+IDLE = (
+    "Image 1 is the approved avatar layout of Lysica, an original chibi night-elf warrior girl, cut from her character "
+    "sheet. Redraw it as a clean, crisp, high-resolution head-and-shoulders avatar of HER, exactly as in Image 1: the same "
+    "face, big glowing pale-silver eyes with white star sparkles set low on a big forehead, long flowing silky "
+    "snow-white hair in soft wavy strands, very long pointed upswept ears, lavender skin #b9a3e3, two thin violet #8b5cd6 "
+    "war-paint stripes over her right eye and cheek (the viewer's left), a small teal #5ef2d6 crescent-moon mark under her "
+    "left eye (the viewer's right), soft pink blush, a tiny mouth and no nose detail, moon-silver armor with crescent "
+    "filigree and a teal #5ef2d6 gem at the collar. Kawaii sticker style, bold dark-violet #2a1846 outlines, flat cel "
+    "shading, glossy highlights. Expression: calm and kind, a gentle closed-mouth smile, looking straight at the viewer."
+) + FRAMING + GROUND
+
+
+MOODS = {
+    "idle": None,
+    "listening": "she is listening closely: one small hand is cupped behind her long left ear (the viewer's right), "
+                 "fingers curved around the back of the ear to catch a sound, her head tilted a little toward that side; "
+                 "that ear perks up; her eyes glance sideways, attentive; a small curious smile",
+    "thinking": "she rests one fingertip on her chin and looks up and to the side with a thoughtful little pout, her "
+                "pupils turned upward",
+    "happy": "a big happy open-mouth smile, her eyes curved into happy arcs, a little more blush",
+    "proud": "she winks with her left eye (the viewer's right) and gives a confident lopsided smile, chin slightly raised",
+    "surprised": "huge round surprised eyes, a small round open mouth, both ears perked straight up",
+    "sorry": "an apologetic look: eyebrows tilted up, glossy eyes with small tears at the corners, a small wobbly smile, "
+             "ears drooping slightly",
+    "sleepy": "drowsy: eyes half closed, a small yawn with the mouth a little open, ears drooping slightly",
+    "determined": "battle-ready: a determined look with slightly narrowed eyes and a firm confident smile, her crescent "
+                  "glaive (a silver staff with a crescent-moon blade) resting over her shoulder, the blade beside her "
+                  "head and fully inside the picture",
+    "love": "smitten: eyes closed happily, a deep blush, a soft smile, two small pink hearts floating beside her cheek",
+    "celebrate": "cheering: a wide open-mouth smile, sparkling eyes, one small fist raised beside her face, a few small "
+                 "teal and white sparkles around her",
+    "witch": "she wears her witch hat from Image 2 (a floppy dark indigo #2b2366 witch hat with a bent tip, a silver "
+             "crescent-moon charm and a band of tiny gold stars), small enough that the whole hat fits inside the "
+             "picture with its tip bending to the side; her ears poke out below the brim; same calm smile",
+}
+FIX = {  # a second one-change edit for a mood whose first painting drifted off the canon (Image 2 is idle)
+    "celebrate": "her eyes go back to her canon big glowing pale-silver eyes with white star-shaped sparkle highlights, "
+                 "exactly the colour of the eyes in Image 2, still wide and happy; keep her open smile, raised fist and "
+                 "the sparkles around her",
+}
+BLINK = ["idle", "listening", "thinking", "witch"]
+TALK = ["idle", "happy", "determined", "witch"]
+
+
+HERO_WITH_REFERENCE = False  # Image 1 of her hero is canon-bust alone
+HERO = (
+    "Image 1 is the character reference of Lysica, an original chibi night-elf warrior girl. Paint the SAME character as "
+    "a semi-realistic painterly fantasy portrait, not chibi: a young night-elf warrior woman with natural proportions, "
+    "lavender skin #b9a3e3, long flowing silky snow-white hair lifting gently in the night wind, very long pointed "
+    "upswept ears, softly glowing pale-silver eyes, two thin violet #8b5cd6 war-paint stripes running down over her right "
+    "eye and cheek (the viewer's left), a small teal #5ef2d6 crescent-moon mark under her left eye (the viewer's right), "
+    "ornate moon-silver armor with crescent filigree and a teal gem at the collar, a crescent glaive resting on her "
+    "shoulder. She stands in the right third of the picture, seen from the waist up in a three-quarter view, looking "
+    "toward the viewer with a warm, kind, confident smile (gentle, never stern); her face is large and clear, and both "
+    "markings are clearly visible on her face. Behind her a huge pale "
+    "crescent moon rises in a deep indigo #1b1640 night sky with soft violet clouds and faint stars, and the moonlight "
+    "rim-lights her hair. The left two thirds are calm dark sky with soft clouds and a few stars only, an empty area for "
+    "text. Painterly digital painting with soft brush texture and cinematic moonlit lighting; deep indigo and violet with "
+    "silver and teal accents. No text, no letters, no watermark, no border."
+)
+
+
+PROFILE_BOX = (1520 / 2752, 40 / 1536, 2520 / 2752, 1040 / 1536)  # her face in the 2752 x 1536 painting, with an ear
+
+
+WAVE = ("Edit Image 1. Image 1 is an approved sticker of Lysica, an original chibi night-elf warrior girl, waving. "
+        "Lock: everything — her face, expression, hair, ears, war paint, crescent mark, armor, glaive, the other arm, her "
+        "legs, the framing, the colours, the outlines and the flat pure green #00FF00 background. Change: her waving hand "
+        "is raised higher, the arm straighter and the open palm tilted the other way, as in the next beat of a wave. "
+        "Change nothing else.")
+
+
+VARIANT_CANON = (
+    "Edit Image 1. Image 1 is the approved character reference of Lysica, an original chibi night-elf warrior girl. "
+    "Lock: her face, big pale-silver sparkling eyes, the two thin violet war-paint stripes over her right eye and cheek, "
+    "the small teal crescent-moon mark under her left eye, her long flowing silky snow-white hair in soft wavy strands "
+    "that falls past her waist (keep it long and flowing, never puffy), her very long pointed ears, her lavender skin, "
+    "her moon-silver armor, teal collar gem, dark indigo skirt, silver boots, crescent glaive, pose, proportions, outline "
+    "weight and kawaii cel-shaded style. Change: she now wears a big floppy dark indigo #2b2366 witch hat with a wide "
+    "brim and a tall cone whose tip bends over to one side, a silver crescent-moon charm hanging from the tip and a "
+    "band of tiny gold stars around the hat; the hat sits on top of her head, both long ears poke out below the brim, "
+    "and her hair falls from under it exactly as before. Amount: the hat is about as wide as her hair. Framing: zoom out so the whole figure, the whole "
+    "hat with its tip and charm, and her glaive fit inside the picture with clear empty green space above the hat and on "
+    "every side. Constraints: "
+    "background perfectly flat solid pure green #00FF00, no floor, no shadow; no green anywhere on her; no text. "
+    "Change nothing else."
+)

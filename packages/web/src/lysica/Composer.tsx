@@ -3,7 +3,7 @@
 // or send her a sticker. While she works, the stop button interrupts her turn. `compact` is the canvas's dock: one line,
 // the microphone and send.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { errorText, lysicaApi, ui, useDraft, type LysicaManifest } from '../data/index.ts';
+import { errorText, lysicaApi, named, ui, useDraft, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { withSaid } from './chat.ts';
@@ -123,12 +123,12 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
       <div className={`lys-inputrow${hearing ? ' hearing' : ''}`}>
         {canVoice && (
           <button className={`lys-mic${hearing ? ' on' : ''}${transcribing ? ' busy' : ''}`} onClick={() => void toggleMic()} disabled={(disabled && !hearing) || transcribing}
-            aria-label={hearing ? 'Stop and send' : 'Talk to Lysica'} title={hearing ? 'Stop and send (or let go of Space)' : 'Talk (or hold Space)'} data-testid="lys-mic">
+            aria-label={hearing ? 'Stop and send' : named('Talk to Lysica')} title={hearing ? 'Stop and send (or let go of Space)' : 'Talk (or hold Space)'} data-testid="lys-mic">
             <span className="lys-mic-moon" /><span className="lys-mic-ring" />
           </button>
         )}
         {noMic && <button className="lys-mic" disabled aria-label={noMic} title={noMic} data-testid="lys-mic-off"><span className="lys-mic-moon" /></button>}
-        <textarea ref={box} value={text} rows={1} aria-label="Tell Lysica what you need" placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : compact ? 'Ask Lysica…' : 'Tell Lysica what you need…'}
+        <textarea ref={box} value={text} rows={1} aria-label={named('Tell Lysica what you need')} placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : named(compact ? 'Ask Lysica…' : 'Tell Lysica what you need…')}
           onChange={(e) => { if (!text) typed.current = Date.now(); setText(e.target.value); }} disabled={off} onBlur={left}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } if (e.key === 'Escape' && busy) onStop(); }}
           data-testid="lys-input" />

@@ -13,7 +13,7 @@ half of each plugin that draws its own card.
 ## Interface
 - `@fleet/web` (`src/index.ts`, Node only): `webDistDir`, the built UI's folder, so the hub can serve it.
 - The built bundle (`npm run build:web` → `dist/index.html`, `dist/app.js`, `dist/app.css`, and `dist/lysica/`: her art from
-  `assets/lysica/`, built by `scripts/lysica/`), entered at `src/main.tsx`. `dist/app.css` is what `src/styles.css` imports,
+  `assets/lysica/` and `assets/aurora/`, one look per built-in persona, built by `scripts/looks/`), entered at `src/main.tsx`. `dist/app.css` is what `src/styles.css` imports,
   in its order (the libraries' stylesheets, the page's own, each view's, then `touch.css`, which sizes everything that is
   pressed), then those the plugins' own halves import. The bundle talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
 - Its addresses (`kit/route.ts`): `#/` is the canvas, and every panel has one of its own, so Back closes it, and closing it

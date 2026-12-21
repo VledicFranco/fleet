@@ -3,7 +3,7 @@
 // waiting, failing or waking her, the drive switch) or an answer arrives, so a page never shows a stale "waking up".
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { lysicaApi, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
+import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { herSession } from './her.ts';
 
@@ -23,9 +23,26 @@ export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | nul
   return { s, status, refresh, setStatus };
 }
 
-/** Her art manifest (which portraits and stickers exist), read once by each view that draws her. */
-export function useManifest(): LysicaManifest | null {
+/** A look's art manifest (which portraits and stickers exist): the look of the persona in force, unless one is named.
+ *  Read once per look by the page; null until it is there, while another look loads, and before the page knows who is
+ *  in force (never a flash of the other one's pictures). */
+export function useManifest(look?: string): LysicaManifest | null {
+  const c = useCommander();
+  const want = look ?? (c.loaded ? c.look : null);
   const [manifest, setManifest] = useState<LysicaManifest | null>(null);
-  useEffect(() => { void lysicaApi.manifest().then(setManifest); }, []);
-  return manifest;
+  useEffect(() => {
+    if (!want) return;
+    let live = true;
+    void lysicaApi.manifest(want).then((m) => { if (live) setManifest(m); });
+    return () => { live = false; };
+  }, [want]);
+  return want && manifest?.base === `/${want}/` ? manifest : null;
+}
+
+/** Who the commander is, read once the page is in and again whenever the hub says it changed (by this page, another
+ *  device or a hand edit of her file: each is an audit entry, or her file's failure). Called once, by the app. */
+export function usePersonas(): void {
+  const fleet = useFleet();
+  const changed = fleet.events.findLast((e) => e.kind === 'audit.lysica.persona' || e.kind === 'lysica.persona.failed')?.id ?? 0;
+  useEffect(() => { if (fleet.connected) void personas.load(); }, [fleet.connected, changed]);
 }

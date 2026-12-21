@@ -37,7 +37,9 @@ when the two disagree, this package wins.
   - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
   - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
     `ADDED_KINDS`, the kinds a request may add;
-  - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
+  - the commander's persona (`src/persona.ts`, V-10, ADR-023): `Persona` (what the owner may set), `SavedPersona` (one of
+    the owner's, over a built-in one), `PersonaChoice` and `PersonasInfo` (the personas to choose from, and which commands)
+    and `PersonaInfo` (the one in force).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
   `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, and the rule of a

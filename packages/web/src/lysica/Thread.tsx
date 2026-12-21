@@ -5,7 +5,7 @@
 // says the host it goes to unless its own words are that address.
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import type { LysicaManifest } from '../data/index.ts';
+import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, clockTime, Host, saysHost, useQuestion } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
@@ -28,7 +28,7 @@ function Inl({ parts }: { parts: Inline[] }) {
 function Sticker({ manifest, id, lively = false }: { manifest: LysicaManifest | null; id: string; lively?: boolean }) {
   const moving = lively ? manifest?.animated?.find((x) => x.id === `${id}-animated`) : undefined;
   const s = moving ?? manifest?.stickers.find((x) => x.id === id) ?? manifest?.animated?.find((x) => x.id === id);
-  if (!s) return <span className="chip">[{id}]</span>;
+  if (!s || !manifest) return <span className="chip">[{id}]</span>;
   return <ArtImage manifest={manifest} file={s.file} className="lys-sticker" alt={s.caption} title={s.caption} data-testid="lys-sticker" data-sticker={id} draggable={false} />;
 }
 
@@ -61,7 +61,7 @@ function rows(items: ThreadItem[]): Row[] {
 function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
   return (
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
-      <div><b>Lysica wants permission</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
+      <div><b>{named('Lysica wants permission')}</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
       {q.asked?.summary && <p className="asked-for" data-testid="lys-asked">{q.asked.summary}</p>}
       <div className="row gap">
         <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Allow</AnswerButton>
@@ -145,7 +145,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">
           <Portrait manifest={manifest} size={26} mood="thinking" />
-          <span>{lastAct?.kind === 'act' ? `${lastAct.label}…` : 'Lysica is thinking'}</span><i /><i /><i />
+          <span>{lastAct?.kind === 'act' ? `${lastAct.label}…` : named('Lysica is thinking')}</span><i /><i /><i />
         </div>
       )}
     </div>

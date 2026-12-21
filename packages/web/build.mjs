@@ -1,5 +1,6 @@
 // Bundles the Fleet web UI into dist/ (app.js + app.css + index.html; the stylesheets are src/styles.css and whatever a
-// plugin's page half imports), Lysica's art (assets/lysica/, built by scripts/lysica/) copied to dist/lysica/, and what makes it installable:
+// plugin's page half imports), the art of each built-in persona's look (assets/<look>/, built by scripts/looks/) copied to
+// dist/<look>/, and what makes it installable:
 // the manifest, its icons and the service worker stamped with this build. Run:
 // npm --workspace @fleet/web run build
 import * as esbuild from 'esbuild';
@@ -32,8 +33,11 @@ const result = await esbuild.build({
 fs.copyFileSync(path.join(here, 'src', 'manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
 // Only the rendered PNGs ship; icon.svg and its hash are their source (icons.mjs).
 fs.cpSync(path.join(here, 'assets', 'icons'), path.join(dist, 'icons'), { recursive: true, filter: (f) => fs.statSync(f).isDirectory() || f.endsWith('.png') });
-const art = path.join(here, 'assets', 'lysica');
-if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, 'lysica'), { recursive: true });
+const LOOKS = ['lysica', 'aurora'];
+for (const look of LOOKS) {
+  const art = path.join(here, 'assets', look);
+  if (fs.existsSync(art)) fs.cpSync(art, path.join(dist, look), { recursive: true });
+}
 // The page names its bundle by content (app.js?v=…): a browser never pairs a new page with the bundle of the build
 // before from its HTTP cache (the hub lets it keep app.js and app.css for 5 minutes; the page itself, never).
 const contentId = (...files) => {

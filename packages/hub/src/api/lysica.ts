@@ -17,8 +17,8 @@ export interface LysicaDeps {
   media: MediaStore | null;
   /** Her voice unless her persona sets one. */
   voice: string;
-  /** The owner's persona file (V-10; api/persona.ts); absent only in tests that build the routes alone. */
-  persona?: Pick<PersonaFile, 'read' | 'write'>;
+  /** The owner's persona file (V-10: their choice and saved personas; api/persona.ts); absent only in tests that build the routes alone. */
+  persona?: Pick<PersonaFile, 'read' | 'choose' | 'save' | 'remove'>;
   /** What keeps her awake; null only in tests that build the routes alone. */
   keeper: Pick<LysicaKeeper, 'status' | 'wakeNow' | 'settle' | 'startFresh' | 'allReported'> | null;
 }
@@ -65,7 +65,11 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   const retired = () => readList(hub.db.setting(LYSICA_RETIRED));
   const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true, retired());
   const media = () => need(deps.media, "Lysica's media");
-  const persona = () => ({ name: LYSICA_NAME, voice: deps.voice, ...deps.persona?.read().persona });
+  /** Who she is now: her name and voice, the pictures she wears (`look`), and the persona the owner chose (null: none yet). */
+  const persona = () => {
+    const p = deps.persona?.read();
+    return { name: LYSICA_NAME, voice: deps.voice, ...p?.persona, look: p?.base ?? 'lysica', chosen: p?.chosen ?? null };
+  };
   /** Keeps a picture: bytes that are not one are the caller's fault (415) when uploaded, Gemini's (502) when painted. */
   const keep = (m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor: string }): MediaInfo => {
     try { return media().save(m); } catch (e) {
@@ -107,9 +111,9 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   };
 
   r.route('GET', '/api/lysica', () => {
-    const session = her(), { name, voice } = persona();
+    const session = her(), { name, voice, look, chosen } = persona();
     return {
-      name, session, driveAll: hub.db.setting(DRIVE_ALL) === 'true',
+      name, look, chosen, session, driveAll: hub.db.setting(DRIVE_ALL) === 'true',
       gemini: !!deps.gemini, voice, keeper: deps.keeper?.status() ?? OFF,
       asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
       retired: [...retired()],

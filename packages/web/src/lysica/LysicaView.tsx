@@ -5,7 +5,7 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
@@ -33,6 +33,7 @@ export function LysicaView() {
   const voiceError = useSyncExternalStore(speaker.subscribe, speaker.getError);
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
   const { s, status, setStatus } = useLysica();
+  const { name } = useCommander();
   const sid = s?.id ?? null;
   useEffect(() => {
     if (!sid) return;
@@ -98,10 +99,11 @@ export function LysicaView() {
 
   return (
     <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
-      <section className="lys-stage" aria-label="Lysica">
+      <section className="lys-stage" aria-label={name}>
         <div className="lys-sky" aria-hidden="true"><i className="lys-moon" /><i className="lys-stars" /><i className="lys-stars lys-stars-2" /></div>
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
-        <div className="lys-name"><h1>Lysica</h1><span>Commander of your fleet</span></div>
+        <div className="lys-name"><h1 data-testid="lys-name">{name}</h1><span>Commander of your fleet</span>
+          <button className="pill lys-persona" onClick={() => ui.open({ kind: 'personas' })} title="Choose another commander, or make your own" aria-label="Change who commands" data-testid="lys-persona"><Icon name="user" /><span className="lys-persona-text">Change</span></button></div>
         <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} />
         {s && (
           <div className="lys-controls">
@@ -112,14 +114,14 @@ export function LysicaView() {
             {speaking && <button className="pill" onClick={() => speaker.stop()} data-testid="lys-hush">Hush</button>}
             <button className="pill" onClick={() => navigate(`/session/${s.id}`)} title="Her own terminal"><Icon name="terminal" /> Terminal</button>
             <button className="pill" onClick={() => ui.open({
-              kind: 'confirm', title: 'Put Lysica to sleep?', confirmLabel: 'Put her to sleep',
+              kind: 'confirm', title: `Put ${name} to sleep?`, confirmLabel: 'Put her to sleep',
               body: 'Fleet keeps her awake. Put to sleep, she stops now and stays down until you wake her; her workers keep running.',
               onConfirm: () => lysicaApi.sleep(),
             })} title="Stop her until you wake her" data-testid="lys-sleep"><Icon name="stop" /> Sleep</button>
           </div>
         )}
         {status && (
-          <label className="switch-row lys-drive" title={DRIVE_ALL_TITLE}>
+          <label className="switch-row lys-drive" title={named(DRIVE_ALL_TITLE)}>
             <input type="checkbox" checked={!!status?.driveAll} onChange={async (e) => {
               // Optimistic: the switch moves under the owner's finger; the hub's answer (or an error) settles it.
               const want = e.target.checked;
@@ -127,7 +129,7 @@ export function LysicaView() {
               drive(want);
               try { drive((await lysicaApi.setDrive(want)).driveAll); } catch (err) { drive(!want); fail(errorText(err)); }
             }} data-testid="lys-drive" />
-            <span><b>Lysica drives every worker</b><small className="muted">{status?.driveAll
+            <span><b>{name} drives every worker</b><small className="muted">{status?.driveAll
               ? 'On: she can prompt, answer, type in, stop, kill and move any worker.'
               : 'Off: her prompts to workers wait for your approval.'}</small></span>
           </label>
@@ -201,13 +203,13 @@ function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | 
   // (Not while a computer is still reporting: a session of hers there could not be retired yet.)
   const failing = (stuck || !!keeper?.lastError) && !asleep && allReported;
   const afresh = () => ui.open({
-    kind: 'confirm', title: 'Start Lysica afresh?', confirmLabel: 'Start afresh',
+    kind: 'confirm', title: named('Start Lysica afresh?'), confirmLabel: 'Start afresh',
     body: 'She starts a new conversation. The current one is not deleted: it stays on its computer, retired.',
     onConfirm: () => tryNow(true),
   });
   return (
-    <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest.hero)})` } : undefined}>
-      <h2>{asleep ? 'Lysica is asleep' : stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up'}</h2>
+    <div className="lys-wake" data-testid="lys-waking" data-keeper={keeper?.state ?? 'unknown'} style={manifest?.hero ? { backgroundImage: `linear-gradient(90deg, rgba(10,8,28,.96) 30%, rgba(10,8,28,.35)), url(${artUrl(manifest, manifest.hero)})` } : undefined}>
+      <h2>{named(asleep ? 'Lysica is asleep' : stuck ? 'Lysica can’t wake yet' : 'Lysica is waking up')}</h2>
       {asleep ? <p data-testid="lys-keeper-reason">You put her to sleep. Fleet will not start her again until you wake her.</p> : stuck
         ? (keeper?.reason || keeper?.lastError) && <p className="callout" data-testid="lys-keeper-reason"><span>{keeper?.reason}{keeper?.lastError ? <><br /><span className="muted small">{keeper.lastError}</span></> : null}</span></p>
         : <p className="lys-waking-line"><i className="lys-spinner" aria-hidden="true" /> Fleet keeps her awake: she starts on the account with the most headroom and follows your accounts as they run out.</p>}

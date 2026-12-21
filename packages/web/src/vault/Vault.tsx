@@ -3,7 +3,7 @@
 // each with a one-click switch for whether Lysica may use it (off until the owner opens it; closed, the session still
 // holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
 import { useEffect, useMemo, useState } from 'react';
-import { errorText, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
+import { errorText, named, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
 import { Icon, keySourceText, navigate, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
 import { RevealDialog, SecretDialog } from './Dialogs.tsx';
 
@@ -52,7 +52,7 @@ export function VaultView() {
           <p className="muted small">Passwords and API keys your sessions may use. Claude logins never go here: Fleet refuses them.</p>
           {secrets.length > 0 && <button className="btn btn-primary" onClick={() => ui.open({ kind: 'vault-secret' })} data-testid="vault-add"><Icon name="plus" /> Add a secret</button>}
         </div>
-        {list && <p className="fineprint" data-testid="vault-key" data-key={list.key}><Icon name="shield" size={13} /><span>{keySourceText(list.key)} Values never leave the hub except one at a time: to you when you reveal one, to Lysica, or to a session you gave them to.</span></p>}
+        {list && <p className="fineprint" data-testid="vault-key" data-key={list.key}><Icon name="shield" size={13} /><span>{keySourceText(list.key)} {named('Values never leave the hub except one at a time: to you when you reveal one, to Lysica, or to a session you gave them to.')}</span></p>}
         {error && <div className="error" data-testid="vault-error">{error}</div>}
         {!list && !error && <div className="muted">Loading…</div>}
         {list && secrets.length === 0 && (
@@ -75,7 +75,7 @@ export function VaultView() {
                     {s.tampered
                       ? <span className="chip chip-warn" data-testid="vault-tampered" title="Its record in the vault file was changed outside Fleet, so no one can read it. Replace it to seal it again.">Changed outside Fleet</span>
                       : (
-                        <span className={`chip ${s.agents ? 'chip-on' : ''}`} data-testid="vault-agents" title={s.agents ? 'Lysica can read it, and you or she can give it to a session.' : 'Only you can read it, or give it to a session.'}>
+                        <span className={`chip ${s.agents ? 'chip-on' : ''}`} data-testid="vault-agents" title={named(s.agents ? 'Lysica can read it, and you or she can give it to a session.' : 'Only you can read it, or give it to a session.')}>
                           {s.agents ? 'Agents may use' : 'Only you'}
                         </span>
                       )}
@@ -114,7 +114,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
     try {
       await vault.profileAgents(p.nodeId, p.name, agents);
       const t = profileSwitchText(p, agents, (id) => session(id)?.name ?? id.slice(0, 8));
-      ui.toast('ok', t.title, t.body);
+      ui.toast('ok', named(t.title), named(t.body));
       onChanged();
     } catch (e) { ui.toast('err', `Could not change ${p.name}`, errorText(e)); } finally { setBusy(null); }
   };
@@ -132,7 +132,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
         <li>Ask it to open the site. The browser opens on that computer's screen.</li>
         <li>Sign in there yourself (or scan the QR code) once. Later sessions with that profile are already signed in.</li>
       </ol>
-      <p className="fineprint"><Icon name="alert" size={13} /><span>A profile holds live logins: treat it like a password. One session at a time can use a profile. Lysica can start a session with a profile only after you switch it on here; switched off, she can no longer start, restart or move a session with it, and a session open now keeps it until you stop it.</span></p>
+      <p className="fineprint"><Icon name="alert" size={13} /><span>{named('A profile holds live logins: treat it like a password. One session at a time can use a profile. Lysica can start a session with a profile only after you switch it on here; switched off, she can no longer start, restart or move a session with it, and a session open now keeps it until you stop it.')}</span></p>
       {error && <div className="error" data-testid="vault-profiles-error">Could not read the profiles: {error}</div>}
       {profiles && !error && rows.length === 0 && (
         <div className="empty" data-testid="vault-profiles-empty">
@@ -142,7 +142,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
       )}
       {rows.length > 0 && (
         <table className="table">
-          <thead><tr><th>Profile</th><th>Computer</th><th>In use by</th><th>Lysica</th></tr></thead>
+          <thead><tr><th>Profile</th><th>Computer</th><th>In use by</th><th>{named('Lysica')}</th></tr></thead>
           <tbody>
             {rows.map((p) => {
               const s = p.inUse ? session(p.inUse) : undefined;
@@ -153,10 +153,10 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
                   <td>{p.inUse
                     ? <a href={`#/session/${encodeURIComponent(p.inUse)}`} onClick={(e) => { e.preventDefault(); navigate(`/session/${encodeURIComponent(p.inUse!)}`); }} data-testid="vault-profile-session">{s?.name ?? p.inUse.slice(0, 8)}</a>
                     : <span className="muted">not in use</span>}
-                    {p.inUse && !p.agents && <div className="muted small" data-testid="vault-profile-still-open">Closed to Lysica: this session keeps it open until it is stopped.</div>}</td>
+                    {p.inUse && !p.agents && <div className="muted small" data-testid="vault-profile-still-open">{named('Closed to Lysica: this session keeps it open until it is stopped.')}</div>}</td>
                   <td>
-                    <label className="switch-row switch-inline" title={p.agents ? 'Lysica may start a session signed in with this profile. Click to keep it yours alone.' : 'Only you can start a session with this profile. Click to let Lysica use it.'}>
-                      <input type="checkbox" className="switch" checked={p.agents} disabled={busy === `${p.nodeId}:${p.name}`} onChange={(e) => void setAgents(p, e.target.checked)} data-testid="vault-profile-agents" aria-label={`Lysica may use ${p.name}`} />
+                    <label className="switch-row switch-inline" title={named(p.agents ? 'Lysica may start a session signed in with this profile. Click to keep it yours alone.' : 'Only you can start a session with this profile. Click to let Lysica use it.')}>
+                      <input type="checkbox" className="switch" checked={p.agents} disabled={busy === `${p.nodeId}:${p.name}`} onChange={(e) => void setAgents(p, e.target.checked)} data-testid="vault-profile-agents" aria-label={named(`Lysica may use ${p.name}`)} />
                       <span className="small">{p.agents ? 'May use' : 'Only you'}</span>
                     </label>
                   </td>

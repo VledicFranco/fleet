@@ -2,7 +2,7 @@
 // one directly) and her sticker book (every sticker, static and animated, to look at, download for WhatsApp, or send
 // her).
 import { useEffect, useState } from 'react';
-import { errorText, lysicaApi, type LysicaManifest, type Picture } from '../data/index.ts';
+import { errorText, lysicaApi, useCommander, type LysicaManifest, type Picture } from '../data/index.ts';
 import { Icon, relTime } from '../kit/index.ts';
 import { ArtImage, artUrl } from './Avatar.tsx';
 
@@ -47,6 +47,7 @@ export function Studio({ gemini, onError }: { gemini: boolean; onError: (e: stri
 }
 
 export function StickerBook({ manifest, onSend }: { manifest: LysicaManifest | null; onSend: (text: string) => void }) {
+  const c = useCommander();
   if (!manifest) return <p className="muted small">Her sticker pack was not built into this page.</p>;
   const all = [...(manifest.animated ?? []).map((s) => ({ ...s, animated: true })), ...manifest.stickers.map((s) => ({ ...s, animated: false }))];
   return (
@@ -58,9 +59,9 @@ export function StickerBook({ manifest, onSend }: { manifest: LysicaManifest | n
       <div className="lys-grid lys-grid-stickers">
         {all.map((s) => (
           <div key={s.file} className={`lys-stickercard${s.witch ? ' witch' : ''}`}>
-            <button onClick={() => onSend(`[sticker: ${s.id}]`)} title={`Send “${s.caption}” to Lysica`}><ArtImage manifest={manifest} file={s.file} alt={s.caption} loading="lazy" /></button>
+            <button onClick={() => onSend(`[sticker: ${s.id}]`)} title={`Send “${s.caption}” to ${c.name}`}><ArtImage manifest={manifest} file={s.file} alt={s.caption} loading="lazy" /></button>
             <span>{s.caption}{s.animated ? <i className="chip">animated</i> : null}</span>
-            <a className="icon-btn" href={artUrl(s.file)} download={`lysica-${s.id}.webp`} aria-label={`Download ${s.caption}`}><Icon name="chevron" /></a>
+            <a className="icon-btn" href={artUrl(manifest, s.file)} download={`${c.look}-${s.id}.webp`} aria-label={`Download ${s.caption}`}><Icon name="chevron" /></a>
           </div>
         ))}
       </div>
@@ -70,9 +71,9 @@ export function StickerBook({ manifest, onSend }: { manifest: LysicaManifest | n
           <div className="lys-grid lys-grid-stickers" data-testid="lys-animated-avatar">
             {Object.entries(manifest.avatar.animated ?? {}).map(([name, file]) => (
               <div key={file} className="lys-stickercard">
-                <ArtImage manifest={manifest} file={file} alt={`Lysica, ${name}`} loading="lazy" />
+                <ArtImage manifest={manifest} file={file} alt={`${c.name}, ${name}`} loading="lazy" />
                 <span>{name === 'talk' ? 'Talking' : 'Idle'} · for a profile picture</span>
-                <a className="icon-btn" href={artUrl(file)} download={`lysica-avatar-${name}.webp`} aria-label={`Download her ${name} avatar`}><Icon name="chevron" /></a>
+                <a className="icon-btn" href={artUrl(manifest, file)} download={`${c.look}-avatar-${name}.webp`} aria-label={`Download her ${name} avatar`}><Icon name="chevron" /></a>
               </div>
             ))}
           </div>

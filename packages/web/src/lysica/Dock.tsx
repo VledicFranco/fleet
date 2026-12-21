@@ -2,7 +2,7 @@
 // without leaving what the owner is looking at. Her portrait says how she is and opens the whole conversation. While
 // she cannot take an order it says why, with the one button that helps.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { errorText, lysicaApi, ui, useLocal } from '../data/index.ts';
+import { errorText, lysicaApi, ui, useCommander, useLocal } from '../data/index.ts';
 import { AnswerButton, burst, Icon, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, plainText, threadFrom } from './chat.ts';
@@ -15,6 +15,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const fleet = useFleet();
   const manifest = useManifest();
   const { s, status } = useLysica();
+  const { name } = useCommander();
   const [voiceOn] = useLocal('lysica.voice', true);
   /** Her answer over the line, and since when it has stood there. */
   const [shown, setShown] = useState<{ id: number; at: number; text: string } | null>(null);
@@ -53,7 +54,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const over = shown !== asked?.about ? shown : null;
 
   return (
-    <section className={`lys lys-dock tone-${st.tone}`} data-testid="lys-dock" data-state={s?.state ?? 'asleep'} aria-label="Lysica" onPointerDown={() => speaker.unlock()}>
+    <section className={`lys lys-dock tone-${st.tone}`} data-testid="lys-dock" data-state={s?.state ?? 'asleep'} aria-label={name} onPointerDown={() => speaker.unlock()}>
       {over && (
         <div className="lys-said" data-testid="lys-dock-last" aria-live="polite">
           <button className="lys-said-text" onClick={open} title="Open the conversation">{plain(over.text)}</button>
@@ -63,7 +64,7 @@ export function Dock({ lost }: { lost: boolean }) {
       )}
       {!over && asked && <div className="lys-said lys-asked"><i className="lys-spinner" aria-hidden="true" /><span className="ellipsis">{asked.text}</span></div>}
       <div className="lys-dock-row">
-        <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`Lysica: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
+        <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>
         <span className={canTalk && !recording ? 'sr' : 'lys-dock-status'} role="status" data-testid="lys-dock-status">{lost ? 'Out of reach' : st.text}</span>

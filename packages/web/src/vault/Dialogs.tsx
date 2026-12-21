@@ -2,7 +2,7 @@
 // and "Agents may use it" starts on. Reveal: one deliberate click (no password: ADR-013) shows the value with Copy; the value
 // lives only in this dialog's state and is gone when it closes.
 import { useRef, useState } from 'react';
-import { errorText, ui, vault } from '../data/index.ts';
+import { errorText, named, ui, vault } from '../data/index.ts';
 import { burstFrom, Icon, Modal, vaultNameProblem } from '../kit/index.ts';
 
 export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents, taken, onSaved }: { name?: string; note?: string; agents?: boolean; taken: string[]; onSaved: () => void }) {
@@ -73,9 +73,9 @@ export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents
           <input type="checkbox" className="switch" checked={agents} onChange={(e) => setAgents(e.target.checked)} data-testid="vault-agents-input" />
           <span>
             <b>Agents may use it</b>
-            <small data-testid="vault-agents-hint">{agents
+            <small data-testid="vault-agents-hint">{named(agents
               ? 'Lysica can read it and give it to the sessions she starts.'
-              : 'Only you can read it or give it to a session. Once you give it to a session, whatever can read that session can get it too: its screen and transcript, Lysica, and other sessions on the same computer (that computer keeps the session\'s pass to the vault in its state file).'}</small>
+              : 'Only you can read it or give it to a session. Once you give it to a session, whatever can read that session can get it too: its screen and transcript, Lysica, and other sessions on the same computer (that computer keeps the session\'s pass to the vault in its state file).')}</small>
           </span>
         </label>
         {touched && blocked && !nameProblem && <div className="hint hint-warn">{blocked}</div>}

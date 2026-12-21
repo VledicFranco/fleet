@@ -1,4 +1,4 @@
-# Lysica's animated stickers and avatar loops, made in code from the static art: the character layer tilts, squashes and
+# The animated stickers and avatar loops, made in code from the static art: the character layer tilts, squashes and
 # bounces about her feet while hearts, Zs, sparkles, dots and drops drawn here float around her; the caption stays put.
 # The body holds each pose for two frames so most frames only change the small floating shapes (small files). The
 # wave in `hello` is a second pose from one Gemini edit, registered onto the first and spliced in where they differ.
@@ -10,17 +10,14 @@ from PIL import Image, ImageDraw, ImageFilter
 import avatar
 import gemini
 import kit
+from look import L
 from stickers import STICKERS, rot
 
 ANIMATED = ["hello", "love", "sleepy", "victory", "thinking", "laughing", "on-it", "out-of-mana"]
 OUT = kit.ASSETS / "stickers" / "animated"
 FPS = 12
 PINK, GOLD = "#f27aa8", "#ffe08a"
-WAVE = ("Edit Image 1. Image 1 is an approved sticker of Lysica, an original chibi night-elf warrior girl, waving. "
-        "Lock: everything — her face, expression, hair, ears, war paint, crescent mark, armor, glaive, the other arm, her "
-        "legs, the framing, the colours, the outlines and the flat pure green #00FF00 background. Change: her waving hand "
-        "is raised higher, the arm straighter and the open palm tilted the other way, as in the next beat of a wave. "
-        "Change nothing else.")
+
 
 
 # ---------- layers ----------
@@ -180,7 +177,7 @@ def r_victory(i, n, f, c):
     x0, y0 = c["head"]
     for j, (ox, oy) in enumerate([(-150, -40), (150, -70), (-120, 90), (140, 60)]):
         a = fade(((i / n) * 2 + j / 4) % 1)
-        put(f, _shape(sparkle, round(22 + 18 * a), GOLD if j % 2 else kit.TEAL, a), x0 + ox, y0 + oy)
+        put(f, _shape(sparkle, round(22 + 18 * a), GOLD if j % 2 else kit.ACCENT, a), x0 + ox, y0 + oy)
 
 
 def r_thinking(i, n, f, c):
@@ -207,7 +204,7 @@ def r_on_it(i, n, f, c):
     _body(c, f, i, dy=-16 * hop if t < 0.5 else 0)
     x0, y0 = c["head"]
     a = fade(min(1.0, max(0.0, (t - 0.3) * 2.5)))
-    put(f, _shape(sparkle, round(26 + 20 * a), kit.TEAL, a), x0 + 150, y0 - 70)
+    put(f, _shape(sparkle, round(26 + 20 * a), kit.ACCENT, a), x0 + 150, y0 - 70)
     put(f, _shape(sparkle, round(16 + 12 * a), GOLD, a), x0 + 185, y0 - 20)
 
 
@@ -236,7 +233,7 @@ MOTION = {"hello": "two-pose wave (a Gemini edit) and a small bounce", "love": "
 def wave_pose(repaint):
     """hello's raw and its edit (the hand raised higher) keyed on the same square, the edit spliced in where it differs."""
     base_raw = gemini.raw_path("stickers", "hello")
-    edit_raw = gemini.cached("stickers", "hello-wave", WAVE, [base_raw], repaint)
+    edit_raw = gemini.cached("stickers", "hello-wave", L.WAVE, [base_raw], repaint)
     base = kit.key(kit.load(base_raw))
     ed = kit.key(kit.load(edit_raw)).resize(base.size, Image.LANCZOS)
     s, dx, dy, _ = avatar.register(base, ed, band=(0.0, 1.0))

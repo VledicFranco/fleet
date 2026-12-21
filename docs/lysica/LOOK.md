@@ -3,7 +3,7 @@
 Lysica is Fleet's commander agent: an original chibi night-elf warrior girl who runs the owner's fleet of Claude Code
 sessions. She is cute, confident and kind, a little playful. She is a warrior first and sometimes a witch: the witch
 hat appears in about a quarter of her stickers and in one avatar mood. Every picture of her is painted by Gemini
-(`gemini-3-pro-image`) from the canon pictures below and finished in code by [`scripts/lysica/`](../../scripts/lysica/README.md).
+(`gemini-3-pro-image`) from the canon pictures below and finished in code by [`scripts/looks/`](../../scripts/looks/README.md).
 
 | Canon | |
 |---|---|
@@ -66,7 +66,7 @@ and pale gold the one warm one. **Green never appears on her**: it is the colour
 
 1. **Canon pictures as Image 1.** Every sticker prompt sends `canon-full` first and names its role ("Image 1 is the
    character reference of Lysica… Draw HER, exactly as in Image 1"); witch stickers add `canon-witch` as Image 2,
-   "only for the hat". The same canon paragraph, with every hex, opens every prompt (`scripts/lysica/stickers.py`).
+   "only for the hat". The same canon paragraph, with every hex, opens every prompt (`scripts/looks/look_lysica.py`).
 2. **One change per edit, with locks.** The witch canon, every avatar mood, and every blink, talk or wave frame is
    an edit of an approved picture: *Lock* (what stays: framing, hair, markings, colours, style) → *Change* (one
    thing) → "Change nothing else."
@@ -113,14 +113,14 @@ What makes a chibi read as cute, and a sticker set work, from the sources below:
 ## Regenerating her
 
 ```bash
-python3 scripts/lysica/build.py all                 # everything from the cached paintings: no Gemini call
-python3 scripts/lysica/build.py all --paint         # also paint what is not cached (spends credit)
-python3 scripts/lysica/build.py stickers spell      # one sticker
-python3 scripts/lysica/build.py stickers spell --repaint   # paint it again (one Gemini call)
+python3 scripts/looks/build.py all                 # everything from the cached paintings: no Gemini call
+python3 scripts/looks/build.py all --paint         # also paint what is not cached (spends credit)
+python3 scripts/looks/build.py stickers spell      # one sticker
+python3 scripts/looks/build.py stickers spell --repaint   # paint it again (one Gemini call)
 ```
 
 Needs Python 3 with Pillow and numpy, and `GEMINI_API_KEY` (in the environment or in the gitignored `.env.local`) only
 to paint. The paintings are cached in `tmp/lysica/raw/` (gitignored): a fresh clone has none, so `build.py all` there
 stops at the first missing painting, and `build.py all --paint` paints everything again (64 calls: the witch canon, 40 stickers, the wave, 12 moods, one fix, 8 blink and talk
 frames, the hero) and the result differs in the details. The canon pictures in `canon/` are
-the anchor that keeps her the same. Steps, files and limits: [`scripts/lysica/README.md`](../../scripts/lysica/README.md).
+the anchor that keeps her the same. Steps, files and limits: [`scripts/looks/README.md`](../../scripts/looks/README.md).

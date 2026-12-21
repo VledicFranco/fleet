@@ -63,9 +63,16 @@ export class Fleet {
 
   get url(): string { return `http://127.0.0.1:${this.port}`; }
 
-  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string>; keeper?: KeeperOptions } = { nodes: ['alpha'] }): Promise<Fleet> {
+  /** `chosen`: the persona the owner chose before this fleet started (V-10). Lysica unless a spec says otherwise; null
+   *  leaves the choice to the page, which then asks it first over the canvas. */
+  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string>; keeper?: KeeperOptions; chosen?: string | null } = { nodes: ['alpha'] }): Promise<Fleet> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-'));
     const f = new Fleet(fs.realpathSync(dir), opts.claudeBin ?? FAKE_CLAUDE);
+    const chosen = opts.chosen === undefined ? 'lysica' : opts.chosen;
+    if (chosen !== null) {
+      fs.mkdirSync(path.join(f.dir, 'hub'), { recursive: true });
+      fs.writeFileSync(path.join(f.dir, 'hub', 'persona.json'), JSON.stringify({ chosen }));
+    }
     f.hubEnv = opts.hubEnv ?? {};
     f.keeper = opts.keeper ?? null;
     f.port = await freePort();

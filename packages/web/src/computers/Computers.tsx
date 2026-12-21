@@ -3,7 +3,7 @@
 // switches only once it is healthy, then updates each computer when its sessions are between turns.
 import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
-import { errorText, post, ui } from '../data/index.ts';
+import { errorText, named, post, ui } from '../data/index.ts';
 import { nodeTone, relTime, shortPath, ToneBadge } from '../kit/index.ts';
 
 const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
@@ -68,13 +68,13 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
       </div>
       {failed && <div className="row gap" data-testid="rollout-failed"><ToneBadge tone="broken">stayed back</ToneBadge> {failed.name}: {failed.detail}</div>}
       {hub.keeper && (
-        <label className="switch-row switch-inline" title={`Lets Lysica put commits that are already on ${hub.branch} on every computer, with the same canary`}>
+        <label className="switch-row switch-inline" title={named(`Lets Lysica put commits that are already on ${hub.branch} on every computer, with the same canary`)}>
           <input type="checkbox" checked={allow} data-testid="release-supervisor" onChange={async (e) => {
             const want = e.target.checked;
             setAllow(want);
             try { setAllow((await post<HubInfo>('/api/release/supervisor', { allow: want })).supervisor); } catch (err) { setAllow(!want); ui.toast('err', 'That did not work', errorText(err)); }
           }} />
-          <span>Lysica may release {hub.branch}</span>
+          <span>{named('Lysica may release')} {hub.branch}</span>
         </label>
       )}
     </div>

@@ -2,7 +2,7 @@
 
 40 static stickers (10 with the witch hat) and 8 animated ones, all
 512 × 512 transparent WebP with a white die-cut outline and a caption drawn in code. This page is written by
-`python3 scripts/lysica/build.py sheet`: do not edit it by hand. How she looks and why: [`../LOOK.md`](../LOOK.md).
+`python3 scripts/looks/build.py sheet`: do not edit it by hand. How she looks and why: [`../LOOK.md`](../LOOK.md).
 
 ![Every sticker on WhatsApp's wallpapers](contact-sheet.png)
 
@@ -23,7 +23,7 @@ From WhatsApp's sticker guidelines (github.com/WhatsApp/stickers); `build.py` fa
 
 1. **Paint** (`gemini.py`): one `gemini-3-pro-image` call per sticker. Image 1 is `docs/lysica/canon/canon-full.webp` on green; witch stickers add `canon-witch.webp` as Image 2. The prompt is her canon paragraph, the style, the scene and the rules (flat `#00FF00` background, no green on her, no text). The answer is cached in `tmp/lysica/raw/`.
 2. **Key** (`kit.key`): a soft matte from the green spill (G − max(R, B)), green unmixed and clamped near the edge, specks and stray edge bits dropped. A white background (Gemini ignored the colour twice) is flood-filled from the border instead.
-3. **Lay out** (`kit.compose`): the art above, the caption across the bottom overlapping her feet by a third of its height, tilted 2 to 5 degrees. Caption: Fredoka Bold (SIL Open Font License, `scripts/lysica/font/`), white with a dark-violet edge and a dark-violet extrusion.
+3. **Lay out** (`kit.compose`): the art above, the caption across the bottom overlapping her feet by a third of its height, tilted 2 to 5 degrees. Caption: Fredoka Bold (SIL Open Font License, `scripts/looks/font/`), white with a dark-violet edge and a dark-violet extrusion.
 4. **Cut** (`kit.die_cut`): fit inside the margin, add the 8 px white outline, scale 1024 → 512.
 5. **Encode** (`kit.save_webp`), then the contact sheet, the tray icon, the pack and this page.
 6. **Animate** (`animate.py`): the character and the caption as two outlined layers; the body tilts, squashes or hops about her feet and holds each pose for two frames, while hearts, Zs, sparkles, dots and drops drawn in code float around her. `hello` alternates two poses: the second is a Gemini edit ("raise her waving hand higher… change nothing else") spliced in only where it differs.

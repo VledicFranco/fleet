@@ -3,7 +3,7 @@
 // owner is about to tap: so every answer is an AnswerButton (UX.md rule 2).
 import { useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
-import { del, errorText, post, ui } from '../data/index.ts';
+import { del, errorText, named, post, ui } from '../data/index.ts';
 import { AnswerButton, Icon, shortPath, useQuestion, useSteady } from '../kit/index.ts';
 
 export function Asks({ s, online, node, account, others, suggestions, asks }: {
@@ -71,7 +71,7 @@ function Suggestions({ all, asks }: { all: Suggestion[]; asks: string | null }) 
   if (!rows.length) return null;
   return (
     <div className="card suggestions">
-      <h3><Icon name="bot" /> Lysica suggests</h3>
+      <h3><Icon name="bot" /> {named('Lysica suggests')}</h3>
       {rows.map(({ key, item, gone }) => <SuggestionRow key={key} id={item.id} text={item.text} sending={item.status === 'sending'} gone={gone} asks={asks} />)}
     </div>
   );

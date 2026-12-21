@@ -11,6 +11,8 @@ export type Dialog =
   | { kind: 'vault-secret'; name?: string; note?: string; agents?: boolean }
   /** Reveal one secret's value on a deliberate click; the value lives only in the dialog. */
   | { kind: 'vault-reveal'; name: string }
+  /** The commander's personas: choose one, make one (`edit: 'new'`) or change a saved one (`edit: its id`). */
+  | { kind: 'personas'; edit?: string }
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';

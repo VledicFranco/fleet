@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, post, useDraft, wsManager } from '../data/index.ts';
+import { del, errorText, named, post, useDraft, wsManager } from '../data/index.ts';
 import { baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -87,7 +87,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
   const kept = status !== null && status.keeper.enabled && !status.asleep;
   const later = !!status?.keeper.nextTryAt;
   return kept
-    ? <button className="btn btn-small" disabled={busy} onClick={stop} title={`Fleet keeps Lysica awake: she starts again ${later ? 'after a short wait (she has been failing)' : 'at once'}, with her conversation. To stop her, use Sleep on her page.`} data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
+    ? <button className="btn btn-small" disabled={busy} onClick={stop} title={named(`Fleet keeps Lysica awake: she starts again ${later ? 'after a short wait (she has been failing)' : 'at once'}, with her conversation. To stop her, use Sleep on her page.`)} data-testid="kill-session"><Icon name="refresh" size={13} /> Restart</button>
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
 }
 
@@ -134,8 +134,8 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
         </div>
         {fold(<div className="controls">
           {worker && (
-            <label className="control" title="observe: Lysica can read this session and suggest prompts. drive: she can also type and answer for you.">
-              <span><Icon name="bot" size={13} /> Lysica may</span>
+            <label className="control" title={named('observe: Lysica can read this session and suggest prompts. drive: she can also type and answer for you.')}>
+              <span><Icon name="bot" size={13} /> {named('Lysica may')}</span>
               <select value={s.grant} disabled={busy} onChange={(e) => void go(() => post(`${base}/grant`, { grant: e.target.value }))} data-testid="grant-select">
                 <option value="observe">observe</option>
                 <option value="drive">drive</option>

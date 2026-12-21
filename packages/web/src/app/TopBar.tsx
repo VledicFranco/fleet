@@ -3,7 +3,7 @@
 // notes: a newer Fleet to load, and Lysica's drive over every worker. They are never out of reach: a panel that covers
 // this bar shows them in its own, and with them that the hub is out of reach, which the status line under it says.
 import { useRef, type ReactNode } from 'react';
-import { PAGE_BUILD, reloadIntoHub, staleBuild, ui } from '../data/index.ts';
+import { named, PAGE_BUILD, reloadIntoHub, staleBuild, ui } from '../data/index.ts';
 import { closePanel, Icon, Logo, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
 import { DriveWarning } from '../lysica/index.ts';
 
@@ -18,7 +18,7 @@ const PAGES: ReadonlyArray<{ name: Page; icon: IconName; label: string; key: str
   { name: 'audit', icon: 'shield', label: 'Audit log', key: 'L' },
 ];
 export const pageOfKey = (key: string): Page | undefined => PAGES.find((p) => p.key.toLowerCase() === key)?.name;
-export const pageKeys = (): Array<[string, string]> => PAGES.map((p) => [p.key, p.label]);
+export const pageKeys = (): Array<[string, string]> => PAGES.map((p) => [p.key, named(p.label)]);
 
 /** What the owner should not have to look for, with the one thing to do about it. */
 export const Notes = () => <><DriveWarning /><NewRelease /></>;
@@ -48,8 +48,8 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
     menu.current.querySelector('summary')?.focus();
   };
   const links = PAGES.map((p) => (
-    <a key={p.name} href={route.name === p.name ? '#/' : `#/${p.name}`} className="icon-btn" aria-current={route.name === p.name ? 'page' : undefined} aria-label={p.label} title={`${p.label} (${p.key})`} onClick={(e) => { close(); if (route.name === p.name) toCanvas(e); }} data-testid={`nav-${p.name}`}>
-      <Icon name={p.icon} size={18} />{small && <span>{p.label}</span>}
+    <a key={p.name} href={route.name === p.name ? '#/' : `#/${p.name}`} className="icon-btn" aria-current={route.name === p.name ? 'page' : undefined} aria-label={named(p.label)} title={`${named(p.label)} (${p.key})`} onClick={(e) => { close(); if (route.name === p.name) toCanvas(e); }} data-testid={`nav-${p.name}`}>
+      <Icon name={p.icon} size={18} />{small && <span>{named(p.label)}</span>}
     </a>
   ));
   const shortcuts = (

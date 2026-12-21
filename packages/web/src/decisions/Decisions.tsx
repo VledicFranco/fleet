@@ -5,7 +5,7 @@
 // that moved all the same takes none either, until it stood still (kit, AnswerButton). The cards are built by decide.ts;
 // this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
-import { answer, errorText, post, ui, type Press } from '../data/index.ts';
+import { answer, errorText, named, post, ui, type Press } from '../data/index.ts';
 import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import type { Answer, Decision, Option } from './decide.ts';
@@ -111,7 +111,7 @@ function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; 
     <article className={`decision decision-${d.kind}${d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body">
-        <p className="decision-what"><b>{d.who}</b> {(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}{d.what}</span>}</p>
+        <p className="decision-what"><b>{d.who}</b> {(time || d.what) && <span title={named(d.what)}>{time && <time>{time}</time>}{named(d.what)}</span>}</p>
         {d.gist && <p className="decision-gist"><Icon name="sparkles" size={12} /><span className="sr">Written by a model: </span>{d.gist}</p>}
         {d.effect && <p className="muted small">{d.effect}</p>}
         {d.from && <span className="pi-from">{d.from}</span>}

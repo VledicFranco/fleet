@@ -69,6 +69,9 @@ test('a prompt that was typed and never sent says so, and why; a press taken bac
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
+  // V-10: what was done to who commands, by the act the hub recorded; a record from before it says only that she changed.
+  assert.deepEqual(['choose', 'save', 'remove'].map((act) => eventText(event('audit.lysica.persona', { act }))), ['Chose who commands', 'Saved a commander persona', 'Removed a commander persona']);
+  assert.equal(eventText(event('audit.lysica.persona', {})), 'Changed who the commander is');
   for (const kind of ['event.kept', 'audit.event.triage']) assert.notEqual(eventText(event(kind)), kind, 'what happened outside has words too (ADR-020)');
 });
 

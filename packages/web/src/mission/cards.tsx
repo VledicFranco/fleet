@@ -5,7 +5,7 @@
 // (ToneIcon's hidden text).
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, post, ui } from '../data/index.ts';
+import { errorText, named, post, ui } from '../data/index.ts';
 import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
@@ -54,7 +54,7 @@ function Session({ c }: { c: Of<'session'> }) {
         <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
       </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
-      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why?.text ?? s.lastMessage ?? ''}</p>}
+      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? named(why.text) : s.lastMessage ?? ''}</p>}
     </Frame>
   );
 }
@@ -65,7 +65,7 @@ function Task({ c }: { c: Of<'task'> }) {
     <Frame tone={c.tone} name={t.objective} says={taskStatusText(t.status)} open={() => navigate('/list')} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
       <Head tone={c.tone} name={t.objective} icon={<Icon name="check" size={14} />} />
       <p className="mc-meta">{taskStatusText(t.status)}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
-      <p className="mc-last">{t.reason ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
+      <p className="mc-last">{t.reason ? named(taskReasonText(t.reason)) : shortPath(t.cwd)}</p>
     </Frame>
   );
 }

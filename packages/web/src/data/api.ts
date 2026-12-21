@@ -1,4 +1,5 @@
 // Thin REST client for the hub (/api, cookie auth).
+import { named } from './name.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -56,6 +57,7 @@ export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>('P
 export const del = <T = unknown>(path: string) => api<T>('DELETE', path);
 export const put = <T = unknown>(path: string, body: unknown) => api<T>('PUT', path, body);
 
+/** What went wrong, in words; the hub's own words name the commander as "Lysica", said here with her name. */
 export function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return named(e instanceof Error ? e.message : String(e));
 }

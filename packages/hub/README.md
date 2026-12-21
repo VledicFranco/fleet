@@ -125,8 +125,9 @@ and what of the answer is believed) ← `connection.ts` (the life of one, and th
 server `api/events.test.ts`, with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
-her persona: the built-in one byte for byte without a file, the safety layers out of its reach, a broken file (across a
-restart too) and copied before a change replaces it, an edit by hand audited, a newer release's keys and kept persona left for it, a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`),
+her persona: the built-in ones (Lysica byte for byte without a file, Aurora), the safety layers out of its reach, and a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`);
+the owner's choice among them and their own personas, chosen, saved, saved again and removed, each audited with what it replaced; a broken file (across a
+restart too) that keeps who commands and every saved persona, and is copied before a change replaces it; an edit by hand audited; a newer release's keys, personas and choice left for it (`lysica/persona-file.test.ts`, `lysica/persona-releases.test.ts`, `api/persona.test.ts`),
 the owner-only routes, forget's arbitration and audit, and what the audit of an answer holds (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
