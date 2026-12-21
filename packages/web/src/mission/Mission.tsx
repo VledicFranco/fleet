@@ -77,8 +77,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const commander = useCommander();
   // Fleet's own words on a card say the commander's name: kept by the name she goes by.
   const items = useMemo(() => decisions({
-    online, sessions: [...live.hers, ...live.work], logins: live.logins, suggestions, tasks, accounts, plugins, cards,
-  }), [online, live, suggestions, tasks, accounts, plugins, cards, commander.name]);
+    online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards,
+  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, commander.name]);
   // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
   const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
   const inTray = inDock ? items.filter((d) => d !== inDock) : items;

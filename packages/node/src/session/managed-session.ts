@@ -68,7 +68,7 @@ export class ManagedSession {
   private disposed = false;
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
-  lastHumanInputAt = 0;
+  get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for the owner's typing too (daemon/update.ts)
   /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
   stateChangedAt = Date.now();
   /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */
@@ -235,7 +235,6 @@ export class ManagedSession {
   // ------------------------------------------------------------------ control
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
-    if (opts.human) this.lastHumanInputAt = Date.now();
     this.notes.keys(opts.human === true && typedKeys(data) !== ''); // what xterm sends by itself (focus, the mouse) is no key typed there
     this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }

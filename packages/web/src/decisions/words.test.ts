@@ -45,7 +45,7 @@ test('her own question waits in the tray in the name she goes by; what she asks 
   await p.close();
 });
 
-test('a decision card her own session asked names her as she goes by; another session\'s, and one whose session is gone, keep their names', () => {
+test('a decision card her own session asked names her as she goes by, also while that session has ended; another session\'s, and one whose session is gone, keep their names', () => {
   const card = (id: string, sessionId: string, name: string) => ({
     id, what: `Question ${id}: may Lysica deploy?`, why: 'Its tests pass.', recommend: 'now', undo: 'One click puts it back.',
     options: [{ id: 'now', label: 'Put it online', cost: 'a minute' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
@@ -57,4 +57,8 @@ test('a decision card her own session asked names her as she goes by; another se
     cards: [card('c1', 'her', 'Lysica'), card('c2', 'api', 'api'), card('c3', 'gone', 'builder')] });
   assert.deepEqual(items.filter((d) => d.kind === 'card').map((d) => [d.who, d.what]),
     [['Aurora', 'Question c1: may Lysica deploy?'], ['api', 'Question c2: may Lysica deploy?'], ['builder', 'Question c3: may Lysica deploy?']]);
+  // Her session ended (a restart, a release): the hub keeps her card open, and the page still has her session, ended.
+  const ended = { ...hers, state: 'exited' } as SessionInfo;
+  const restarting = decisions({ online: new Set(['n']), sessions: [calm], everyone: [ended, calm], suggestions: new Map(), tasks: [], cards: [card('c1', 'her', 'Lysica')] });
+  assert.deepEqual(restarting.filter((d) => d.kind === 'card').map((d) => d.who), ['Aurora']);
 });

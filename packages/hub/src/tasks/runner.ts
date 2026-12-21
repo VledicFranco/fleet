@@ -416,9 +416,9 @@ export class TaskRunner {
     }
     const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
     if (!again) return;
-    this.announce(again, 'task.retried');
     const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
+      this.announce(again, 'task.retried');
       this.dropSuggestion(t); // never two pending: verify never sends back while one waits; this guards any other path
       const sug = this.hub.db.addSuggestion(s.id, prompt, lowest(['model', trustOfWords(t.createdBy === 'human', t.integrity)])); // the hub's words, and the task's in them
       this.hub.suggestionChanged(sug);
@@ -427,9 +427,11 @@ export class TaskRunner {
     }
     // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
     // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).catch((e: unknown) => {
+    // So it is said sent back only once its computer took it, or might have (any other failure).
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).then(() => this.announce(again, 'task.retried'), (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
       if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
+      else this.announce(again, 'task.retried');
     });
   }
 
