@@ -111,11 +111,11 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <h2 className="row gap wrap"><span data-testid="session-name">{s.name}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          <h2 className="row gap wrap"><span className="name" data-testid="session-name">{s.name}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
-            <span><Icon name="user" size={13} /><b data-testid="session-account">{accountName}</b></span>
-            <DomainTag d={domain} bold />
+            <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
+            <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}

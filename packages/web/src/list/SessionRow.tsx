@@ -19,9 +19,9 @@ export function SessionRow({ s, online, node, account, domain, suggestions }: { 
         </span>
       </div>
       <div className="meta">
-        <span><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
-        <span><Icon name="user" size={13} />{account}</span>
-        <DomainTag d={domain} />
+        <span className="name"><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
+        <span className="name"><Icon name="user" size={13} />{account}</span>
+        <DomainTag d={domain} className="name" />
         {node && <span><Icon name="computer" size={13} />{node}</span>}
         {s.model && <span>{s.model}</span>}
         <span className="grow" />

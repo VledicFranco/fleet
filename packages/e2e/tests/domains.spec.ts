@@ -238,3 +238,48 @@ test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a
     shop: ['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …'],
   });
 });
+
+test('a session\'s own names wrap on a phone, in its panel and in the list: its name, folder, account and domain', async ({ page }) => {
+  // The longest names the protocol takes, with no space or hyphen to break at: a domain's is 60 letters (protocol domains.ts), an
+  // account's 64 (messages.ts); a session's and a folder's have no such limit. On a 360 px screen each wraps inside its card.
+  const DOMAIN = 'TheBakeryOnTheCornerOfTheSquareAndItsStorefrontAndItsVansToo';
+  const ACCOUNT = 'WorkAccountForTheCompanyAndItsClientsAndTheirProjectsIn2026Q4xyz';
+  const NAME = 'TheCornerShopOfTheSquareAndItsStorefrontWorktree';
+  const FOLDER = 'TheCornerShopWorktreeForTheStorefrontAndTheVansOfTheSquare';
+  expect([DOMAIN.length, ACCOUNT.length]).toEqual([60, 64]);
+  const cwd = path.join(folder('bakery'), FOLDER);
+  fs.mkdirSync(cwd, { recursive: true });
+  await restartWith([{ id: 'bakery', name: DOMAIN, folders: [{ path: folder('bakery') }] }]);
+  const account = await fleet.loggedInAccount('alpha', ACCOUNT);
+  await fleet.readyWorker('alpha', NAME, { accountId: account.id, cwd });
+  await page.setViewportSize({ width: 360, height: 740 });
+  const body = page.getByTestId('panel').locator('.panel-body');
+  // The panel scrolls nowhere sideways, and each name's words are drawn on more than one line and inside its card: a name cut
+  // with «…» stays on one line, one cut by a hidden overflow is drawn past its box.
+  const wrap = async (where: string, names: Locator[]) => {
+    await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: `how far ${where} scrolls sideways` }).toBeLessThanOrEqual(1);
+    for (const n of names) {
+      const drawn = await n.evaluate((e) => {
+        const card = e.closest('.card')!, box = card.getBoundingClientRect(), cs = getComputedStyle(card);
+        const edge = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+        const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) { const r = document.createRange(); r.selectNodeContents(t); rects.push(...r.getClientRects()); }
+        return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past: Math.max(...rects.map((r) => r.right)) - edge };
+      });
+      const said = `${where}: «${await n.textContent()}»`;
+      expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
+      expect(drawn.past, `${said} inside its card`).toBeLessThanOrEqual(1);
+    }
+  };
+  await openSession(page, fleet, (await fleet.session(NAME)).id);
+  const panel = page.getByTestId('panel');
+  await expect(panel.getByTestId('session-domain')).toHaveText(DOMAIN);
+  await expect(panel.getByTestId('session-account')).toHaveText(ACCOUNT);
+  await wrap('the session\'s panel', [panel.getByTestId('session-name'), panel.locator('.meta code'), panel.getByTestId('session-account'), panel.getByTestId('session-domain')]);
+  // A phone's bar keeps no button for the list (TopBar.tsx): it is opened by its route.
+  await page.goto(`${fleet.url}/#/list`);
+  const row = page.getByTestId(`session-row-${NAME}`);
+  await expect(row.getByTestId('session-domain')).toHaveText(DOMAIN);
+  const part = (text: string) => row.locator('.meta > span').filter({ hasText: text });
+  await wrap('the list', [row.locator('.session-title'), part(FOLDER), part(ACCOUNT), row.getByTestId('session-domain')]);
+});
