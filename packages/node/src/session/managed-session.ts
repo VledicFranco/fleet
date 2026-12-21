@@ -54,7 +54,6 @@ export class ManagedSession {
   /** What it asks, and what its screen shows of that. */
   private questions = new Questions();
   private lastPreviewAt = 0;
-  private promptSubmits = 0;
   /** Whether a note of Fleet's may go in now, and whether one is on its way (note.ts). */
   private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify(),
     wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify() });
@@ -316,8 +315,8 @@ export class ManagedSession {
 
   /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
   private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
-    const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
-    const taken = () => this.promptSubmits > before;
+    const before = this.notes.submits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
+    const taken = () => this.notes.tookSince(before, text); // by its own UserPromptSubmit alone
     const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
     // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
@@ -384,7 +383,7 @@ export class ManagedSession {
     const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
-    if (o.promptTaken) { this.promptSubmits++; this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); }
+    if (o.promptTaken) this.notes.took(typeof p.prompt === 'string' ? p.prompt : '');
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
