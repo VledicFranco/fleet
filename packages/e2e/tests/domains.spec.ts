@@ -254,8 +254,8 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
   await fleet.readyWorker('alpha', NAME, { accountId: account.id, cwd });
   await page.setViewportSize({ width: 360, height: 740 });
   const body = page.getByTestId('panel').locator('.panel-body');
-  // The panel scrolls nowhere sideways, and each name's words are drawn on more than one line and inside its card: a name cut
-  // with «…» stays on one line, one cut by a hidden overflow is drawn past its box.
+  // Each name is there whole, as text; the panel scrolls nowhere sideways; and each name's words are drawn on more than one line
+  // and inside its card: a name cut with «…» stays on one line, one cut sideways by a hidden overflow is drawn past its box.
   const wrap = async (where: string, names: Locator[]) => {
     await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: `how far ${where} scrolls sideways` }).toBeLessThanOrEqual(1);
     for (const n of names) {
@@ -273,12 +273,15 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
   };
   await openSession(page, fleet, (await fleet.session(NAME)).id);
   const panel = page.getByTestId('panel');
+  await expect(panel.getByTestId('session-name')).toHaveText(NAME);
+  await expect(panel.locator('.meta code')).toHaveText(new RegExp(`${FOLDER}$`));
   await expect(panel.getByTestId('session-domain')).toHaveText(DOMAIN);
   await expect(panel.getByTestId('session-account')).toHaveText(ACCOUNT);
   await wrap('the session\'s panel', [panel.getByTestId('session-name'), panel.locator('.meta code'), panel.getByTestId('session-account'), panel.getByTestId('session-domain')]);
   // A phone's bar keeps no button for the list (TopBar.tsx): it is opened by its route.
   await page.goto(`${fleet.url}/#/list`);
   const row = page.getByTestId(`session-row-${NAME}`);
+  await expect(row.locator('.session-title')).toHaveText(NAME);
   await expect(row.getByTestId('session-domain')).toHaveText(DOMAIN);
   const part = (text: string) => row.locator('.meta > span').filter({ hasText: text });
   await wrap('the list', [row.locator('.session-title'), part(FOLDER), part(ACCOUNT), row.getByTestId('session-domain')]);
