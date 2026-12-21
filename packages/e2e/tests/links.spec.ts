@@ -16,13 +16,14 @@ test.afterAll(async () => { await fleet?.stop(); });
 
 test('a link among her words or ours is one box, never broken across two lines, and no mark of ours follows it', async ({ page }) => {
   // Her reply with a link, cut for its length, and a release note cut the same way: what draws each of them.
+  // The note is Fleet's by the hub's record (`sentBy`, H-9), never by its words, as the hub writes one.
   await login(page, fleet);
   await page.route('**/api/sessions/*/events*', async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as { events: Record<string, unknown>[] };
     const sessionId = /sessions\/([^/]+)\/events/.exec(route.request().url())![1];
     body.events.unshift(
-      { id: 0, kind: 'hook.UserPromptSubmit', at: '2026-01-01T00:00:00Z', sessionId, data: { prompt: `[Fleet] ${'release notes '.repeat(160)}` } },
+      { id: 0, kind: 'hook.UserPromptSubmit', at: '2026-01-01T00:00:00Z', sessionId, data: { prompt: `[Fleet] ${'release notes '.repeat(160)}`, sentBy: 'system' } },
       { id: -1, kind: 'hook.Stop', at: '2026-01-01T00:00:01Z', sessionId, data: { lastMessage: `See [the release notes](https://example.com/notes) first. ${'and more '.repeat(450)}` } },
     );
     await route.fulfill({ status: res.status(), json: body });
