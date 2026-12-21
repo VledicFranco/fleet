@@ -59,7 +59,8 @@ export class ManagedSession {
   private classifyTimer: NodeJS.Timeout | null = null;
   private lastPreviewAt = 0;
   private promptSubmits = 0;
-  private lastAutoTrust = 0;
+  /** When Fleet last pressed a key on the trust question, on the clock that never steps back (performance.now): the wall clock can. */
+  private lastAutoTrust = -Infinity;
   /** How often it was stopped for good: a start that had to wait compares it, so a stop meanwhile stands. */
   kills = 0;
   private stopping = false;
@@ -328,8 +329,8 @@ export class ManagedSession {
     // Never press Enter blind: the dialog defaults to "No, exit" and an early keystroke can be dropped while
     // it mounts. Move down until "Yes, I trust this folder" (or repository) is the highlighted line, then confirm.
     const scratch = (this.info.role === 'login' || this.info.role === 'probe') && c.trust?.about === 'folder';
-    if (c.trust && !this.started && (scratch || this.autoTrustOnce) && Date.now() - this.lastAutoTrust > 600) {
-      this.lastAutoTrust = Date.now();
+    if (c.trust && !this.started && (scratch || this.autoTrustOnce) && performance.now() - this.lastAutoTrust > 600) {
+      this.lastAutoTrust = performance.now();
       if (c.trust.yesSelected) {
         if (this.autoTrustOnce) { this.autoTrustOnce = false; this.host.event(this, 'session.trust.auto', { reason: this.autoTrustReason }); this.autoTrustReason = 'folder already trusted by the owner on the previous account'; }
         this.pty?.write(KEYS.enter);

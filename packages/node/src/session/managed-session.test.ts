@@ -95,6 +95,19 @@ test('a moved session answers its new account\'s trust question, for a folder an
   });
 });
 
+test('a computer whose clock steps back still gets its trust question answered', { timeout: 10_000 }, async (t) => {
+  await onStub({}, async ({ s, keys, show }) => {
+    s.autoTrustOnce = true;
+    await show(recorded('2.1.353/trust'));
+    assert.deepEqual(keys, [DOWN]);
+    const real = Date.now;
+    t.mock.method(Date, 'now', () => real() - 2_800); // what a Docker VM's clock did, every half minute
+    await show(yes(recorded('2.1.353/trust')));
+    while (keys.length < 2) await new Promise((r) => setTimeout(r, 20)); // nothing new on the screen: the look after the key presses Enter
+    assert.deepEqual(keys, [DOWN, ENTER]);
+  });
+});
+
 test('once a session has started, no text on its screen makes Fleet press a key: the unused answer is gone', { timeout: 10_000 }, async () => {
   await onStub({}, async ({ s, keys, show }) => {
     s.autoTrustOnce = true;
