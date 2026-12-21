@@ -67,6 +67,9 @@ export class NoteGuard {
   inputAt = 0;
   /** The words of the note last pasted, until it is seen in a prompt taken or seen nowhere any more (`noteOut`); null when none is out. */
   private out: string | null = null;
+  /** How many prompts it took, and the words of the last 16, numbered: a prompt of Fleet's is taken by its own alone (`tookSince`). */
+  submits = 0;
+  private took16: Array<{ n: number; words: string }> = [];
 
   constructor(private readonly s: NoteSession) {}
 
@@ -99,6 +102,15 @@ export class NoteGuard {
     };
   }
 
+  /**
+   * Whether a prompt it took after the `submits` count `since` holds these words: another that came first (a background agent's
+   * report, what waited in its queue) takes nothing of them.
+   */
+  tookSince(since: number, text: string): boolean {
+    const want = promptWords(text);
+    return this.took16.some((x) => x.n > since && x.words.includes(want));
+  }
+
   /** A note of Fleet's is pasted, in this very step: until it ends, no other prompt goes in (`noteOut`). */
   pasted(text: string): void { this.out = promptWords(text); }
 
@@ -107,7 +119,9 @@ export class NoteGuard {
    * right before or behind it, prompts queued beside it). Another (a background agent's report) leaves it out.
    */
   took(prompt: string): void {
-    if (this.out === null || !promptWords(prompt).includes(this.out)) return;
+    const words = promptWords(prompt);
+    this.took16 = [...this.took16.slice(-15), { n: ++this.submits, words }];
+    if (this.out === null || !words.includes(this.out)) return;
     this.out = null;
     this.s.changed();
   }
