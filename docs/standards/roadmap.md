@@ -19,7 +19,7 @@ Decided in [ADR-018](../decisions/ADR-018-the-roadmap-has-outcomes-horizons-and-
   end to end, `S` spikes, `R` repository. `D-n` are decisions and `P-n` scope rules, never tasks. A new task takes
   `node tools/roadmap/roadmap.mjs next-id <letter>`: above every number the letter ever had.
 - **Horizons, not dates:** exactly one of `now`, `next`, `later`. `now` is shaped to the last detail and is what gets
-  built; `next` has its outcome and acceptance; `later` is a direction, shaped only when it moves up. Moving a task
+  built; `next` has its outcome, and its acceptance as far as it is known; `later` is a direction, shaped only when it moves up. Moving a task
   up is the moment it is shaped, so nothing is specified ahead of need (Law 3).
 - **Order is GitHub's own links, never prose.** A task that cannot start before another is «blocked by» it; a task
   belongs to its epic as a sub-issue. No «after N-7» in a body: a sentence is not kept in step, a link is.
@@ -90,6 +90,8 @@ ready command, for the same yes as the rest.
 - `later` is a direction, not a queue: a `later` task nobody has touched in ninety days (`list` says which) is closed or
   merged into its epic's text at triage. What would bring one back is a line of its «Pointers»: «Revive when …».
 - An epic is closed when its acceptance holds, by its last task's commit or by hand on the owner's yes.
+- A task that lands with a criterion open does not stay claimed: its «State» is written and it is released the same hour,
+  or it holds one of the five places while nobody builds it.
 
 ## 6. Commands
 ```bash
@@ -99,7 +101,7 @@ node tools/roadmap/roadmap.mjs waves            # every open task by the wave it
 node tools/roadmap/roadmap.mjs show H-9         # one task: its state, links and text, and when it was last edited
 node tools/roadmap/roadmap.mjs lint             # is every issue in shape? exit 1 when not
 node tools/roadmap/roadmap.mjs next-id H        # the next free ID for a letter
-node tools/roadmap/roadmap.mjs export H-9 H-10  # tasks as the JSON that apply takes
+node tools/roadmap/roadmap.mjs export H-9 H-10  # tasks as the JSON that apply takes (--out <new file>: safe in any shell)
 # each of these changes GitHub, and needs the owner's yes (§4):
 node tools/roadmap/roadmap.mjs apply f.json     # create or update tasks (--dry-run first)
 node tools/roadmap/roadmap.mjs link H-10 --blocked-by H-9 --parent B-1     # also --unblock
@@ -115,6 +117,10 @@ Text goes through a file, written with your file tool and never typed into a com
 screen, ac: [sentences], check, bounds: [], pointers: [], questions: [], owner, done, left, touches: [], appetite }`, where
 `labels` holds only `epic`, `spike` or `needs-owner`.
 - `"number": 256` with the `"asRead"` mark that `export` printed updates that issue and keeps every field it does not name.
+  A list you name (`ac`, `pointers`, `bounds`, …) replaces the old list: to add a line, send the old ones too. The dry run
+  says what each part loses («ac: 4 of 5 gone, renumbered») and prints the old text of it; the owner's yes is asked with
+  that shown. Tests name criteria by number: a new one goes last, and when one is dropped the tests of those after it
+  are renamed in the same change.
   If it would undo what somebody changed since (text, labels, epic or blockers) it refuses: export it again.
 - `"from": 300` turns that idea into the task, and keeps the idea's words in a comment.
 - Neither: it creates one, and the ID must be free (`next-id`).
@@ -124,8 +130,10 @@ where: run the same file again and it finishes, with no twin, and leaves what it
 **What `claim` promises:** it changes one line of the issue, then waits a few seconds and looks again; of two agents who
 claimed at the same moment, one is told to pick another task. It is never a lock on files: Law 9's worktree is.
 **Work nobody claimed:** name your branch after the task (`h9-decision-cards`). `ready`, `show` and `claim` read the branches
-this clone knows, of the last two weeks, unmerged or checked out in a worktree, and say when one carries a task's ID. Look
-at it first: work that goes on is left alone; work that is yours or was given up is claimed with `--seen`.
+this clone knows, of the last two weeks, unmerged or checked out in a worktree, and say when one carries a task's ID. A
+trailing `-r1` to `-r9` is read as a retry, never an ID: a branch for R-1 to R-9 never ends with its ID
+(`worktree-r2-home`). Look at it first: work that goes on is left alone; work that is yours or was given up is claimed
+with `--seen`, once the task is `now`.
 
 It needs `gh`. Reading uses the active account; writing uses gh's login for the account that owns the repository, or
 refuses. It is not a gate: gates and hooks use no network.

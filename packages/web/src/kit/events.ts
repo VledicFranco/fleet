@@ -112,6 +112,7 @@ const EVENT_TEXT: Record<string, string> = {
   'hook.PostToolUse': 'Tool finished',
   'hook.PostToolUseFailure': 'Tool failed',
   'hook.PermissionRequest': 'Claude asked for permission',
+  'hook.lost': 'A permission request did not reach Fleet: until the prompt box is back, new questions are answered in the terminal',
   'hook.Stop': 'Claude finished its turn',
   'hook.StopFailure': 'Turn stopped with an error',
   'hook.Notification': 'Notification',

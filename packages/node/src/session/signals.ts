@@ -55,7 +55,8 @@ export interface HookOutcome {
   turnEnded: boolean;
   /** A permission is asked for. */
   asked: Asked | null;
-  /** What that call was given, to know its dialog by (asksFor). It stays in the node: one can be a password typed into a page. */
+  /** What the call asked about or ended was given, to know its dialog and its question by (asksFor). It stays in the node: one can be a password typed
+   *  into a page. */
   given: Given;
   /** The call that ended, done or failed, by the words it was asked about with. */
   ran: { tool: string; summary: string } | null;
@@ -93,6 +94,7 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
     case 'PostToolUseFailure':
       data.tool = p.tool_name;
       o.ran = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input) };
+      o.given = givenIn(p.tool_input);
       // Claude reads what failed and goes on, unless the failure is that somebody stopped it.
       if (p.is_interrupt !== true) o.patch = { state: 'busy' };
       break;

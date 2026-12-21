@@ -16,7 +16,7 @@ export const LABELS = {
   'needs-owner': ['fbca04', 'Needs a decision, an account or a device only the owner has'],
   building: ['0e8a16', 'An agent is building it now: do not start it too'],
   now: ['b60205', 'Horizon: shaped to the last detail and next to be built'],
-  next: ['d93f0b', 'Horizon: after now; outcome and acceptance known, details may be open'],
+  next: ['d93f0b', 'Horizon: after now; outcome known, acceptance and details may be open'],
   later: ['fef2c0', 'Horizon: a direction; shaped only when it moves up'],
 };
 /** The lowest number a new task may take, per letter (ADR-009 decision 3: IDs the removed RFC already used). */
@@ -110,6 +110,27 @@ export function fields(body) {
   out.done = st?.[1]; out.left = st?.[2];
   for (const k of Object.keys(out)) if (out[k] == null || out[k] === '' || (Array.isArray(out[k]) && !out[k].length)) delete out[k];
   return out;
+}
+
+/**
+ * What an edit does to a task's text, so a yes sees what it gives up: each part in a few words («ac: 4 of 5 gone, 1 new,
+ * renumbered», «check gone») and, in `lost`, the old text of all that is gone or reworded.
+ */
+export function textChanges(was, now) {
+  const [a, b] = [fields(was), fields(now)];
+  const less = (xs, ys) => { const left = [...ys]; return xs.filter((x) => { const k = left.indexOf(x); if (k >= 0) left.splice(k, 1); return k < 0; }); };
+  const said = [], lost = [];
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
+    if (a[k] === undefined) { said.push(`${k} new`); continue; }
+    if (!Array.isArray(a[k])) { said.push(`${k} ${b[k] === undefined ? 'gone' : 'reworded'}`); lost.push(`${k} was: ${a[k]}`); continue; }
+    const after = b[k] ?? [];
+    const gone = less(a[k], after), added = less(after, a[k]);
+    const moved = !(gone.length || added.length) || a[k].some((x) => after.includes(x) && after.indexOf(x) !== a[k].indexOf(x));
+    said.push(`${k}: ${[gone.length && `${gone.length} of ${a[k].length} gone`, added.length && `${added.length} new`, moved && (k === 'ac' ? 'renumbered' : 'reordered')].filter(Boolean).join(', ')}`);
+    lost.push(...gone.map((x) => `${k} gone: ${x}`));
+  }
+  return { said, lost };
 }
 
 /** A task issue's body from its fields. Parent and blockers are GitHub's own links, never text here. */
@@ -217,7 +238,7 @@ export function lintAll(issues) {
 }
 
 /** A blocker holds until it is done: while it is open, and for good when it was closed without being built. */
-const holds = (b) => b.state === 'OPEN' || !['COMPLETED', null, undefined].includes(b.reason);
+export const holds = (b) => b.state === 'OPEN' || !['COMPLETED', null, undefined].includes(b.reason);
 const isTask = (i) => i.state === 'OPEN' && !i.foreign && i.labels.includes('roadmap') && !i.labels.includes('epic');
 
 /** The numbers of the issues a task still waits for: its own blockers and its epic's. The one test of «blocked». */
@@ -317,10 +338,13 @@ export function nextId(issues, letter) {
   return `${letter}-${Math.max((ID_FLOOR[letter] ?? 1) - 1, ...used) + 1}`;
 }
 
-/** The branches named after a task («h9-cards», «worktree-h-9», «h9_cards»): somebody may have begun it, claimed or not. */
+/** The branches named after a task («h9-cards», «worktree-h-9», «h9_cards»): somebody may have begun it, claimed or not.
+ *  A retry's ending («a17-memory-r2», «-r4-r2», «-r4-1») is a new attempt at the same work, never task R-2. Retries
+ *  count one digit and R tasks start at R-10 (ID_FLOOR), so «landing-r12» is still R-12's. */
 export function begunOn(i, branches) {
   const ids = titleIds(i.title).map((id) => id.replace('-', '[-_]?'));
-  return ids.length ? branches.filter((b) => new RegExp(`(^|[^a-z0-9])(${ids.join('|')})([^a-z0-9]|$)`, 'i').test(b)) : [];
+  const named = new RegExp(`(^|[^a-z0-9])(${ids.join('|')})([^a-z0-9]|$)`, 'i');
+  return ids.length ? branches.filter((b) => named.test(b.replace(/(-r[1-9](-\d+)?)+$/i, ''))) : [];
 }
 
 /** The issue that carries an ID, open or closed. */

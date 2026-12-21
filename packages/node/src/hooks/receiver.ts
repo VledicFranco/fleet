@@ -1,12 +1,16 @@
 // The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session> and
-// /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It answers at once and
-// hands the JSON to the session; malformed bodies are dropped. Only a SessionStart waits for its answer: what the
-// conversation that starts is told (`told`, A-17).
+// /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
+// session, then answers: a permission's dialog is drawn only after that answer. A permission (or a hook that does not say
+// what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
+// Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
 import http from 'node:http';
 
 export interface HookTarget {
   readonly secret: string;
   handleHook(p: Record<string, unknown>): void;
+  /** A permission's hook was lost: cut off on its way (Claude Code or the relay gave up on it), malformed, or failed in the session. Claude Code can
+   *  draw a dialog that no hook told of. */
+  hookLost(): void;
   handleStatusline(j: Record<string, unknown>): void;
 }
 
@@ -24,14 +28,21 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     if (!m || !s || auth !== `Bearer ${s.secret}`) { res.writeHead(404).end(); return; }
     let body = '';
     req.on('data', (c) => (body += c));
+    // A permission asked for, or a hook that did not even say what it is, that Fleet did not take in can be one whose dialog it will not know.
+    const asks = () => m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '');
+    req.on('close', () => { if (!req.complete && asks()) s.hookLost(); });
+    // The session hears of it before the reply leaves: Claude Code draws a permission's dialog only after that reply.
     req.on('end', () => {
       const answer = (o: object | null) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o ?? {})); };
-      let j;
-      try { j = JSON.parse(body || '{}'); } catch { answer(null); return; }
-      const starts = m[1] === 'hook' && j?.hook_event_name === 'SessionStart';
-      if (!starts) answer(null);
-      try { if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j); } catch { /* ignore malformed */ }
-      if (starts) told(m[2], j).then(answer, () => answer(null));
+      let j: Record<string, unknown>;
+      try {
+        const p: unknown = JSON.parse(body || '{}');
+        if (typeof p !== 'object' || p === null || Array.isArray(p)) throw new Error('not an object');
+        j = p as Record<string, unknown>;
+      } catch { if (asks()) s.hookLost(); answer(null); return; }
+      try { if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j); } catch { if (asks()) s.hookLost(); }
+      if (m[1] === 'hook' && j.hook_event_name === 'SessionStart') told(m[2], j).then(answer, () => answer(null));
+      else answer(null);
     });
   });
   return new Promise((resolve, reject) => {

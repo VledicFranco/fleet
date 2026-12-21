@@ -4,11 +4,12 @@
 // answered only on the owner's word.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asked, RpcResults, SessionBrowser, SessionInfo, Usage } from '@fleet/protocol';
+import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
+import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
@@ -40,33 +41,6 @@ export interface SessionHost {
   exited(s: ManagedSession): void;
   /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
   launch(extras: LaunchExtras): ResolvedLaunch;
-}
-
-/**
- * A vault grant (ADR-010): `token` goes into this session's environment only, beside FLEET_VAULT_URL (built from the
- * node's own FLEET_HUB_URL); `names` into its prompt.
- */
-export interface VaultGrant { token: string; names: string[] }
-
-/** What a session is launched with beyond its account, as saved with it (state.json) for resumes and handoffs. */
-export interface LaunchExtras {
-  mcpConfig?: Record<string, unknown>;
-  appendSystemPrompt?: string;
-  allowedTools?: string[];
-  /** Its browser (ADR-010): the host adds the `playwright` server at each start, built for the code that runs then. */
-  browser?: SessionBrowser;
-  vault?: VaultGrant;
-  /** A reader (ADR-017 §10): it can only answer, and what is said in it stays on this node. */
-  sealed?: boolean;
-}
-
-/** One start's MCP config, prompt, allowed tools and the variables only this session gets. */
-export interface ResolvedLaunch {
-  mcpConfig?: Record<string, unknown>;
-  appendSystemPrompt?: string;
-  allowedTools?: string[];
-  sealed?: boolean;
-  env: Record<string, string>;
 }
 
 export class ManagedSession {
@@ -269,8 +243,12 @@ export class ManagedSession {
    * with another one open the owner would allow what they never read.
    */
   async answerPermission(choice: number, asked?: Asked): Promise<void> {
+    // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
+    asked ??= this.info.pendingPermission ?? undefined;
     await this.classify();
     await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
+    const settle = this.questions.settlesIn(Date.now());
+    if (settle > 0) { await sleep(settle); await this.classify(); }
     const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
     const key = answerKey(choice, this.lastClass?.options ?? []);
@@ -404,6 +382,11 @@ export class ManagedSession {
     const card = state === 'busy' || state === 'idle' || state === 'awaiting-permission' ? this.questions.card : null;
     if (card) return this.info.state === 'awaiting-permission' && was === card ? rest : { ...rest, state: 'awaiting-permission', pendingPermission: card };
     return { ...patch, ...(state === 'awaiting-permission' ? { state: this.questions.next } : {}), ...(was ? { pendingPermission: null } : {}) };
+  }
+
+  hookLost(): void {
+    this.questions.lost(Date.now());
+    this.host.event(this, 'hook.lost', {});
   }
 
   handleStatusline(j: Record<string, unknown>): void {

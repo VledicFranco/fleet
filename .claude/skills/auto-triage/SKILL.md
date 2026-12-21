@@ -25,7 +25,7 @@ idea, whose text is free, with `show <number>`);
 | **Do now** | It protects the owner's accounts, credentials or running sessions (P-1…P-5, process hygiene), unblocks the daily use of Fleet, or is the task that unblocks the most others |
 | **Shape** | An idea worth committing to, or a task moving up: it becomes a task with its epic, acceptance and blockers (`/auto-roadmap-add`, `/auto-roadmap-edit`) |
 | **Keep** | It is right where it is: its horizon, its blockers and its text still hold |
-| **Defer** | Useful at a stage that has not arrived: `later`, with «Revive when …» in its «Pointers» |
+| **Defer** | Useful at a stage that has not arrived: `later`, with «Revive when …» added to its «Pointers» (send the old ones too) |
 | **Close** | Nobody needs it, it no longer applies after a decision, or it is a `later` task untouched for ninety days (`list` says so) whose epic already says it |
 | **Merge** | It duplicates another item: keep one, and say which |
 

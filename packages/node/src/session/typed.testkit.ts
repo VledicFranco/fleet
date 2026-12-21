@@ -79,7 +79,8 @@ export function typed(t: { after(f: () => void): void }, echo = false) {
   hook('SessionStart');
   return { s, written, events, hook, draw, enters: () => written.filter((w) => w === KEYS.enter).length };
 }
-export const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+/** A command's hook, with the description its dialog draws (runs): Claude Code draws the one it was given. '' for none. */
+export const bash = (command: string, description = 'Runs it') => ({ tool_name: 'Bash', tool_input: description ? { command, description } : { command } });
 export const search = (query: string) => ({ tool_name: 'WebSearch', tool_input: { query } });
 export const searches = (query: string) => uses(`Web Search("${query}")`);
 export const PAY = { tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana' } };

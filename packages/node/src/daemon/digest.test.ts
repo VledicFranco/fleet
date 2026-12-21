@@ -107,7 +107,7 @@ test('A-17 AC-1: the hook\'s command prints the digest whole for Claude Code, an
   const text = `Where you were «ñ» ${'x'.repeat(9000)}`;
   const { d } = desk();
   d.heard(welcome(true));
-  const r = await startHookReceiver((id) => (id === 'l1' ? { secret: 's3', handleHook: (p) => { took.push(p.hook_event_name); }, handleStatusline: () => {} } : undefined), (id, hook) => {
+  const r = await startHookReceiver((id) => (id === 'l1' ? { secret: 's3', handleHook: (p) => { took.push(p.hook_event_name); }, hookLost: () => { took.push('lost'); }, handleStatusline: () => {} } : undefined), (id, hook) => {
     assert.deepEqual(took, ['SessionStart'], 'the session took the hook before anyone is asked');
     const answer = d.forStart(id, hook);
     d.heard({ t: 'digest', id: 1, text });
@@ -126,7 +126,7 @@ test('A-17 AC-1: the hook\'s command prints the digest whole for Claude Code, an
 });
 
 test('an answer that fails, or a malformed event, still answers the hook', async () => {
-  const r = await startHookReceiver(() => ({ secret: 's', handleHook: () => { throw new Error('bad'); }, handleStatusline: () => {} }), async () => { throw new Error('down'); });
+  const r = await startHookReceiver(() => ({ secret: 's', handleHook: () => { throw new Error('bad'); }, hookLost: () => {}, handleStatusline: () => {} }), async () => { throw new Error('down'); });
   const post = (body: string) => fetch(`http://127.0.0.1:${r.port}/hook/l1`, { method: 'POST', headers: { authorization: 'Bearer s' }, body }).then(async (x) => [x.status, await x.text()]);
   try {
     assert.deepEqual(await post(JSON.stringify(start())), [200, '{}']);
