@@ -20,9 +20,10 @@ const STOP_CUT = 4000;
 /**
  * The owner says something to a session; its answer, whole: read from the session once the session has the answer the
  * turn's Stop event carried. The node sends an event at once and a session's change in its next batch (daemon.ts), so
- * the hub has the Stop a moment before the answer. Read as soon as the Stop showed, the session gave now and then, under
- * load, the answer before this one («Expected: 1, Received: 0» after a /clear, local CI on 1352ffca), and every time with
- * that batch held back a second.
+ * the hub has the Stop a moment before the answer. Read as soon as the Stop showed, the session gave the answer before
+ * this one every time that batch was held back a second. A failure under load in local CI on 1352ffca («Expected: 1,
+ * Received: 0» after a /clear) matches it, though that run alone cannot tell it from a digest dropped on its way: the
+ * /clear test now says how many digests the hub handed out, so the next failure tells the two apart.
  */
 async function says(s: SessionInfo, text: string): Promise<string> {
   let stops: FleetEvent[] = [];
@@ -43,6 +44,8 @@ async function types(s: SessionInfo, command: string, source: string): Promise<v
   await expect.poll(starts, { timeout: 20_000 }).toBe(before + 1);
 }
 const digests = (told: string) => told.split(HEAD).length - 1;
+/** How many digests the hub handed out for her conversations started so (`memory.read` with `digest`, hub digest/digest.ts). */
+const handed = async (source: string) => (await events(lysica, 'memory.read')).filter((e) => e.data?.digest === source).length;
 /** Her process ends and the hub's keeper brings her back, as the same session. */
 async function backAgain(end: () => Promise<unknown>): Promise<void> {
   const before = (await events(lysica, 'hook.SessionStart')).length;
@@ -86,7 +89,7 @@ test('A-17 AC-1, AC-2: after a /clear she knows what waits, the open work and wh
 
   await types(lysica, '/clear', 'clear');
   const told = await says(lysica, 'context');
-  expect(digests(told), 'the old conversation is gone').toBe(1);
+  expect(digests(told), `the old conversation is gone (the hub handed out ${await handed('clear')} digest for a /clear: 0, it gave none; 1, it was lost on its way)`).toBe(1);
   expect(told.length).toBeLessThanOrEqual(8000);
   expect(told).toMatch(/suggestion \d+, a prompt for session \S+, [^\n]*: «Run the tests again»/);
   expect(told).toMatch(/workstream 1: «Two weeks away in March»/);

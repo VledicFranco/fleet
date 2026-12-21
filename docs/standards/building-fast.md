@@ -173,6 +173,9 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | A mechanism added to fix a low finding (holding the owner's keys while a note went in) drew a new medium or high in each of three reviews; at worst a held Enter approved a dialog the owner never saw | Before adding machinery for a low, compare its worst failure with the low's; here the low's was the cheaper one, so the machinery went |
 | 2026-12-20 | A premise no capture had checked (the empty prompt box's hint is drawn dim) was wrong: Claude Code draws it in a grey colour. A run of the real program with no account, a made-up key and nothing sent showed it | Check a screen premise on the real program before building on it; its first run must start outside the user's profile, or it reads the user's own commands |
 | 2026-12-20 | The lead ran the gates and the commit in one command without `&&`: a merge was committed on a red file-size gate | Chain the commit after the gates; a red gate stops the commit |
+| 2026-12-20 | An e2e test saw a turn's end event, then read the session's answer: the node sends an event at once and a session's change 40 ms later, so under load it read the answer before (digest.spec.ts) | A test that sees an event and then reads a session waits until the session shows what the event says; a failure message says which of the possible causes it was |
+| 2026-12-20 | A cleanup of worktrees by «merged and clean» removed four that other sessions had made | Remove only worktrees you made, chosen by the names you gave them |
+| 2026-12-20 | A commit stated as proven a flake's cause that the failed run alone could not show | Say «likely» until the run itself shows it, and make the next failure tell the causes apart |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
