@@ -349,6 +349,18 @@ test('a report took the turn, and Fleet\'s Enter went into a dialog drawn after 
   assert.deepEqual(c.queued(), [], 'nothing of it in the queue');
 });
 
+test('a report took the turn as Fleet\'s Enter went in, and a question of that turn then hid the box: the prompt was seen in the queue, so it is said queued', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  const p = c.s.pty!, write = p.write.bind(p);
+  let armed = true;
+  p.write = (d: string) => { if (d === '\r' && armed) { armed = false; c.turn('<task-notification>a2 done</task-notification>'); setTimeout(() => c.asks(RM), 300); } write(d); };
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
+  c.s.write('1', { human: true });
+  c.endTurn();
+  await until(() => c.prompts.includes('Book the window seats'));
+});
+
 test('a key the owner types after a short prompt\'s Enter joins nothing of it: "no" stays queued beside a report\'s "notification"', async (t) => {
   const c = claude(t, { queue: true });
   await c.idle();
