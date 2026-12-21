@@ -45,7 +45,11 @@ function Session({ c }: { c: Of<'session'> }) {
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title="Lysica's suggestions waiting"><Icon name="bot" size={12} />{c.suggestions}</span>}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
-      <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span><DomainTag d={c.domain} size={12} cut className="mc-by" /></p>
+      <p className="mc-meta" title={s.cwd}>
+        <span className="mc-part"><Icon name="folder" size={12} /><span>{baseName(s.cwd)}</span></span>
+        <span className="mc-part"><Icon name="user" size={12} /><span>{c.account}</span></span>
+        <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
+      </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why?.text ?? s.lastMessage ?? ''}</p>}
     </Frame>

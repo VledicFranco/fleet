@@ -23,7 +23,7 @@ put('WebSocket', class {
 
 const desk = { id: 'n1', name: 'desk', online: true, release: 'r1' } as unknown as NodeInfo;
 const at = '2026-01-01T00:00:00Z';
-const worker = (name: string, domain?: string) => ({ id: name, name, nodeId: 'n1', accountId: 'a1', role: 'worker', state: 'idle', cwd: `/w/${name}`, createdAt: at, updatedAt: at, ...(domain ? { domain } : {}) }) as unknown as SessionInfo;
+const worker = (name: string, domain?: string, state = 'idle') => ({ id: name, name, nodeId: 'n1', accountId: 'a1', role: 'worker', state, cwd: `/w/${name}`, createdAt: at, updatedAt: at, ...(domain ? { domain } : {}) }) as unknown as SessionInfo;
 const bakery: DomainBrief = { id: 'bakery', name: 'The bakery' };
 /** In the bakery's folder; in a domain the file no longer has; in no domain's folder. */
 const three = [worker('api', 'bakery'), worker('notes', 'gone'), worker('scratch', 'default')];
@@ -40,7 +40,7 @@ async function onCards(sessions: SessionInfo[], domains: DomainBrief[] | undefin
   return said;
 }
 
-/** Each live session's row in the list, as the page draws it from what the hub said. */
+/** Each session's row in the list, live or under «Finished», as the page draws it from what the hub said. */
 async function onRows(sessions: SessionInfo[], domains: DomainBrief[] | undefined): Promise<Record<string, string | null>> {
   newPage();
   hub.set('/api/tasks', () => ({ tasks: [] }));
@@ -59,8 +59,9 @@ test('A-14 AC-3 (the page): a session\'s card and its row say its domain by the 
     's:notes': ['gone', 'In the domain gone, which your domains file does not have now'],
     's:scratch': ['No domain', 'In none of your domains: no domain of your file has its folder'],
   });
-  const rows = await onRows(three, [bakery]);
+  const rows = await onRows([...three, worker('old', 'bakery', 'exited')], [bakery]);
   assert.match(rows.api ?? '', /The bakery/);
+  assert.match(rows.old ?? '', /The bakery/, 'a finished one, under «Finished»');
   assert.match(rows.notes ?? '', /gone/);
   assert.match(rows.scratch ?? '', /No domain/);
 });

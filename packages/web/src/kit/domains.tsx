@@ -32,15 +32,15 @@ export function domainShown(s: Pick<SessionInfo, 'domain' | 'role'>, domains: re
 }
 
 /**
- * A session's domain beside its folder and account; nothing when it has none to show. `cut`: on a card, where a long name is
- * cut with «…» and read whole under the pointer; in a panel it wraps (UX.md, «Contrast and cut text»).
+ * A session's domain beside its folder and account, its icon and its name; nothing when it has none to show. Where it stands
+ * says how a long name fits: a card's stylesheet cuts it with «…», a panel wraps it (UX.md, «Contrast and cut text»).
  */
-export function DomainTag({ d, size = 13, bold = false, cut = false, className }: { d: DomainShown | null; size?: number; bold?: boolean; cut?: boolean; className?: string }) {
+export function DomainTag({ d, size = 13, bold = false, className }: { d: DomainShown | null; size?: number; bold?: boolean; className?: string }) {
   if (!d) return null;
   const Name = bold ? 'b' : 'span';
   return (
     <span className={className} title={d.about} data-testid="session-domain" data-domain={d.id}>
-      <Icon name="tag" size={size} /><Name className={cut ? 'ellipsis' : undefined}>{d.name}</Name>
+      <Icon name="tag" size={size} /><Name>{d.name}</Name>
     </span>
   );
 }

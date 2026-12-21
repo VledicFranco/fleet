@@ -1,7 +1,7 @@
 // Domains (A-14, ADR-021): the owner's lives described in one file. Every worker carries the domain of its folder and keeps
 // it through a restart, another account and an edited file, until the owner lets the file decide again; a file with a mistake
 // stops the start and names the line. The page says a session's domain by its name; without a file it shows nothing of them.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +40,24 @@ async function cardsNear(page: Page, shot?: string): Promise<void> {
   for (let i = 0; i < 4; i++) await page.keyboard.press('+');
   await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-distance', 'near');
 }
+/** A domain's name a card has no room for (the file allows up to 60 characters). */
+const BAND = 'The band, its gigs, the van and everything around them';
+/**
+ * How a card shows one name of its meta line: «whole», «cut with …» (its box ends in a «…» the owner sees), or «clipped»
+ * (cut off with none, by its own box, its part's or the line's). The text's own width against what is seen of it, to the
+ * fraction of a pixel, where a «…» is already drawn.
+ */
+const shows = (name: Locator) => name.evaluate((el) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const text = range.getBoundingClientRect().width;
+  const box = el.getBoundingClientRect();
+  const seen = Math.min(box.right, el.parentElement!.getBoundingClientRect().right, el.closest('.mc-meta')!.getBoundingClientRect().right) - box.left;
+  if (seen <= 0) return 'not seen';
+  if (text <= seen + 0.01) return 'whole';
+  const css = getComputedStyle(el);
+  return seen >= box.width - 0.01 && css.textOverflow === 'ellipsis' && css.display === 'block' ? 'cut with …' : 'clipped';
+});
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
 test('A-14 AC-2: without a domains file the hub has no domains, a worker is in the one built in, and the page shows nothing of them', async ({ page }) => {
@@ -67,12 +85,12 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
   await fleet.ok('PUT', '/api/vault/SHOP_KEY', { value: 'e2e-domains-shop' });
   await restartWith([
     { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'], secrets: ['SHOP_KEY', 'TILL_KEY'] },
-    { id: 'band', name: 'The band', folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
+    { id: 'band', name: BAND, folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
   ]);
   await fleet.readyWorker('alpha', 'band', { accountId: mine.id });
   await fleet.readyWorker('alpha', 'loose', { accountId: mine.id });
   expect(await domains(), 'the one already running joined too').toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
-  expect((await fleet.state()).domains).toEqual([{ id: 'bakery', name: 'The bakery' }, { id: 'band', name: 'The band' }]);
+  expect((await fleet.state()).domains).toEqual([{ id: 'bakery', name: 'The bakery' }, { id: 'band', name: BAND }]);
   const report = await fleet.ok<DomainsReport>('GET', '/api/domains');
   expect(report.file).toBe(file());
   expect(report.warnings, 'not of the secret the vault has').toEqual([
@@ -83,13 +101,18 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
 
   // Where the owner reads who a session is: its card, its row in the list and its own panel.
   await cardsNear(page, 'domains-cards.png');
-  const said = { bakery: 'The bakery', band: 'The band', loose: 'No domain' };
+  const said = { bakery: 'The bakery', band: BAND, loose: 'No domain' };
   for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-card-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
   await expect(page.getByTestId('session-card-band').getByTestId('session-domain')).toBeVisible();
+  // A name too long for the card is the one cut, with «…»: the account and the folder beside it stay whole (UX.md).
+  const meta = page.getByTestId('session-card-band').locator('.mc-meta');
+  expect(await shows(meta.getByText('mine', { exact: true })), 'its account').toBe('whole');
+  expect(await shows(meta.getByText('band', { exact: true })), 'its folder').toBe('whole');
+  expect(await shows(meta.getByText(BAND, { exact: true })), 'its domain').toBe('cut with …');
   await openPanel(page, 'list');
   for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-row-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
   await openSession(page, fleet, (await fleet.session('band')).id);
-  await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText('The band');
+  await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText(BAND);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('domains-session.png'), animations: 'disabled' });
 });
