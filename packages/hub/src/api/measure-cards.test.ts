@@ -166,37 +166,41 @@ test('one answer of the owner is one card: not the question Lysica had just answ
 
 test('a command that runs for long keeps its question on record: it was settled when it was answered, by whoever did', async () => {
   const w = await world();
-  const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
-  const n = await w.node('busy');
-  await sleep(50);
-  w.db.setSetting(DRIVE_ALL, 'true');
-  const c = watching(w);
-  const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); request(n, what); await sleep(50); c.later(3_000); };
-  await ask('npm test');
-  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
-  c.later(300_000);
-  await ask('npm run build');
-  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] }, supervisor)).status, 200);
-  await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['esc'] }); // the owner stops the work: no answer
-  c.later(300_000);
-  assert.deepEqual([c.cards(), c.week().acts], [0, 1], 'Lysica answered both');
+  let open = true; // a failure closes it too: left open, the file never ends
+  try {
+    const supervisor = { authorization: `Bearer ${new Auth(loadSecrets(w.dir, {}).secrets).apiTokenForSupervisor()}` };
+    const n = await w.node('busy');
+    await sleep(50);
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const c = watching(w);
+    const ask = async (what: string) => { n.session('busy'); await sleep(50); c.later(1_000); request(n, what); await sleep(50); c.later(3_000); };
+    await ask('npm test');
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
+    c.later(300_000);
+    await ask('npm run build');
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] }, supervisor)).status, 200);
+    await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['esc'] }); // the owner stops the work: no answer
+    c.later(300_000);
+    assert.deepEqual([c.cards(), c.week().acts], [0, 1], 'Lysica answered both');
 
-  await sleep(250); // past this hub's typing window
-  await ask('npm run e2e');
-  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 9 }, supervisor)).status, 200);
-  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
-  assert.equal(c.cards(), 1, 'hers did not take: the owner answered');
-  await ask('npm run verify');
-  await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['down', 'enter'] });
-  assert.equal(c.cards(), 2, 'typed, and the command runs on');
-  c.later(300_000);
-  assert.equal(c.cards(), 2);
+    await sleep(250); // past this hub's typing window
+    await ask('npm run e2e');
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 9 }, supervisor)).status, 200);
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 })).status, 200);
+    assert.equal(c.cards(), 1, 'hers did not take: the owner answered');
+    await ask('npm run verify');
+    await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['down', 'enter'] });
+    assert.equal(c.cards(), 2, 'typed, and the command runs on');
+    c.later(300_000);
+    assert.equal(c.cards(), 2);
 
-  await sleep(250);
-  await ask('npm ci');
-  assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
-  c.m.stop();
-  await w.done(true);
+    await sleep(250);
+    await ask('npm ci');
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/answer', { choice: 1 }, supervisor)).status, 200);
+    c.m.stop();
+    open = false;
+    await w.done(true);
+  } finally { if (open) await w.done(); }
   const next = await world(w.dir);
   try {
     const again = watching(next);
