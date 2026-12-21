@@ -5,7 +5,7 @@
 // (ToneIcon's hidden text).
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, named, post, ui } from '../data/index.ts';
+import { errorText, named, post, ui, useCommander } from '../data/index.ts';
 import { attention, baseName, cardPath, connectionPath, connectPath, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
@@ -144,6 +144,8 @@ function Invite({ c }: { c: Of<'invite'> }) {
 }
 
 export const CardView = memo(function CardView({ card: c }: { card: Card }) {
+  // Fleet's own words on a card say the commander's name (`named`): drawn again when she changes, though its card did not.
+  useCommander();
   switch (c.kind) {
     case 'session': return <Session c={c} />;
     case 'task': return <Task c={c} />;

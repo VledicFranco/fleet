@@ -2,19 +2,13 @@
 // Fleet does not know, keeps its words, the word "Lysica" in them too (UX.md: a yes shows what it allows as it is).
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PersonaChoice, PersonasInfo, SessionInfo } from '@fleet/protocol';
-import { personas } from '../data/index.ts';
-import { hub, newPage } from '../page.testkit.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import { newPage } from '../page.testkit.ts';
+import { commands } from '../commander.testkit.ts';
 import { attention } from './attention.ts';
 import { taskReasonText } from './tasks.ts';
 import { profileSwitchText } from './vault.ts';
 
-const choice = (id: string, name: string): PersonaChoice => ({ id, builtIn: true, base: id, look: id, name, identity: `${name} leads.`, style: '- Short.', voice: 'Kore', own: {} });
-const commands = async (id: 'lysica' | 'aurora') => {
-  const info: PersonasInfo = { chosen: id, inForce: id, problem: null, personas: [choice('lysica', 'Lysica'), choice('aurora', 'Aurora')] };
-  hub.set('/api/lysica/personas/choose', () => info);
-  await personas.choose(id);
-};
 beforeEach(async () => { newPage(); await commands('aurora'); });
 afterEach(() => commands('lysica'));
 

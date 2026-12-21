@@ -1,4 +1,5 @@
-// The vault's pure rules for the page (ADR-010): which secrets are the owner's own, the name rule in the owner's words,
+// The vault's rules for the page (ADR-010), pure but for the commander's name that Fleet's own words say: which secrets
+// are the owner's own, the name rule in the owner's words,
 // what a session's browser reads as, whether a browser choice can start, what switching a profile for Lysica means, and
 // the vault part of a New session body (sent only when set).
 import type { SessionBrowser, VaultEntry } from '@fleet/protocol';
