@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
-import { baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
+import { baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -47,7 +47,7 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div className={`session-view st-${s.state}`}>
-      <Header s={s} online={online} suggestions={suggestions.length} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
 
       {!online && s.state !== 'exited' && (
         <div className="banner" data-testid="session-offline">
@@ -91,7 +91,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
 }
 
-function Header({ s, online, suggestions, nodeName, accountName, others }: { s: SessionInfo; online: boolean; suggestions: number; nodeName: string; accountName: string; others: { id: string; label: string }[] }) {
+function Header({ s, online, suggestions, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string }[] }) {
   const [handoffTo, setHandoffTo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,10 +111,11 @@ function Header({ s, online, suggestions, nodeName, accountName, others }: { s: 
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <h2 className="row gap wrap"><span data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
-            <span><Icon name="user" size={13} /><b data-testid="session-account">{accountName}</b></span>
+            <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
+            <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}

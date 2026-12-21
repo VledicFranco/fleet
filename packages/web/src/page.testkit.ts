@@ -112,9 +112,14 @@ export function microphone(): void {
   put('FileReader', class { result = ''; onload: (() => void) | null = null; readAsDataURL() { this.result = 'data:audio/webm;base64,AA'; queueMicrotask(() => this.onload?.()); } });
 }
 
-// A stylesheet is the bundler's (build.mjs): a view that imports one (a plugin's) gets nothing from it here. It counts for
-// what loads after this kit, so such a view is imported with `await import(…)`.
-registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
+/**
+ * Lets a test import a view that a plugin's own face is drawn in (the canvas's cards): a stylesheet it imports is the
+ * browser's to apply, and here an empty module. Static imports are loaded before this runs: import the view after it, with
+ * `await import()`.
+ */
+export function withoutStylesheets(): void {
+  registerHooks({ load: (url, context, next) => (new URL(url).pathname.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
+}
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];

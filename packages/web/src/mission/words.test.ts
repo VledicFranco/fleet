@@ -4,11 +4,12 @@ import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { draw, newPage } from '../page.testkit.ts';
+import { draw, newPage, withoutStylesheets } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 import type { Card } from './scene.ts';
 
-// The cards import the plugins' views, and with them their stylesheets: loaded once the page kit stubs those.
+// The cards import the plugins' views, and with them their stylesheets: imported once those are empty modules.
+withoutStylesheets();
 const { CardView } = await import('./cards.tsx');
 
 beforeEach(async () => { newPage(); await commands('aurora'); });
@@ -29,7 +30,7 @@ test('a task card shows a reason Fleet does not know as it came', async () => {
 });
 
 test('a session card\'s flag says whose suggestions wait, and follows a switch though the card did not change', async () => {
-  const card: Card = { id: 's:s1', rows: 1, tone: 'needs-you', kind: 'session', session, account: 'main', suggestions: 1, task: null };
+  const card: Card = { id: 's:s1', rows: 1, tone: 'needs-you', kind: 'session', session, account: 'main', suggestions: 1, task: null, domain: null };
   const p = await draw(createElement(CardView, { card }));
   assert.equal(p.props('suggestion-count').title, 'Aurora\'s suggestions waiting');
   assert.equal(p.text('last-message'), '1 suggestion from Aurora waiting');
@@ -41,7 +42,7 @@ test('a session card\'s flag says whose suggestions wait, and follows a switch t
 
 test('a session card shows what the session asks as it is', async () => {
   const asks = { ...session, state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'create Lysica-notes.txt' } } as SessionInfo;
-  const card: Card = { id: 's:s1', rows: 1, tone: 'needs-you', kind: 'session', session: asks, account: 'main', suggestions: 0, task: null };
+  const card: Card = { id: 's:s1', rows: 1, tone: 'needs-you', kind: 'session', session: asks, account: 'main', suggestions: 0, task: null, domain: null };
   const p = await draw(createElement(CardView, { card }));
   assert.equal(p.text('last-message'), 'Wants to use Write: create Lysica-notes.txt');
   await p.close();
