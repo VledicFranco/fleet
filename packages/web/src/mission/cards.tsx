@@ -6,7 +6,7 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, baseName, cardPath, connectionPath, connectPath, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
 
@@ -15,14 +15,17 @@ export async function logInAccount(id: string): Promise<void> {
   try { navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(id)}/login`)).id)); } catch (e) { ui.toast('err', 'That login did not start', errorText(e)); }
 }
 
-function Frame({ tone, name, says, gist, open, testId, icon, className = '', data, children }: {
+function Frame({ tone, name, says, gist, about, open, testId, icon, className = '', data, children }: {
   tone: Tone; name: string; says: string;
   /** The one line that is worth reading from mid-way. */
-  gist?: string; open: () => void; testId: string; icon?: ReactNode; className?: string; data?: Record<string, string | undefined>; children: ReactNode;
+  gist?: string;
+  /** What the pointer shows over the card, which lies under its button: whole, what the near face may cut. */
+  about?: string;
+  open: () => void; testId: string; icon?: ReactNode; className?: string; data?: Record<string, string | undefined>; children: ReactNode;
 }) {
   return (
     <article className={`mc mc-tone-${tone} ${className}`} data-tone={tone} data-testid={testId} {...data}>
-      <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} />
+      <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} title={about} data-testid="card-open" />
       <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{gist && <small>{gist}</small>}</span></div>
       <div className="mc-near">{children}</div>
     </article>
@@ -40,12 +43,16 @@ function Session({ c }: { c: Of<'session'> }) {
   const why = attention(s, c.suggestions, c.tone !== 'unknown');
   const says = sessionWords(s, c.tone);
   return (
-    <Frame tone={c.tone} name={s.name} says={says} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+    <Frame tone={c.tone} name={s.name} says={says} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
-      <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span></p>
+      <p className="mc-meta">
+        <span className="mc-part"><Icon name="folder" size={12} /><span>{baseName(s.cwd)}</span></span>
+        <span className="mc-part"><Icon name="user" size={12} /><span>{c.account}</span></span>
+        <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
+      </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
     </Frame>

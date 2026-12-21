@@ -2,7 +2,7 @@
 // open, the tasks, the cards of the owner's life, the finished sessions and the last events. The same states, in words.
 import { useMemo } from 'react';
 import { sessionName } from '../data/index.ts';
-import { cardKey, cardPath, cardTone, connectionPath, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, silent, ToneIcon, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
+import { cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, silent, ToneIcon, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
 import { isLysica } from '../lysica/index.ts';
 import { SessionRow } from './SessionRow.tsx';
 import { TasksPanel } from './Tasks.tsx';
@@ -36,7 +36,7 @@ export function ListView() {
     <div className="list-view" data-testid="list-view">
       <section>
         <h2><Icon name="terminal" /> Sessions <span className="count">{live.length}</span></h2>
-        {live.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} suggestions={waiting(s.id)} />)}
+        {live.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} domain={domainShown(s, fleet.domains)} suggestions={waiting(s.id)} />)}
         {!live.length && <p className="muted">None running.</p>}
         {logins.map((s) => <button key={s.id} className="btn btn-small" onClick={() => navigate(sessionPath(s.id))}><Icon name="login" size={14} /> Continue login: {account.get(s.accountId) ?? s.name}</button>)}
       </section>
@@ -54,7 +54,7 @@ export function ListView() {
       {finished.length > 0 && (
         <details className="finished">
           <summary>Finished <span className="count">{finished.length}</span></summary>
-          {finished.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} suggestions={0} />)}
+          {finished.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} domain={domainShown(s, fleet.domains)} suggestions={0} />)}
         </details>
       )}
       <section>

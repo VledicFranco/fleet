@@ -55,7 +55,9 @@ Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
-(`kit/attention.ts`: nothing, while its computer is offline), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
+(`kit/attention.ts`: nothing, while its computer is offline), a session's domain in words (`kit/domains.tsx`, ADR-021: by the
+name in the owner's file once there are domains, «No domain» for the built-in one, the id of one the page does not know,
+and nothing without domains), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
 in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
@@ -73,7 +75,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
   (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
-  name and spawn rules).
+  name and spawn rules, and a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
+  `sessionAbout`, what the pointer shows over its card or its row).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
@@ -94,17 +97,18 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
 `accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts`, `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
+`mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
-`lysica/`; a stylesheet imports as nothing there, so a map card is drawn too); with another commander chosen through
+(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
+`lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
 "Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,
 `computers/`, `audit/`, and `kit/commander.test.ts`); the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

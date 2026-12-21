@@ -2,13 +2,13 @@
 // tasks that have none yet; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
 // the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
 // Pure: layout.ts places it, cards.tsx draws it.
-import type { AccountInfo, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { accountTone, cardKey, cardTone, isLoginOpen, sessionTone, silent, taskTone, worstTone, type Tone, type Trouble } from '../kit/index.ts';
+import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
 
 export type Card = { id: string; rows: number; tone: Tone } & (
-  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null }
+  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null; domain: DomainShown | null }
   | { kind: 'task'; task: TaskInfo }
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null }
   | { kind: 'release'; hub: HubInfo; behind: number }
@@ -29,6 +29,8 @@ export interface SceneIn {
   /** Sessions open to log an account in. */
   logins: SessionInfo[];
   suggestions: ReadonlyMap<string, number>;
+  /** The owner's domains (FleetState.domains); none: a session's is not shown. */
+  domains?: readonly DomainBrief[];
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;
 }
@@ -68,7 +70,7 @@ export function sceneOf(o: SceneIn): Zone[] {
       const suggestions = o.suggestions.get(session.id) ?? 0;
       return {
         id: `s:${session.id}`, kind: 'session', rows: 1, session, account: accountName.get(session.accountId) ?? session.accountId, suggestions,
-        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online),
+        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online), domain: domainShown(session, o.domains),
       };
     });
     const here = new Set(mine.map((s) => s.id));
