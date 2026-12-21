@@ -254,8 +254,9 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
   await fleet.readyWorker('alpha', NAME, { accountId: account.id, cwd });
   await page.setViewportSize({ width: 360, height: 740 });
   const body = page.getByTestId('panel').locator('.panel-body');
-  // Each name is there whole, as text; the panel scrolls nowhere sideways; and each name's words are drawn on more than one line
-  // and inside its card: a name cut with «…» stays on one line, one cut sideways by a hidden overflow is drawn past its box.
+  // Each name is there whole, as text; the panel scrolls nowhere sideways; and each name's words are drawn on more than one line,
+  // inside its card and with nothing of them hidden: a name cut with «…» stays on one line, one cut sideways by a hidden overflow
+  // is drawn past its box, one cut at its foot (a height kept short) leaves what it holds taller than the box that clips it.
   const wrap = async (where: string, names: Locator[]) => {
     await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: `how far ${where} scrolls sideways` }).toBeLessThanOrEqual(1);
     for (const n of names) {
@@ -264,11 +265,18 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
         const edge = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
         const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
         for (let t = walk.nextNode(); t; t = walk.nextNode()) { const r = document.createRange(); r.selectNodeContents(t); rects.push(...r.getClientRects()); }
-        return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past: Math.max(...rects.map((r) => r.right)) - edge };
+        // What a box that clips holds beyond its height, from the name up to its card.
+        let hidden = 0;
+        for (let b: Element | null = e; b && b !== card.parentElement; b = b.parentElement) {
+          const st = getComputedStyle(b);
+          if (st.overflowX !== 'visible' || st.overflowY !== 'visible') hidden = Math.max(hidden, b.scrollHeight - b.clientHeight);
+        }
+        return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past: Math.max(...rects.map((r) => r.right)) - edge, hidden };
       });
       const said = `${where}: «${await n.textContent()}»`;
       expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
       expect(drawn.past, `${said} inside its card`).toBeLessThanOrEqual(1);
+      expect(drawn.hidden, `${said} with nothing hidden at its foot`).toBeLessThanOrEqual(1);
     }
   };
   await openSession(page, fleet, (await fleet.session(NAME)).id);
