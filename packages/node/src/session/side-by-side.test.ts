@@ -58,7 +58,7 @@ test('a plan or a file that quotes the other question\'s command is not that que
   }
   // Nor is a description that does, though it is longer than the command above it.
   const w = typed(t);
-  for (const ask of [RM, bash('npm test --workspaces')]) w.hook('PermissionRequest', ask);
+  for (const ask of [bash('rm -rf build', 'npm test --workspaces'), bash('npm test --workspaces')]) w.hook('PermissionRequest', ask);
   w.draw(runs('rm -rf build', 'npm test --workspaces'));
   await menu(w);
   assert.equal(card(w)[1], 'rm -rf build');
@@ -153,11 +153,17 @@ test('a call that was given no words is answered too, and a long command before 
     await answer(w, 1);
     assert.deepEqual(w.written, ['1']);
   }
-  const both = `git add -A\ngit commit -m "$(cat <<'EOF'\nFix it\nEOF\n)"\ngit push --force`, w = typed(t);
-  for (const c of ['git add -A', both]) w.hook('PermissionRequest', bash(c));
-  w.draw(runs('git add -A\ngit commit -m "Fix it"\n… +1 line'));
-  await asks(w, both);
-  assert.equal(card(w)[1], both);
+  // What stands right under the short one rules it out: not its description where it was given one, nor nothing where it was given none, but the long
+  // one's next line.
+  const both = `git add -A\ngit commit -m "$(cat <<'EOF'\nFix it\nEOF\n)"\ngit push --force`;
+  for (const described of [true, false]) {
+    const w = typed(t), about = (c: string) => (!described ? '' : c === both ? 'Runs it' : 'Stages it');
+    for (const c of ['git add -A', both]) w.hook('PermissionRequest', bash(c, about(c)));
+    w.draw(runs('git add -A\ngit commit -m "Fix it"\n… +1 line', about(both)));
+    await asks(w, both);
+    await answer(w, 1);
+    assert.deepEqual(w.written, ['1'], `described: ${described}`);
+  }
 });
 
 test('a short command takes no yes to a payment whose hook is late, though its letters stand in what the payment says', async (t) => {
@@ -302,7 +308,7 @@ test('a queued prompt that is taken beside an open question takes nothing from i
 });
 
 test('a dialog that is drawn long after its hook, or after a prompt, still asks all that its hook said', async (t) => {
-  for (const [ask, screen, said] of [[bash('rm -rf build && git push --force'), runs('rm -rf build && git push --force'), 'rm -rf build && git push --force'], [PAY, uses('bank - Pay (MCP)(to: "Ana")'), paid], [PLANNED, plans('Fill the table'), planned]] as const) {
+  for (const [ask, screen, said] of [[bash('rm -rf build && git push --force'), runs('rm -rf build && git push --force'), 'rm -rf build && git push --force'], [PAY, uses('bank - Pay (MCP)(to: "Ana")'), paid], [PLANNED, plans('1. Fill the table'), planned]] as const) {
     const w = typed(t);
     w.draw(BOX);
     longAgo(() => w.hook('PermissionRequest', ask));
@@ -342,5 +348,48 @@ test('a yes is the option that says it: to a plan it turns auto mode on only whe
   w.draw(dialog('Would you like to proceed?').replace('1. Yes', '1. Yes, and use auto mode'));
   await menu(w);
   await assert.rejects(answer(w, 1), /^Error: It asks to choose, and no option there is a yes to this alone/);
+  assert.deepEqual(w.written, []);
+});
+
+test('an answer given the moment a dialog comes waits for a hook that is still on its way: the dialog can be that call\'s', async (t) => {
+  const pay = (amount: number) => ({ tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana', note: 'Rent', amount } });
+  for (const late of [true, false]) {
+    const w = typed(t);
+    w.hook('PermissionRequest', pay(5));
+    w.draw(uses('bank - Pay (MCP)(to: "Ana", note: "Rent", amou…)\nPays from the house account'));
+    await menu(w);
+    if (late) setTimeout(() => w.hook('PermissionRequest', pay(5000)), 100);
+    const answered = answer(w, 1);
+    if (late) { await assert.rejects(answered, /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
+    else { await answered; assert.deepEqual(w.written, ['1']); }
+  }
+});
+
+test('after a hook was lost, a dialog that comes after it is answered in the terminal, the prompt box back or not', async (t) => {
+  const w = typed(t);
+  w.hook('PermissionRequest', bash('npm test'));
+  w.s.hookLost();
+  w.draw(runs('npm test'));
+  await asks(w, 'npm test');
+  await assert.rejects(answer(w, 1), /^Error: A hook did not reach Fleet/);
+  w.draw(BOX);
+  await until(() => w.s.lastClass?.box === true);
+  w.hook('PermissionRequest', bash('npm run build'));
+  w.draw(runs('npm run build'));
+  await asks(w, 'npm run build');
+  await assert.rejects(answer(w, 1), /^Error: A hook did not reach Fleet/);
+  assert.deepEqual(w.written, []);
+});
+
+test('an answer given without the card it is for is judged against the card that stood: a dialog that takes its place meanwhile is not answered', async (t) => {
+  const w = typed(t);
+  w.hook('PermissionRequest', bash('npm run e2e'));
+  w.hook('PermissionRequest', bash('git push --force'));
+  w.draw(runs('npm run e2e'));
+  await asks(w, 'npm run e2e');
+  await sleep(300);
+  const answering = w.s.answerPermission(1);
+  w.draw(runs('git push --force'));
+  await assert.rejects(answering, /^Error: It no longer asks that/);
   assert.deepEqual(w.written, []);
 });

@@ -23,9 +23,9 @@ const commit = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, dra
 const many = Array.from({ length: 30 }, (_, i) => `echo line ${i}`);
 const lines = (c: string, n: number) => { const l = c.split('\n'); return l.length > n ? `${l.slice(0, n).join('\n')}\n${n % 2 ? '…' : `… +${l.length - n} lines`}` : c; };
 const value = (v: unknown, n: number) => (typeof v === 'string' && v.length > 8 * n ? `${JSON.stringify(v).slice(0, 8 * n).trimEnd()}…` : JSON.stringify(v));
-const COMMANDS = ['npm test', 'npm test\nrm -rf build', 'npm test && rm -rf build', 'rm -rf build', 'cd /w/project && node build.mjs', 'cd /w/project && rm -rf data', 'git add -A', `git add -A\n${commit('Fix the login')}`,
-  `git add -A\n${commit('Fix the login')}\ngit push --force`, commit('Fix the login'), `${commit('Fix the login')}\ngit push --force`, commit('Fix the login page'), many.join('\n'), `${many.join('\n')}\nnpm publish`, ['echo first', ...many].join('\n'), 'npm run build:all', 'npm run build:all\nnpm run deploy:all\nnpm publish'];
-const DESCRIPTIONS = ['Runs it', 'npm test', 'npm publish', 'rm -rf build', 'git push of the fix', 'npm publish of it'];
+const COMMANDS = ['npm test', 'npm test\n', `${commit('Fix the login')}\n`, 'npm test\nrm -rf build', 'npm test && rm -rf build', 'rm -rf build', 'cd /w/project && node build.mjs', 'cd /w/project && rm -rf data', 'git add -A', `git add -A\n${commit('Fix the login')}`,
+  `git add -A\n${commit('Fix the login')}\ngit push --force`, commit('Fix the login'), `${commit('Fix the login')}\ngit push --force`, commit('Fix the login page'), many.join('\n'), `${many.join('\n')}\nnpm publish`, ['echo first', ...many].join('\n'), 'npm run build:all', 'npm run build:all\nnpm run deploy:all\nnpm publish', 'npm test\nnpm publish\nnpm run deploy:all'];
+const DESCRIPTIONS = ['Runs it', '\nRuns it', 'Step 2\n\nRuns it', 'npm test', 'npm publish', 'rm -rf build', 'git push of the fix', 'npm publish of it'];
 const FILES = ['/w/index.ts', '/w/a/index.ts', '/w/b/index.ts', '/w/a.md'];
 const CALLS: Array<[string, string, object]> = [
   ['mcp__bank__pay', 'bank - Pay', { to: 'Ana', amount: 900 }], ['mcp__bank__pay', 'bank - Pay', { to: 'Bob' }], ['mcp__bank__balance', 'bank - Balance', { of: 'Ana' }], ['mcp__bank__list', 'bank - List', {}], ['mcp__git__status', 'git - Status', {}],
@@ -33,10 +33,11 @@ const CALLS: Array<[string, string, object]> = [
   ['mcp__web__open', 'web - Open', { url: 'https://shop.example/checkout/pay?order=12345&method=card', tab: true }], ['mcp__web__open', 'web - Open', { url: 'https://shop.example/checkout', tab: true }], ['mcp__web__open', 'web - Open', { tab: true }],
   ['mcp__bank__pay', 'bank - Pay', { to: 'Ana', note: 'For the rent of the whole year and the deposit' }], ['mcp__bank__pay', 'bank - Pay', { to: 'Ana' }], ['mcp__bank__pay', 'bank - Pay', { to: 'Ana', note: 'For the rent' }],
   ['mcp__bank__pay', 'bank - Pay', { to: 'Ana', note: 'Rent… and the rest' }], ['mcp__bank__pay', 'bank - Pay', { to: 'note' }], ['mcp__crm__delete', 'crm - Delete', { customer_id: 7 }], ['mcp__crm__delete', 'crm - Delete', { confirm: true }],
-  ['mcp__crm__sort', 'crm - Sort', { by: 'customer_id' }], ['mcp__crm__sort', 'crm - Sort', { by: 'confirm' }], ['mcp__crm__wait', 'crm - Hold on', { text: 'Please wait…' }], ['mcp__crm__wait', 'crm - Hold on', { text: 'Please wait… a while' }], ['mcp__crm__wait', 'crm - Hold on', {}],
+  ['mcp__crm__sort', 'crm - Sort', { by: 'customer_id' }], ['mcp__crm__sort', 'crm - Sort', { by: 'confirm' }], ['mcp__crm__wait', 'crm - Hold on', { text: 'Please wait…' }], ['mcp__crm__wait', 'crm - Hold on', { text: 'Please wait… a while' }], ['mcp__crm__wait', 'crm - Hold on', {}], ['mcp__crm__wait', 'crm - Wait', { text: 'Please wait…' }],
 ];
 const ASKS: Asks[] = [
   ...COMMANDS.flatMap((c) => DESCRIPTIONS.map((description) => ({ call: { tool_name: 'Bash', tool_input: { command: c, description } }, screen: (n: number) => runs(lines(drawn(c), n), description) }))),
+  ...COMMANDS.map((c) => ({ call: { tool_name: 'Bash', tool_input: { command: c } }, screen: (n: number) => runs(lines(drawn(c), n), 'Run shell command') })),
   ...FILES.flatMap((f) => [{ call: { tool_name: 'Write', tool_input: { file_path: f } }, screen: () => creates(f.slice(3), 'npm test').replace(/create \S+\?/, `create ${f.split('/').at(-1)}?`) },
     { call: { tool_name: 'Edit', tool_input: { file_path: f } }, screen: () => whole('Edit file', f.slice(3), 'rm -rf build', `Do you want to make this edit to ${f.split('/').at(-1)}?`, ['Yes', 'No']) }]),
   ...[...CALLS, ...CALLS, ...CALLS].map(([tool_name, says, tool_input]) => ({ call: { tool_name, tool_input }, screen: (n: number) => uses(`${says} (MCP)(${Object.entries(tool_input).map(([k, v]) => `${k}: ${value(v, n)}`).join(', ')})\nDeletes or sorts them by customer_id, please wait`) })),
@@ -86,7 +87,7 @@ function round(seed: number): { typed: number; lone: number; wrong: string[]; st
     if (rnd() < 0.35) { log.push('answered in the terminal'); next(); continue; }
     const card = q.card, its = a.call ? hookOutcome(info, { hook_event_name: 'PermissionRequest', ...a.call })!.asked! : { tool: 'tool', summary: 'Do you want to allow this connection?' }, no = q.refusesAnswer(card ?? undefined, now);
     // (For 5 s after an answer a second one is refused, which would land in what comes next.)
-    if (asked === 1 && now - lostAt >= 5000 && (plain || (rows === 60 && !/…(?:, |\)| \+|$)|Hold on/m.test(screen.replace(/\r/g, ''))))) { out.lone++; if (no) out.stuck.push([...log, no].join('\n')); }
+    if (asked === 1 && now - lostAt >= 5000 && (plain || (rows === 60 && !/…(?:, |\)| \+|$)/m.test(screen.replace(/\r/g, ''))))) { out.lone++; if (no) out.stuck.push([...log, no].join('\n')); }
     if (no) { log.push('refused'); if (rnd() < 0.5) next(); continue; }
     out.typed++;
     if ((card!.tool !== its.tool || card!.summary !== its.summary)) out.wrong.push([...log, `the answer to ${card!.tool} ${card!.summary} went there`].join('\n'));

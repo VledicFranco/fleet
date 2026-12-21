@@ -2,7 +2,7 @@
 //   - a list is checked whole before its first write, and running the same file again finishes one that stopped;
 //   - an update changes only what it names, and only an issue nobody touched since it was read;
 //   - a claim touches one line of the text, and of two agents who claim at once, one wins.
-import { BUILDER, HORIZONS, ID_FLOOR, LABELS, MANAGED, RESERVED, WIP_LIMIT, begunOn, byId, claimFaults, collide, fields, footer, lintAll, markOf, nextId, publicFaults, refoot, render, titleIds, undone } from './model.mjs';
+import { BUILDER, HORIZONS, ID_FLOOR, LABELS, MANAGED, RESERVED, WIP_LIMIT, begunOn, byId, claimFaults, collide, fields, footer, lintAll, markOf, nextId, openBlockers, publicFaults, refoot, render, textChanges, titleIds, undone } from './model.mjs';
 
 const ID = /^[A-Z]-\d+$/;
 /** The kinds a task may carry; `roadmap` and the horizon have their own place, `building` comes from a claim. */
@@ -176,8 +176,10 @@ export function changer(hub, { say = console.log } = {}) {
       if (p.kept) return `${dry ? 'would leave' : 'left'} #${p.was.number} as it is  ${p.issue.title}  (${p.kept})`;
       const gone = managed(p.was.labels).filter((l) => !p.issue.labels.includes(l));
       const links = [p.parent && `in ${titleIds(p.parent.title)[0]}`, p.parent === null && p.was.parent && 'out of its epic', p.blockers?.length && `after ${p.blockers.map(nameOf).join(', ')}`, lost(p).length && `no longer after ${lost(p).join(', ')}`].filter(Boolean).join(', ');
-      const what = p.was.number < 0 ? 'create' : `update #${p.was.number} (${[...p.changed, p.links && 'links'].filter(Boolean).join(', ') || 'nothing to change'})`;
-      return `${dry ? 'would ' : ''}${what}  ${p.issue.title}  [${managed(p.issue.labels).join(', ')}]${gone.length ? `  drops ${gone.join(', ')}` : ''}${links ? `  ${links}` : ''}`;
+      const text = textChanges(p.was.body ?? '', p.issue.body);
+      if (p.was.title !== p.issue.title) text.lost.unshift(`title was: ${p.was.title}`);
+      const what = p.was.number < 0 ? 'create' : `update #${p.was.number} (${[...p.changed.flatMap((c) => (c === 'body' ? text.said : c)), p.links && 'links'].filter(Boolean).join('; ') || 'nothing to change'})`;
+      return `${dry ? 'would ' : ''}${what}  ${p.issue.title}  [${managed(p.issue.labels).join(', ')}]${gone.length ? `  drops ${gone.join(', ')}` : ''}${links ? `  ${links}` : ''}${dry && p.was.number > 0 ? text.lost.map((x) => `\n      ${x.replaceAll('\n', '\n      ')}`).join('') : ''}`;
     };
     if (dry) { order.forEach((p) => say(line(p))); return; }
     const done = [];
@@ -278,7 +280,9 @@ export function changer(hub, { say = console.log } = {}) {
     const worse = lintAll(after).filter((e) => !before.has(e));
     if (worse.length) throw new Error(`nothing was written:\n  ${worse.join('\n  ')}`);
     setLinks(i, epic, want);
-    say(`${labelOf(i)}: in ${i.parent ? `#${i.parent}` : 'no epic'}, waits for ${i.blockedBy.map((b) => `#${b.number}`).join(', ') || 'nothing'}`);
+    const waits = openBlockers(i, issues);
+    const idle = adds.filter((a) => !waits.includes(a.number));
+    say(`${labelOf(i)}: in ${i.parent ? `#${i.parent}` : 'no epic'}, waits for ${waits.map((n) => `#${n}`).join(', ') || 'nothing open'}${idle.length ? `  (already done: ${idle.map((a) => `#${a.number}`).join(', ')})` : ''}`);
   }
 
   function checkPublic(text) {

@@ -49,7 +49,8 @@ changing what it checks (Law 1).
    `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue the reverted commits closed
    (`gh issue reopen <number>`; GitHub does not) and `roadmap.mjs release <ID> --as <its holder>`, so it does not stay
    claimed. Tell the owner what happened; the forward fix is theirs.
-3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one.
+3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one;
+   if a criterion is still open, write its «State» and release it now (`/auto-roadmap` §4).
 
 ## Never, in this lane
 Anything CLAUDE.md's ⛔ list names: the owner's live Fleet or `~/.claude`, `e2e:live`, publishing, GitHub settings or

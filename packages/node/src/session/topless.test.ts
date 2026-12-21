@@ -56,13 +56,14 @@ test('a dialog that is drawn shorter, taller or with an explanation is not the o
 
 test('after a yes the next dialog of the same tool is not taken for the one that was answered, though only its end is on the screen and both end alike: it is asked once that call has ended', async (t) => {
   const pays = (to: string) => uses(`bank - Pay (MCP)(to: "${to}")\nPays from the account that the house has`), bob = { ...PAY, tool_input: { to: 'Bob' } };
-  for (const late of [false, true]) {
+  for (const [late, sized] of [[false, false], [false, true], [true, false]] as const) {
     const w = typed(t);
     w.hook('PermissionRequest', PAY);
     w.draw(pays('Ana'));
     await menu(w);
     if (!late) w.hook('PermissionRequest', bob);
     await answer(w, 1);
+    if (sized) w.s.resize(100, 8);
     w.draw(tall(pays('Bob'), 8));
     await until(() => w.s.lastClass?.menu === true && w.s.lastClass.dialog.text === '');
     // Nothing on it says that it is not the first one, whose key was lost.
@@ -123,13 +124,13 @@ test('a question whose dialog was seen without its top takes no yes to the next 
 
 test('a question seen without its top and answered in the terminal is not the card again, and is not in the way of the next one of its tool', async (t) => {
   const note = (s: string) => `git commit -m "$(cat <<'EOF'\n${s}\nEOF\n)"`, long = note(Array.from({ length: 40 }, (_, i) => `- change ${i}`).join('\n'));
-  for (const [next, screen] of [['npm install', runs('npm install', 'Installs')], ['git commit -m "two"', runs('git commit -m "two"', 'Commits it')]] as const) {
+  for (const [next, about] of [['npm install', 'Installs'], ['git commit -m "two"', 'Commits it']] as const) {
     const w = typed(t), cards: Array<string | null> = [];
-    w.hook('PermissionRequest', bash(long));
+    w.hook('PermissionRequest', bash(long, 'Commits all of it'));
     w.draw(tall(runs(long, 'Commits all of it'), 12));
     await menu(w);
-    w.hook('PermissionRequest', bash(next));
-    w.draw(screen);
+    w.hook('PermissionRequest', bash(next, about));
+    w.draw(runs(next, about));
     await asks(w, next);
     await answer(w, 1);
     for (let i = 0; i < 60; i++) { cards.push(card(w)[1]); await sleep(20); }

@@ -162,6 +162,36 @@ test('a dialog that speaks against the one that was answered ends it at once: wh
   assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 300)], ['Do you want to allow this connection?', null]);
 });
 
+test('one whose key was lost, its dialog cut and drawn lower for a while, is asked again, and first, once the very dialog it was answered on is back', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `echo line ${i}`).join('\n'), drawn = runs(`${long.split('\n').slice(0, 3).join('\n')}\n… +27 lines`);
+  // Back before its answer is old, or after; alone, or beside one that waits.
+  for (const [back, more] of [[600, false], [5500, false], [600, true], [5500, true]] as const) {
+    const a = asked();
+    a.hook(0, 'PermissionRequest', bash(long));
+    if (more) a.hook(10, 'PermissionRequest', bash('npm test'));
+    a.see(100, drawn);
+    a.q.answer(true, T + 200);
+    a.q.resized(T + 300);
+    a.see(400, tall(drawn, 8));
+    a.see(back - 200, tall(drawn, 8));
+    a.q.resized(T + back - 100);
+    a.see(back, drawn);
+    for (const ms of [back + 5300, back + 60_000]) { a.see(ms, drawn); assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms)], [long, null], `${back} ${more} ${ms}`); }
+  }
+});
+
+test('the only question, not all of it drawn, is the same one with Claude Code\'s explanation opened or closed, under any title', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `echo line ${i}`).join('\n');
+  for (const [call, drawn] of [[bash(long), runs(`${long.split('\n').slice(0, 3).join('\n')}\n… +27 lines`)], [{ tool_name: 'mcp__crm__wait', tool_input: { text: 'Please wait' } }, uses('crm - Hold on (MCP)(text: "Please wait")\nWaits')]] as const) {
+    const a = asked(), explained = drawn.replace(' Do you want', ' It waits a while\r\n\r\n Do you want');
+    a.hook(0, 'PermissionRequest', call);
+    a.see(100, explained);
+    a.see(200, drawn);
+    a.see(60_000, drawn);
+    assert.equal(a.q.refusesAnswer(a.q.card!, T + 60_000), null, call.tool_name);
+  }
+});
+
 test('one whose key was lost is sure again once all its words stand there, and stays so in a lower terminal', () => {
   const a = asked(), explained = runs('rm -rf build').replace(' Do you want', ' It clears the folder\r\n\r\n Do you want');
   a.hook(0, 'PermissionRequest', RM);
@@ -176,16 +206,29 @@ test('one whose key was lost is sure again once all its words stand there, and s
   assert.equal(a.q.refusesAnswer(a.q.card!, T + 7100), null);
 });
 
-test('while the one that was answered may still stand there the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
-  for (const yes of [true, false]) {
+test('after a yes a look of nothing but the question, though the terminal kept its size, can be the first one with its explanation opened: the one that waits is answered once that call ends', () => {
+  const a = asked();
+  a.hook(0, 'PermissionRequest', bash('npm run e2e'));
+  a.hook(50, 'PermissionRequest', bash('npm test'));
+  a.see(100, runs('npm run e2e'));
+  a.q.answer(true, T + 200);
+  for (const ms of [300, 6000]) { a.see(ms, tall(runs('npm test'), 8)); assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${ms}`); }
+  a.hook(7000, 'PostToolUse', bash('npm run e2e'));
+  a.see(7100, tall(runs('npm test'), 8));
+  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 7100)], ['npm test', null]);
+});
+
+test('while the one that was answered may still stand there, drawn anew, in another size or not, the card is the one that waits; it cannot be answered, and after the prompt box neither on a guess', () => {
+  for (const yes of [true, false]) for (const sized of [true, false]) {
     const a = asked();
     a.hook(0, 'PermissionRequest', bash('npm run e2e'));
     a.hook(50, 'PermissionRequest', bash('npm test'));
     a.see(100, runs('npm run e2e'));
     a.q.answer(yes, T + 200);
+    if (sized) a.q.resized(T + 250);
     for (const ms of [300, 6000, 600_000]) {
       a.see(ms, tall(runs('npm test'), 8));
-      assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${ms}`);
+      assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + ms) !== null], ['npm test', true], `${yes} ${sized} ${ms}`);
     }
     // Answered in the terminal, and the next dialog is one that no hook has told of yet.
     a.see(600_100, BOX);
@@ -320,13 +363,13 @@ test('a question that left is in nobody\'s way: the next one of its tool is aske
     b.see(7100, shows);
     assert.deepEqual([next ? b.q.card?.tool.split('__')[2] : b.says(), b.q.refusesAnswer(undefined, T + 7100)], [says, null]);
   }
-  // Nor is a plan that was never drawn in the next one's, whose dialog says no more than that it is a plan's.
+  // A plan that was never drawn is kept in mind: the next one's dialog, which does not speak against it, is answered in the terminal for ten minutes.
   const c = asked(), next = { ...PLANNED, tool_input: { plan: 'Empty the table' } };
   c.hook(0, 'PermissionRequest', PLANNED);
   c.see(6000, BOX);
   c.hook(7000, 'PermissionRequest', next);
   c.see(7100, plans('Empty the table'));
-  assert.deepEqual([c.says(), c.q.refusesAnswer(c.q.card!, T + 7100)], [JSON.stringify(next.tool_input), null]);
+  assert.deepEqual([c.says(), /keeps in mind/.test(c.q.refusesAnswer(c.q.card!, T + 7100) ?? '')], [JSON.stringify(next.tool_input), true]);
   // Of a dialog taller than the screen only its question is read, which is every one's: it brings none back.
   const d = asked();
   d.hook(0, 'PermissionRequest', RM);
@@ -336,16 +379,16 @@ test('a question that left is in nobody\'s way: the next one of its tool is aske
   assert.equal(d.says(), 'Do you want to proceed?');
 });
 
-test('what was not drawn after a no is forgotten: asked again, it is one question and not two', () => {
+test('what was not drawn after a no is kept in mind: asked again, the new question is the one on the screen, and its end leaves nothing asked', () => {
   const a = asked();
   a.hook(0, 'PermissionRequest', RM);
   a.hook(10, 'PermissionRequest', search('hotels'));
   a.see(100, runs('rm -rf build'));
   a.q.answer(false, T + 200);
   for (const ms of [300, 6200]) a.see(ms, BOX);
-  a.see(10_000, searches('hotels'));
-  a.hook(10_100, 'PermissionRequest', search('hotels'));
-  assert.deepEqual([a.says(), a.q.card?.at], ['{"query":"hotels"}', new Date(T + 10_100).toISOString()]);
+  a.hook(10_000, 'PermissionRequest', search('hotels'));
+  a.see(10_100, searches('hotels'));
+  assert.deepEqual([a.says(), a.q.card?.at, a.q.refusesAnswer(a.q.card!, T + 10_100)], ['{"query":"hotels"}', new Date(T + 10_000).toISOString(), null]);
   a.q.answer(true, T + 11_000);
   a.hook(12_000, 'PostToolUse', search('hotels'));
   assert.equal(a.says(), null);

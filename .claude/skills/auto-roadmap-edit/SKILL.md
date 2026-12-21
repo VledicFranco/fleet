@@ -31,9 +31,11 @@ came with the yes to build it.
 - **Re-link.** `link <ID> --parent <B-n>`, `--blocked-by <ID,…>`, `--unblock <ID or number,…>`. Then `waves`: a task that
   moved to a later wave than you expected has a blocker to question.
 - **Move a horizon** (`horizon` in the file). Up: make it ready first. Down: say what replaces it.
-- **Rewrite text.** `export <ID>` into a JSON file, change what must change (a file with only `number`, `asRead` and the
-  changed fields works too: the rest is kept), `apply --dry-run`, then `apply`. It refuses an issue somebody edited meanwhile:
-  export it again, look at what changed, and never copy a newer `asRead` into an old file. Never rewrite an acceptance criterion to match what was built: that is the owner's call, with the reason.
+- **Rewrite text.** `export <ID> --out <file>`, change what must change (a file with only `number`, `asRead` and the
+  changed fields works too: the rest is kept, but a list you name replaces the old one whole), `apply --dry-run`, then
+  `apply`. The dry run prints the old text of all that goes: show it with the ask. `--out` never
+  overwrites a file: name a new one. It refuses an issue
+  somebody edited meanwhile: export it again, look at what changed, and never copy a newer `asRead` into an old file. Never rewrite an acceptance criterion to match what was built: that is the owner's call, with the reason.
 - **Partly built.** «Done so far» names what is on `main`; «What is left» is still checkable.
 
 After any edit: `node tools/roadmap/roadmap.mjs lint` green, and a report of what changed and why, in a line each.

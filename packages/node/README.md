@@ -47,7 +47,8 @@ process or not at all. A question ends with the very call it was about, done or 
 after an answer another dialog stands there. A dialog that is not recognised is still a dialog. Another call's end, the turn's, or a queued prompt
 takes nothing from a question whose menu stands there; where no menu does, the turn's end is enough, or a few seconds after an answer that Fleet
 typed, so that a prompt box Fleet does not know holds nothing for good. A note of Fleet's (`session.note`, `session/note.ts`) goes only into the empty prompt box of an idle session where no other prompt of Fleet's is on its way: the box is read off the screen as drawn (`@fleet/claude`'s `boxRefusal`: as 2.1.353 draws it, the cursor hidden and the caret an inverse cell), after keys typed into it had 2 s to show, twice, the second time in the same step as the paste. The owner's keys (`session.input`) are never held: each goes into the terminal as it comes, where the screen stands then (a key typed at a dialog answers that dialog, never a screen drawn later). Keys typed into the box between a prompt's paste and its Enter go in with it; with a note, the prompt then holds `[Fleet]` (at its start, or behind keys typed in front of it), and a prompt that holds it anywhere counts as Fleet's (untrusted), never the owner's. An answered question is never asked again, unless its key was lost; one whose
-dialog never came is remembered for a while, so that a late dialog still asks all that its hook said, and is in no other question's way. Agents ask side
+dialog never came is remembered for 10 minutes, so that a late dialog still asks all that its hook said, and no other question is answered
+on a dialog that can be its; nor any after a hook was lost, for as long. Agents ask side
 by side: the card is the question whose own words the dialog on the screen draws, judged anew at every look, and an answer is typed only into the dialog
 of the question it was given to, as the key of the option that says it (a no where the menu has it, else Esc; a yes only where there is one). That a
 question is the only one known is no proof: where the dialog speaks against it (another tool's, other values, the sandbox's own question about a
@@ -60,7 +61,7 @@ drive it keeps the drive, since `cmd.exe` runs in no `\\server` path.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now), `resources/` (`watch.ts` a reading every 10 s
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
