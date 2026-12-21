@@ -126,7 +126,7 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
               </span>
             )}
             {s.secrets?.length ? (
-              <span title="Vault secrets this session may read" data-testid="session-secrets">
+              <span className="chips" title="Vault secrets this session may read" data-testid="session-secrets">
                 <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>)}
               </span>
             ) : null}

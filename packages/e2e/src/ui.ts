@@ -44,16 +44,17 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
 }
 
 /**
- * How a text is drawn in what holds it (its card, else the panel's body): on how many lines, how far past that box's inner
- * right edge (the text's or its own box's, a menu or a button being a box), and how far a line of it reaches below a box that
- * clips it, from the text's own box up to that one. A name cut with «…» stays on one line, one cut sideways is drawn past its
- * box, one cut at its foot (a short height, a clamp) has a line below a box that clips it. Not measured: a mask, a clip-path
- * or paint containment.
+ * How a text is drawn in what holds it (its card, else the panel's body), once scrolled into view: on how many lines, how far
+ * past that box's inner right edge (the text's or its own box's, a menu or a button being a box; a scrollbar is not inner),
+ * and how far a line of it reaches below a box that hides or scrolls, from the text's own box up to that one. A name cut with
+ * «…» stays on one line, one cut sideways is drawn past its box, one cut at its foot (a short height, a clamp, a scroll box
+ * shorter than it) has a line below such a box. Not measured: a mask, a clip-path or paint containment.
  */
 export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hidden: number }> {
   return el.evaluate((e) => {
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const card = e.closest('.card') ?? e.closest('.panel-body')!, box = card.getBoundingClientRect(), cs = getComputedStyle(card);
-    const edge = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    const edge = box.left + card.clientLeft + card.clientWidth - parseFloat(cs.paddingRight);
     const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
     let hidden = 0;
     for (let t = walk.nextNode(); t; t = walk.nextNode()) {
@@ -62,8 +63,7 @@ export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hid
       rects.push(...own);
       for (let b: Element | null = t.parentElement; b && b !== card.parentElement; b = b.parentElement) {
         const st = getComputedStyle(b);
-        // A box that scrolls hides nothing for good (the panel's body scrolls down to it); one that hides or clips does.
-        const clips = [st.overflowX, st.overflowY].some((o) => o === 'hidden' || o === 'clip');
+        const clips = st.overflowX !== 'visible' || st.overflowY !== 'visible';
         if (clips) hidden = Math.max(hidden, foot - (b.getBoundingClientRect().top + b.clientTop + b.clientHeight));
       }
     }
