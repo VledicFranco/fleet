@@ -9,11 +9,29 @@ import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
 export const PROMPT_CAP = 2000;
 export const REPLY_CAP = 4000;
 
-/** Whether her session's record of a prompt (`got`, perhaps cut at PROMPT_CAP) is the message the owner sent. */
-export function sameMessage(sent: string, got: string): boolean {
-  const a = sent.trim();
-  const b = got.trim();
-  return a === b || (got.length >= PROMPT_CAP && b.length > 0 && a.startsWith(b));
+/** A text's words, one space between each: what is matched of a prompt, as the hub matches it (hub fleet/prompts.ts). */
+const words = (t: string): string => t.split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * Which of the owner's messages `left` her session's record of a prompt (`got`) is, one after another, each once: messages
+ * that waited for her turn go in as one, one per line, and the hub reads them so too (hub fleet/prompts.ts `made`). A
+ * record the node cut at PROMPT_CAP ends with the beginning of one. Null when it is not made of them.
+ */
+function madeOf(got: string, left: readonly string[]): string[] | null {
+  const seen = words(got);
+  const cut = got.length >= PROMPT_CAP;
+  // The longest first, so that one message is not taken for two shorter ones.
+  const rest = [...left].sort((a, b) => words(b).length - words(a).length);
+  const took: string[] = [];
+  for (let o = 0; o < seen.length;) {
+    const tail = seen.slice(o);
+    const t = rest.find((x) => `${tail} `.startsWith(`${words(x)} `) || (cut && words(x).startsWith(tail)));
+    if (t === undefined) return null;
+    rest.splice(rest.indexOf(t), 1);
+    took.push(t);
+    o += words(t).length + 1;
+  }
+  return took.length ? took : null;
 }
 
 export type ThreadItem =
@@ -92,13 +110,15 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
   i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
 
 /**
- * What the owner sent that her session has not taken yet. Taken is taken whoever the hub records as its sender: one whose
- * sender it could not keep is nobody's (`unsigned`), and still arrived. Fleet's own notes are never the owner's message.
+ * What the owner sent that her session has not taken yet, each prompt taking the messages it is made of. Taken is taken
+ * whoever the hub records as its sender: one whose sender it could not keep is nobody's (`unsigned`), and still arrived.
+ * Fleet's own notes are never the owner's message.
  */
-export const stillPending = (pending: readonly string[], items: readonly ThreadItem[]): string[] => {
-  const got = items.flatMap((i) => (isPrompt(i) && i.kind !== 'note' ? [i.text] : []));
-  return pending.filter((t) => !got.some((g) => sameMessage(t, g)));
-};
+export function stillPending(pending: readonly string[], items: readonly ThreadItem[]): string[] {
+  const left = [...pending];
+  for (const i of items) if (isPrompt(i) && i.kind !== 'note') for (const t of madeOf(i.text, left) ?? []) left.splice(left.indexOf(t), 1);
+  return left;
+}
 
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {

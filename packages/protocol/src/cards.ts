@@ -92,3 +92,9 @@ export const DecisionCard = z.object({
   untold: z.string().optional(),
 });
 export type DecisionCard = z.infer<typeof DecisionCard>;
+
+/**
+ * A card read back (`GET /api/cards/:id`). To the supervisor's token alone the hub adds `forYou`: whether it was asked for the
+ * session that is Lysica now, by that session's id, never by a name (a worker may be called Lysica too).
+ */
+export type ReadCard = DecisionCard & { forYou?: boolean };

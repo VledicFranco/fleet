@@ -113,11 +113,11 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
 
 /**
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
- * event carded to a decision card names one the card desk keeps.
+ * event carded to a decision card names one the card desk keeps, and that waits for the owner.
  */
 function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk): EventDeps {
   const webhooks = new WebhookSource(vault);
-  return { desk: new EventDesk(hub, [webhooks], { isCard: (id) => cards.has(id) }), webhooks };
+  return { desk: new EventDesk(hub, [webhooks], { cardState: (id) => cards.stateOf(id) }), webhooks };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

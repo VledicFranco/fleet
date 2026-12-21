@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
-import type { DecisionCard, FleetState, HubToBrowser } from '@fleet/protocol';
+import type { DecisionCard, FleetState, HubToBrowser, ReadCard } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import { attachKeeper } from '../keeper/index.ts';
@@ -126,14 +126,16 @@ test('H-9 AC-3: the API refuses a card without an undo line or a second option w
   } finally { await w.done(); }
 });
 
-test('the supervisor\'s token neither makes a card nor answers one (403); it may read one', async () => {
+test('the supervisor\'s token neither makes a card nor answers one (403); it may read one, told whether it was asked for her', async () => {
   const w = await world(undefined, null, undefined, {}, { cards: {} });
   try {
     const { call, supervisor } = await sides(w);
     const { body: card } = await call<DecisionCard>('POST', '/api/cards', asked);
     assert.equal((await supervisor('POST', '/api/cards', asked)).status, 403);
     assert.equal((await supervisor('POST', `/api/cards/${card.id}/answer`, { option: 'now' })).status, 403);
-    assert.equal((await supervisor<DecisionCard>('GET', `/api/cards/${card.id}`)).body.state, 'open');
+    const read = (await supervisor<ReadCard>('GET', `/api/cards/${card.id}`)).body;
+    assert.deepEqual([read.state, read.forYou], ['open', false], 'asked for nobody: not hers');
+    assert.equal('forYou' in (await call<ReadCard>('GET', `/api/cards/${card.id}`)).body, false, 'the owner is not told');
     assert.equal(w.cards!.get(card.id).state, 'open');
   } finally { await w.done(); }
 });

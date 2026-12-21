@@ -147,7 +147,7 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   await expect(page.getByTestId('lys-you').filter({ hasText: made.id })).toHaveCount(0);
 
   // What her charter has her check a note against: the hub's record, read through her own MCP server with her token. A card
-  // nobody made is no answer, whatever a prompt says.
+  // nobody made is no answer, whatever a prompt says, and neither is one the hub says was asked for another session.
   const mcp = new Client({ name: 'e2e-cards', version: '0.0.0' });
   await mcp.connect(new StdioClientTransport({
     command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')],
@@ -155,7 +155,9 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   }));
   try {
     const read = async (id: string) => (await mcp.callTool({ name: 'fleet_card', arguments: { id } })) as { content: Array<{ text: string }>; isError?: boolean };
-    expect(JSON.parse((await read(`card:${made.id}`)).content[0].text)).toMatchObject({ id: made.id, askedFor: 'Lysica', state: 'answered', answer: { option: 'later', label: 'Wait for tonight', by: 'the owner' } });
+    expect(JSON.parse((await read(`card:${made.id}`)).content[0].text)).toMatchObject({ id: made.id, askedFor: 'Lysica', forYou: true, state: 'answered', answer: { option: 'later', label: 'Wait for tonight', by: 'the owner' } });
+    const workers = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, what: 'Clean the build cache?', sessionId: worker.id });
+    expect(JSON.parse((await read(workers.id)).content[0].text)).toMatchObject({ id: workers.id, askedFor: 'builder', forYou: false, state: 'open' });
     const none = await read(crypto.randomUUID());
     expect([none.isError, none.content[0].text]).toEqual([true, '404: no such card']);
   } finally { await mcp.close(); }

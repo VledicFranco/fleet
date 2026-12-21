@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asked, DAY, desk, MIN, other, refused } from './desk.testkit.ts';
+import { LYSICA_RETIRED } from '../fleet/index.ts';
 import { CARD_RULES } from './index.ts';
 
 test('H-9 AC-3: a card without an undo line or without two options is refused, says what is missing, and nothing is kept', () => {
@@ -182,6 +183,27 @@ test('a card of Lysica\'s waits while she is down, since Fleet wakes her; not on
     w.clock.t += CARD_RULES.endedMs;
     await w.cards.tick();
     assert.equal(w.cards.get(id).state, 'withdrawn');
+  } finally { w.done(); }
+});
+
+test('the supervisor reads whether a card was asked for her session now, by its id: never for a worker called Lysica, one of hers retired, or nobody', () => {
+  const w = desk();
+  try {
+    const her = { role: 'supervisor', name: 'Lysica' } as const;
+    w.session({ ...her, id: 'her' });
+    w.session({ id: 'w', name: 'Lysica' }); // a worker, whoever named it
+    const mine = w.cards.ask(asked, 'human', 'her');
+    const workers = w.cards.ask(asked, 'human', 'w');
+    const nobodys = w.cards.ask(asked, 'human');
+    w.cards.answer(workers.id, 'now', 'human');
+    const read = (id: string) => w.cards.read(id, 'supervisor').forYou;
+    assert.deepEqual([read(mine.id), read(workers.id), read(nobodys.id)], [true, false, false]);
+    assert.equal('forYou' in w.cards.read(mine.id, 'human'), false, 'only the supervisor is told: to the owner it means nothing');
+    assert.deepEqual(w.cards.read(workers.id, 'supervisor'), { ...w.cards.get(workers.id), forYou: false }, 'the card itself, as kept');
+    // Retired (a duplicate being stopped, or she was started afresh): that conversation is hers no more, though it still runs.
+    w.db.setSetting(LYSICA_RETIRED, JSON.stringify(['her']));
+    assert.equal(read(mine.id), false, 'asked for a conversation she left');
+    assert.equal(refused(() => w.cards.read('nobody', 'supervisor'))[0], 404);
   } finally { w.done(); }
 });
 

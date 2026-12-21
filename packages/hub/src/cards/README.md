@@ -18,8 +18,9 @@ contract is [`docs/spec.md`](../../../../docs/spec.md) «Decision cards».
 
 No part of the hub asks yet: the one that will (the event door, E-1) adds its kind of asker then, with how it hears. On a hub
 that does not serve (replaced, or just started by fleet-keeper) `ask` and `answer` throw a 503 and write nothing: ask again,
-and the hub that serves takes it. `has(id)` says whether a card is kept, for whoever names one (an outside event `carded`
-to it, `events/`). What somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as
+and the hub that serves takes it. `stateOf(id)` says how a card stands, or that none is kept, for whoever names one (an outside
+event is `carded` only to one that waits, `events/`). `read(id, actor)` is `get` as a credential reads it back: the supervisor's
+with `forYou`, whether it was asked for the session that is Lysica now. What somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as
 the asker's own.
 
 ## Boundary
@@ -64,8 +65,10 @@ Fleet's goes into a session, and `promptWords` of `prompts.ts`, a prompt's words
   as a prompt. It opens as every note of Fleet's does (`NOTE_OPENING`) and is sent as the hub's (`system`), and the prompt it
   is in stays untrusted (`rules/supervisor-gate.ts`). Its words are no proof of who speaks: whoever can type into the session
   can type them too, so the page names a sender only by the hub's record, the desk counts only the whole note as heard, and
-  Lysica's charter has her act only on the answer her `fleet_card` reads here (`get`, over `GET /api/cards/:id`): a note naming
-  a card that is not kept, or not answered, is no answer.
+  Lysica's charter has her act only on the answer her `fleet_card` reads here (`read`, over `GET /api/cards/:id`), once, and only
+  on a card asked for her: a note naming a card that is not kept, not answered or asked for another session is no answer.
+  A note's words pick which card she reads, so whose card it is the hub says, by her session's id (`forYou`), never by the
+  name it was asked for: a worker may be called Lysica too.
 
 ## Inside
 `desk.ts` (asking, answering, ending, telling), `rules.ts` (what a card must be, the numbers; pure), `words.ts` (the note

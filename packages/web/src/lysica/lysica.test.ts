@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, plainText, safeImage, sameMessage, speechChunks, speechText, stillPending, threadFrom, withSaid } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, plainText, safeImage, speechChunks, speechText, stillPending, threadFrom, withSaid, type ThreadItem } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
@@ -46,6 +46,18 @@ test('what the owner sent is taken once her session took those words, whoever th
   assert.deepEqual(stillPending([], t), []);
 });
 
+test('messages sent while she was busy go in as one prompt, one per line: each is taken, as the hub reads it; a prompt that is more than them takes none', () => {
+  const merged = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: 'check the build\nand the docs', sentBy: 'human' })]);
+  assert.deepEqual(merged.map((i) => i.kind), ['you'], 'one prompt, one bubble');
+  assert.deepEqual(stillPending(['check the build', 'and the docs'], merged), []);
+  assert.deepEqual(stillPending(['and the docs', 'not yet', 'check the build'], merged), ['not yet'], 'in whatever order they were sent');
+  assert.deepEqual(stillPending(['check the build'], merged), ['check the build'], 'words nobody here sent are in it: not this message alone');
+  const lines = threadFrom([ev(2, 'hook.UserPromptSubmit', { prompt: 'first line\nsecond line\nthird', sentBy: 'human' })]);
+  assert.deepEqual(stillPending(['first line\nsecond line', 'third'], lines), [], 'a message of several lines is one of them');
+  const twice = threadFrom([ev(3, 'hook.UserPromptSubmit', { prompt: 'yes', sentBy: 'human' })]);
+  assert.deepEqual(stillPending(['yes', 'yes'], twice), ['yes'], 'one prompt takes one message');
+});
+
 test('what Fleet itself told her is a note, never the owner\'s bubble, and the answer is still hers', () => {
   const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: '[Fleet] This is Fleet itself.\nA release is live.', sentBy: 'system' }), ev(2, 'hook.Stop', { lastMessage: 'New: tabs.' }), ev(3, 'hook.UserPromptSubmit', { prompt: 'what is [Fleet] ?', sentBy: 'human' })]);
   assert.deepEqual(t.map((i) => [i.kind, 'text' in i ? i.text : '']), [['note', 'This is Fleet itself.\nA release is live.'], ['her', 'New: tabs.'], ['you', 'what is [Fleet] ?']]);
@@ -53,10 +65,12 @@ test('what Fleet itself told her is a note, never the owner\'s bubble, and the a
 
 test('long messages: a prompt the node cut still matches what was sent; a cut reply says so', () => {
   const long = 'x'.repeat(PROMPT_CAP + 500);
-  assert.equal(sameMessage(long, long.slice(0, PROMPT_CAP)), true, 'the node keeps only the first 2000 characters');
-  assert.equal(sameMessage(' hi ', 'hi'), true);
-  assert.equal(sameMessage('hi there', 'hi'), false, 'a short record must match whole');
-  assert.equal(sameMessage(long, ''), false);
+  const you = (text: string): ThreadItem[] => [{ kind: 'you', id: 1, at: '', text }];
+  assert.deepEqual(stillPending([long], you(long.slice(0, PROMPT_CAP))), [], 'the node keeps only the first 2000 characters');
+  assert.deepEqual(stillPending([' hi '], you('hi')), []);
+  assert.deepEqual(stillPending(['hi there'], you('hi')), ['hi there'], 'a short record must match whole');
+  assert.deepEqual(stillPending([long], you('')), [long]);
+  assert.deepEqual(stillPending(['go', long], you(`go\n${long}`.slice(0, PROMPT_CAP))), [], 'and so does a cut prompt that is two messages');
   const [reply] = threadFrom([ev(1, 'hook.Stop', { lastMessage: 'y'.repeat(REPLY_CAP) })]);
   assert.equal(reply.kind === 'her' && reply.cut, true);
   const [short] = threadFrom([ev(2, 'hook.Stop', { lastMessage: 'done' })]);

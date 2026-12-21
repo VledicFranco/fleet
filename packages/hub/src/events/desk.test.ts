@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CARDED_WHERE, EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
+import { CARDED_WHERE, EVENT_LIMITS, EVENT_TURNED_AWAY, type CardState, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
@@ -32,9 +32,9 @@ function bench(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-events-'))) {
     audit: (actor: 'human', action: string, _refs: object, data: Record<string, unknown>) => { log.push({ kind: `audit.${action}`, actor, data }); },
   };
   const sensor = new Sensor('sensor', [{ id: 'door', domain: 'household' }, { id: 'roof' }]);
-  /** The decision cards the hub keeps, by id. */
-  const cards = new Set<string>();
-  const desk = (sources: EventSource[] = [sensor]) => new EventDesk(hub as unknown as Hub, sources, { now: () => new Date(clock.now), isCard: (id) => cards.has(id) });
+  /** The decision cards the hub keeps, by id, and how each stands. */
+  const cards = new Map<string, CardState>();
+  const desk = (sources: EventSource[] = [sensor]) => new EventDesk(hub as unknown as Hub, sources, { now: () => new Date(clock.now), cardState: (id) => cards.get(id) ?? null });
   const one = desk();
   one.serve();
   const close = (keep = false) => { one.standby(); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
@@ -206,20 +206,26 @@ test('an event goes only to a workstream that is there and open, and one refused
   } finally { b.close(); }
 });
 
-test('H-9: an event is carded to a decision card the hub keeps as card:<id>, never to one nobody made; to a card of the board as board:<id>, as before', () => {
+test('H-9: an event is carded to a decision card that waits for the owner as card:<id>, never to one nobody made or one that ended; to a card of the board as board:<id>, as before', () => {
   const b = bench();
   try {
     b.sensor.door!.offer('door', opened('k1'));
     b.sensor.door!.offer('door', opened('k2'));
+    b.sensor.door!.offer('door', opened('k3'));
+    for (const [ended, state] of [['0b9f6c1e-0000-4000-8000-00000000000a', 'answered'], ['0b9f6c1e-0000-4000-8000-00000000000b', 'expired'], ['0b9f6c1e-0000-4000-8000-00000000000c', 'withdrawn']] as const) {
+      b.cards.set(ended, state);
+      assert.throws(() => b.one.triage(3, { outcome: 'carded', ref: `card:${ended}` }, 'supervisor'), (e) => status(409)(e) && (e as Error).message.startsWith(`decision card ${ended} waits for the owner no more (${state})`));
+    }
+    assert.equal(b.one.get(3).state, 'waiting', 'the owner would never see it on that card: it waits for her still');
     const card = '0b9f6c1e-0000-4000-8000-000000000000';
     assert.throws(() => b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor'), (e) => status(404)(e) && (e as Error).message === `there is no decision card ${card}`);
     assert.equal(b.one.get(1).state, 'waiting', 'the owner was never asked: it waits for her still');
     assert.throws(() => new EventDesk(b.hub as unknown as Hub, []).triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor'), status(404), 'a hub without decision cards keeps none');
-    b.cards.add(card);
+    b.cards.set(card, 'open');
     assert.deepEqual(b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor').decided?.ref, `card:${card}`);
     assert.deepEqual(b.one.triage(2, { outcome: 'carded', ref: 'board:trip' }, 'supervisor').decided?.ref, 'board:trip');
     assert.deepEqual([b.one.get(1).state, b.one.get(2).state], ['carded', 'carded']);
-    assert.match(CARDED_WHERE, /card:<id> for a decision card, board:<id> for a card of your board that asks the owner \(board_pin, a line with needsOwner\)/);
+    assert.match(CARDED_WHERE, /card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner \(board_pin, a line with needsOwner\)/);
   } finally { b.close(); }
 });
 

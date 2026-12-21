@@ -11,7 +11,7 @@ import { Hub } from './fleet/index.ts';
 import { openParts } from './parts.ts';
 import { Db } from './store/index.ts';
 
-test('the event desk is there with the webhook source behind it: a sender in the hub\'s vault can bring an event, carded only to a decision card the hub keeps', () => {
+test('the event desk is there with the webhook source behind it: a sender in the hub\'s vault can bring an event, carded only to a decision card the hub keeps that waits for the owner', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
   const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
@@ -31,6 +31,9 @@ test('the event desk is there with the webhook source behind it: a sender in the
     assert.throws(() => desk.triage(1, { outcome: 'carded', ref: 'card:made-up' }, 'supervisor'), (e) => e instanceof HttpError && e.status === 404);
     const options = [{ id: 'yes', label: 'Look at it', cost: 'ten minutes' }, { id: 'no', label: 'Leave it', cost: 'nothing' }];
     const card = cards.ask({ what: 'The build failed: look at it?', why: 'CI said so.', options, recommend: 'yes', undo: 'Nothing to undo.' }, 'human');
+    const answered = cards.ask({ what: 'The build failed again: look at it?', why: 'CI said so.', options, recommend: 'yes', undo: 'Nothing to undo.' }, 'human');
+    cards.answer(answered.id, 'no', 'human');
+    assert.throws(() => desk.triage(1, { outcome: 'carded', ref: `card:${answered.id}` }, 'supervisor'), (e) => e instanceof HttpError && e.status === 409, 'the owner would never see it there');
     assert.equal(desk.triage(1, { outcome: 'carded', ref: `card:${card.id}` }, 'supervisor').state, 'carded');
   } finally {
     parts.cards?.standby();

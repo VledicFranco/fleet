@@ -4,10 +4,10 @@
 // (api/feature.ts): a hub on trial, or one that was replaced, shares the file with the one that has the port. Why it does what
 // it does: README.md.
 import crypto from 'node:crypto';
-import { DecisionCard, type Actor, type CardAsker, type HubToBrowser } from '@fleet/protocol';
+import { DecisionCard, type Actor, type CardAsker, type CardState, type HubToBrowser, type ReadCard } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { noteRefusal, promptWords, typeNote, type Hub } from '../fleet/index.ts';
-import { findLysica } from '../lysica/index.ts';
+import { LYSICA_RETIRED, noteRefusal, promptWords, typeNote, type Hub } from '../fleet/index.ts';
+import { findLysica, readList } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { CARD_RULES, endedAt, forgotten, fullRefusal, readCard } from './rules.ts';
 import { endNote } from './words.ts';
@@ -96,8 +96,20 @@ export class CardDesk {
 
   get(id: string): DecisionCard { return this.kept(id).card; }
 
-  /** Whether a card is kept by this id: an outside event names one when it is carded to it (events/). */
-  has(id: string): boolean { return this.state.get(id) !== null; }
+  /**
+   * A card as `by` reads it back. The supervisor is told whether it was asked for her session now (`forYou`), by that
+   * session's id, never a name: a worker may be called Lysica too, and a note of Fleet's about a card asked for another
+   * session, or for one of hers that was retired, is no answer for her (her charter).
+   */
+  read(id: string, by: Actor): ReadCard {
+    const { card } = this.kept(id);
+    if (by !== 'supervisor') return card;
+    const her = findLysica(this.hub.sessions.values(), undefined, readList(this.hub.db.setting(LYSICA_RETIRED)));
+    return { ...card, forYou: her !== null && card.asker.sessionId === her.id };
+  }
+
+  /** How the card by this id stands, or null when none is kept: an outside event is carded only to one that waits (events/). */
+  stateOf(id: string): CardState | null { return this.state.get(id)?.card.state ?? null; }
 
   /** Every card still kept, the newest first: the open ones, and how the others ended and whether their asker knows. */
   list(): DecisionCard[] { return this.all().map((k) => k.card).reverse(); }

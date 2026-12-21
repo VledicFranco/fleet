@@ -193,7 +193,8 @@ POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
 GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
                                             whether their asker heard; see «Decision cards»)
-GET    /api/cards/:id                   -> DecisionCard  (404 none; Lysica's `fleet_card`)
+GET    /api/cards/:id                   -> DecisionCard  (404 none; Lysica's `fleet_card`; to the supervisor's token with `forYou`: whether it
+                                            was asked for the session that is Lysica now, by its id)
 POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} (human only) -> DecisionCard  (asks the owner; with
                                             `sessionId` for that worker or supervisor, which is told the answer (404 no such session, 400 a login
                                             or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
@@ -848,7 +849,7 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
   `session:<id>`, `card:<id>`, `board:<id>`). A workstream and a decision card must be there (404); `attached` takes a workstream and
-  nothing else (400), and only an open one (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
+  nothing else (400), and only an open one (409), and `card:` only a card that still waits for the owner (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
   card of the board that asks the owner (`board_pin`, a line with `needsOwner`), which is how Lysica asks herself until V-8. A task
   counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
   (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
@@ -897,7 +898,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
-  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only on the option `fleet_card` shows the owner chose (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the question, the options' ids and labels, the session it was asked for, the state and the answer, never `outside`; the gate counts it as reading text from outside, as its maker wrote the question), and a card it does not find, or that has not been answered, is no answer. It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the question, the options' ids and labels, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, as their word in her conversation is. It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
   gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that
