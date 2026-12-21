@@ -92,6 +92,9 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
 }
 
+/** A secret the session may read, by its name. */
+const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
+
 function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string }[] }) {
   const [handoffTo, setHandoffTo] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +131,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             )}
             {s.secrets?.length ? (
               <span className="chips" title="Vault secrets this session may read" data-testid="session-secrets">
-                <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>)}
+                <span className="lead"><Icon name="key" size={13} />{secret(s.secrets[0])}</span>{s.secrets.slice(1).map(secret)}
               </span>
             ) : null}
           </div>

@@ -263,8 +263,9 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 @keyframes glow { 50% { box-shadow: 0 0 0 1px rgba(242, 184, 75, .35), 0 0 34px -6px rgba(242, 184, 75, .55); } }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; font-size: 12px; color: var(--muted); }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-/* A row of chips (the secrets) moves a chip to the next line before it breaks one. */
+/* A row of chips (the secrets) moves a chip to the next line before it breaks one; its icon stays beside the first. */
 .meta > .chips { flex-wrap: wrap; row-gap: 4px; }
+.meta > .chips > .lead { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .meta b, .meta code { color: var(--text); }
 .meta code { overflow-wrap: anywhere; }
 .last-message { font-size: 13px; white-space: pre-wrap; max-height: 4.4em; overflow: hidden; color: #cfd4e2; }
@@ -329,6 +330,9 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .control select { min-width: 0; max-width: 100%; padding: 4px 8px; border-radius: 8px; font-size: 12px; }
 .banner { position: relative; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; border: 1px dashed var(--line-2); background: var(--glass); backdrop-filter: blur(14px); animation: rise .3s var(--ease) both; }
 .banner > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* What a banner says breaks inside a name that has no break of its own (a folder, an account, a tool, a computer), so it
+   never pushes the panel sideways; a button keeps its words on one line (UX.md, cut text). */
+.banner { overflow-wrap: anywhere; }
 /* What a yes allows: all of it, its lines as they are. */
 .asked-for { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
@@ -343,16 +347,6 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .last-message-full { white-space: pre-wrap; margin: 0; max-height: 260px; overflow: auto; font-size: 12.5px; }
 .last-message-full:empty { display: none; }
 .last-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.term-pane { position: relative; background: #0a0c11; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 8px 8px; box-shadow: 0 30px 80px -40px #000, 0 0 60px -30px rgba(140, 150, 255, .5); }
-.term-toolbar { display: flex; align-items: center; gap: 12px; padding: 9px 4px; }
-.term-lights { display: inline-flex; gap: 6px; }
-.term-lights i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
-.term-lights i:nth-child(2) { background: #febc2e; }
-.term-lights i:nth-child(3) { background: #28c840; }
-.term-title { flex: 1; min-width: 0; text-align: center; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.term-wrap { width: 100%; height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 280px; overflow: auto; }
-.term-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-.term-host { display: inline-block; min-width: 100%; height: 100%; }
 .keybar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .composer { display: flex; gap: 10px; align-items: stretch; padding: 8px; border-radius: var(--radius); border: 1px solid var(--edge); background: var(--glass); backdrop-filter: blur(14px); transition: border-color .15s, box-shadow .2s; }
 .composer:focus-within { border-color: rgba(255, 142, 99, .6); box-shadow: 0 0 0 3px rgba(255, 142, 99, .14), 0 0 50px -20px rgba(255, 125, 92, .8); }
@@ -394,14 +388,9 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
   /* Its place is counted from the panel's padding, which the terminal under it runs through. */
   .composer-wrap { position: sticky; z-index: 2; bottom: -12px; }
   .composer-wrap .composer { background: rgb(22, 24, 34); }
-  .term-wrap { height: calc(100vh - 450px); height: calc(100dvh - 450px); }
 }
 @container panel (max-width: 640px) {
   .controls { width: 100%; }
-  /* The terminal's title takes a line of its own under its lights and size, so it neither squeezes nor jumps as the
-     size's «attaching…» comes and goes. */
-  .term-toolbar { flex-wrap: wrap; }
-  .term-title { order: 1; flex-basis: 100%; }
   .composer .kbd { display: none; }
   .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
   .table thead { display: none; }
@@ -429,7 +418,6 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
   .wide-only { display: none; }
   .session-header { padding: 12px 14px; }
   .last-message-full { max-height: 30dvh; }
-  .term-wrap { height: 42vh; height: 42dvh; overflow-x: auto; }
   .keybar { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0; padding-bottom: 2px; }
   .btn-key { flex: none; padding: 9px 10px; }
   .overlay { padding: 12px 8px; }
