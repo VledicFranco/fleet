@@ -1211,7 +1211,7 @@ was swallowed, is pressed only into a drawn prompt box. The owner's keys (`sessi
 it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
 screen drawn later). Keys typed into the box between a prompt's paste and its Enter (into a session at work its Enter waits until its words
 show in its box, 2 s at most from its paste), or while that Enter waits for a question, go in with the prompt. Prompts sent through Fleet go into a session one at a time: none is pasted while another is being typed (from its paste until it is
-taken, or, typed while the session works, in Claude Code's queue: its box, waited for until it shows its words, showed them before its Enter and is drawn without them after it,
+taken, by a `UserPromptSubmit` that holds its words: another, a report or what waited in the queue, takes nothing of it; or, typed while the session works, in Claude Code's queue: its box, waited for until it shows its words, showed them before its Enter and is drawn without them after it,
 empty or with Claude Code's hint that a message is queued, and no second Enter is pressed for it; else until its wait to be taken is over; its
 Enter held for a question, or for the prompt box to show again, included), as two pasted before an Enter go in as one, nor while a note of
 Fleet's is on its way into the session (below). It waits for its turn, 10 s at most, and goes in after the one before it (taken, or in Claude
