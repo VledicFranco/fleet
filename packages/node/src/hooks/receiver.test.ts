@@ -1,7 +1,9 @@
-// The loopback receiver of Claude Code's hooks: a whole hook reaches its session, one cut off on its way is reported lost, a wrong secret reaches nothing.
+// The loopback receiver of Claude Code's hooks: a whole hook reaches its session before its reply leaves, a permission cut off on its way or that the
+// session could not take in is reported lost, a wrong secret reaches nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { startHookReceiver, type HookTarget } from './receiver.ts';
 
 function target() {
@@ -41,5 +43,48 @@ test('a permission asked for, or a hook not yet named, that is cut off on its wa
     await send(r.port, '/hook/abc', 'wrong', body, 20);
     await new Promise((res) => setTimeout(res, 100));
     assert.deepEqual(got, ['hook PermissionRequest', 'lost', 'lost']);
+  } finally { r.close(); }
+});
+
+test('a permission that the session could not take in, malformed or failing there, is reported lost; another hook or a statusline that fails is not', async () => {
+  const got: string[] = [];
+  const t: HookTarget = {
+    secret: 's3cret', hookLost: () => got.push('lost'),
+    handleHook: (p) => { got.push(`hook ${String(p.hook_event_name)}`); if (p.tool_name === 'Fails') throw new Error('it failed'); },
+    handleStatusline: () => { got.push('statusline'); throw new Error('it failed'); },
+  };
+  const r = await startHookReceiver((id) => (id === 'abc' ? t : undefined));
+  try {
+    for (const body of [
+      JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Fails', tool_input: {} }),
+      '{"hook_event_name":"PermissionRequest","tool_name":"Bash",}',
+      '["PermissionRequest"]',
+      JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Fails', tool_input: {} }),
+      '{"hook_event_name":"Stop",}',
+    ]) await send(r.port, '/hook/abc', 's3cret', body);
+    await send(r.port, '/statusline/abc', 's3cret', '{"model":{}}');
+    await new Promise((res) => setTimeout(res, 100));
+    // (Failing in the session, malformed, and a body that does not even say what it is.)
+    assert.deepEqual(got, ['hook PermissionRequest', 'lost', 'lost', 'lost', 'hook PostToolUse', 'statusline']);
+  } finally { r.close(); }
+});
+
+test('the session hears of a hook before its reply leaves: Claude Code, in another process, has the reply only once the session took it in', async () => {
+  let handled = 0;
+  const t: HookTarget = {
+    secret: 's3cret', hookLost: () => {}, handleStatusline: () => {},
+    handleHook: () => { const end = Date.now() + 300; while (Date.now() < end) { /* the session is busy */ } handled = Date.now(); },
+  };
+  const r = await startHookReceiver((id) => (id === 'abc' ? t : undefined));
+  try {
+    const client = `const r = require('node:http').request({ port: ${r.port}, host: '127.0.0.1', path: '/hook/abc', method: 'POST', headers: { authorization: 'Bearer s3cret' } }, (res) => { res.resume(); res.on('end', () => process.stdout.write(String(Date.now()))); }); r.end('{"hook_event_name":"PermissionRequest"}');`;
+    const replied = await new Promise<number>((done, fail) => {
+      const c = spawn(process.execPath, ['-e', client]);
+      let out = '';
+      c.stdout.on('data', (d) => (out += String(d)));
+      c.on('error', fail);
+      c.on('exit', () => done(Number(out)));
+    });
+    assert.ok(handled > 0 && replied >= handled, `replied ${replied - handled} ms after the session took it in`);
   } finally { r.close(); }
 });

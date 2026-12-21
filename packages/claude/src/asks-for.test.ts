@@ -13,7 +13,10 @@ test('whose dialog it is: of another tool never, of its own by the words right u
   assert.equal(bash(RUN('npm test && rm -rf build'), 'npm test'), null, 'only a part of it');
   assert.equal(bash(RUN('git commit -m "Fix it"'), 'git commit -m "$(cat <<\'EOF\'\nFix it\nEOF\n)"'), 1.5 + 'gitcommit-m"Fixit"'.length, 'drawn otherwise than it was given');
   assert.deepEqual([bash(RUN('rm -rf build', 'npm test'), 'npm test'), bash(RUN('rm -rf build'), 'npm run lint')], [null, null], 'a description is no command');
-  assert.equal(asks(RUN('tail -f log'), 'Monitor', 'tail -f log'), 1.5 + 'tail-flog'.length, 'another tool that runs a command');
+  assert.equal(asksFor(classifyScreen(RUN('tail -f log')), { tool: 'Monitor', summary: 'tail -f log', args: [['command', JSON.stringify('tail -f log')]] }), 1.5 + 'tail-flog'.length, 'another tool that runs a command');
+  assert.equal(asks(RUN('tail -f log'), 'Monitor', 'tail -f log'), null, 'another tool, whose command is not known');
+  const frame = (title: string) => classifyScreen(`${'─'.repeat(60)}\n ${title}\n\n /w/notes.md\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel`);
+  assert.deepEqual(['Frobnicate', 'Tool use'].map((t) => asksFor(frame(t), { tool: 'Write', summary: '/w/notes.md', args: [['file_path', JSON.stringify('/w/notes.md')]] })), [12.5, 12.5], 'under a title Fleet does not know, any tool\'s call');
   const given = (tool: string, input: Record<string, string>) => asksFor(classifyScreen(RUN('/opt/tools/deploy.sh', 'Deploys')), { tool, summary: '/opt/tools/deploy.sh', values: Object.values(input), args: Object.entries(input).map(([k, v]) => [k, JSON.stringify(v)]) });
   assert.deepEqual([given('Monitor', { command: '/opt/tools/deploy.sh' }) !== null, given('Read', { file_path: '/opt/tools/deploy.sh' }), given('mcp__shell__exec', { command: '/opt/tools/deploy.sh' })], [true, null, null], 'never by a file or what an MCP tool was given');
   // What a command prints between rules of its own is no title.
@@ -175,6 +178,10 @@ test('of two commands that begin alike the one has it whose lines are drawn, wha
   assert.deepEqual([given('npm test\nnpm publish\n… +3 lines', 'Releases it', 'npm test', 'npm publish') !== null, given('npm test', 'Runs the whole suite of te…', 'npm test', 'Runs the whole suite of tests') !== null, given('npm test', 'Runs th…', 'npm test', 'Runs the tests') !== null], [true, true, true]);
   const all = 'npm run build:all';
   for (const mark of ['…', '… +2 lines']) assert.deepEqual([fits(all, mark, all), fits(all, mark, `${all}\nnpm publish`)! > 1], [null, true], mark);
+  // Claude Code's sign that it cut a command, blank lines before it or not, says that there is more; a description that begins with '…' is no such sign.
+  const deploy = 'cd /w/shop\n\nnpm run deploy -- --prod\nnpm publish\ngit push --force', push = 'git status\n\ngit push --force';
+  assert.deepEqual([given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', 'cd /w/shop', 'Goes to the shop'), given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', deploy, 'Deploys the shop')! > 0, given('cd /w/shop\n\n… +3 lines', 'Deploys the shop', 'cd /w/shop')], [null, true, null], 'cut after a blank line');
+  assert.deepEqual([given(push, '…then pushes', push, '…then pushes')! > 1, given('npm test', 'Ru…', 'npm test', 'Goes home'), given('git status', '…then pushes', 'git status', 'Shows it')], [true, null, null], 'a description that begins with it, one cut, and another\'s');
 });
 
 test('what the sandbox asks by itself is no call\'s, also where only its question is on the screen', () => {

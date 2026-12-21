@@ -1,6 +1,7 @@
 // The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session> and
-// /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It answers at once and
-// hands the JSON to the session; malformed bodies are dropped, and a hook cut off on its way is reported lost.
+// /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
+// session, then answers: a permission's dialog is drawn only after that answer. A permission (or a hook that does not say
+// what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
 import http from 'node:http';
 
 export interface HookTarget {
@@ -22,14 +23,16 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     if (!m || !s || auth !== `Bearer ${s.secret}`) { res.writeHead(404).end(); return; }
     let body = '';
     req.on('data', (c) => (body += c));
-    // Cut off before its end: a permission asked for, or a hook that did not even say what it is, can be one whose dialog Fleet will not know.
-    req.on('close', () => { if (!req.complete && m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '')) s.hookLost(); });
+    // A permission asked for, or a hook that did not even say what it is, that Fleet did not take in can be one whose dialog it will not know.
+    const asks = () => m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '');
+    req.on('close', () => { if (!req.complete && asks()) s.hookLost(); });
     // The session hears of it before the reply leaves: Claude Code draws a permission's dialog only after that reply.
     req.on('end', () => {
       try {
-        const j = JSON.parse(body || '{}');
-        if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j);
-      } catch { /* ignore malformed */ }
+        const j: unknown = JSON.parse(body || '{}');
+        if (typeof j !== 'object' || j === null || Array.isArray(j)) throw new Error('not an object');
+        if (m[1] === 'hook') s.handleHook(j as Record<string, unknown>); else s.handleStatusline(j as Record<string, unknown>);
+      } catch { if (asks()) s.hookLost(); }
       res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
