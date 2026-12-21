@@ -4,6 +4,7 @@
 @import "@xyflow/react/dist/style.css";
 @import "./app.css";
 @import "./list/list.css";
+@import "./session/terminal.css";
 @import "./app/shell.css";
 @import "./lysica/lysica.css";
 @import "./decisions/decisions.css";
