@@ -7,18 +7,17 @@ import path from 'node:path';
 import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
-import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
+import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { NoteGuard, TURN_MS } from './note.ts';
-import { DIALOG_GONE_MS, Questions } from './questions.ts';
+import { answerKeys, DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
 /** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
 const HELD_ENTER_MS = 10 * 60_000;
 /** How long an answer waits for a dialog whose hook came before it was drawn. */
 const DRAWN_MS = 2000;
-const NO_SUCH_YES = { 1: 'It asks to choose, and no option there is a yes to this alone: answer in its terminal', 2: 'It asks to choose, and no option there says not to ask again: answer in its terminal' };
 /** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
 const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
 
@@ -251,9 +250,7 @@ export class ManagedSession {
     if (settle > 0) { await sleep(settle); await this.classify(); }
     const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
-    const key = answerKey(choice, this.lastClass?.options ?? []);
-    if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
-    this.write(key);
+    this.write(answerKeys(choice, this.lastClass?.options ?? []));
     this.questions.answer(choice !== 3, Date.now());
   }
 
@@ -315,8 +312,8 @@ export class ManagedSession {
 
   /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
   private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
-    const before = this.notes.submits, at = Date.now(), sent = pasteable(text), wasLimited = this.info.state === 'limited';
-    const working = this.info.state === 'busy', taken = () => this.notes.tookSince(before, sent, at); // by its own UserPromptSubmit alone
+    const sent = pasteable(text), take = this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
+    const wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
     // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
@@ -335,7 +332,7 @@ export class ManagedSession {
         void this.pressWhenFree(p).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
-      const entered = Date.now();
+      const entered = take.entered();
       p.write(KEYS.enter);
       await this.waiters.wait(() => settled() || queued(), 4000);
       const inQueue = !settled() && queued();
@@ -346,13 +343,14 @@ export class ManagedSession {
         // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
         // (/resume) it would take the marked entry.
         this.host.event(this, 'session.submit.retry', {});
+        take.entered();
         p.write(KEYS.enter);
         await this.waiters.wait(settled, 6000);
       }
       if (taken()) return { accepted: true };
-      // Typed while it works, or while another prompt (a report) took its turn: it stands in Claude Code's own queue, also when a
-      // question of that turn came meanwhile.
-      const other = working || this.notes.submits > before;
+      // Typed while it works, or behind another prompt that took its turn, its box drawn without its words (its Enter went into no
+      // dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
+      const other = working || inQueue || (take.others() && (await this.classify(), this.notes.boxWithout()));
       return { accepted: false, ...(other && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
     } finally { typed(); }
   }
