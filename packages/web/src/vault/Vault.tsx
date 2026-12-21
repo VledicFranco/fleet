@@ -4,7 +4,7 @@
 // holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
 import { useEffect, useMemo, useState } from 'react';
 import { errorText, named, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
-import { Icon, keySourceText, navigate, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
+import { Icon, keySourceText, PageLink, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
 import { RevealDialog, SecretDialog } from './Dialogs.tsx';
 
 export function VaultView() {
@@ -91,7 +91,7 @@ export function VaultView() {
             </tbody>
           </table>
         )}
-        {ofPlugins > 0 && <p className="fineprint" data-testid="vault-of-plugins"><Icon name="plug" size={13} /><span>It also keeps what your plugins' accounts need ({ofPlugins}), sealed and only for them: <a href="#/plugins">change those in Plugins</a></span></p>}
+        {ofPlugins > 0 && <p className="fineprint" data-testid="vault-of-plugins"><Icon name="plug" size={13} /><span>It also keeps what your plugins' accounts need ({ofPlugins}), sealed and only for them: <PageLink to="/plugins">change those in Plugins</PageLink></span></p>}
       </section>
 
       <Profiles profiles={profiles} error={profilesError} onChanged={reload} />
@@ -151,7 +151,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
                   <td><code>{p.name}</code></td>
                   <td>{nodeName(p.nodeId)}</td>
                   <td>{p.inUse
-                    ? <a href={`#/session/${encodeURIComponent(p.inUse)}`} onClick={(e) => { e.preventDefault(); navigate(`/session/${encodeURIComponent(p.inUse!)}`); }} data-testid="vault-profile-session">{s?.name ?? p.inUse.slice(0, 8)}</a>
+                    ? <PageLink to={`/session/${encodeURIComponent(p.inUse)}`} data-testid="vault-profile-session">{s?.name ?? p.inUse.slice(0, 8)}</PageLink>
                     : <span className="muted">not in use</span>}
                     {p.inUse && !p.agents && <div className="muted small" data-testid="vault-profile-still-open">{named('Closed to Lysica: this session keeps it open until it is stopped.')}</div>}</td>
                   <td>

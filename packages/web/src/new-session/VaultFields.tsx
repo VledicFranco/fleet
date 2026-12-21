@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { VaultEntry } from '@fleet/protocol';
 import { ui, vault, type BrowserProfile } from '../data/index.ts';
-import { navigate, ownSecrets, profilesOn, type BrowserChoice } from '../kit/index.ts';
+import { ownSecrets, PageLink, profilesOn, type BrowserChoice } from '../kit/index.ts';
 
 /** The secrets (null: the vault could not be read) and browser profiles to offer, read once when the dialog opens. */
 export function useVaultChoices(): { secrets: VaultEntry[] | null; profiles: BrowserProfile[] } {
@@ -32,7 +32,6 @@ export function VaultFields({ nodeId, nodeName, available, profiles, secrets, se
   const toggle = (name: string) => setSecrets(secrets.includes(name) ? secrets.filter((n) => n !== name) : [...secrets, name]);
   const onNode = profilesOn(profiles, nodeId);
   const profileName = browser.mode === 'profile' ? browser.name : '';
-  const toVault = () => { ui.close(); navigate('/vault'); };
   return (
     <div className="fields-2">
       {available !== null && (
@@ -50,7 +49,7 @@ export function VaultFields({ nodeId, nodeName, available, profiles, secrets, se
               })}
             </div>
           ) : (
-            <span className="field-hint">No secrets yet. <a href="#/vault" onClick={(e) => { e.preventDefault(); toVault(); }} data-testid="ns-to-vault">Add them in the vault</a></span>
+            <span className="field-hint">No secrets yet. <PageLink to="/vault" onGo={() => ui.close()} data-testid="ns-to-vault">Add them in the vault</PageLink></span>
           )}
           {available.length > 0 && <span className="field-hint">The session reads them by name while it runs; the values never go in a prompt.</span>}
         </div>

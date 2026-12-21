@@ -17,7 +17,9 @@ half of each plugin that draws its own card.
   in its order (the libraries' stylesheets, the page's own, each view's, then `touch.css`, which sizes everything that is
   pressed), then those the plugins' own halves import. The bundle talks to the hub only through `/api/*` and `/ws` (`docs/spec.md`).
 - Its addresses (`kit/route.ts`): `#/` is the canvas, and every panel has one of its own, so Back closes it, and closing it
-  (`closePanel`) goes back rather than on. `/oauth` is where
+  (`closePanel`) goes back rather than on. Every move to a page goes through `navigate` and every link to one is a
+  `PageLink`, never a plain `#/` link (`kit/route.test.ts` reads the source for one): a step back on its way lands first,
+  and what came meanwhile waits for it rather than being undone. `/oauth` is where
   a provider sends the owner back after a login: the page takes the code out of the address before it draws anything
   (`plugins/login.ts`).
 - The app install surface: `dist/manifest.webmanifest` (from `src/manifest.webmanifest`), `dist/icons/` (from
@@ -68,7 +70,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
 - `kit`: the shared pieces (format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
-  (`question.ts`), routing, icons, widgets (`AnswerButton`, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
+  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
   name and spawn rules).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
@@ -92,7 +94,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`: `kit/moved.test.ts`, `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
+(`page.testkit.ts`: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
 `lysica/`); the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite

@@ -234,6 +234,32 @@ test('the keyboard alone: a panel and a dialog take it, let nothing behind them 
   await expect(page.getByTestId('nav-computers')).toBeFocused();
 });
 
+test('the Escape that closes a panel right after its dialog closes it, however soon it comes', async ({ page }) => {
+  await login(page, fleet);
+  // The dialog's own entry of the history goes a moment after it closes: an Escape for the panel may come before that.
+  let length = 0;
+  for (let i = 0; i < 5; i++) {
+    await page.getByTestId('nav-vault').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('panel')).toBeFocused();
+    await page.getByTestId('vault-add').or(page.getByTestId('vault-add-first')).first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('vault-name-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('panel'), `round ${i + 1}`).toHaveCount(0);
+    await expect(page.getByTestId('nav-vault')).toBeFocused();
+    // Each round steps back to where it began: a panel put in the canvas's place (replace) would leave one entry more.
+    const now = await page.evaluate(() => history.length);
+    if (i === 0) length = now; else expect(now, `round ${i + 1}`).toBe(length);
+  }
+  // And Back walks the pages as before.
+  await page.getByTestId('nav-accounts').press('Enter');
+  await expect(page.getByTestId('panel')).toHaveAccessibleName('Claude accounts');
+  await page.goBack();
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+});
+
 test('the keyboard alone: Tab goes past the terminal, Enter goes into it and F6 comes out', async ({ page }) => {
   const s = await fleet.session('zeta');
   await login(page, fleet);

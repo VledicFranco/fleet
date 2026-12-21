@@ -6,6 +6,7 @@ import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui, useUi } from '../data/index.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { clockTime, compactData } from './format.ts';
+import { navigate } from './route.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
 import { useArriving, useStill } from './moved.ts';
 import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
@@ -48,6 +49,22 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
       {events.length === 0 && <li className="muted small">Nothing yet.</li>}
     </ul>
   );
+}
+
+// ---------------------------------------------------------------- a link to a page of Fleet
+/**
+ * A link to another page of Fleet (`to`: its path). A press goes through navigate, so a step back on its way lands first and
+ * does not undo it (route.ts); with a modifier it opens in a new tab, as any link. `onGo`: what a press that stays in this
+ * tab does first (the form the link is in closes).
+ */
+export function PageLink({ to, onGo, onClick, ...rest }: Omit<ComponentPropsWithoutRef<'a'>, 'href'> & { to: string; onGo?: () => void; 'data-testid'?: string }) {
+  return <a {...rest} href={`#${to}`} onClick={(e) => {
+    onClick?.(e);
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onGo?.();
+    navigate(to);
+  }} />;
 }
 
 // ---------------------------------------------------------------- what asks

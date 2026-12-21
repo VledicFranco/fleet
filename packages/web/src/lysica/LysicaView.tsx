@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import { AnswerButton, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -140,7 +140,7 @@ export function LysicaView() {
           <div className="lys-legion" data-testid="lys-legion">
             <h3><Icon name="bot" /> Her legion <span className="count">{workers.length}</span></h3>
             {workers.slice(0, 8).map((w) => (
-              <a key={w.id} href={`#/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} /></a>
+              <PageLink key={w.id} to={`/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} /></PageLink>
             ))}
           </div>
         )}

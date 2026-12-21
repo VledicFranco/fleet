@@ -168,8 +168,8 @@ export class Fleet {
   }
 
   /**
-   * Ends the node's process and nothing more: for a test that measures, from the kill, how soon the hub sees it go, and for
-   * the end of a spec. It never throws, so the end of a spec leaves no other part running.
+   * Ends the node's process and nothing more: for a test that checks, from the kill, what follows it (how soon the hub sees
+   * the node go, what is left of its sessions), and for the end of a spec. It never throws, so the end of a spec leaves no other part running.
    */
   async endNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     const h = this.nodes.get(name);

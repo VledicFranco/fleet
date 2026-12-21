@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FleetEvent } from '@fleet/protocol';
 import { errorText, get, named } from '../data/index.ts';
-import { compactData, eventText, Icon, navigate, useFleet } from '../kit/index.ts';
+import { compactData, eventText, Icon, PageLink, useFleet } from '../kit/index.ts';
 
 type Who = 'all' | 'human' | 'supervisor' | 'system';
 
@@ -52,7 +52,7 @@ export function AuditView() {
               <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{actorLabel(e.actor ?? 'system')}</span></td>
               <td><b>{named(eventText(e))}</b> <span className="muted small mono" data-testid="audit-kind">{e.kind.replace(/^audit\./, '')}</span></td>
               <td className={e.sessionId ? undefined : 'audit-none'}>
-                {e.sessionId ? <a href={`#/session/${encodeURIComponent(e.sessionId)}`} onClick={(ev) => { ev.preventDefault(); navigate(`/session/${encodeURIComponent(e.sessionId!)}`); }}>{sessionName.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</a> : '—'}
+                {e.sessionId ? <PageLink to={`/session/${encodeURIComponent(e.sessionId)}`}>{sessionName.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</PageLink> : '—'}
               </td>
               <td className="muted small">{compactData(e.data)}</td>
             </tr>

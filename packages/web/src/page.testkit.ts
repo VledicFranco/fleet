@@ -82,6 +82,8 @@ const onWindow = new Map<string, Set<(e: object) => void>>();
 put('addEventListener', (what: string, fn: (e: object) => void) => { onWindow.set(what, (onWindow.get(what) ?? new Set()).add(fn)); });
 /** What the browser tells the whole page: a finger that goes down or up, wherever it is. */
 export const happens = (what: string, event: object = {}): Promise<void> => act(async () => { for (const fn of [...(onWindow.get(what) ?? [])]) fn(event); });
+/** What the browser tells the page while the script that caused it still runs: popstate, as the address changes. */
+export const happensNow = (what: string, event: object = {}): void => { for (const fn of [...(onWindow.get(what) ?? [])]) fn(event); };
 put('removeEventListener', (what: string, fn: (e: object) => void) => { onWindow.get(what)?.delete(fn); });
 put('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 put('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });

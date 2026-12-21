@@ -4,7 +4,7 @@
 // this bar shows them in its own, and with them that the hub is out of reach, which the status line under it says.
 import { useRef, type ReactNode } from 'react';
 import { named, PAGE_BUILD, reloadIntoHub, staleBuild, ui } from '../data/index.ts';
-import { closePanel, Icon, Logo, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, Icon, Logo, PageLink, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
 import { DriveWarning } from '../lysica/index.ts';
 
 type Page = Exclude<Route['name'], 'fleet' | 'session' | 'card'>;
@@ -48,16 +48,16 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
     menu.current.querySelector('summary')?.focus();
   };
   const links = PAGES.map((p) => (
-    <a key={p.name} href={route.name === p.name ? '#/' : `#/${p.name}`} className="icon-btn" aria-current={route.name === p.name ? 'page' : undefined} aria-label={named(p.label)} title={`${named(p.label)} (${p.key})`} onClick={(e) => { close(); if (route.name === p.name) toCanvas(e); }} data-testid={`nav-${p.name}`}>
+    <PageLink key={p.name} to={route.name === p.name ? '/' : `/${p.name}`} className="icon-btn" aria-current={route.name === p.name ? 'page' : undefined} aria-label={named(p.label)} title={`${named(p.label)} (${p.key})`} onClick={(e) => { close(); if (route.name === p.name) toCanvas(e); }} data-testid={`nav-${p.name}`}>
       <Icon name={p.icon} size={18} />{small && <span>{named(p.label)}</span>}
-    </a>
+    </PageLink>
   ));
   const shortcuts = (
     <button className="icon-btn nav-shortcuts" onClick={() => { close(); ui.open({ kind: 'shortcuts' }); }} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" size={18} />{small && <span>Shortcuts</span>}</button>
   );
   return (
     <header className="topbar">
-      <a className="hud hud-mark" href="#/" onClick={toCanvas} aria-label="Fleet: back to the canvas" data-testid="nav-fleet"><Logo size={18} /></a>
+      <PageLink className="hud hud-mark" to="/" onClick={toCanvas} aria-label="Fleet: back to the canvas" data-testid="nav-fleet"><Logo size={18} /></PageLink>
       <nav className="hud" aria-label="Fleet">
         {small ? (
           <details className="menu" ref={menu} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }} onKeyDown={onKeyDown}>
