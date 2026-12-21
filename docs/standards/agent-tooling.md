@@ -79,8 +79,9 @@ blocks a stop, where dash's failed `cd` exits 2, which blocks every stop.
   horizon, links, split) ([`roadmap.md`](roadmap.md)),
   `/auto-fca` (add or change a component the FCA way), `/auto-boundary` (the five questions before crossing a
   boundary), `/auto-brief` (where are we, in 15 seconds), `/auto-close` (end a session, leave nothing behind),
-  `/auto-triage` (prune the roadmap and the ideas inbox). **Every skill can be invoked by an agent,** not only by a
-  typed command: none sets `disable-model-invocation`, and each description says when to use it (`G-AGENT-TOOLING`).
+  `/auto-triage` (prune the roadmap and the ideas inbox), `/auto-goal` (a `/goal` its evaluator can judge, that ends).
+  **Every skill can be invoked by an agent,** not only by a typed command: none sets `disable-model-invocation`, and
+  each description says when to use it (`G-AGENT-TOOLING`).
 - **Agents** ([`.claude/agents/`](../../.claude/agents/README.md)): `fca-architect`, `reviewer`, `tui-fidelity`,
   `docs-governance`. None can invoke another agent: orchestration stays in the main session.
 
