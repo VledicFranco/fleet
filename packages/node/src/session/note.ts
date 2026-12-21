@@ -103,13 +103,23 @@ export class NoteGuard {
   }
 
   /**
+   * A prompt of Fleet's whose paste is now (`text` as the paste carries it), as it goes in: `taken`, by a prompt it takes from
+   * now that holds its words (`tookSince`); `entered`, as its Enter is pressed (the time); `others`, whether it took another meanwhile.
+   */
+  watch(text: string): { taken: () => boolean; entered: () => number; others: () => boolean } {
+    const since = this.submits, at = Date.now();
+    let until = Number.POSITIVE_INFINITY;
+    return { taken: () => this.tookSince(since, text, at, until), entered: () => (until = Date.now()), others: () => this.submits > since };
+  }
+
+  /**
    * Whether a prompt it took after the `submits` count `since` holds these words: another that came first (a background agent's
    * report, what waited in its queue) takes nothing of them.
    */
-  tookSince(since: number, text: string, at: number): boolean {
-    // Its whole words: a short one ("no", "1") is in many another ("notification"), unless keys typed into its box since
-    // `at` joined its first or last word.
-    const want = promptWords(text), glued = this.inputAt >= at;
+  private tookSince(since: number, text: string, at: number, until: number): boolean {
+    // Its whole words: a short one ("no", "1") is in many another ("notification"), unless keys typed into its box between
+    // `at` and its last Enter (`until`) joined its first or last word; one typed after that Enter joins nothing of it.
+    const want = promptWords(text), glued = this.inputAt >= at && this.inputAt <= until;
     return this.took16.some((x) => x.n > since && (glued ? x.words.includes(want) : ` ${x.words} `.includes(` ${want} `)));
   }
 
@@ -136,6 +146,9 @@ export class NoteGuard {
   }
 
   /** Why nothing may be pasted into its prompt box, by the screen as drawn this very moment (@fleet/claude boxRefusal), or null: it is empty. */
+  /** Its prompt box is drawn without words: empty, or with Claude Code's hint that a message is queued. */
+  boxWithout(): boolean { return [null, BOX_QUEUED].includes(this.box()); }
+
   box(): string | null {
     const m = this.s.mirror();
     return boxRefusal(classifyScreen(m.screenText()), m.drawn());
@@ -200,7 +213,7 @@ export class NoteGuard {
   async queuing(pastedAt: number): Promise<() => boolean> {
     if (this.s.info().state !== 'busy') return () => false;
     const shown = await this.s.wait(() => this.box() === BOX_HAS_WORDS, pastedAt + ECHO_MS - Date.now());
-    return () => shown && [null, BOX_QUEUED].includes(this.box());
+    return () => shown && this.boxWithout();
   }
 
   /** Why a note may not be typed now, by the screen as it is drawn this very moment, or null. Synchronous: the paste follows in the same step. */
