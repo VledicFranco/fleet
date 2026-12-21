@@ -297,6 +297,15 @@ test('what xterm sends by itself over its terminal while a prompt waits for its 
   assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE, 'Book the window seats']);
 });
 
+test('what xterm sends by itself is no typing for the computer\'s update either: only a key the owner typed counts', async (t) => {
+  const c = claude(t);
+  await c.idle();
+  for (const report of ['\x1b[<35;40;12M', '\x1b[O', '\x1b[I']) c.s.write(report, { human: true });
+  assert.equal(c.s.lastHumanInputAt, 0, 'a report is no key (daemon/update.ts reads it as «being typed in»)');
+  c.s.write('a', { human: true });
+  assert.ok(c.s.lastHumanInputAt > 0, 'a key is');
+});
+
 // ---------------------------------------------------------------- the owner's keys are never held
 test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
   // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
