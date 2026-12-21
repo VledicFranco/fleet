@@ -87,6 +87,9 @@ export interface Asks {
   online: ReadonlySet<string>;
   /** The live ones, Lysica included (logins are left out by `attention`). */
   sessions: SessionInfo[];
+  /** Every session the page has, ended ones too: a card names its asker as it goes by now, her own by the commander's,
+   * also while she restarts. The live ones when not given. */
+  everyone?: readonly SessionInfo[];
   /** Lysica's waiting suggestions, by session. */
   suggestions: ReadonlyMap<string, number>;
   tasks: TaskInfo[];
@@ -102,8 +105,8 @@ export interface Asks {
 const order = (a: Decision, b: Decision) => RANK[a.kind] - RANK[b.kind]
   || (a.until ?? '9').localeCompare(b.until ?? '9') || (a.at ?? '').localeCompare(b.at ?? '');
 
-export function decisions({ online, sessions, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [] }: Asks): Decision[] {
-  const out: Decision[] = cards.filter((c) => c.state === 'open').map((c) => fromCard(c, sessions));
+export function decisions({ online, sessions, everyone = sessions, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [] }: Asks): Decision[] {
+  const out: Decision[] = cards.filter((c) => c.state === 'open').map((c) => fromCard(c, everyone));
   for (const s of sessions) {
     // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
     const why = attention(s, suggestions.get(s.id) ?? 0, online.has(s.nodeId));
