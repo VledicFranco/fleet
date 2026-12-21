@@ -636,7 +636,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   overwrites one. The plugins' tools come from the hub («Plugins»).
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
-  owner's that was refused with nothing typed (`audit.prompt` with `refused`) shown as not sent, and why: the page that sent it may have
+  owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
   been gone by then, and its toast was all that said so. Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or

@@ -161,14 +161,16 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const kept = (r: object) => (s.role === 'login' ? { login: true }
       : gate ? { gate, reason: 'at a setup screen: its words are not kept', ...r }
         : s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r });
+    const asked = Date.now();
     try {
       const r = await hub.prompts.submit(s, text, c.actor);
       hub.audit(c.actor, 'prompt', refs(s), kept(r));
       return r;
     } catch (e) {
       // Refused with nothing typed, its computer's word or the hub's, maybe after a wait for its turn (node session/note.ts): written down,
-      // as the page that sent it may be gone by then, and its toast was all that said so.
-      if (e instanceof HttpError && e.unsent) hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message });
+      // as the page that sent it may be gone by then, and its toast was all that said so. With how long its sender waited for the
+      // refusal (`waitedMs`): the events then say how often a message of the owner's had to be sent again, and what that cost.
+      if (e instanceof HttpError && e.unsent) hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message, waitedMs: Date.now() - asked });
       throw e;
     }
   });

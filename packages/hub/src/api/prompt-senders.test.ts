@@ -186,10 +186,15 @@ test('a prompt that her computer refused, nothing typed, is written down with wh
   const w = await world();
   try {
     const why = 'another prompt of Fleet\'s is on its way into it, and one typed now would go in with it as one: send it again once that one is in';
-    await w.node('idle', { refuse: { 'session.submit': why } });
+    // Her computer holds it a moment for its turn before it says no.
+    await w.node('idle', { refuse: { 'session.submit': why }, delayMs: 300 });
     const { base, cookie } = await owner(w);
     const sent = await fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, origin: `http://${base}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Book the window seats' }) });
     assert.equal(sent.status, 409);
-    assert.deepEqual(w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt').map((e) => [e.actor, e.data]), [['human', { text: 'Book the window seats', refused: why }]]);
+    const written = w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt');
+    assert.deepEqual(written.map((e) => [e.actor, { ...e.data, waitedMs: undefined }]), [['human', { text: 'Book the window seats', refused: why, waitedMs: undefined }]]);
+    // How long the owner waited for that no, at least the time her computer held it: what a message sent again cost.
+    const waited = written[0]?.data?.waitedMs;
+    assert.ok(typeof waited === 'number' && waited >= 300, `waited ${waited} ms`);
   } finally { await w.done(); }
 });
