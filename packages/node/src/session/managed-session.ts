@@ -334,7 +334,8 @@ export class ManagedSession {
       }
       const entered = take.entered();
       p.write(KEYS.enter);
-      await this.waiters.wait(() => settled() || queued(), 4000);
+      let behind = false; // seen behind another prompt that took its turn: its box drawn without its words while it waits
+      await this.waiters.wait(() => { behind ||= take.others() && this.notes.boxWithout(); return settled() || queued(); }, 4000);
       const inQueue = !settled() && queued();
       if (inQueue) { typed(); await this.waiters.wait(settled, entered + 4000 - Date.now()); }
       const swallowed = () => !inQueue && !settled() && this.pty === p && this.info.state === 'idle';
@@ -348,9 +349,9 @@ export class ManagedSession {
         await this.waiters.wait(settled, 6000);
       }
       if (taken()) return { accepted: true };
-      // Typed while it works, or behind another prompt that took its turn, its box drawn without its words (its Enter went into no
-      // dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
-      const other = working || inQueue || (take.others() && (await this.classify(), this.notes.boxWithout()));
+      // Typed while it works, or behind another prompt that took its turn, its box seen without its words then or now (its Enter
+      // went into no dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
+      const other = working || inQueue || behind || (take.others() && (await this.classify(), this.notes.boxWithout()));
       return { accepted: false, ...(other && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
     } finally { typed(); }
   }
