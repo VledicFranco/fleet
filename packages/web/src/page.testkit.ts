@@ -1,6 +1,7 @@
 // A page without a browser, for the tests of what a view does over time (a second tap, a question that comes right after
 // another): the least of the DOM that React draws into, a hub that answers what the test says, and a clock and places that the
 // test moves (each thing stands a line under what comes before it, and where `lay` puts it).
+import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -107,6 +108,15 @@ export function microphone(): void {
   put('requestAnimationFrame', () => 0);
   put('cancelAnimationFrame', () => undefined);
   put('FileReader', class { result = ''; onload: (() => void) | null = null; readAsDataURL() { this.result = 'data:audio/webm;base64,AA'; queueMicrotask(() => this.onload?.()); } });
+}
+
+/**
+ * Lets a test import a view that a plugin's own face is drawn in (the canvas's cards): a stylesheet it imports is the
+ * browser's to apply, and here an empty module. Static imports are loaded before this runs: import the view after it, with
+ * `await import()`.
+ */
+export function withoutStylesheets(): void {
+  registerHooks({ load: (url, context, next) => (new URL(url).pathname.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
 }
 
 /** What the page asked the hub, oldest first. */

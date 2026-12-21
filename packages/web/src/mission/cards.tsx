@@ -6,7 +6,7 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { attention, baseName, cardPath, connectionPath, connectPath, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
 
@@ -45,7 +45,7 @@ function Session({ c }: { c: Of<'session'> }) {
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title="Lysica's suggestions waiting"><Icon name="bot" size={12} />{c.suggestions}</span>}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
-      <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span></p>
+      <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span><DomainTag d={c.domain} size={12} cut className="mc-by" /></p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why?.text ?? s.lastMessage ?? ''}</p>}
     </Frame>

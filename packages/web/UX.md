@@ -42,6 +42,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **Who stands where.** A computer is a zone, by name; in it its sessions, oldest first, and the tasks no live session
   works on. «Life» holds the plugins' cards and the connections that have a trouble and no card. «Board» is there only
   while Lysica has put something on it. The «Engine room» holds the Claude accounts, by name, and the Fleet release.
+- **Whose a session is.** Once the owner has domains (ADR-021), a session's card, its row and its panel say its domain by
+  its name, after its folder and its account: «No domain» for one in no domain's folder, and the id of one the page does
+  not know, never nothing. On a card it comes last, so a long name is the one cut. Without domains nothing of them shows.
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)

@@ -1,9 +1,9 @@
 // One session in the list: its state, where it runs, its last answer and a live preview of its terminal.
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { attention, baseName, Icon, navigate, relTime, sessionPath, StateBadge } from '../kit/index.ts';
+import { attention, baseName, DomainTag, Icon, navigate, relTime, sessionPath, StateBadge, type DomainShown } from '../kit/index.ts';
 
-export function SessionRow({ s, online, node, account, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; suggestions: number }) {
+export function SessionRow({ s, online, node, account, domain, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number }) {
   const open = () => navigate(sessionPath(s.id));
   const forget = async () => {
     try { await post(`/api/sessions/${encodeURIComponent(s.id)}/forget`); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
@@ -21,6 +21,7 @@ export function SessionRow({ s, online, node, account, suggestions }: { s: Sessi
       <div className="meta">
         <span title={s.cwd}><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
         <span><Icon name="user" size={13} />{account}</span>
+        <DomainTag d={domain} />
         {node && <span><Icon name="computer" size={13} />{node}</span>}
         {s.model && <span>{s.model}</span>}
         <span className="grow" />

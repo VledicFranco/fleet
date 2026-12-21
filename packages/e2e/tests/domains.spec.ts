@@ -1,12 +1,13 @@
 // Domains (A-14, ADR-021): the owner's lives described in one file. Every worker carries the domain of its folder and keeps
 // it through a restart, another account and an edited file, until the owner lets the file decide again; a file with a mistake
-// stops the start and names the line.
-import { test, expect } from '@playwright/test';
+// stops the start and names the line. The page says a session's domain by its name; without a file it shows nothing of them.
+import { test, expect, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB_EXIT_REFUSED, type AccountInfo, type DomainsReport } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT } from '../src/harness.ts';
+import { login, openPanel, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 let mine: AccountInfo;
@@ -29,15 +30,40 @@ async function restartWith(domains: Array<Record<string, unknown>>): Promise<voi
   await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
 }
 const domains = async () => Object.fromEntries((await fleet.state()).sessions.filter((s) => s.role === 'worker').map((s) => [s.name, s.domain]));
+/** The canvas from near, where a card shows all it has; `shot`: a picture of it first, as the camera frames it. */
+async function cardsNear(page: Page, shot?: string): Promise<void> {
+  await login(page, fleet);
+  if (shot) {
+    await expect(page.getByTestId('session-card-bakery')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(shot), animations: 'disabled' });
+  }
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-distance', 'near');
+}
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
-test('A-14 AC-2: without a domains file the hub has no domains, and a worker is in the one built in', async () => {
-  await fleet.readyWorker('alpha', 'bakery', { accountId: mine.id });
+test('A-14 AC-2: without a domains file the hub has no domains, a worker is in the one built in, and the page shows nothing of them', async ({ page }) => {
+  const bakery = await fleet.readyWorker('alpha', 'bakery', { accountId: mine.id });
   expect((await fleet.state()).domains).toEqual([]);
   expect(await domains()).toEqual({ bakery: 'default' });
+
+  await cardsNear(page);
+  const card = page.getByTestId('session-card-bakery');
+  // Where its domain would be: after its folder and its account.
+  await expect(card.locator('.mc-meta')).toHaveText('bakerymine');
+  await expect(card.locator('.mc-meta')).toBeVisible();
+  await expect(card).not.toContainText(/domain/i);
+  await openPanel(page, 'list');
+  await expect(page.getByTestId('session-row-bakery').getByTestId('state-badge')).toBeVisible();
+  await expect(page.getByTestId('session-domain'), 'not on its card nor its row').toHaveCount(0);
+  await expect(page.getByTestId('session-row-bakery')).not.toContainText(/domain/i);
+  await openSession(page, fleet, bakery.id);
+  await expect(page.getByTestId('panel').getByTestId('session-account')).toHaveText('mine');
+  await expect(page.getByTestId('session-domain'), 'nor its panel').toHaveCount(0);
+  await expect(page.getByTestId('panel').locator('.session-header')).not.toContainText(/domain/i);
 });
 
-test('A-14 AC-3 (the API, not the page): with two domains, every worker carries the one its folder is in', async () => {
+test('A-14 AC-3: with two domains, every worker carries the one its folder is in, and the page says it by its name', async ({ page }) => {
   await fleet.ok('PUT', '/api/vault/SHOP_KEY', { value: 'e2e-domains-shop' });
   await restartWith([
     { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'], secrets: ['SHOP_KEY', 'TILL_KEY'] },
@@ -54,6 +80,18 @@ test('A-14 AC-3 (the API, not the page): with two domains, every worker carries 
     'band has the account nobody, and Fleet has none of that name',
   ]);
   expect((await fleet.api('GET', '/api/domains', undefined, 'supervisor')).status).toBe(403);
+
+  // Where the owner reads who a session is: its card, its row in the list and its own panel.
+  await cardsNear(page, 'domains-cards.png');
+  const said = { bakery: 'The bakery', band: 'The band', loose: 'No domain' };
+  for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-card-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
+  await expect(page.getByTestId('session-card-band').getByTestId('session-domain')).toBeVisible();
+  await openPanel(page, 'list');
+  for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-row-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
+  await openSession(page, fleet, (await fleet.session('band')).id);
+  await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText('The band');
+  await expect(page.getByTestId('panel').getByTestId('session-domain')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('domains-session.png'), animations: 'disabled' });
 });
 
 test('a conversation stays in its domain: on another account, and when the file gives its folder to another', async () => {

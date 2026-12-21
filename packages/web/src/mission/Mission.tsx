@@ -48,7 +48,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const [firstHeight, setFirstHeight] = useState(0);
   useLayoutEffect(() => setFirstHeight(first.current?.offsetHeight ?? 0));
 
-  const { sessions, suggestions: waits, accounts, nodes, hub, plugins } = fleet;
+  const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains } = fleet;
   const suggestions = useMemo(() => {
     const m = new Map<string, number>();
     for (const x of waits) m.set(x.sessionId, (m.get(x.sessionId) ?? 0) + 1);
@@ -56,7 +56,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   }, [waits]);
   const { status } = useLysica();
   const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, ...live, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, live, shape]);
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...live, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, live, shape]);
 
   // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
   // (a page opened over the canvas, another tab) or ask for everything again.
