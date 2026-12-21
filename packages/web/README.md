@@ -42,7 +42,7 @@ a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest o
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state, the
-plugins' cards, terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
+plugins' cards, the hub's decision cards (gone with a hub that greets without them), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
@@ -55,15 +55,17 @@ Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
-(`kit/attention.ts`: nothing, while its computer is offline), a session's domain in words (`kit/domains.tsx`, ADR-021: by the
+(`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), a session's domain in words (`kit/domains.tsx`, ADR-021: by the
 name in the owner's file once there are domains, «No domain» for the built-in one, the id of one the page does not know,
 and nothing without domains), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
-in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
+in plain words (`kit/events.ts`, releases, updates and every event of a decision card included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
 something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
-rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events and her code-picked
+rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events (who sent a prompt by the hub's record, `sentBy`, never by its
+words: the owner's bubble only for `human` (or an older hub's event without `sentBy` and without `[Fleet] `), a note of Fleet's for `system`,
+hers for `supervisor`, nobody's for any other; a message waits as «sending…» until her session took those words after it was sent (after the newest event the page had then, of any session, so also while her history loads), alone or with others sent while she was busy, one per line, whoever is recorded (a note of Fleet's takes none: a message whose words stand as whole lines of one is shown «She read this inside a note of Fleet's, not as yours», with «Send as yours», which sends it again in its place, and no later prompt is made of it: the hub took its words with the note; any other send is an entry of its own, the same words too, and one that fails takes back only itself; one refused with nothing typed shows in her conversation as not sent, and why, also once the page that sent it is gone, and on her page that sent it only in its toast: the hub's record that its 409 names, `refusedEvent`, is left out there, no other), read as the hub reads who sent them: `promptMadeOf` of `@fleet/protocol/browser`, a long paste's marks and what prints as nothing aside, the longest first, each once) and her code-picked
 mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each moving picture shows under reduced motion
 (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md).
 
@@ -86,21 +88,24 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   every panel.
 - `plugins`: a card's inside, on the canvas or opened (`Body.tsx`: the face `registry.ts` names for its plugin, else the common
   `Blocks.tsx`), the accounts and the form that connects one, drawn from the fields the plugin declares.
-- `decisions`: the tray. `decide.ts` (pure) builds its cards and `Decisions.tsx` sends their answers; a plugin's buttons are
+- `decisions`: the tray. `decide.ts` (pure) builds its cards, the hub's decision cards first (H-9, `StoreState.cards` from the `cards` and `card`
+  messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); a plugin's buttons are
   handed to it, so it knows nothing of `plugins`.
-- `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`).
+- `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`). Her
+  status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
+  counts a worker's.
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification
-`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
-`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts`, `plugins/plugins.test.ts`: a connection's
+`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`: no event the hub's code logs for a decision card shows as its raw name, `kit/plugins.test.ts`, `kit/vault.test.ts`,
+`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
+(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
 `lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
 "Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,
@@ -108,7 +113,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

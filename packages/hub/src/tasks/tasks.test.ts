@@ -211,6 +211,25 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
 });
 
+test('a retry its computer refused with nothing typed (`wait: false`, behind another prompt of Fleet\'s) spends no attempt: the next failed check sends it again', async () => {
+  // What the node says when Lysica's prompt is being typed into that worker as its retry comes (node session/note.ts ON_ITS_WAY).
+  const onItsWay = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
+  let refuses = true;
+  const w = world({ check: () => missing, unprompted: () => (refuses ? onItsWay : null) });
+  const t = (await w.runner.create(brief, 'owner')).task; // 2 attempts: the first worker and one retry
+  await w.runner.tick();
+  await w.stop('w1');
+  const submits = () => w.calls.filter((c) => c.method === 'session.submit');
+  assert.deepEqual(submits().map((c) => c.params.wait), [false]);
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts, w.store.get(t.id)!.reason], ['working', 1, `retry waits: ${onItsWay}`]);
+  refuses = false;
+  await w.stop('w1');
+  assert.equal(submits().length, 2, 'sent again');
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts], ['working', 2]);
+  await w.stop('w1');
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'check_failed'], 'the retry that went in was its last');
+});
+
 test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
   for (const [by, integrity, kept] of [['supervisor', 'model', 'model'], ['supervisor', 'untrusted', 'untrusted'], ['supervisor', undefined, 'untrusted']] as const) {
     const w = world({ check: () => missing });

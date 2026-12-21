@@ -2,8 +2,8 @@
 // someone else's: nothing invisible and nothing shaped like a secret is kept, the summary is one line, and the payload is
 // kept whole or not at all.
 import crypto from 'node:crypto';
-import { redact, visible } from '@fleet/memory';
-import { EVENT_LIMITS, type Actor, type NewOutsideEvent, type OutsideEvent } from '@fleet/protocol';
+import { redact } from '@fleet/memory';
+import { EVENT_LIMITS, visible, type Actor, type NewOutsideEvent, type OutsideEvent } from '@fleet/protocol';
 import type { KeptEvent } from '../store/index.ts';
 
 /** A payload nested deeper than this is cut there: no reader needs it, and it could exhaust the stack. */

@@ -9,5 +9,8 @@
   },
   "scripts": {
     "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fleet/protocol": "*"
   }
 }

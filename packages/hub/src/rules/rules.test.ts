@@ -79,6 +79,10 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('node session cap reached (8)').status, 409);
   assert.equal(nodeError('the session was stopped during the handoff').status, 409);
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
+  // A prompt refused while another prompt of Fleet's (a note too) goes into its session, or as keys came into its terminal meanwhile
+  // (node session/note.ts, ON_ITS_WAY, IN_ITS_BOX and KEYS_MEANWHILE): to send again later. By «already under way», which the hub of the
+  // release before knows too: rolled back to, it answers them with a 409 as well.
+  for (const m of ['another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in', 'another prompt of Fleet\'s is already under way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again', 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared']) assert.deepEqual([nodeError(m).status, nodeError(m).unsent], [409, true], m);
   // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
   for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
 });

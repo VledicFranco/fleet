@@ -28,3 +28,12 @@ test('a send that throws during a flush strands no session: the one tried leaves
   await new Promise((r) => setTimeout(r, 60));
   assert.deepEqual(fired, [], 'a flushed timer never fires (no second send)');
 });
+
+test('session.submit waits for its turn unless the hub says `wait: false`; a hub from before it says nothing, and it waits', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const asked: unknown[] = [];
+  const session = { sealed: false, submit: async (_: string, only: unknown) => { asked.push(only); return { accepted: true }; } };
+  const node = { session: () => session } as unknown as Parameters<typeof dispatchRpc>[0];
+  for (const params of [{ wait: false }, { wait: true }, {}]) await dispatchRpc(node, 'session.submit', { sessionId: 's1', text: 'go', ...params });
+  assert.deepEqual(asked, [{ wait: false }, { wait: true }, { wait: true }]);
+});

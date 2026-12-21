@@ -18,7 +18,7 @@ function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | n
   const hub = {
     db, cfg: { supervisorGate: 'shadow' },
     sessions: new Map([['s1', { id: 's1', nodeId: 'n1', role: 'worker', grant: 'observe', state: 'idle' } as SessionInfo]]),
-    markHuman: () => {}, submitRefusal: () => refusal, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
+    telling: new Map(), markHuman: () => {}, submitRefusal: () => refusal, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
     audit: (_a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ action, ...data }); },
     rpc: async () => { seen.push(`rpc while ${db.suggestion(1)!.status}`); return submit(); },
   } as unknown as Hub;

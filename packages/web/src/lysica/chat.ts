@@ -1,28 +1,26 @@
-// Lysica's conversation, from her session's events: what the owner said (UserPromptSubmit), what she did (PreToolUse:
-// orders to workers, studio work) and what she answered (Stop). Fleet never parses transcripts; the hooks already say
-// all of it. Also the text helpers the thread, the dock and her voice need: safe markdown blocks, a reply as plain lines,
-// what goes with words that were said, speech text, speech chunks. Pure.
+// Lysica's conversation, from her session's events: what the owner said and what Fleet told her (UserPromptSubmit, by the
+// hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop), and a message
+// of the owner's that was refused with nothing typed (the hub's audit of it), as the page that sent it may have been gone by then.
+// Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
+// need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { NOTE_FROM_FLEET, fleetNoteAt } from '@fleet/protocol/browser';
+import { NOTE_FROM_FLEET, promptMadeOf, promptWords } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
 export const REPLY_CAP = 4000;
-
-/** Whether her session's record of a prompt (`got`, perhaps cut at PROMPT_CAP) is the message the owner sent. */
-export function sameMessage(sent: string, got: string): boolean {
-  const a = sent.trim();
-  const b = got.trim();
-  return a === b || (got.length >= PROMPT_CAP && b.length > 0 && a.startsWith(b));
-}
 
 export type ThreadItem =
   | { kind: 'you'; id: number; at: string; text: string }
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
-  /** What Fleet itself told her (a release that went live or was taken back), never the owner's words. */
+  /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, a rotation's resume prompt). */
   | { kind: 'note'; id: number; at: string; text: string; cut?: boolean }
+  /** What she sent into her own session with her own credential, by the hub's record. */
+  | { kind: 'hers'; id: number; at: string; text: string; cut?: boolean }
+  /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
+  | { kind: 'unsigned'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'error'; id: number; at: string; text: string };
 export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
 
@@ -41,6 +39,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
+  fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
@@ -69,6 +68,84 @@ export function actOf(tool: string): { label: string; icon: ActIcon } {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/**
+ * A prompt she took, by whom the hub's record says sent it (its event's `sentBy`, hub fleet/prompts.ts), never by what its words
+ * claim: the owner's credential (`human`), Fleet itself (`system`, a note), hers (`supervisor`), or nobody through Fleet (`null`,
+ * or a sender this page does not know). An event an older hub recorded has no `sentBy`: the owner's, as it always showed, unless
+ * it holds Fleet's mark, which anyone may type or quote.
+ */
+function promptItem(e: FleetEvent, prompt: string, sentBy: unknown): ThreadItem {
+  const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
+  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt };
+  if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', id: e.id, at: e.at, text: prompt };
+  return { kind: sentBy === 'supervisor' ? 'hers' : 'unsigned', ...at, text: prompt };
+}
+
+/** A prompt she took, whoever sent it. */
+export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' | 'note' | 'hers' | 'unsigned' }> =>
+  i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
+
+/**
+ * A message of the owner's on its way to her: «sending…» until her session takes it. `id`: this send's own, never its words (the same
+ * words sent twice wait as two, each for its own end). `after`: the newest event this page had as it was sent, of any session (the hub
+ * numbers them all in one row), so also while her history is on its way; only a prompt after that can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
+ * as the owner's (her charter: a note is never the owner speaking). `resends`: the entry read so that this send took the place of.
+ * Her computer types no prompt beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the
+ * two go in as one.
+ */
+export interface Pending { id: number; text: string; after: number; read?: 'fleets'; resends?: Pending }
+
+/** Whether these words stand as whole lines of a note she took: one or more of its lines, one after another, are those words and no more. */
+function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): boolean {
+  const words = promptWords(text);
+  const lines = note.text.split('\n');
+  if (note.cut) lines.pop(); // the beginning of a line only, or of a paste's mark
+  for (let a = 0; a < lines.length; a++) {
+    for (let b = a + 1; b <= lines.length; b++) {
+      const run = promptWords(lines.slice(a, b).join('\n'));
+      if (run === words) return words !== '';
+      if (run.length > words.length) break;
+    }
+  }
+  return false;
+}
+
+/**
+ * What the owner sent that her session has not taken as theirs yet. Each prompt after one was sent takes the messages it is made of, by
+ * the rule the hub tells who sent it by (@fleet/protocol `promptMadeOf`): as words, a long paste's marks and what prints as nothing
+ * aside; messages that waited for her turn go in as one, one per line, the longest first, each once. A record the node cut at
+ * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could not keep
+ * is nobody's (`unsigned`), and still arrived. A note of Fleet's takes none: a message whose words stand as whole lines in one is
+ * `read: 'fleets'`, and no later prompt of hers is made of it, as the hub took its words with the note (hub fleet/prompts.ts): it waits
+ * only to be sent again as the owner's (`withSent`). Unchanged ones are the same objects, and with none changed it is `pending` itself.
+ */
+export function stillPending(pending: readonly Pending[], items: readonly ThreadItem[]): readonly Pending[] {
+  let left = [...pending];
+  for (const i of items) {
+    if (!isPrompt(i)) continue;
+    const since = left.filter((p) => !p.read && p.after < i.id);
+    if (i.kind === 'note') left = left.map((p) => (since.includes(p) && inNote(p.text, i) ? { ...p, read: 'fleets' } : p));
+    else for (const t of promptMadeOf(i.text, since, (p) => promptWords(p.text), { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
+  }
+  return left.length === pending.length && left.every((p, k) => p === pending[k]) ? pending : left;
+}
+
+/**
+ * What waits once the owner sent `mine`: words she read inside a note of Fleet's, sent again («Send as yours», or typed), take the place
+ * of the first entry read so; any other send waits beside what waits, the same words too (both may go in as one prompt, or each fail).
+ */
+export function withSent(pending: readonly Pending[], mine: Pending): Pending[] {
+  const at = pending.findIndex((p) => p.read === 'fleets' && p.text === mine.text);
+  return at < 0 ? [...pending, mine] : pending.map((p, k) => (k === at ? { ...mine, resends: p } : p));
+}
+
+/** What waits once the send `id` failed: that send is gone, and the entry it took the place of is back. One her session took stays taken. */
+export const withUnsent = (pending: readonly Pending[], id: number): Pending[] =>
+  pending.flatMap((p) => (p.id !== id ? [p] : p.resends ? [p.resends] : []));
+
+/** The newest of these events, or of the conversation's, or 0. */
+export const newestId = (items: readonly { id: number }[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
+
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {
   const seen = new Set<number>();
@@ -77,15 +154,28 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
     const d = e.data ?? {};
-    const note = e.kind === 'hook.UserPromptSubmit' ? fleetNoteAt(str(d.prompt)) : -1;
-    if (note >= 0) out.push({ kind: 'note', id: e.id, at: e.at, text: str(d.prompt).slice(note + NOTE_FROM_FLEET.length), ...(str(d.prompt).length >= PROMPT_CAP ? { cut: true } : {}) });
-    else if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
+    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
+    else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: `Your message${str(d.text) ? ` «${str(d.text)}»` : ''} was not sent: ${str(d.refused)}` });
   }
   return out;
+}
+
+/**
+ * The thread without what this page said already (UX.md rule 14): the hub's records of the refusals it said in their toasts, each named by
+ * the hub's answer to its send (`refusedEvent`). Any other page shows them, and this one once reloaded: the page that sent it may be gone by then.
+ */
+export function withoutToasted(items: ThreadItem[], toasted: readonly number[]): ThreadItem[] {
+  return toasted.length ? items.filter((i) => i.kind !== 'error' || !toasted.includes(i.id)) : items;
+}
+
+/** The hub's record of a refused message that its answer names (`refusedEvent`), or null: refused before one was written, or by a hub that names none. */
+export function refusedEvent(body: unknown): number | null {
+  const id = body !== null && typeof body === 'object' ? (body as { refusedEvent?: unknown }).refusedEvent : null;
+  return typeof id === 'number' ? id : null;
 }
 
 /** The newest reply's id, or 0. */

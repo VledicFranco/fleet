@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { visible } from '@fleet/protocol';
 import { migrate, type VectorTable } from './schema.ts';
-import { contextLine, digest, fragments, redact, visible } from './text.ts';
+import { contextLine, digest, fragments, redact } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
   FACT_KINDS, MemoryRefused, OWNER_SAID, atLeast, integrityOf, lower, trustOfRow,

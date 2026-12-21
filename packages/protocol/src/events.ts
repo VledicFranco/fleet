@@ -61,16 +61,17 @@ export const EventState = z.enum(['waiting', ...EVENT_OUTCOMES]);
 export type EventState = z.infer<typeof EventState>;
 
 /**
- * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>` or `board:<id>`. Never a
- * sentence, so it can be shown apart from outside text. The hub checks a workstream; the others it takes as said.
+ * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>`, `card:<id>` (a decision card,
+ * H-9) or `board:<id>` (a card of Lysica's board that asks the owner). Never a sentence, so it can be shown apart from outside
+ * text. The hub checks a workstream and a decision card; the others it takes as said.
  */
 export const EventRef = z.string().regex(/^[a-z]{1,20}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'a reference is <what>:<id>, such as workstream:3 or task:12');
 
 /**
- * How `carded` says where, in the same words for Lysica's charter, her tool and the hub's refusal of `card:`. Whoever
- * builds decision cards (B-1) takes this out, and the refusal with it.
+ * How `carded` says where, in the same words for Lysica's charter and her tool. Until she may ask the owner by a decision card
+ * herself (V-8), her own way to ask them is a line of her board.
  */
-export const CARDED_FOR_NOW = 'Until decision cards exist, a board card that asks the owner (board_pin, a line with needsOwner) is written as board:<id>, and card: is kept for decision cards.';
+export const CARDED_WHERE = 'A carded event names its card: card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner (board_pin, a line with needsOwner), which is how you ask the owner yourself.';
 
 /** The outcomes that say the event went somewhere, and so must say where. */
 const NEEDS_REF: ReadonlySet<string> = new Set<EventOutcome>(['attached', 'started', 'carded']);

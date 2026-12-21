@@ -1,0 +1,100 @@
+// Decision cards (H-9, docs/vision.md «Decide»): one question for the owner, whoever asks it, answered in one tap. What an
+// asker hands in (NewDecisionCard) and what the hub keeps and sends to every page (DecisionCard). A card never changes
+// what it asks: the owner answers what they read, and another question is another card. The hub keeps these, and two
+// releases of it read them (ADR-016): they grow by optional fields only.
+import { z } from 'zod';
+import { Actor } from './model.ts';
+
+/** How much a card may say, in characters: it is read on a phone, in seconds. */
+export const CARD_LIMITS = { what: 200, why: 400, undo: 200, label: 40, cost: 120, from: 80, outside: 2000, outsideParts: 3, options: 4 } as const;
+
+const text = (name: string, max: number) => z
+  .string({ required_error: `${name} is missing`, invalid_type_error: `${name} must be text` })
+  .trim().min(1, `${name} is missing`).max(max, `${name} is longer than ${max} characters`);
+
+const NewOption = z.object({
+  /** What the answer names, and what the asker acts on: `deploy`, `wait`. */
+  id: text('"id"', 32).regex(/^[a-z0-9][a-z0-9-]*$/, '"id" has small letters, digits and - only'),
+  /** The button. Says the outcome, never a bare «Yes». */
+  label: text('"label"', CARD_LIMITS.label),
+  /** What choosing it costs: money, time, or what is given up. «Nothing» is a cost too. */
+  cost: text('"cost"', CARD_LIMITS.cost),
+}).strict();
+
+/** Words somebody outside Fleet wrote (a message, a page, a build's output), and who. Data: the page draws them apart and says so. */
+export const OutsideWords = z.object({ from: z.string(), text: z.string() });
+export type OutsideWords = z.infer<typeof OutsideWords>;
+
+/**
+ * A card as it is asked for. Every text but `outside` is the asker's own. A field that is not known is refused, never
+ * dropped: `money` misspelt would be a money card nobody knows of.
+ */
+export const NewDecisionCard = z.object({
+  /** The question, in one line. */
+  what: text('"what" (what is to be decided)', CARD_LIMITS.what),
+  why: text('"why" (why it is asked now)', CARD_LIMITS.why),
+  options: z.array(NewOption, { required_error: '"options" needs at least two', invalid_type_error: '"options" must be a list' })
+    .min(2, '"options" needs at least two').max(CARD_LIMITS.options, `"options" holds at most ${CARD_LIMITS.options}`),
+  /** The id of the option the asker would take. */
+  recommend: text('"recommend" (the id of the option you would take)', 32),
+  /** How the choice is taken back, or that it cannot be. */
+  undo: text('"undo" (how it is undone)', CARD_LIMITS.undo),
+  outside: z.array(z.object({ from: text('"from" (who wrote it)', CARD_LIMITS.from), text: text('"text"', CARD_LIMITS.outside) }).strict()).max(CARD_LIMITS.outsideParts).optional(),
+  /** The last moment an answer is of use. Without it the hub sets one. */
+  until: z.string().datetime({ offset: true, message: '"until" must be a time such as 2027-01-31T18:00:00Z' }).optional(),
+  /** It moves money. Refused until the owner's own device can prove the tap (H-11). */
+  money: z.boolean().optional(),
+}).strict().superRefine((c, ctx) => {
+  if (c.options.length < 2) return; // said already
+  const ids = c.options.map((o) => o.id);
+  const wrong = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  if (new Set(ids).size < ids.length || new Set(c.options.map((o) => o.label.toLowerCase())).size < ids.length) wrong('options', 'two options have the same "id" or "label"');
+  if (!ids.includes(c.recommend)) wrong('recommend', `"recommend" must be the id of one of the options (${ids.join(', ')})`);
+});
+export type NewDecisionCard = z.infer<typeof NewDecisionCard>;
+
+export const DecisionOption = z.object({ id: z.string(), label: z.string(), cost: z.string() });
+export type DecisionOption = z.infer<typeof DecisionOption>;
+
+/** Who waits for the answer, and is told it. `session`: Fleet types it a note. `owner`: nobody, the answer is read back. */
+export const CardAsker = z.object({
+  kind: z.enum(['session', 'owner']),
+  /** The session's name as it was asked. */
+  name: z.string(),
+  sessionId: z.string().optional(),
+  nodeId: z.string().optional(),
+});
+export type CardAsker = z.infer<typeof CardAsker>;
+
+/** `open` waits for the owner. The others are the end of it: answered, not answered in time, or taken back, as nobody is left to hear it. */
+export const CardState = z.enum(['open', 'answered', 'expired', 'withdrawn']);
+export type CardState = z.infer<typeof CardState>;
+
+export const DecisionCard = z.object({
+  id: z.string(),
+  what: z.string(),
+  why: z.string(),
+  options: z.array(DecisionOption),
+  recommend: z.string(),
+  undo: z.string(),
+  outside: z.array(OutsideWords).optional(),
+  asker: CardAsker,
+  /** Whose credential made it: the owner's (`human`) until V-8 says who else may. */
+  by: Actor,
+  createdAt: z.string(),
+  until: z.string(),
+  state: CardState,
+  answer: z.object({ option: z.string(), by: Actor, at: z.string() }).optional(),
+  withdrawn: z.object({ why: z.string(), at: z.string() }).optional(),
+  /** Whether the asker knows how it ended. `waiting`: it is told as soon as it can hear. `lost`: it never will. Absent: nobody to tell (the owner's own, or one taken back because its session is gone), or not ended. */
+  told: z.enum(['waiting', 'told', 'lost']).optional(),
+  /** Why the asker does not know yet (`waiting`), or never will (`lost`), in words for the owner. It changes while it waits. */
+  untold: z.string().optional(),
+});
+export type DecisionCard = z.infer<typeof DecisionCard>;
+
+/**
+ * A card read back (`GET /api/cards/:id`). To the supervisor's token alone the hub adds `forYou`: whether it was asked for the
+ * session that is Lysica now, by that session's id, never by a name (a worker may be called Lysica too).
+ */
+export type ReadCard = DecisionCard & { forYou?: boolean };

@@ -12,7 +12,7 @@ const start = (source: string) => ev('hook.SessionStart', { source });
 test('toolIntegrity: fleet tools that act steer nothing; kept facts count through the hub memory.read event; the rest, other servers and the unknown are untrusted', () => {
   assert.equal(toolIntegrity('mcp__fleet__fleet_send_prompt'), 'principal');
   assert.equal(toolIntegrity('mcp__fleet__memory_facts'), 'principal', 'counted by the hub when it served them');
-  for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
+  for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__fleet_card', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
     assert.equal(toolIntegrity(t), 'untrusted', t);
   }
 });

@@ -11,9 +11,10 @@ import { useLysica, useManifest } from './useLysica.ts';
 /** Her face, her name and her state in a few words. One click opens the conversation. */
 export function LysicaFace({ size = 132 }: { size?: number }) {
   const manifest = useManifest();
+  const fleet = useFleet();
   const { s, status } = useLysica();
   const { name } = useCommander();
-  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours() });
+  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours(), cards: fleet.cards });
   return (
     <button className={`lys-face tone-${st.tone}`} onClick={() => navigate('/lysica')} title={`${name}: ${st.text}`} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-face">
       <Portrait manifest={manifest} size={size} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />

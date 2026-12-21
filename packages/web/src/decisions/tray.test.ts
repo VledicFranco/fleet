@@ -2,7 +2,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { PluginState, SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
 import { decisions, Decisions, type PluginActs } from './index.ts';
 
@@ -105,5 +105,27 @@ test('a chat that never rests holds its own card, not the permission beside it',
   }
   await p.tap('quick-approve');
   assert.deepEqual(sent(), ['npm test']);
+  await p.close();
+});
+
+test('H-9 AC-2: a tap on a decision card\'s option answers that card through the hub\'s owner route; the card shows each cost, the recommendation and the undo line', async () => {
+  const card = {
+    id: 'c1', what: 'Put the new page online?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.',
+    options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
+    outside: [{ from: 'a customer', text: 'Please hurry' }],
+    asker: { kind: 'session', name: 'builder', sessionId: 'builder', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open',
+  } as DecisionCard;
+  const view = (cards: DecisionCard[]) => {
+    const items = decisions({ online: new Set(['n']), sessions: [session('api', 'npm test')], suggestions: new Map(), tasks: [], cards });
+    return createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
+  };
+  const p = await draw(view([card]));
+  await wait(500);
+  const text = p.text('decision-card') ?? '';
+  for (const said of ['builder', 'Put the new page online?', 'Its tests pass.', 'a customer', 'Please hurry', 'Put it online', 'a minute offline', '(recommended)', 'Wait', 'nothing', 'Undo: One click puts the old page back.']) assert.ok(text.includes(said), said);
+  assert.match(p.text('needs-you') ?? '', /Put the new page online\?.*npm test/s, 'before the permission beside it');
+  await p.fire('needs-you', 'onPointerEnter');
+  await p.tap('card-option-later');
+  assert.deepEqual(calls.map((c) => [c.path, c.body]), [['/api/cards/c1/answer', { option: 'later' }]]);
   await p.close();
 });

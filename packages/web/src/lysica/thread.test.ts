@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import type { ThreadItem } from './chat.ts';
+import type { Pending, ThreadItem } from './chat.ts';
 import { Thread } from './Thread.tsx';
 
 const her = (summary: string | null, at = '') => ({ id: 'l', state: summary ? 'awaiting-permission' : 'busy', createdAt: '2026-01-01T00:00:00Z', pendingPermission: summary ? { tool: 'Bash', summary, at } : null }) as unknown as SessionInfo;
-const thread = (session: SessionInfo, items: ThreadItem[] = []) => createElement(Thread, { items, pending: [], session, history: 'loaded', manifest: null, onRetry: () => undefined });
+const resent: string[] = [];
+const thread = (session: SessionInfo, items: ThreadItem[] = [], pending: Pending[] = []) =>
+  createElement(Thread, { items, pending, session, history: 'loaded', manifest: null, onRetry: () => undefined, onResend: (t) => { resent.push(t); } });
 const sent = () => calls.map((c) => [c.path, c.body.choice, (c.body.asked as { summary: string }).summary]);
-beforeEach(newPage);
+beforeEach(() => { newPage(); resent.length = 0; });
 
 test('she asks twice in a row: each tap answers the question it was meant for, once', async () => {
   const p = await draw(thread(her('npm test', '1')));
@@ -45,5 +47,18 @@ test('her helpers go on while she asks: the conversation grows and scrolls above
   }
   await p.tap('lys-allow');
   assert.deepEqual(sent(), [['/api/sessions/l/answer', 1, 'rm -rf build']]);
+  await p.close();
+});
+
+test('a message she read inside a note of Fleet\'s says so, in place of «sending…», and «Send as yours» sends it again, once it has been there a moment', async () => {
+  const note: ThreadItem = { kind: 'note', id: 1, at: '', text: 'This is Fleet itself, not the owner: news.\nBook the window seats' };
+  const p = await draw(thread(her(null), [note], [{ id: 1, text: 'Book the window seats', after: 0, read: 'fleets' }, { id: 2, text: 'and a taxi', after: 1 }]));
+  assert.match(p.text('lys-read-as-fleets') ?? '', /^Book the window seatsShe read this inside a note of Fleet's, not as yoursSend as yours$/);
+  assert.equal(p.text('lys-pending'), 'and a taxisending…', 'the other one is still on its way');
+  await p.tap('lys-send-as-yours');
+  assert.deepEqual(resent, [], 'a tap the moment it appeared is no tap (UX.md rule 2)');
+  await wait(500);
+  await p.tap('lys-send-as-yours');
+  assert.deepEqual(resent, ['Book the window seats']);
   await p.close();
 });
