@@ -1,10 +1,11 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (in her
-// panel, in the dock and under her face on the canvas), whether she can take an order now, which reply is her newest and
+// panel, in the dock and under her face on the canvas; a decision card of hers counts as any session's does), whether she can take an order now, which reply is her newest and
 // which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
 // one supervisor and the hub keeps her awake (ADR-008). Pure.
-import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
+import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
+import { answerWaits, askedBy } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -36,9 +37,12 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
 
 /**
  * What she is doing, in a few words, and its tone. Without a session it says what the keeper is doing: she is always
- * being woken, so "resting" only ever means "on her way" or "waiting for something the owner can fix".
+ * being woken, so "resting" only ever means "on her way" or "waiting for something the owner can fix". `cards`: the hub's
+ * decision cards (H-9). One she asked waits for the owner as a worker's does on the map (kit `attention`), once nothing
+ * keeps her from taking an order (that is said first: the dock says why she cannot); the owner's answer that has not reached
+ * her yet says why in place of her idle line, as on a worker's card.
  */
-export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number }): { text: string; tone: Tone } {
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[] }): { text: string; tone: Tone } {
   if (!s) {
     const k = o.keeper;
     if (k && k.state === 'asleep') return { text: 'Asleep: you put her to sleep', tone: 'rest' };
@@ -49,13 +53,17 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (o.recording) return { text: 'Listening to you', tone: 'listen' };
   if (o.speaking) return { text: 'Speaking', tone: 'speak' };
   switch (s.state) {
-    case 'busy': return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
-    case 'spawning': return { text: 'Waking up', tone: 'busy' };
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
     case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
     case 'limited': return { text: 'Out of usage: moving to another account', tone: 'warn' };
-    default: return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
+    case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
+  const asks = askedBy(o.cards).get(s.id);
+  if (asks !== undefined) return { text: `Asks you: ${asks}`, tone: 'warn' };
+  if (s.state === 'busy') return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
+  const waits = answerWaits(o.cards).get(s.id);
+  if (waits !== undefined) return { text: `Your answer waits: ${waits}`, tone: 'ok' };
+  return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
 }
 
 const ASK = 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.';

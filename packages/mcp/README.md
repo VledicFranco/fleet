@@ -18,7 +18,9 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
   vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two
-  event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020);
+  event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020); `registerCardTools(server, client)` registers
+  `fleet_card`, one decision card as the hub records it, with the hub's word on whether it was asked for her (`forYou`), on
+  `GET /api/cards/:id` (H-9);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process, with all of these and the plugins' tools. The node starts it
   for a supervisor session through `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session
@@ -59,7 +61,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
-fenced and apart) and `vault.ts` (the tools of each), `plugins.ts`
+fenced and apart), `cards.ts` (a decision card, never what somebody outside wrote on it) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit).
 
 ## Verification
@@ -69,7 +71,7 @@ browser and worktree (refused before anything starts on a Fleet that predates wo
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
 refused, a hub that is away or has no plugins; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
-and states alone.
+and states alone; `cards.test.ts`: a card read by its id, how it ended and that the owner chose it, never its `outside`.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
 
