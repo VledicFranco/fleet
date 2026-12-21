@@ -1,6 +1,7 @@
 // A page without a browser, for the tests of what a view does over time (a second tap, a question that comes right after
 // another): the least of the DOM that React draws into, a hub that answers what the test says, and a clock and places that the
 // test moves (each thing stands a line under what comes before it, and where `lay` puts it).
+import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -108,6 +109,10 @@ export function microphone(): void {
   put('cancelAnimationFrame', () => undefined);
   put('FileReader', class { result = ''; onload: (() => void) | null = null; readAsDataURL() { this.result = 'data:audio/webm;base64,AA'; queueMicrotask(() => this.onload?.()); } });
 }
+
+// A stylesheet is the bundler's (build.mjs): a view that imports one (a plugin's) gets nothing from it here. It counts for
+// what loads after this kit, so such a view is imported with `await import(…)`.
+registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];

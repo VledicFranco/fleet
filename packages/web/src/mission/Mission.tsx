@@ -72,9 +72,11 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const placed = useMemo(() => arrange(zones, shape, memory[shape], origins), [zones, shape, origins, memory]);
 
   const online = useMemo(() => new Set(nodes.filter((n) => n.online).map((n) => n.id)), [nodes]);
+  const commander = useCommander();
+  // Fleet's own words on a card say the commander's name: kept by the name she goes by.
   const items = useMemo(() => decisions({
     online, sessions: [...live.hers, ...live.work], logins: live.logins, suggestions, tasks, accounts, plugins,
-  }), [online, live, suggestions, tasks, accounts, plugins]);
+  }), [online, live, suggestions, tasks, accounts, plugins, commander.name]);
   // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
   const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
   const inTray = inDock ? items.filter((d) => d !== inDock) : items;
@@ -98,7 +100,6 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
     fit: () => { if (!hidden) fit(); }, zoom: (by) => { if (!hidden) canvas.current?.zoom(by); }, next: () => { if (!hidden) next('needs-you'); },
   }), [fit, next, hidden]);
 
-  const commander = useCommander();
   // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
   const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
     : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;

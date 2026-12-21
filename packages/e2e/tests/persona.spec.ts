@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FleetEvent, PersonasInfo, SessionInfo } from '@fleet/protocol';
-import { Fleet } from '../src/harness.ts';
+import { Fleet, humanWindowPassed } from '../src/harness.ts';
 import { FakeGemini, FAKE_GEMINI_KEY } from '../src/fake-gemini.ts';
 import { login, openPanel } from '../src/ui.ts';
 
@@ -214,6 +214,12 @@ test('a yes shows what it allows as it is: with Aurora commanding, a session\'s 
   // would not have her name to put in, and would prove nothing).
   await login(page, fleet);
   await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', /Aurora/);
+  // Her prompt to a worker she does not drive waits as a suggestion; the card's flag says whose, in Fleet's own words.
+  await fleet.ok('POST', `/api/sessions/${w.id}/grant`, { grant: 'observe' });
+  // readyWorker answered the folder's trust as the owner: past that typing window, the supervisor is heard.
+  await humanWindowPassed();
+  const said = await fleet.api<{ error?: string }>('POST', `/api/sessions/${w.id}/prompt`, { text: 'Note the file in the log' }, 'supervisor');
+  expect([said.status, said.data.error]).toEqual([202, undefined]);
   // A file whose name holds her old name: what the owner says yes to is that file, not one named after Aurora.
   await fleet.ok('POST', `/api/sessions/${w.id}/prompt`, { text: 'create file Lysica-notes.txt' });
   await fleet.waitFor((s) => s.sessions.some((x) => x.id === w.id && x.state === 'awaiting-permission'), 20_000, 'the question');
@@ -221,4 +227,10 @@ test('a yes shows what it allows as it is: with Aurora commanding, a session\'s 
   await expect(tray).toContainText('Lysica-notes.txt');
   await expect(page.getByTestId('session-card-notes').getByTestId('last-message')).toContainText('Lysica-notes.txt');
   for (const where of [tray, page.getByTestId('session-card-notes')]) await expect(where).not.toContainText('Aurora-notes');
+  const flag = page.getByTestId('session-card-notes').getByTestId('suggestion-count');
+  await expect(flag).toHaveAttribute('title', 'Aurora\'s suggestions waiting');
+  // Fleet's own words on that card follow a switch, though nothing of the card itself changed.
+  await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'lysica' });
+  await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', /Lysica/);
+  await expect(flag).toHaveAttribute('title', 'Lysica\'s suggestions waiting');
 });

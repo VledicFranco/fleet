@@ -1,4 +1,5 @@
-// What a session is doing, in plain words, and why it needs the owner right now. Pure. The tray of what needs the owner,
+// What a session is doing, in plain words, and why it needs the owner right now. Pure but for the commander's
+// name, which its own sentence says (a memo of what it says depends on that name too). The tray of what needs the owner,
 // the state a card is drawn in (tone.tsx) and the counts all ask this one rule, so they cannot disagree. Only Fleet's own
 // sentence names the commander, by the name she goes by (`named`); what a session asks, its folder and Claude Code's words
 // are shown as they are: a yes shows what it allows exactly as it is.

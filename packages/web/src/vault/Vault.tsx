@@ -156,7 +156,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
                     {p.inUse && !p.agents && <div className="muted small" data-testid="vault-profile-still-open">{named('Closed to Lysica: this session keeps it open until it is stopped.')}</div>}</td>
                   <td>
                     <label className="switch-row switch-inline" title={named(p.agents ? 'Lysica may start a session signed in with this profile. Click to keep it yours alone.' : 'Only you can start a session with this profile. Click to let Lysica use it.')}>
-                      <input type="checkbox" className="switch" checked={p.agents} disabled={busy === `${p.nodeId}:${p.name}`} onChange={(e) => void setAgents(p, e.target.checked)} data-testid="vault-profile-agents" aria-label={named(`Lysica may use ${p.name}`)} />
+                      <input type="checkbox" className="switch" checked={p.agents} disabled={busy === `${p.nodeId}:${p.name}`} onChange={(e) => void setAgents(p, e.target.checked)} data-testid="vault-profile-agents" aria-label={`${named('Lysica')} may use ${p.name}`} />
                       <span className="small">{p.agents ? 'May use' : 'Only you'}</span>
                     </label>
                   </td>

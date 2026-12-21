@@ -3,9 +3,9 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { PersonaChoice, PersonasInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { personas } from '../data/index.ts';
-import { draw, hub, newPage } from '../page.testkit.ts';
+import type { PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { draw, newPage } from '../page.testkit.ts';
+import { commands } from '../commander.testkit.ts';
 import { decisions, Decisions, type PluginActs } from './index.ts';
 
 const COMMAND = 'git commit -m "Lysica keeps her memory"';
@@ -21,13 +21,6 @@ const plugin = {
 } as unknown as PluginState;
 const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
 
-const choice = (id: string, name: string): PersonaChoice => ({ id, builtIn: true, base: id, look: id, name, identity: `${name} leads.`, style: '- Short.', voice: 'Kore', own: {} });
-/** Who commands, as the page learns it from the hub. */
-const commands = async (id: 'lysica' | 'aurora') => {
-  const info: PersonasInfo = { chosen: id, inForce: id, problem: null, personas: [choice('lysica', 'Lysica'), choice('aurora', 'Aurora')] };
-  hub.set('/api/lysica/personas/choose', () => info);
-  await personas.choose(id);
-};
 beforeEach(async () => { newPage(); await commands('aurora'); });
 afterEach(() => commands('lysica'));
 
@@ -38,5 +31,14 @@ test('with another commander, a session\'s question, a task\'s objective and a p
   const shown = p.text('needs-you') ?? '';
   for (const words of [`Wants to use Bash: ${COMMAND}`, OBJECTIVE, 'Lysica Ramos: Can Lysica Ramos join?']) assert.ok(shown.includes(words), `«${words}» as it is, in «${shown}»`);
   assert.doesNotMatch(shown, /Aurora/, 'nothing that Fleet did not write says her name');
+  await p.close();
+});
+
+test('her own question waits in the tray in the name she goes by; what she asks keeps its words', async () => {
+  const hers = { ...asks, id: 'her', name: 'Lysica', role: 'supervisor' } as SessionInfo;
+  const items = decisions({ online: new Set(['n']), sessions: [hers], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(items.map((d) => [d.who, d.what]), [['Aurora', `Wants to use Bash: ${COMMAND}`]]);
+  const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
+  assert.match(p.text('needs-you') ?? '', /Aurora Wants to use Bash: git commit -m "Lysica keeps her memory"/);
   await p.close();
 });
