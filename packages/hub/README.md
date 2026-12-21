@@ -8,7 +8,8 @@ the fleet's only supervisor, awake, with her studio and voice on the owner's Gem
 nodes (ADR-006). It keeps the owner's vault of non-Claude secrets and the grants that let a session read some of them
 (ADR-010), knows the owner's domains and which of them each worker is in (ADR-021), and reports the health of the master's MongoDB and Postgres with pgvector when configured (ADR-012). It runs the
 plugins: what they read in the owner's accounts elsewhere becomes cards on the page and tools for Lysica (ADR-017). What happens
-outside Fleet comes in through one door and waits for Lysica to decide (ADR-020). Level 4
+outside Fleet comes in through one door and waits for Lysica to decide (ADR-020). What is asked of the owner is one decision card,
+answered in one tap, and whoever asked hears the answer (H-9). Level 4
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports `@fleet/protocol`, `@fleet/gemini`, `@fleet/vault`,
 `@fleet/memory`, `@fleet/embed`, `@fleet/harness`, `@fleet/datastores`, `@fleet/plugin-kit`, the `./hub` half of every plugin
 (in `plugins/registry.ts` alone) and `@fleet/web` (to find the built UI), never `@fleet/node`.
@@ -83,21 +84,22 @@ have, `ask.ts` a computer asked about one folder at a time) ← `lysica/` (her
 charter, the owner's persona file, finding her session, what keeps her awake, the words she is told a release in, the picture store) ← `fleet/` (`hub.ts` the registry, events,
 audit and RPC, `config.ts` what it is configured with; `rotation.ts` moves a session whose account ran out and sends its resume prompt; `caps.ts` the
 per-account session cap's starts in flight and its 409; `budget.ts` the supervisor's budget: what it spent, its workers by spawn id (where each runs, and starts a node did not answer, for nodes whose sessions the hub cannot see now), its holds in flight;
-`recall.ts` sessions and accounts as last reported, listed after a restart while their computer is away; `keeper.ts` keeps Lysica awake, and names the sessions of hers it replaced, which the gate leaves out while their computer is away; `news.ts` what became of Fleet's releases and she has not heard, `teller.ts` tells her with a note of Fleet's own (`note.ts`: `noteRefusal`, `typeNote`), typed by `session.note` only into an empty prompt box, which her node reads off the screen, and sent as the hub's (`system`) through `prompts.ts`; `older-hub.ts` writes `terminal.drafts` for the hub of the release before, which a rollback can bring back and which holds its notes by it: any key of the owner's counts as words left in the box, what xterm sends by itself (focus, the mouse, its answers) as none; `prompts.ts` who sent each prompt Lysica takes (A-17): only what a route or the hub itself sent has a sender, every word of it, a long one's too; nothing typed in her terminal is kept, and words sent once are somebody's once on either hub of a release; `nodes.ts` the node links;
+`recall.ts` sessions and accounts as last reported, listed after a restart while their computer is away; `keeper.ts` keeps Lysica awake, and names the sessions of hers it replaced, which the gate leaves out while their computer is away; `news.ts` what became of Fleet's releases and she has not heard, `teller.ts` tells her with a note of Fleet's own (`note.ts`: `noteRefusal`, `typeNote`, which `cards/` uses too), typed by `session.note` only into an empty prompt box, which her node reads off the screen, and sent as the hub's (`system`) through `prompts.ts`; while one goes in (`Hub.telling`) every other prompt for that session waits for it, and `rpc` refuses one sent meanwhile; `older-hub.ts` writes `terminal.drafts` for the hub of the release before, which a rollback can bring back and which holds its notes by it: any key of the owner's counts as words left in the box, what xterm sends by itself (focus, the mouse, its answers) as none; `prompts.ts` who sent each prompt Lysica takes (A-17): only what a route or the hub itself sent has a sender, every word of it, a long one's too; nothing typed in her terminal is kept, and words sent once are somebody's once on either hub of a release; `nodes.ts` the node links;
 `relay.ts` browsers and the
 terminal splice; `resources.ts` what sessions take, as each node last said; `waits.ts` the long polls; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors
-redacted; ADR-012), `plugins/`, `workstreams/`, `events/` and `webhook/` (below) and `keeper/` (`channel.ts` the hub's end of the keeper
+redacted; ADR-012), `plugins/`, `workstreams/`, `events/` and `webhook/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
+tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
+`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
 `feature.ts` the one shape of an ability: its routes, and what it does when the hub starts, serves, stands by, stops and
 closes; `features.ts` every ability, in the order they start; `router.ts`, `common.ts`, `http.ts`) ← `parts.ts` (what the
 abilities are made of, opened from the configuration `config.ts` read) ← `main.ts`.
 
 `digest/` (A-17), above `workstreams/` and below `api/`: what Lysica is told as her conversation starts. `records.ts` is what
-goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, none until then); `tray.ts` what the owner's tray shows of the plugins' state
+goes in, in which order and whose words may, pure, with the port the decision cards (H-9) fill (`CardSource`, from `cards/` in `parts.ts`); `tray.ts` what the owner's tray shows of the decision cards (`waitingCards`) and the plugins' state
 (the board's lines that ask the owner, the other plugins' that wait, the connections to mend), ids and counts only, pure; `text.ts` fits it into
 `DIGEST_MAX` and says what was left out, pure; `digest.ts` reads the records, decides whether a start gets one and counts it for the provenance gate. Her
 computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `parts.ts`); her tool's route is `api/digest.ts`, one line in `api/features.ts`.
@@ -121,7 +123,7 @@ and what of the answer is believed) ← `connection.ts` (the life of one, and th
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
-(`fleet/fleet.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
+(`fleet/fleet.test.ts`), decision cards (`cards/cards.test.ts` what a card must be and how it ends, `cards/telling.test.ts` who hears it and when, through `fleet/note.ts`; on a real server `api/cards.test.ts`; in the digest `parts.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
 server `api/events.test.ts`, with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
@@ -161,7 +163,8 @@ shutdown (`hygiene.spec.ts`), canary releases under `fleet-keeper` (`release.spe
 Every event nodes report and every audited write is in SQLite (`/api/audit`, `/api/sessions/:id/events`) and streamed to
 browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`, and the owner taking that back `audit.domain`; the plugins' are `audit.plugin.*` by name, never with a setting's value or
 a word that was read, and `plugin.health` says when a connection needs the owner, fails or works again; a release's steps are
-`release.*` events and the owner's or supervisor's request is `audit.release`. The process logs with a `[fleet-hub]` prefix:
+`release.*` events and the owner's or supervisor's request is `audit.release`; a decision card's are `audit.card.*` (create, answer, withdraw, told,
+lost) and the events `card.expired` and `card.untold`, never with what somebody outside wrote. The process logs with a `[fleet-hub]` prefix:
 where the vault key lives (never the key), what is wrong with the persona file (once; also the event `lysica.persona.failed`), a datastore going up or down (never its URL), socket errors, dropped peers, failed
 requests (a 500 is a hub bug and is logged with its stack), and a plugin's connection by its id, with counts and an error's
 name, never its message.

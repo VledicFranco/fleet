@@ -166,6 +166,8 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     return r;
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {
+    // As a prompt does: keys of the supervisor's would go in with a note of Fleet's. The owner's own keys wait for nothing.
+    if (c.actor !== 'human') await hub.telling.get(c.params[0]);
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'keys');
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');

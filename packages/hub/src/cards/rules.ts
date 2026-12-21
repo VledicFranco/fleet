@@ -1,0 +1,67 @@
+// What a card must be, how long it waits and how many may (H-9), pure. What is refused is refused whole and says everything
+// that is missing, so an asker mends it in one go; the numbers are the owner's attention, which is what a card spends.
+import { oneLine } from '@fleet/harness';
+import { NewDecisionCard, type CardAsker, type DecisionCard } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+
+const DAY_MS = 86_400_000;
+
+export const CARD_RULES = {
+  /** Open at once, in all and from one asker: past either, the next one is refused, and nothing is dropped to make room. */
+  open: 20,
+  openPerAsker: 5,
+  /** How long a card waits when its asker set no end, and the furthest end it may set. */
+  waitsMs: 7 * DAY_MS,
+  furthestMs: 30 * DAY_MS,
+  /** A session that ended this long ago will not hear an answer: its card is taken back. Longer than a move or a release takes. */
+  endedMs: 10 * 60_000,
+  /** How long the end of a card waits for an asker that cannot hear it. */
+  untoldMs: 7 * DAY_MS,
+  /** How many times an answer that nothing says was taken is typed into a session. */
+  typings: 3,
+  /** Ended cards kept to be read back; the audit log has the rest. */
+  ended: 200,
+} as const;
+
+/** The time of every card's end. */
+export const endedAt = (c: DecisionCard): string => c.answer?.at ?? c.withdrawn?.at ?? c.until;
+
+/** Whose cards count together: one session's, one part's, the owner's. */
+export const askerKey = (a: CardAsker): string => (a.kind === 'session' ? `session:${a.sessionId}` : a.kind === 'part' ? `part:${a.name}` : 'owner');
+
+/** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
+function cleaned(c: NewDecisionCard): NewDecisionCard {
+  const lines = (s: string) => s.split('\n').map(oneLine).join('\n').replace(/\n{3,}/g, '\n\n');
+  return {
+    ...c, what: oneLine(c.what), why: oneLine(c.why), undo: oneLine(c.undo),
+    options: c.options.map((o) => ({ ...o, label: oneLine(o.label), cost: oneLine(o.cost) })),
+    ...(c.outside ? { outside: c.outside.map((w) => ({ from: oneLine(w.from), text: lines(w.text) })) } : {}),
+  };
+}
+
+/** The card that was asked for, with its end; or an HttpError that names all that is missing from it. */
+export function readCard(input: unknown, now: number): NewDecisionCard & { until: string } {
+  const given = NewDecisionCard.safeParse(input);
+  // Read again once cleaned: a line of characters that print as nothing is no undo line.
+  const card = given.success ? NewDecisionCard.safeParse(cleaned(given.data)) : given;
+  if (!card.success) {
+    const said = card.error.issues.map((i) => (i.path[0] === 'options' && typeof i.path[1] === 'number' ? `option ${i.path[1] + 1}: ${i.message}` : i.message));
+    throw new HttpError(400, `not a decision card: ${said.join('; ')}`);
+  }
+  if (card.data.money) throw new HttpError(403, 'a card that moves money needs proof from your own device, which Fleet cannot ask for yet (H-11)');
+  const until = card.data.until === undefined ? now + CARD_RULES.waitsMs : Date.parse(card.data.until);
+  if (!(until > now)) throw new HttpError(400, 'not a decision card: "until" is over already, or is no time');
+  if (until > now + CARD_RULES.furthestMs) throw new HttpError(400, 'not a decision card: "until" is more than 30 days away');
+  return { ...card.data, until: new Date(until).toISOString() };
+}
+
+/** Why one more card from this asker may not wait, or null. `open` are those that do. */
+export function fullRefusal(open: readonly DecisionCard[], asker: CardAsker): string | null {
+  if (open.filter((c) => askerKey(c.asker) === askerKey(asker)).length >= CARD_RULES.openPerAsker) return `${CARD_RULES.openPerAsker} cards from ${asker.name} wait for the owner already: ask again when one is answered`;
+  return open.length >= CARD_RULES.open ? `${CARD_RULES.open} cards wait for the owner already: ask again when one is answered` : null;
+}
+
+/** The ended cards that are no longer kept: all but the newest, and never one whose asker is still to be told. */
+export function forgotten(cards: readonly DecisionCard[]): DecisionCard[] {
+  return cards.filter((c) => c.state !== 'open' && c.told !== 'waiting').sort((a, b) => endedAt(b).localeCompare(endedAt(a))).slice(CARD_RULES.ended);
+}

@@ -17,11 +17,11 @@ const URGENCY: readonly Tone[] = ['needs-you', 'broken', 'working', 'done', 'unk
 export const asTone = (t: string | undefined): Tone => (t !== undefined && (URGENCY as readonly string[]).includes(t) ? t as Tone : 'unknown');
 export const worstTone = (tones: Iterable<Tone>): Tone => { const all = new Set(tones); return URGENCY.find((t) => all.has(t)) ?? 'quiet'; };
 
-/** `online`: its computer answers. One that does not says nothing true about its sessions. */
-export function sessionTone(s: SessionInfo, suggestions: number, online: boolean): Tone {
+/** `online`: its computer answers. One that does not says nothing true about its sessions. `asks`: as `attention`'s. */
+export function sessionTone(s: SessionInfo, suggestions: number, online: boolean, asks: string | null = null): Tone {
   if (s.state === 'exited') return 'done';
   if (!online) return 'unknown';
-  if (attention(s, suggestions, online)) return 'needs-you';
+  if (attention(s, suggestions, online, asks)) return 'needs-you';
   return s.state === 'busy' || s.state === 'spawning' ? 'working' : 'quiet';
 }
 

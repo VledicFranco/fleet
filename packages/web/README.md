@@ -40,7 +40,7 @@ a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest o
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state, the
-plugins' cards, terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
+plugins' cards, the hub's decision cards (gone with a hub that greets without them), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
@@ -51,7 +51,7 @@ Lysica's own ports (`lysica/voice.ts`).
 
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
-(`kit/attention.ts`: nothing, while its computer is offline), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
+(`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
 in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
@@ -79,7 +79,8 @@ hers) ← `mission` ← `app` ← `main.tsx`.
   every panel.
 - `plugins`: a card's inside, on the canvas or opened (`Body.tsx`: the face `registry.ts` names for its plugin, else the common
   `Blocks.tsx`), the accounts and the form that connects one, drawn from the fields the plugin declares.
-- `decisions`: the tray. `decide.ts` (pure) builds its cards and `Decisions.tsx` sends their answers; a plugin's buttons are
+- `decisions`: the tray. `decide.ts` (pure) builds its cards, the hub's decision cards first (H-9, `StoreState.cards` from the `cards` and `card`
+  messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); a plugin's buttons are
   handed to it, so it knows nothing of `plugins`.
 - `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`).
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
@@ -88,7 +89,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
 
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
-`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts`, `plugins/plugins.test.ts`: a connection's
+`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
@@ -97,7 +98,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

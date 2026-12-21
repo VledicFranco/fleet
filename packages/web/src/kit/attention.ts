@@ -1,6 +1,6 @@
 // What a session is doing, in plain words, and why it needs the owner right now. Pure. The tray of what needs the owner,
 // the state a card is drawn in (tone.tsx) and the counts all ask this one rule, so they cannot disagree.
-import type { SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { shortPath } from './format.ts';
 
 const WORDS: Record<SessionInfo['state'], string> = {
@@ -9,16 +9,36 @@ const WORDS: Record<SessionInfo['state'], string> = {
 export const stateWords = (s: Pick<SessionInfo, 'state' | 'gate'>): string =>
   (s.state !== 'gate' ? WORDS[s.state] : s.gate === 'trust' ? 'asks about its folder' : s.gate === 'login' ? 'asks to log in' : WORDS.gate);
 
-/** Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing. */
-export function attention(s: SessionInfo, suggestions: number, online: boolean): { kind: 'permission' | 'trust' | 'gate' | 'limited' | 'suggestion'; text: string } | null {
+/**
+ * Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing.
+ * `asks`: the question of a decision card it waits on (H-9, `askedBy`), answered in the tray: the session waits for it as long as the card is open.
+ */
+export function attention(s: SessionInfo, suggestions: number, online: boolean, asks: string | null = null): { kind: 'permission' | 'trust' | 'gate' | 'limited' | 'card' | 'suggestion'; text: string } | null {
   if (!online) return null;
   if (s.state === 'awaiting-permission') return { kind: 'permission', text: s.pendingPermission ? `Wants to use ${s.pendingPermission.tool}: ${s.pendingPermission.summary}` : 'Waiting for a permission answer' };
   if (s.state === 'limited') return { kind: 'limited', text: s.limitHit?.message ?? 'Usage limit reached on its account' };
   if (s.state === 'gate' && s.gate === 'trust') return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
   if (s.state === 'gate' && s.role !== 'login') return { kind: 'gate', text: s.gate === 'login' ? 'Needs you to log in' : 'Waiting at a setup screen' };
+  if (asks !== null && s.state !== 'exited') return { kind: 'card', text: `Asks you: ${asks}` };
   if (suggestions > 0) return { kind: 'suggestion', text: `${suggestions} suggestion${suggestions === 1 ? '' : 's'} from Lysica waiting` };
   return null;
 }
 
 /** A session open to log an account in: it can be continued. */
 export const isLoginOpen = (s: SessionInfo): boolean => s.role === 'login' && s.state !== 'exited';
+
+/** What each session asks the owner by a decision card (H-9): the question of its oldest open one, by session id. */
+export function askedBy(cards: readonly DecisionCard[]): ReadonlyMap<string, string> {
+  const asks = new Map<string, string>();
+  for (const c of [...cards].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (c.state === 'open' && c.asker.sessionId && !asks.has(c.asker.sessionId)) asks.set(c.asker.sessionId, c.what);
+  }
+  return asks;
+}
+
+/** Why the owner's answer has not reached the session that asked yet (the hub's `untold`), by session id: it waits and is tried again. */
+export function answerWaits(cards: readonly DecisionCard[]): ReadonlyMap<string, string> {
+  const waits = new Map<string, string>();
+  for (const c of cards) if (c.state === 'answered' && c.told === 'waiting' && c.asker.sessionId) waits.set(c.asker.sessionId, c.untold ?? 'it is on its way');
+  return waits;
+}

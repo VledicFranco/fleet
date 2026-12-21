@@ -363,14 +363,16 @@ export class TaskRunner {
   /**
    * Sends the worker back after a failed check, under the same arbitration as any prompt: the owner typing in that
    * session wins (the retry waits for a later check), and a worker Lysica only observes gets a suggestion, not a prompt.
+   * So does a note of Fleet's on its way in, whose turn ends in that check.
    */
   private sendBack(t: TaskInfo, why: string): void {
     const s = t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined;
     if (!s) return;
     const actor = t.createdBy === 'supervisor' ? 'supervisor' : 'human';
     const a = arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true');
-    if (a.verdict === 'refuse') {
-      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}`, checkedAt: this.iso() }, this.iso());
+    const waits = a.verdict === 'refuse' ? a.reason : this.hub.telling.has(s.id) ? 'a note of Fleet\'s goes first' : null;
+    if (waits !== null) {
+      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${waits}`, checkedAt: this.iso() }, this.iso());
       return;
     }
     const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());

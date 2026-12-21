@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -92,6 +92,7 @@ export function LysicaView() {
   };
   const fail = (e: string) => ui.toast('err', e);
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
+  const asked = askedBy(fleet.cards);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const busy = s?.state === 'busy' || s?.state === 'spawning';
@@ -138,7 +139,7 @@ export function LysicaView() {
           <div className="lys-legion" data-testid="lys-legion">
             <h3><Icon name="bot" /> Her legion <span className="count">{workers.length}</span></h3>
             {workers.slice(0, 8).map((w) => (
-              <a key={w.id} href={`#/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} /></a>
+              <a key={w.id} href={`#/session/${encodeURIComponent(w.id)}`} className="lys-worker" title={w.name}><span className="ellipsis">{w.name}</span><StateBadge s={w} suggestions={fleet.suggestions.filter((x) => x.sessionId === w.id).length} online={fleet.nodes.some((n) => n.id === w.nodeId && n.online)} asks={asked.get(w.id) ?? null} /></a>
             ))}
           </div>
         )}

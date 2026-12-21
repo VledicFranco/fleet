@@ -3,4 +3,5 @@
 // (fleet/hub.ts `digestFor`), her tool through api/digest.ts.
 export { Digest, type Built } from './digest.ts';
 export { NO_CARDS, type CardSource, type WaitingCard } from './records.ts';
+export { waitingCards } from './tray.ts';
 export { DIGEST_MAX } from './text.ts';

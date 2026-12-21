@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_OUTCOMES, EventRef, EventSourceId, EventState, type OutsideEvent, type OutsideEventList, type TriagedEvent, type WholeOutsideEvent } from '@fleet/protocol';
+import { CARDED_WHERE, EVENT_LIMITS, EVENT_OUTCOMES, EventRef, EventSourceId, EventState, type OutsideEvent, type OutsideEventList, type TriagedEvent, type WholeOutsideEvent } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -33,7 +33,7 @@ export function registerEventTools(server: McpServer, c: FleetClient): void {
     return `${JSON.stringify({ waiting, sources: sources.map(({ id, domain, waiting: n, problem }) => ({ id, domain, waiting: n, problem })), events: events.map(ours) }, null, 2)}${apart(events.map((e) => JSON.stringify(theirs(e))))}`;
   });
 
-  tool('fleet_event_triage', `Record what became of an outside event: ignored (worth nothing), noted (worth knowing), attached (to an open workstream), started (work began on it, by a task or a session) or carded (the owner is asked). ${CARDED_FOR_NOW} It only records: start the work or pin the card first, then say where it went. You can change a decision of yours, never the owner's (409).`, {
+  tool('fleet_event_triage', `Record what became of an outside event: ignored (worth nothing), noted (worth knowing), attached (to an open workstream), started (work began on it, by a task or a session) or carded (the owner is asked). ${CARDED_WHERE} It only records: start the work or pin the card first, then say where it went. You can change a decision of yours, never the owner's (409).`, {
     id: z.number().int().min(1),
     outcome: z.enum(EVENT_OUTCOMES),
     ref: EventRef.optional().describe('where it went, needed for attached, started and carded: workstream:3, task:12, session:<id>, board:<id>'),

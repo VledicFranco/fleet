@@ -4,7 +4,7 @@
 // `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
 // (ADR-006), so its sources are stopped and it writes nothing.
 import crypto from 'node:crypto';
-import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
+import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Workstreams } from '../workstreams/index.ts';
@@ -123,9 +123,8 @@ export class EventDesk {
     return TriagedEvent.parse(this.get(id));
   }
 
-  /** Refuses a place that cannot take the event. Tasks, sessions and board cards are taken as they are said (ADR-020 §4). */
+  /** Refuses a place that cannot take the event. Tasks, sessions, decision cards and board cards are taken as they are said (ADR-020 §4). */
   private checkRef({ outcome, ref = '' }: EventTriage): void {
-    if (ref.startsWith('card:')) throw new HttpError(400, CARDED_FOR_NOW);
     const attached = outcome === 'attached';
     if (!attached && !ref.startsWith('workstream:')) return;
     const id = /^workstream:([1-9]\d*)$/.exec(ref)?.[1];

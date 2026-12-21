@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
+import { CARDED_WHERE, EVENT_LIMITS, EVENT_TURNED_AWAY, type NewFleetEvent, type NewOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
@@ -204,13 +204,16 @@ test('an event goes only to a workstream that is there and open, and one refused
   } finally { b.close(); }
 });
 
-test('until decision cards exist, card: is refused with what to write in its place', () => {
+test('H-9: an event is carded to a decision card as card:<id>, and to a card of the board as board:<id>, as before', () => {
   const b = bench();
   try {
-    b.sensor.door!.offer('door', opened('k'));
-    assert.throws(() => b.one.triage(1, { outcome: 'carded', ref: 'card:7' }, 'supervisor'), (e) => status(400)(e) && (e as Error).message === CARDED_FOR_NOW);
-    assert.match(CARDED_FOR_NOW, /board_pin, a line with needsOwner\) is written as board:<id>/);
-    assert.equal(b.one.get(1).state, 'waiting');
+    b.sensor.door!.offer('door', opened('k1'));
+    b.sensor.door!.offer('door', opened('k2'));
+    const card = '0b9f6c1e-0000-4000-8000-000000000000';
+    assert.deepEqual(b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor').decided?.ref, `card:${card}`);
+    assert.deepEqual(b.one.triage(2, { outcome: 'carded', ref: 'board:trip' }, 'supervisor').decided?.ref, 'board:trip');
+    assert.deepEqual([b.one.get(1).state, b.one.get(2).state], ['carded', 'carded']);
+    assert.match(CARDED_WHERE, /card:<id> for a decision card, board:<id> for a card of your board that asks the owner \(board_pin, a line with needsOwner\)/);
   } finally { b.close(); }
 });
 

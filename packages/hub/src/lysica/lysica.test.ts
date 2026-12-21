@@ -25,6 +25,8 @@ test('the charter joins every layer once, in order, each tagged', () => {
   }
   for (const tool of ['fleet_events', 'fleet_event_triage']) assert.ok(c.includes(tool), `the charter names ${tool}`);
   assert.match(c, /Never change grants/);
+  // The only place that tells her a note of Fleet's can be the owner's answer, and how far it goes (H-9).
+  assert.match(c, /begins with \[Fleet\][^\n]*is Fleet itself, not the owner[^\n]*how the owner answered a decision card[^\n]*no further[^\n]*no answer is not a yes/);
 });
 
 test('A-17 AC-1: her charter says where she finds how things stand, also on a computer that gives her neither a digest nor the tool', () => {

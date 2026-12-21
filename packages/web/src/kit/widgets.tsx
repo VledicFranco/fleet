@@ -11,8 +11,8 @@ import { useArriving, useStill } from './moved.ts';
 import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
 
 // ---------------------------------------------------------------- session state
-export function StateBadge({ s, suggestions = 0, online }: { s: SessionInfo; suggestions?: number; online: boolean }) {
-  const tone = sessionTone(s, suggestions, online);
+export function StateBadge({ s, suggestions = 0, online, asks = null }: { s: SessionInfo; suggestions?: number; online: boolean; asks?: string | null }) {
+  const tone = sessionTone(s, suggestions, online, asks);
   return <ToneBadge tone={tone} data-testid="state-badge" data-state={s.state}>{sessionWords(s, tone)}</ToneBadge>;
 }
 

@@ -29,8 +29,11 @@ when the two disagree, this package wins.
   - what happened outside Fleet and waits for a decision (`src/events.ts`, E-1, ADR-020): `NewOutsideEvent` as a source
     hands it over, `OutsideEvent` as listed and `WholeOutsideEvent` with its payload, `EventTriage` and its answer
     `TriagedEvent`, the queue (`OutsideEventList`, `EventSourceInfo`), the names (`EventSourceId`, `EventKind`,
-    `EventRef`), `EVENT_LIMITS`, and how `carded` is written until decision cards exist (`CARDED_FOR_NOW`). Not `FleetEvent`,
-    the log of what Fleet did;
+    `EventRef`), `EVENT_LIMITS`, and how a `carded` event names its card (`CARDED_WHERE`: `card:<id>` or `board:<id>`). Not
+    `FleetEvent`, the log of what Fleet did;
+  - what is asked of the owner (`src/cards.ts`, H-9): `NewDecisionCard` as an asker hands it in (all that is missing refused at
+    once), `DecisionCard` as the hub keeps it and sends it to every page (`cards` on connect, then `card`), `DecisionOption`,
+    `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`;
   - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);
@@ -63,7 +66,7 @@ terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`) and a node's
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`) and a node's
 exit codes keeping their numbers (`keeper.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to
 end.

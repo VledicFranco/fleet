@@ -101,7 +101,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie; http or https only, names compared in lower case without a trailing dot, ports equal with an unwritten Origin port taken as its scheme's default; a `Host` without a port matches only an `https` Origin without one, since that is `tailscale serve` and an http page on port 80 must not pass for it; a hub on plain port 80 is not supported), and a POST is `content-type: application/json` (no form). That 403 is `{error, refused: true}`. A request with a bearer token and no cookie is not checked.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
-- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
+- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login, making and answering a decision card. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
 - **A sender of outside events:** the signature of its own request (Standard Webhooks, ADR-020), on `POST /api/webhooks/:origin` only. It makes the caller nobody: its event is kept, nothing else (every other route: 401), and no Fleet credential takes its place there. The check on a browser's request above applies to it too, so a sender calls the hub by a `Host` it answers to, with `content-type: application/json`.
@@ -191,6 +191,16 @@ GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; d
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
+GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
+                                            whether their asker heard; see «Decision cards»)
+GET    /api/cards/:id                   -> DecisionCard  (404 none)
+POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} (human only) -> DecisionCard  (asks the owner; with
+                                            `sessionId` for that worker or supervisor, which is told the answer (404 no such session, 400 a login
+                                            or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
+                                            five wait from that asker, or twenty in all; 503 on standby; audited `card.create`)
+POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
+                                            such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
+                                            `card.answer` {option, label})
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
@@ -243,7 +253,7 @@ GET    /api/events?state=&source=&limit=  -> OutsideEventList {waiting, sources,
                                             first; without payloads; at most 50, and limit=0 for the count alone; 400 no such state)
 GET    /api/events/:id                  -> WholeOutsideEvent  (with its payload; 404 none)
 POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, attached, started or carded
-                                            without a ref, attached to no workstream, or a `card:`; 404 no such event or workstream; 409 Lysica
+                                            without a ref, or attached to no workstream; 404 no such event or workstream; 409 Lysica
                                             on one the owner decided, or attached to a closed workstream; 503 on standby)
 POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}  (see «Outside events»; 401 not accepted, 413 past 64 KiB, 400 not a
                                             JSON object, 429 too many wait, with Retry-After, 503 on standby)
@@ -534,8 +544,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from
-    the same records by the same rules: first the cards that ask the owner, which until decision cards (H-9) exist are the board's
-    lines with `needsOwner` (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
+    the same records by the same rules: first the cards that ask the owner: the decision cards that wait (`card card:<id>` and when it was
+    asked, never a word of it: whoever asked may have been steered by what they read), then the board's lines with `needsOwner`, her own
+    way to ask until V-8 (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
     pinned it); then the accounts to log in to Claude on a computer that answers; suggestions, tasks waiting for their word, and
     workers and supervisors at a permission question (with its tool's name, never what it wants to run), at a gate or limited,
     never a login or a usage check; the plugins' connections to log in again or finish setting up; last, the other plugins' cards
@@ -836,9 +847,9 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
-  `session:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
-  (409); the others are not checked. Until decision cards exist, a board card that asks the owner (`board_pin`, a line with
-  `needsOwner`) is written as `board:<id>`, and `card:` is kept for decision cards: the hub refuses it for now (400). A task
+  `session:<id>`, `card:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
+  (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
+  card of the board that asks the owner (`board_pin`, a line with `needsOwner`), which is how Lysica asks herself until V-8. A task
   counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
   (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
   changed, never back to waiting, and the owner's never by Lysica; the same one sent again changes nothing. A decided event goes
@@ -866,6 +877,43 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say, and her digest lists those that wait by id and
   source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
+## Decision cards (H-9)
+One question for the owner, whoever asks it, answered in one tap (`docs/vision.md` «Decide»). Code: `packages/hub/src/cards/` (the
+desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the tray in `packages/web/src/decisions/`.
+- **A card says everything or is refused** (400, with all that is missing or wrong at once): `what` (the question, one line, at most
+  200 characters), `why` (why now, 400), two to four `options` `{id, label, cost}` (`id` small letters, digits and `-`; ids and labels
+  unique; `label` 40, `cost` 120: «nothing» is a cost too), `recommend` (one option's id), `undo` (how it is undone, or that it cannot be,
+  200), and optionally `until` (when it ends unanswered: a week if not said, never past, at most 30 days away) and `outside` (up to 3
+  `{from, text}`, what somebody outside wrote, kept apart and never typed into a session). A field the hub does not know is refused,
+  and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: when its options no
+  longer hold, its asker takes it back and asks anew.
+- **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`), which is told the answer, or for nobody;
+  a part of the hub (`asker.kind: part`), heard in code. The supervisor's token may read cards, never make or answer one (403):
+  who else may ask is V-8's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+- **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
+  is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
+  ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer
+  that is away still waits.
+- **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
+  as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
+  chosen option, never `outside`. It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
+  its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
+  gone in counts as heard once the session's log shows that prompt, however long ago; else it is typed again, three times at most, a
+  minute and then two apart. Until it is heard the card says why not (`told: waiting`, `untold`: `it is not idle (busy)`,
+  `words stand in its prompt box`, `its computer runs an older Fleet, …`); after it, `told`; after a week, or three typings never taken,
+  `lost`. While a note goes into a session, every other prompt for it waits and is judged after it (a route's, an accepted suggestion,
+  a rotation's resume prompt, a task's retry), and so do the supervisor's keys; one sent to its computer meanwhile is refused (409).
+  The owner's own keys wait for nothing.
+- **Kept** in the hub's file (`db.state('cards')`, ADR-016), across restarts and releases; only the hub that holds the port ends cards,
+  tells their askers and takes a card or an answer (503 on another). The newest 200 that ended stay to be read back; one whose asker
+  is still to hear it is never dropped.
+- **Seen:** every open page gets them first in its tray (`cards`, «Browser WebSocket»), each option with its cost, the recommended one
+  said so, and the undo line; a session waits on the map while its card is open («Asks you: …»), and says why an answer has not
+  reached it. Lysica's digest lists those that wait by `card:<id>` («Her working memory»), and an outside event is `carded` to one by it.
+- **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told`, `audit.card.lost`; the
+  events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
+
 ## Browser WebSocket `/ws`
 
 - **On connect** the hub sends `{t:'fleet', ...FleetState}`, then deltas: `node`, `account`, `account.removed`, `session`, `session.removed`, `event`, `suggestion` (see `HubToBrowser`).
@@ -878,6 +926,7 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Detach:** `{t:'detach', sessionId}`.
 - **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own, and page code never sees it. So a page that heard nothing for 15 s, is looked at again or is back online sends `{t:'ping'}`; with nothing at all back over that socket in 5 s (the hub answers `{t:'pong'}`) it drops it and redials. A hub that never answered one is an older release: that one is asked `GET /api/me` instead. On hub shutdown sockets close with 1001.
 - **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
+- **Decision cards:** `{t:'cards', cards: DecisionCard[]}` right after `fleet` on connect, those that wait for the owner and those answered whose asker has not heard yet, then `{t:'card', card: DecisionCard}` at each change: it replaces what the page had of that card, and one neither open nor waiting to be heard goes. Only browsers get them (see «Decision cards»).
 - **Plugins:** `{t:'plugins', plugins: PluginState[]}` right after `fleet` on connect, every plugin with its connections and cards (a hub without plugins never sends it), then `{t:'plugin', plugin: PluginState}` when one changed: it replaces what the page had of that plugin. Only browsers get them: the supervisor has the tools (see «Plugins»).
 
 ## Node <-> hub `/ws/node`
@@ -1095,7 +1144,7 @@ screen drawn later). Keys typed into the box between a prompt's paste and its En
 the prompt.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
-news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in

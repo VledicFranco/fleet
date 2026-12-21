@@ -24,7 +24,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
   const bus = new EventEmitter();
   const hub = {
-    bus, sessions, nodes, reported,
+    bus, sessions, nodes, reported, telling: new Map(),
     humanIsActive: (id: string) => humans.has(id),
     db: {
       setting: () => null,

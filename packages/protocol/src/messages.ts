@@ -2,6 +2,7 @@
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { DecisionCard } from './cards.ts';
 import type { DomainBrief } from './domains.ts';
 import type { PluginState } from './plugin.ts';
 import { ResourcesMessage } from './resources.ts';
@@ -243,6 +244,10 @@ export type HubToBrowser =
   | { t: 'plugins'; plugins: PluginState[] }
   /** One plugin changed: it replaces what the page had of it. */
   | { t: 'plugin'; plugin: PluginState }
+  /** The decision cards a page shows (H-9), on connect: the open ones, and those whose asker has not heard the answer yet. Only a browser gets it. */
+  | { t: 'cards'; cards: DecisionCard[] }
+  /** A card was asked, ended, or its asker heard how: it replaces what the page had of it; one neither open nor waiting to be told goes. */
+  | { t: 'card'; card: DecisionCard }
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
   | { t: 'error'; message: string }

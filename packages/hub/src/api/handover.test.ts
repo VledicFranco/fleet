@@ -339,6 +339,26 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
   } finally { await w.done(); }
 });
 
+test('a rotation\'s resume prompt waits for a note of Fleet\'s on its way in, still on file for the next hub, and then for its turn', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    await until('the session', () => w.hub.sessions.has('s-n1'));
+    const onFile = () => Object.keys(JSON.parse(w.db.setting('rotation.pendingResumes') ?? '{}') as object);
+    w.hub.telling.set('s-n1', Promise.resolve());
+    w.hub.queueResume('s-n1', 'continue');
+    const sending = w.hub.sendResume('s-n1');
+    assert.deepEqual(onFile(), ['s-n1']);
+    n1.session('busy'); // it took the note
+    await until('its turn', () => w.hub.sessions.get('s-n1')?.state === 'busy');
+    w.hub.telling.delete('s-n1');
+    n1.session('idle');
+    assert.equal(await sending, true);
+    assert.deepEqual([n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text), onFile()], [['continue'], []]);
+    n1.close();
+  } finally { await w.done(); }
+});
+
 test('a rotation\'s resume prompt waits while its session must not be typed into (Lysica restarting), then goes', async () => {
   const w = await world();
   try {

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { CARDED_FOR_NOW, type WholeOutsideEvent } from '@fleet/protocol';
+import { CARDED_WHERE, type WholeOutsideEvent } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { PAYLOAD_SHOWN, registerEventTools } from './events.ts';
 
@@ -60,7 +60,7 @@ test('one event comes with its key and payload inside the fence, the payload cut
 });
 
 test('her tool says how an event whose card asks the owner is written, in the charter\'s words', () => {
-  assert.ok(tools({}).says.get('fleet_event_triage')!.includes(`carded (the owner is asked). ${CARDED_FOR_NOW} `));
+  assert.ok(tools({}).says.get('fleet_event_triage')!.includes(`carded (the owner is asked). ${CARDED_WHERE} `));
 });
 
 test('a decision answers with ids and states alone, whatever the hub sends back', async () => {

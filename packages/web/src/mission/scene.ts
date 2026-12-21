@@ -8,7 +8,9 @@ import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
 
 export type Card = { id: string; rows: number; tone: Tone } & (
-  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null }
+  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null;
+      /** The question of the decision card it waits on (H-9), while that is open; why the owner's answer has not reached it yet. */
+      asks: string | null; answerWaits: string | null }
   | { kind: 'task'; task: TaskInfo }
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null }
   | { kind: 'release'; hub: HubInfo; behind: number }
@@ -29,6 +31,9 @@ export interface SceneIn {
   /** Sessions open to log an account in. */
   logins: SessionInfo[];
   suggestions: ReadonlyMap<string, number>;
+  /** By session: what it asks the owner by a decision card (kit `askedBy`), and why an answer has not reached it (`answerWaits`). */
+  asks?: ReadonlyMap<string, string>;
+  answerWaits?: ReadonlyMap<string, string>;
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;
 }
@@ -66,9 +71,11 @@ export function sceneOf(o: SceneIn): Zone[] {
     const tasks = o.tasks.filter((t) => t.nodeId === node.id);
     const cards: Card[] = mine.map((session) => {
       const suggestions = o.suggestions.get(session.id) ?? 0;
+      const asks = o.asks?.get(session.id) ?? null;
       return {
         id: `s:${session.id}`, kind: 'session', rows: 1, session, account: accountName.get(session.accountId) ?? session.accountId, suggestions,
-        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online),
+        asks, answerWaits: o.answerWaits?.get(session.id) ?? null,
+        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online, asks),
       };
     });
     const here = new Set(mine.map((s) => s.id));

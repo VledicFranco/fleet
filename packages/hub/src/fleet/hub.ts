@@ -26,6 +26,8 @@ import { SessionWaits } from './waits.ts';
 const RECONNECT_GRACE_MS = 5000;
 /** Handing over, how long a node link stays open for the answers to RPCs in flight. Under the keeper's reconnect wait. */
 const HAND_OVER_MS = 5000;
+/** Why a prompt is refused while a note of Fleet's is on its way into its session. */
+const NOTE_FIRST = 'a note of Fleet\'s is on its way into this session: send it again in a moment';
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
@@ -61,7 +63,11 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
-  /** Fleet's own note on its way into a session (note.ts): a prompt of the owner's waits for it, or both go in as one. */
+  /**
+   * Fleet's own note on its way into a session (note.ts). Two prompts in the box at once go in as one, so every prompt waits
+   * for it, and only then is it decided whether it may go: `rpc` refuses one sent meanwhile, it does not hold it. The owner's
+   * own keys in a terminal wait for nothing (the node marks what they join, node session/note.ts); the supervisor's wait.
+   */
   readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
@@ -106,7 +112,7 @@ export class Hub {
       pickAccount: (nodeId, exclude) => this.pickAccount(nodeId, exclude),
       handoff: (id, to, actor) => this.handoff(id, to, actor),
       relaunchRefused: (s, actor) => this.relaunchRefused(s, actor),
-      submitRefusal: (s) => this.submitRefusal(s),
+      submitRefusal: (s) => (this.telling.has(s.id) ? NOTE_FIRST : this.submitRefusal(s)),
       submit: (s, text) => this.prompts.submit(s, text, 'system'),
       audit: (actor, action, refs, data) => this.audit(actor, action, refs, data),
       event: (e) => this.event(e),
@@ -387,6 +393,7 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
+    if (method === 'session.submit' && this.telling.has((params as RpcParams<'session.submit'>).sessionId)) return Promise.reject(new HttpError(409, NOTE_FIRST, true));
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
     let held: ReturnType<AccountCaps['hold']>;

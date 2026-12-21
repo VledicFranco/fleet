@@ -1,0 +1,106 @@
+// Decision cards (H-9): asked for through the API, drawn first in mission control's tray with each option's cost, the
+// recommendation and the undo line, answered there with one tap, read back, and heard by the session that asked, as a note
+// of Fleet's that its computer types only into an empty prompt box; the session waits on the map while its card is open,
+// and Claude Code's own questions («Needs you») are answered beside one as before.
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Fleet } from '../src/harness.ts';
+import { login } from '../src/ui.ts';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
+
+let fleet: Fleet;
+let worker: SessionInfo;
+
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  await fleet.loggedInAccount('alpha', 'main');
+  worker = await fleet.readyWorker('alpha', 'builder');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+test.describe.configure({ mode: 'serial' });
+
+const asked = {
+  what: 'Put the new page online?', why: 'Its tests pass.',
+  options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait for tonight', cost: 'nothing' }],
+  recommend: 'now', undo: 'One click puts the old page back.',
+};
+
+const card = (id: string) => fleet.ok<DecisionCard>('GET', `/api/cards/${id}`);
+/** Every prompt the session took, as Claude Code had it. */
+const prompts = async (session = worker.id) => (await fleet.ok<{ events: Array<{ kind: string; data: { prompt?: string } }> }>('GET', `/api/sessions/${session}/events?limit=500`)).events
+  .filter((e) => e.kind === 'hook.UserPromptSubmit').map((e) => e.data.prompt ?? '');
+const idle = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.state === 'idle'), 30_000, 'the session to be idle');
+
+test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answered there in one tap, read back, and heard by its session; it waits on the map until then', async ({ page }) => {
+  await login(page, fleet);
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, sessionId: worker.id });
+  const tray = page.getByTestId('needs-you');
+  const shown = tray.getByTestId('decision-card');
+  await expect(shown).toContainText('Put the new page online?');
+  for (const said of ['builder', 'Its tests pass.', 'a minute offline', 'nothing', '(recommended)', 'Undo: One click puts the old page back.']) await expect(shown).toContainText(said);
+  // AC-4: the session that asked waits on the map.
+  const onMap = page.getByTestId('session-card-builder');
+  await expect(onMap).toHaveAttribute('data-tone', 'needs-you');
+  await expect(onMap.getByTestId('last-message')).toHaveText('Asks you: Put the new page online?');
+
+  await shown.getByTestId('card-option-later').click();
+  await expect(shown).toHaveCount(0);
+  const read = await card(made.id);
+  expect(read).toMatchObject({ state: 'answered', answer: { option: 'later', by: 'human' } });
+  expect(Date.parse(read.answer!.at)).toBeGreaterThan(Date.parse(made.createdAt));
+
+  // The session takes it as a note of Fleet's, with the chosen option.
+  await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
+  const heard = (await prompts()).filter((p) => p.includes(made.id));
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toMatch(/^\[Fleet\] This is Fleet itself, about decision card /);
+  expect(heard[0]).toContain('«Wait for tonight» (option later)');
+  await expect(onMap).not.toHaveAttribute('data-tone', 'needs-you', { timeout: 20_000 });
+  const { events } = await fleet.ok<{ events: Array<{ kind: string; actor: string; sessionId: string }> }>('GET', '/api/audit?limit=100');
+  const of = events.filter((e) => e.sessionId === worker.id).map((e) => `${e.actor} ${e.kind}`);
+  for (const line of ['human audit.card.create', 'human audit.card.answer', 'system audit.prompt', 'system audit.card.told']) expect(of).toContain(line);
+  const again = await fleet.api<{ error: string }>('POST', `/api/cards/${made.id}/answer`, { option: 'now' });
+  expect([again.status, again.data.error]).toEqual([409, 'it was answered already: «Wait for tonight»']);
+});
+
+test('H-9 AC-3: a card without an undo line or a second option is refused with what is missing; the supervisor neither asks nor answers (403)', async () => {
+  const { undo: _undo, ...rest } = asked;
+  const r = await fleet.api<{ error: string }>('POST', '/api/cards', { ...rest, options: [asked.options[0]] });
+  expect(r.status).toBe(400);
+  expect(r.data.error).toMatch(/"options" needs at least two; .*"undo"/);
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', asked);
+  expect((await fleet.api('POST', '/api/cards', asked, 'supervisor')).status).toBe(403);
+  expect((await fleet.api('POST', `/api/cards/${made.id}/answer`, { option: 'now' }, 'supervisor')).status).toBe(403);
+  expect((await fleet.ok<DecisionCard>('POST', `/api/cards/${made.id}/answer`, { option: 'now' })).told, 'nobody asked for it, so nobody is told').toBeUndefined();
+});
+
+test('H-9 AC-5: Claude Code\'s own question is still answered from «Needs you», with a card of the same session open first in the tray', async ({ page }) => {
+  await idle();
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, sessionId: worker.id });
+  await login(page, fleet);
+  await fleet.ok('POST', `/api/sessions/${worker.id}/prompt`, { text: 'create file quick.txt' });
+  const need = page.getByTestId('need-builder');
+  await expect(need).toContainText('Write');
+  await expect(page.getByTestId('needs-you').locator('[data-kind]').first()).toHaveAttribute('data-kind', 'card');
+  await need.getByTestId('quick-approve').click();
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.lastMessage?.includes('Created quick.txt') === true), 20_000, 'the file');
+  expect(fs.existsSync(path.join(worker.cwd, 'quick.txt'))).toBe(true);
+  expect((await card(made.id)).state).toBe('open');
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'now' });
+  await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
+});
+
+test('H-9 AC-2: words that stand in the prompt box never go in with the answer: its computer refuses the note, the card says what it waits for, and it goes in alone after them', async () => {
+  await idle();
+  const before = (await prompts()).length;
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, sessionId: worker.id });
+  await fleet.ok('POST', `/api/sessions/${worker.id}/keys`, { keys: ['delete the old table '] });
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'now' });
+  await expect.poll(async () => (await card(made.id)).untold, { timeout: 30_000 }).toBe('words stand in its prompt box');
+  expect((await prompts()).slice(before), 'nothing went in').toEqual([]);
+  await fleet.ok('POST', `/api/sessions/${worker.id}/keys`, { keys: ['enter'] });
+  await expect.poll(async () => (await card(made.id)).told, { timeout: 60_000 }).toBe('told');
+  const [hers, note, ...more] = (await prompts()).slice(before);
+  expect([hers, note.startsWith('[Fleet] '), note.includes(made.id), more]).toEqual(['delete the old table', true, true, []]);
+});

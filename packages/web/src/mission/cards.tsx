@@ -37,8 +37,9 @@ type Of<K extends Card['kind']> = Extract<Card, { kind: K }>;
 
 function Session({ c }: { c: Of<'session'> }) {
   const s = c.session;
-  const why = attention(s, c.suggestions, c.tone !== 'unknown');
-  const says = sessionWords(s, c.tone);
+  const why = attention(s, c.suggestions, c.tone !== 'unknown', c.asks);
+  // Idle as it may be, it waits for the owner's answer.
+  const says = why?.kind === 'card' ? 'asks you' : sessionWords(s, c.tone);
   return (
     <Frame tone={c.tone} name={s.name} says={says} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
@@ -47,6 +48,7 @@ function Session({ c }: { c: Of<'session'> }) {
       </Head>
       <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span></p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
+      {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
       {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why?.text ?? s.lastMessage ?? ''}</p>}
     </Frame>
   );

@@ -3,19 +3,19 @@ import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
 import { attention, baseName, Icon, navigate, relTime, sessionPath, StateBadge } from '../kit/index.ts';
 
-export function SessionRow({ s, online, node, account, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; suggestions: number }) {
+export function SessionRow({ s, online, node, account, suggestions, asks = null }: { s: SessionInfo; online: boolean; node: string | null; account: string; suggestions: number; /** What it asks by a decision card (H-9). */ asks?: string | null }) {
   const open = () => navigate(sessionPath(s.id));
   const forget = async () => {
     try { await post(`/api/sessions/${encodeURIComponent(s.id)}/forget`); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
   };
   return (
-    <article className={`card session-row st-${s.state}${attention(s, suggestions, online) ? ' wants' : ''}`} data-testid={`session-row-${s.name}`}>
+    <article className={`card session-row st-${s.state}${attention(s, suggestions, online, asks) ? ' wants' : ''}`} data-testid={`session-row-${s.name}`}>
       <button className="row-open" onClick={open} aria-label={`Open ${s.name}`} />
       <div className="row between gap top">
         <b className="name session-title">{s.role === 'supervisor' && <Icon name="bot" />}{s.name}</b>
         <span className="row gap">
           {suggestions > 0 && <span className="badge badge-warn">{suggestions}<span className="sr"> suggestions from Lysica</span></span>}
-          <StateBadge s={s} suggestions={suggestions} online={online} />
+          <StateBadge s={s} suggestions={suggestions} online={online} asks={asks} />
         </span>
       </div>
       <div className="meta">
