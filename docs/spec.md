@@ -393,7 +393,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   restarted into a release resumes her with the charter it saved; a new charter after a hub release) is stopped
   between turns, audited `lysica.refresh`, and revived in the same conversation with the current launch. Only once
   she has sat idle for the typing window (`FLEET_HUMAN_ACTIVE_MS`, nobody typing into her), with no rotation's resume
-  prompt waiting for her and her computer not updating or restarting into a release. From the stop until she is idle
+  prompt waiting for her and her computer not updating, restarting into a release or blocked (its Claude Code a major
+  without recorded screens, O-3: she could not be revived there, so she runs on as launched until it is let through). From the stop until she is idle
   again (3 minutes at most), a prompt to her (`POST /api/sessions/:id/prompt`, accepting a suggestion) answers 409
   with the reason, and a rotation's resume prompt waits for her. The record is written only once the revive or
   handoff that gives her the launch succeeded. Her computer counts as restarting (waited for past the 2-minute
@@ -417,7 +418,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     gives the persona's `name` and `voice`; the page's own texts and the names of its switches still say Lysica.
   - **Not there yet (V-10 stays open):** the page's own texts and pictures, and a neutral built-in persona: without a file
     she is this repository's Lysica, unchanged on purpose so that a release changes nobody's commander.
-  - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
+  - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher; on a blocked computer, once it is let through); a new voice
     at the next spoken reply, without a restart.
   - **A file that cannot be used** (broken JSON, not UTF-8, a key refused, over 64 KiB) stops nothing: she keeps the last
     persona that could be read, across hub restarts and releases too, and the owner is told once (event

@@ -130,7 +130,7 @@ export class Hub {
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       // Keys typed in the terminal reach the measure (B-3) here; the keys route's own audit tells it of those.
-      type: (s, data) => { this.bus.emit('typed', s.id, data); return this.type(s, data); },
+      type: (s, data) => { const sent = this.type(s, data); this.bus.emit('typed', s.id, data); return sent; },
     }, cfg.heartbeatMs);
     this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
