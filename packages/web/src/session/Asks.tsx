@@ -15,7 +15,7 @@ export function Asks({ s, online, node, account, others, suggestions, asks }: {
     <>
       {online && s.state === 'gate' && s.gate === 'trust' && (
         <div className="banner banner-needs" data-testid="gate-banner">
-          <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></div>
+          <div><Icon name="shield" /> <b>Claude Code asks: do you trust this folder?</b> <code className="name">{shortPath(s.cwd)}</code></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="row gap wrap">
             <AnswerButton answers={s.cwd} className="btn btn-primary" onClick={() => void run(() => post(`${base}/trust`))} data-testid="trust-folder"><Icon name="check" /> Yes, trust this folder</AnswerButton>
@@ -31,7 +31,7 @@ export function Asks({ s, online, node, account, others, suggestions, asks }: {
       )}
       {online && (s.state === 'limited' || s.limitHit) && (
         <div className="banner banner-needs" data-testid="limit-banner">
-          <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
+          <div><Icon name="gauge" /> <b>Usage limit reached</b> on account <span className="name">{account}</span>{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
           <div className="row gap wrap">
             <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={others === 0} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>
             {others === 0 && <span className="muted small">No other account on {node} yet. Add one in Claude accounts.</span>}

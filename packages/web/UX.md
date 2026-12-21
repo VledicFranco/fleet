@@ -171,7 +171,8 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   made visible, and its answers come after it. One of over 4,000 characters says how many are missing.
 - On a card a list shows whole items only, and «and N more» for the rest.
 - A name somebody made up wraps in a panel. On a card, where it has no room, it is cut with «…» and read whole in its
-  tooltip and opened.
+  tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
+  never wider than its place, and its list shows each name whole.
 - A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar. One that says what
   went wrong stays 12 s, the others 5. On a phone it covers «Show everything» for that long.
 
