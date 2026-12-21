@@ -138,7 +138,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt»)
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them («Submitting a prompt»), so the answer can come those 10 s later. The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt»)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
@@ -1158,10 +1158,13 @@ the same process; else the event `session.submit.undelivered {reason}` says so, 
 was swallowed, is pressed only into a drawn prompt box. The owner's keys (`session.input`) are never held: each goes into the terminal as
 it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
 screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
-the prompt. No prompt is pasted while a note of Fleet's is on its way into the session (below): it waits for the note, 10 s at most, and is
-then refused with nothing typed (409, `a note of Fleet's is on its way into it, …`: `send it again once the note is in`, or, the note's
-typing over and its idle session's box not drawn empty, `… may stand in its prompt box …`, as its words may stand there until someone sends
-or clears them); a question opened meanwhile, by the screen as it is then, refuses it at once.
+the prompt. Prompts sent through Fleet go into a session one at a time: none is pasted while another is being typed (from its paste until its
+Enter was pressed and its wait to be taken is over, its Enter held for a question included), as two pasted before an Enter go in as one, nor
+while a note of Fleet's is on its way into the session (below). It waits for its turn, 10 s at most, and goes in after the one before it (taken,
+or in Claude Code's queue, one per line), or is then refused with nothing typed (409: `a note of Fleet's is on its way into it, …`, with
+`send it again once the note is in`, or, the note's typing over and its idle session's box not drawn empty, `… may stand in its prompt box …`,
+with `open its terminal to send or clear what stands there, then send it again`, as its words may stand there until someone does; `another
+prompt of Fleet's is on its way into it, …`); a question opened meanwhile, by the screen as it is then, refuses it at once.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
@@ -1185,7 +1188,8 @@ then is nobody's message: it holds `[Fleet]`, at its start or behind keys typed 
 holds `[Fleet]` anywhere is `untrusted`; her page shows this one as nobody's, never as the owner's words; the owner sees it in the terminal.
 A note is on its way from its paste until a prompt that holds all its words, in their order, is taken (alone, with keys typed against it, or
 with prompts queued beside it), its claude ends, or, its typing over (taken or not, its Enter held for a question included), its session is
-idle with its box drawn empty (nothing of it there, nothing in Claude Code's queue). Meanwhile no other note goes in, and no prompt sent through
+idle with its box drawn empty (nothing of it there, nothing in Claude Code's queue), as read whenever its screen is read or a typing ends, a
+prompt waiting then or not: a later turn that is not the note's holds nothing out. Meanwhile no other note goes in, and no prompt sent through
 Fleet is pasted (above): one would join it in the box or in Claude Code's queue, and she would read the owner's words as Fleet's. Keys that take
 the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
 as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.

@@ -79,8 +79,9 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('node session cap reached (8)').status, 409);
   assert.equal(nodeError('the session was stopped during the handoff').status, 409);
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
-  // A prompt refused while a note of Fleet's goes into its session (node session/note.ts, NOTE_OUT and NOTE_LEFT): to send again later.
-  for (const m of ['a note of Fleet\'s is on its way into it, and a prompt typed now would go in with it as one: send it again once the note is in', 'a note of Fleet\'s is on its way into it and may stand in its prompt box, where a prompt typed now would join it: send it again once what stands there is sent or cleared']) assert.deepEqual([nodeError(m).status, nodeError(m).unsent], [409, true], m);
+  // A prompt refused while a note of Fleet's, or another prompt of Fleet's, goes into its session (node session/note.ts, NOTE_OUT, NOTE_LEFT
+  // and PROMPT_TYPED): to send again later.
+  for (const m of ['a note of Fleet\'s is on its way into it, and a prompt typed now would go in with it as one: send it again once the note is in', 'a note of Fleet\'s is on its way into it and may stand in its prompt box, where a prompt typed now would join it: open its terminal to send or clear what stands there, then send it again', 'another prompt of Fleet\'s is on its way into it, and a prompt typed now would go in with it as one: send it again once that one is in']) assert.deepEqual([nodeError(m).status, nodeError(m).unsent], [409, true], m);
   // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
   for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
 });

@@ -164,7 +164,7 @@ test('a note is out until a prompt that holds it is taken, its claude ends, or, 
   const { g, m } = guard(t, box(NOTE));
   await m.flush();
   let typed = () => {};
-  const typing = g.carrying(() => { g.pasted(NOTE); return new Promise<void>((r) => { typed = r; }); }, 'note');
+  const typing = g.carrying(() => { g.pasted(NOTE); return new Promise<void>((r) => { typed = r; }); }, 'typed');
   assert.equal(g.noteOut(), NOTE_OUT);
   m.write(box(''));
   await m.flush();
@@ -186,6 +186,26 @@ test('a note is out until a prompt that holds it is taken, its claude ends, or, 
   g.pasted(NOTE);
   g.ended();
   assert.equal(g.noteOut(), null, 'its claude ended');
+});
+
+test('a note not seen taken is out no longer once it stands nowhere, though no prompt asks then: as its typing ends, or as its screen is read, idle with its box drawn empty', async (t) => {
+  const m = new TerminalMirror(60, 8);
+  t.after(() => m.dispose());
+  m.write(`⏺ Done.\r\n${rule()}\r\n❯ \r\n${rule()}\r\n  ? for shortcuts\x1b[3;3H`);
+  await m.flush();
+  let state: SessionInfo['state'] = 'idle';
+  const g = new NoteGuard({ mirror: () => m, info: () => ({ state }) as SessionInfo, sealed: () => false, look: () => m.flush(), wait: async (until) => until(), changed: () => {} });
+  // Its prompt's hook was lost: typed into her idle session, her box drawn empty as its typing ends. Then a turn that is not its own.
+  await g.carrying(async () => { g.pasted(NOTE); }, 'typed');
+  state = 'busy';
+  assert.equal(g.noteOut(), null, 'its typing ended where it stood nowhere');
+  // Typed while she works: in her queue as its typing ends. Her turn on it ends, its hook lost, and her screen is read.
+  await g.carrying(async () => { g.pasted(NOTE); }, 'typed');
+  assert.equal(g.noteOut(), NOTE_OUT, 'in her queue');
+  state = 'idle';
+  g.looked();
+  state = 'busy';
+  assert.equal(g.noteOut(), null, 'read idle, her box empty');
 });
 
 test('a key that comes right after the first look, its echo slower than the second: refused, though the screen still shows the box empty', async (t) => {

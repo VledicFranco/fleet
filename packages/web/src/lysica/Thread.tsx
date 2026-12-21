@@ -80,7 +80,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
    * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
    * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place.
    */
-  items: ThreadItem[]; pending: Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void; onResend: (text: string) => void;
+  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void; onResend: (text: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);

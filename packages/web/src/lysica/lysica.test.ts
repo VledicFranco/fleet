@@ -55,13 +55,14 @@ test('a message that went in with a note of Fleet\'s is read as Fleet\'s, not «
   const t = threadFrom([note]);
   assert.deepEqual(t.map((i) => i.kind), ['note'], 'the owner\'s words are shown where she read them, in Fleet\'s note');
   const mine: Pending = { id: 1, text: 'Book the window seats', after: 0 };
-  const read = stillPending([mine], t);
+  const list = [mine], read = stillPending(list, t);
   assert.deepEqual(read, [{ ...mine, read: 'fleets' }]);
+  assert.notEqual(read, list, 'read as Fleet\'s in its place, as many as before: a new list, so her page draws it');
   // «Send as yours»: the same words again take the place of that entry, never a second one beside it.
   const again: Pending = { id: 2, text: 'Book the window seats', after: newestId(t) };
   const resent = withSent(read, again);
   assert.deepEqual(resent, [{ ...again, resends: read[0] }], 'one entry, «sending…» again: the note before it is not read again');
-  assert.deepEqual(stillPending(resent, t), resent);
+  assert.equal(stillPending(resent, t), resent, 'nothing changed: the same list, and nothing draws again');
   const taken = threadFrom([note, ev(2, 'hook.UserPromptSubmit', { prompt: 'Book the window seats', sentBy: 'human' })]);
   assert.deepEqual(stillPending(resent, taken), [], 'taken as the owner\'s: nothing waits');
   assert.deepEqual(stillPending(read, taken), read, 'no prompt after it takes one read as Fleet\'s: the hub took its words with the note');

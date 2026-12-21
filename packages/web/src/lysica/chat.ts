@@ -86,8 +86,8 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
 
 /**
  * A message of the owner's on its way to her: «sending…» until her session takes it. `id`: this send's own, never its words (the same
- * words sent twice wait as two, each for its own end). `after`: the newest event this page had as it was sent; only a prompt after that
- * can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
+ * words sent twice wait as two, each for its own end). `after`: the newest event this page had as it was sent, of any session (the hub
+ * numbers them all in one row), so also while her history is on its way; only a prompt after that can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
  * as the owner's (her charter: a note is never the owner speaking). `resends`: the entry read so that this send took the place of.
  * Her computer types no prompt beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the
  * two go in as one.
@@ -116,9 +116,9 @@ function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): bool
  * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could not keep
  * is nobody's (`unsigned`), and still arrived. A note of Fleet's takes none: a message whose words stand as whole lines in one is
  * `read: 'fleets'`, and no later prompt of hers is made of it, as the hub took its words with the note (hub fleet/prompts.ts): it waits
- * only to be sent again as the owner's (`withSent`). Unchanged ones are the same objects.
+ * only to be sent again as the owner's (`withSent`). Unchanged ones are the same objects, and with none changed it is `pending` itself.
  */
-export function stillPending(pending: readonly Pending[], items: readonly ThreadItem[]): Pending[] {
+export function stillPending(pending: readonly Pending[], items: readonly ThreadItem[]): readonly Pending[] {
   let left = [...pending];
   for (const i of items) {
     if (!isPrompt(i)) continue;
@@ -126,7 +126,7 @@ export function stillPending(pending: readonly Pending[], items: readonly Thread
     if (i.kind === 'note') left = left.map((p) => (since.includes(p) && inNote(p.text, i) ? { ...p, read: 'fleets' } : p));
     else for (const t of promptMadeOf(i.text, since, (p) => promptWords(p.text), { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
   }
-  return left;
+  return left.length === pending.length && left.every((p, k) => p === pending[k]) ? pending : left;
 }
 
 /**
@@ -142,8 +142,8 @@ export function withSent(pending: readonly Pending[], mine: Pending): Pending[] 
 export const withUnsent = (pending: readonly Pending[], id: number): Pending[] =>
   pending.flatMap((p) => (p.id !== id ? [p] : p.resends ? [p.resends] : []));
 
-/** The newest event of the conversation's, or 0. */
-export const newestId = (items: readonly ThreadItem[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
+/** The newest of these events, or of the conversation's, or 0. */
+export const newestId = (items: readonly { id: number }[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
 
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {

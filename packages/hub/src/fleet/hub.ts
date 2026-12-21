@@ -67,7 +67,7 @@ export class Hub {
    * Fleet's own note on its way into a session (note.ts), until its computer answers. Two prompts in the box at once go in as one,
    * so every prompt waits for it, and only then is it decided whether it may go: `rpc` refuses one sent meanwhile, it does not hold
    * it. After that answer its computer holds the line, on any hub: it types no other prompt while the note is not seen taken (an Enter
-   * held for a question, her queue), node session/note.ts. The owner's own keys in a terminal wait for nothing (the node marks what
+   * held for a question, her queue), nor two prompts at once, node session/note.ts. The owner's own keys in a terminal wait for nothing (the node marks what
    * they join); the supervisor's wait.
    */
   readonly telling = new Map<string, Promise<unknown>>();

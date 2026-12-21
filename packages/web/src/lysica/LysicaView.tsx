@@ -25,7 +25,7 @@ export function LysicaView() {
   const [hist, setHist] = useState<History | null>(null);
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each history request is a new load (History.gen)
-  const [pending, setPending] = useState<Pending[]>([]);
+  const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
@@ -55,13 +55,7 @@ export function LysicaView() {
 
   const items = useMemo(() => threadFrom([...shown.events, ...fleet.events.filter((e) => e.sessionId === sid)]), [shown.events, fleet.events, sid]);
   // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
-  useEffect(() => {
-    if (!pending.length) return;
-    setPending((p) => {
-      const left = stillPending(p, items);
-      return left.length === p.length && left.every((x, k) => x === p[k]) ? p : left; // unchanged: no new render
-    });
-  }, [items]);
+  useEffect(() => { if (pending.length) setPending((p) => stillPending(p, items)); }, [items]);
 
   // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
   // load of her history (speechBaseline).
@@ -87,7 +81,7 @@ export function LysicaView() {
   // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
   // takes back only itself (withUnsent).
   const say = async (text: string) => {
-    const mine: Pending = { id: ++sends.current, text, after: newestId(items) };
+    const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)) };
     const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));

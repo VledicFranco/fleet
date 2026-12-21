@@ -1,4 +1,5 @@
-// The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read.
+// The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read. Also what her dock
+// and her panel do as she is started again or asks, and the owner's messages on their way in her panel.
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
@@ -236,3 +237,32 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     await p.close();
   });
 }
+
+test('her panel keeps each message of the owner\'s as its own: one failed takes back only itself, none is taken by a prompt from before it, and one she read inside a note of Fleet\'s says so, «Send as yours» sending it again', async () => {
+  remembers(10, 'All green.');
+  let history = (_: unknown) => undefined as void;
+  hub.set('/api/sessions/l/events', () => new Promise((r) => { history = r; })); // her history is on its way
+  let posts = 0;
+  hub.set('/api/sessions/l/prompt', () => { if (++posts === 2) throw new Error('she is restarting'); return { accepted: true }; });
+  await (await open()).close();
+  await fleet([{ id: 9, at: '2026-01-01T00:00:00Z', kind: 'session.state', sessionId: 'w', data: {} }]); // the hub's newest event, a worker's
+  const p = await draw(createElement(LysicaView));
+  const send = async (text: string) => { await p.fire('lys-input', 'onChange', { target: { value: text } }); await p.tap('lys-send'); await wait(50); };
+  const sending = () => (p.text('lys-thread') ?? '').split('sending…').length - 1;
+  const told = () => calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.text);
+  await wait(50);
+  await send('yes');
+  await send('yes');
+  assert.deepEqual([told(), sending()], [['yes', 'yes'], 1], 'the second failed: the first still waits');
+  // Her history comes: a «yes» of hers from before this one was sent.
+  history({ events: [{ id: 4, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'yes', sentBy: 'human' } }] });
+  await wait(50);
+  assert.equal(sending(), 1, 'a prompt from before it was sent is not it');
+  await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: '[Fleet] Your card ended.\nyes', sentBy: 'system' } } });
+  assert.deepEqual([sending(), p.text('lys-read-as-fleets') !== null], [0, true], 'read inside a note of Fleet\'s, and said so');
+  await wait(1000);
+  await p.tap('lys-send-as-yours');
+  await wait(50);
+  assert.deepEqual([told(), sending(), p.text('lys-read-as-fleets')], [['yes', 'yes', 'yes'], 1, null], 'sent again, in its place');
+  await p.close();
+});

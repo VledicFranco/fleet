@@ -10,7 +10,7 @@ import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawne
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { NOTE_WAIT_MS, NoteGuard } from './note.ts';
+import { NoteGuard, TURN_MS } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
@@ -294,21 +294,21 @@ export class ManagedSession {
    * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
-   * way from its start, so no note slips in, and first waits for a note on its way, or is refused (note.ts, afterNote): never one prompt with it.
+   * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, turn): one at a time, never one prompt with another.
    */
   async submit(text: string, only: { emptyBox?: boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.emptyBox) {
       await this.notes.firstLook();
       const p = await this.typable(), refused = this.notes.refusal();
       if (refused) throw new Error(refused);
-      return this.notes.carrying(() => this.typeIn(p, text, true), 'note');
+      return this.notes.carrying(() => this.typeIn(p, text, true), 'typed');
     }
     return this.notes.carrying(async () => {
       // A question as last read ends the wait; the screen as it is now says whether one is asked (refused at once) or was answered meanwhile.
-      for (const end = Date.now() + NOTE_WAIT_MS; ;) {
-        await this.notes.afterNote(() => this.asking() !== null, end - Date.now());
-        const p = await this.typable(), refused = this.notes.noteOut();
-        if (!refused) return this.typeIn(p, text, false);
+      for (const end = Date.now() + TURN_MS; ;) {
+        await this.notes.turn(() => this.asking() !== null, end - Date.now());
+        const p = await this.typable(), refused = this.notes.held();
+        if (!refused) return this.notes.carrying(() => this.typeIn(p, text, false), 'typed');
         if (Date.now() >= end) throw new Error(refused);
       }
     });
@@ -322,7 +322,7 @@ export class ManagedSession {
     return p;
   }
 
-  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken. Nothing in it throws. */
+  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken, all of it `typed` (note.ts). Nothing in it throws. */
   private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
@@ -338,7 +338,7 @@ export class ManagedSession {
     if (await this.asks() && this.pty === p) {
       // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
       // or a new Claude Code could stop every prompt.)
-      void this.notes.carrying(() => this.pressWhenFree(p), note ? 'note' : 'prompt');
+      void this.notes.carrying(() => this.pressWhenFree(p), 'typed');
       return { accepted: false, queued: true };
     }
     p.write(KEYS.enter);
@@ -473,6 +473,7 @@ export class ManagedSession {
     }
     if (Object.keys(patch).length) this.set(patch);
     else this.waiters.notify(); // a dialog that came or went is news even where the state stays
+    this.notes.looked(); // a note that stands nowhere any more is not out, though no prompt asks now (note.ts)
   }
 
   /** A limit notice stays on screen after the user moves on; screenOutcome re-triggers only on a new notice. */
