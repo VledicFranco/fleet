@@ -3,7 +3,7 @@
 // the vault part of a New session body (sent only when set).
 import type { SessionBrowser, VaultEntry } from '@fleet/protocol';
 import { isPluginSecret, profileKey, VAULT_NAME } from '@fleet/protocol/browser';
-import type { BrowserProfile, VaultKeySource } from '../data/index.ts';
+import { named, type BrowserProfile, type VaultKeySource } from '../data/index.ts';
 
 /**
  * The secrets that are the owner's to change or to give to a session, by name. What Fleet keeps there for a plugin's
@@ -61,8 +61,9 @@ export function browserProblem(choice: BrowserChoice, profiles: BrowserProfile[]
  * now keeps it until it is stopped (`sessionName` names the one that holds it, if any).
  */
 export function profileSwitchText(p: Pick<BrowserProfile, 'name' | 'inUse'>, agents: boolean, sessionName: (id: string) => string): { title: string; body: string } {
-  if (agents) return { title: `Lysica may use ${p.name}`, body: 'She can start a session signed in with this profile.' };
-  const rule = 'Lysica can no longer start a session with it, nor restart or move a session she started with it.';
+  // Only Fleet's own words say the commander's name: a profile's or a session's name is shown as it is.
+  if (agents) return { title: `${named('Lysica')} may use ${p.name}`, body: 'She can start a session signed in with this profile.' };
+  const rule = named('Lysica can no longer start a session with it, nor restart or move a session she started with it.');
   return {
     title: `${p.name} is yours alone`,
     body: p.inUse ? `${rule} ${sessionName(p.inUse)} still has it open: stop that session to end its use now.` : rule,

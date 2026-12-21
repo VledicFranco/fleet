@@ -204,3 +204,21 @@ test('the owner keeps her persona file where they want (FLEET_LYSICA_PERSONA): t
   expect(JSON.parse(fs.readFileSync(own, 'utf8'))).toEqual({ chosen: 'aurora', personas: [{ id: 'custom', base: 'lysica', name: 'Mira' }] });
   expect(fs.readFileSync(file, 'utf8')).toBe(left);
 });
+
+test('a yes shows what it allows as it is: with Aurora commanding, a session\'s question keeps the word "Lysica" on its card and in the tray', async ({ page }) => {
+  await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+  // The test before restarted the hub: its computer is back first.
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 30_000, 'alpha back');
+  const w = await fleet.readyWorker('alpha', 'notes', { accountId: (await fleet.account('main')).id });
+  // The owner watches as the question comes: the page knows who commands before the card shows it (a card drawn earlier
+  // would not have her name to put in, and would prove nothing).
+  await login(page, fleet);
+  await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', /Aurora/);
+  // A file whose name holds her old name: what the owner says yes to is that file, not one named after Aurora.
+  await fleet.ok('POST', `/api/sessions/${w.id}/prompt`, { text: 'create file Lysica-notes.txt' });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === w.id && x.state === 'awaiting-permission'), 20_000, 'the question');
+  const tray = page.getByTestId('needs-you');
+  await expect(tray).toContainText('Lysica-notes.txt');
+  await expect(page.getByTestId('session-card-notes').getByTestId('last-message')).toContainText('Lysica-notes.txt');
+  for (const where of [tray, page.getByTestId('session-card-notes')]) await expect(where).not.toContainText('Aurora-notes');
+});

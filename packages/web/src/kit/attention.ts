@@ -1,6 +1,9 @@
 // What a session is doing, in plain words, and why it needs the owner right now. Pure. The tray of what needs the owner,
-// the state a card is drawn in (tone.tsx) and the counts all ask this one rule, so they cannot disagree.
+// the state a card is drawn in (tone.tsx) and the counts all ask this one rule, so they cannot disagree. Only Fleet's own
+// sentence names the commander, by the name she goes by (`named`); what a session asks, its folder and Claude Code's words
+// are shown as they are: a yes shows what it allows exactly as it is.
 import type { SessionInfo } from '@fleet/protocol';
+import { named } from '../data/index.ts';
 import { shortPath } from './format.ts';
 
 const WORDS: Record<SessionInfo['state'], string> = {
@@ -16,7 +19,7 @@ export function attention(s: SessionInfo, suggestions: number, online: boolean):
   if (s.state === 'limited') return { kind: 'limited', text: s.limitHit?.message ?? 'Usage limit reached on its account' };
   if (s.state === 'gate' && s.gate === 'trust') return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
   if (s.state === 'gate' && s.role !== 'login') return { kind: 'gate', text: s.gate === 'login' ? 'Needs you to log in' : 'Waiting at a setup screen' };
-  if (suggestions > 0) return { kind: 'suggestion', text: `${suggestions} suggestion${suggestions === 1 ? '' : 's'} from Lysica waiting` };
+  if (suggestions > 0) return { kind: 'suggestion', text: named(`${suggestions} suggestion${suggestions === 1 ? '' : 's'} from Lysica waiting`) };
   return null;
 }
 
