@@ -149,8 +149,8 @@ warning of point 4, and behind walls that would open home's accounts and secrets
   it is; when that matters (A-15), the cure is a new session.
 - Putting the file right moves no session by itself: each is a call of its own, for the owner to make knowing what it has read.
 - **A-14 is not finished by the hub alone.** AC-3 asks for a session's domain on the page too. The page (mission control,
-  ADR-017) has both and shows neither yet. Still to build there, with a test: the domain's name on each session once there
-  are domains, and the warnings with the way back of point 15.
+  ADR-017) now says a session's domain by its name on its card, its row and its panel once there are domains (AC-3, the
+  page's half). Still to build there, with a test: the warnings with the way back of point 15.
 - On Windows a folder on a mapped drive has two names, `Z:\work` and `\\server\share\work`, and nothing joins them: the file
   writes the one `FLEET_ROOTS` has, since a session runs only inside those. A session in the second one, on a computer whose
   roots have it, starts where `cmd.exe` cannot run, as before this ADR. One folder mounted twice in a container has two names

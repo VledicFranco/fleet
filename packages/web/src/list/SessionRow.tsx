@@ -1,7 +1,7 @@
 // One session in the list: its state, where it runs, its last answer and a live preview of its terminal.
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { attention, baseName, DomainTag, Icon, navigate, relTime, sessionPath, StateBadge, type DomainShown } from '../kit/index.ts';
+import { attention, baseName, DomainTag, Icon, navigate, relTime, sessionAbout, sessionPath, StateBadge, type DomainShown } from '../kit/index.ts';
 
 export function SessionRow({ s, online, node, account, domain, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number }) {
   const open = () => navigate(sessionPath(s.id));
@@ -10,7 +10,7 @@ export function SessionRow({ s, online, node, account, domain, suggestions }: { 
   };
   return (
     <article className={`card session-row st-${s.state}${attention(s, suggestions, online) ? ' wants' : ''}`} data-testid={`session-row-${s.name}`}>
-      <button className="row-open" onClick={open} aria-label={`Open ${s.name}`} />
+      <button className="row-open" onClick={open} aria-label={`Open ${s.name}`} title={sessionAbout(s, account, domain)} />
       <div className="row between gap top">
         <b className="name session-title">{s.role === 'supervisor' && <Icon name="bot" />}{s.name}</b>
         <span className="row gap">
@@ -19,7 +19,7 @@ export function SessionRow({ s, online, node, account, domain, suggestions }: { 
         </span>
       </div>
       <div className="meta">
-        <span title={s.cwd}><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
+        <span><Icon name="folder" size={13} />{baseName(s.cwd)}</span>
         <span><Icon name="user" size={13} />{account}</span>
         <DomainTag d={domain} />
         {node && <span><Icon name="computer" size={13} />{node}</span>}

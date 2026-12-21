@@ -1,6 +1,7 @@
 // A session's domain as the page shows it (A-14, ADR-021): which of the owner's lives a worker works for, by the name the
 // owner gave it in their file, where the owner reads who a session is (its card, its row, its panel). The hub decides it
 // (`SessionInfo.domain`); the page only says it. A fleet without domains shows nothing of them, as before there were any.
+// Also what the pointer shows over a session's card or row, which may cut its names.
 import type { DEFAULT_DOMAIN, DomainBrief, SessionInfo } from '@fleet/protocol';
 import { Icon } from './icons.tsx';
 
@@ -12,7 +13,7 @@ export interface DomainShown {
   id: string;
   /** What the page says: the name in the owner's file, «No domain» for the built-in one, the id of one the page does not know. */
   name: string;
-  /** Said under the pointer (on a card, by the card's own button): the whole name, which a card may cut. */
+  /** Said under the pointer: by the tag in a panel, by `sessionAbout` over a card or a row, which may cut the name. */
   about: string;
 }
 
@@ -43,4 +44,13 @@ export function DomainTag({ d, size = 13, bold = false, className }: { d: Domain
       <Icon name="tag" size={size} /><Name>{d.name}</Name>
     </span>
   );
+}
+
+/**
+ * What the pointer shows over a session's card or row: its name, its folder's path, its account and its domain, each whole.
+ * Their own button lies over the names they may cut (`.mc-open`, `.row-open`), so it carries this, and no name's own title
+ * would ever show there.
+ */
+export function sessionAbout(s: Pick<SessionInfo, 'name' | 'cwd'>, account: string, domain: DomainShown | null): string {
+  return [s.name, s.cwd, `Account ${account}`, domain?.about].filter(Boolean).join('\n');
 }

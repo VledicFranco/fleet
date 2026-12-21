@@ -16,5 +16,5 @@ export * from './widgets.tsx';
 export * from './particles.tsx';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
-export { domainShown, DomainTag, type DomainShown } from './domains.tsx';
+export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { useActiveTasks } from './useTasks.ts';

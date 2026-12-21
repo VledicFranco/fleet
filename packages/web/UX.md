@@ -47,7 +47,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   not know, never nothing. Without domains nothing of them shows. A card's line is read from the left and gives way from
   its end: a name is cut, with «…», only once each one after it is down to a letter and a whole «…», and never to less. So
   the domain takes the room its folder and account leave, and the account the room its folder leaves, as before there
-  were domains. The pointer over the card shows them whole.
+  were domains. The pointer over its card or its row shows them whole.
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)

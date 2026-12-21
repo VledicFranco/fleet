@@ -6,7 +6,7 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
-import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
 
@@ -43,7 +43,7 @@ function Session({ c }: { c: Of<'session'> }) {
   const why = attention(s, c.suggestions, c.tone !== 'unknown');
   const says = sessionWords(s, c.tone);
   return (
-    <Frame tone={c.tone} name={s.name} says={says} about={[s.name, s.cwd, `Account ${c.account}`, c.domain?.about].filter(Boolean).join('\n')} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+    <Frame tone={c.tone} name={s.name} says={says} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title="Lysica's suggestions waiting"><Icon name="bot" size={12} />{c.suggestions}</span>}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>

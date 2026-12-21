@@ -73,6 +73,19 @@ async function line(page: Page, card: string): Promise<string[]> {
   const names = await page.getByTestId(`session-card-${card}`).locator('.mc-meta .mc-part > span').all();
   return Promise.all(names.map(async (name) => `${await name.textContent()}: ${await shows(name)}`));
 }
+/**
+ * Waits until every card named shows its line as given: each name and how the owner sees it, never only the words, which
+ * say nothing of a name cut to its floor beside room it was not given.
+ */
+async function lines(page: Page, cards: Record<string, string[]>): Promise<void> {
+  for (const [card, names] of Object.entries(cards)) await expect.poll(() => line(page, card), card).toEqual(names);
+}
+/** What the pointer shows over a name: the title of what it finds at the name's middle, or of what holds that; else what it found. */
+const pointerSays = (name: Locator) => name.evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  const found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return found?.closest('[title]')?.getAttribute('title') ?? `no title: ${found?.outerHTML.slice(0, 120) ?? 'nothing there, out of sight'}`;
+});
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
 test('A-14 AC-2: without a domains file the hub has no domains, a worker is in the one built in, and the page shows nothing of them', async ({ page }) => {
@@ -82,13 +95,12 @@ test('A-14 AC-2: without a domains file the hub has no domains, a worker is in t
   expect(await domains()).toEqual({ bakery: 'default', storefront: 'default' });
 
   await cardsNear(page);
+  // Where its domain would be, nothing: its folder and its account. As before there were domains, the account gives way to the
+  // folder: it is the one cut, now with «…».
+  await lines(page, { bakery: ['bakery: whole', 'mine: whole'], storefront: ['storefront: whole', `${LONG}: cut with …`] });
   const card = page.getByTestId('session-card-bakery');
-  // Where its domain would be: after its folder and its account.
   await expect(card.locator('.mc-meta')).toHaveText('bakerymine');
   await expect(card.locator('.mc-meta')).toBeVisible();
-  // As before there were domains, the account gives way to the folder: it is the one cut, now with «…».
-  await expect(page.getByTestId('session-card-storefront').locator('.mc-meta')).toHaveText(`storefront${LONG}`);
-  expect(await line(page, 'storefront')).toEqual(['storefront: whole', `${LONG}: cut with …`]);
   await expect(card).not.toContainText(/domain/i);
   await openPanel(page, 'list');
   await expect(page.getByTestId('session-row-bakery').getByTestId('state-badge')).toBeVisible();
@@ -123,14 +135,25 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
 
   // Where the owner reads who a session is: its card, its row in the list and its own panel.
   await cardsNear(page, 'domains-cards.png');
-  const said = { bakery: 'The bakery', band: BAND, loose: 'No domain', storefront: 'No domain' };
-  for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-card-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
+  // The domain takes the room its folder and account leave, and a name too long for the card is the one cut, with «…»: the
+  // folder and the account before it stay whole (UX.md).
+  await lines(page, {
+    bakery: ['bakery: whole', 'mine: whole', 'The bakery: whole'],
+    band: ['storefront: whole', 'personal: whole', `${BAND}: cut with …`],
+    loose: ['loose: whole', 'mine: whole', 'No domain: whole'],
+    storefront: ['storefront: whole', `${LONG}: cut with …`, 'No domain: cut with …'],
+  });
   await expect(page.getByTestId('session-card-band').getByTestId('session-domain')).toBeVisible();
-  // A name too long for the card is the one cut, with «…»: the folder and the account before it stay whole (UX.md).
-  expect(await line(page, 'band')).toEqual(['storefront: whole', 'personal: whole', `${BAND}: cut with …`]);
   await openPanel(page, 'list');
+  const said = { bakery: 'The bakery', band: BAND, loose: 'No domain', storefront: 'No domain' };
   for (const [name, domain] of Object.entries(said)) await expect(page.getByTestId(`session-row-${name}`).getByTestId('session-domain'), name).toHaveText(domain);
-  await openSession(page, fleet, (await fleet.session('band')).id);
+  // The pointer over a row finds its button, which lies over the names (shell.css, `.row-open`): it says them whole, as a
+  // card's does (mission/domains.test.ts).
+  const band = await fleet.session('band');
+  const row = page.getByTestId('session-row-band').getByTestId('session-domain');
+  await row.scrollIntoViewIfNeeded();
+  await expect.poll(() => pointerSays(row)).toBe(['band', band.cwd, 'Account personal', `In your domain ${BAND}`].join('\n'));
+  await openSession(page, fleet, band.id);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText(BAND);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('domains-session.png'), animations: 'disabled' });
@@ -203,9 +226,10 @@ test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a
   expect([(await fleet.session('tree')).domain, (await fleet.session('shop')).domain]).toEqual(['bakery', 'bakery']);
 
   await cardsNear(page);
-  for (const card of ['tree', 'shop']) await expect(page.getByTestId(`session-card-${card}`).getByTestId('session-domain')).toHaveText('Bakery');
-  // The folder is cut last: the account and the domain keep their first letters and a whole «…».
-  expect(await line(page, 'tree')).toEqual(['storefront-site-v2-worktree: cut with …', 'personal: cut with …', 'Bakery: cut with …']);
-  // The folder stays whole beside a long account, and the account takes the room before the domain does.
-  expect(await line(page, 'shop')).toEqual(['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …']);
+  await lines(page, {
+    // The folder is cut last: the account and the domain keep their first letters and a whole «…».
+    tree: ['storefront-site-v2-worktree: cut with …', 'personal: cut with …', 'Bakery: cut with …'],
+    // The folder stays whole beside a long account, and the account takes the room before the domain does.
+    shop: ['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …'],
+  });
 });
