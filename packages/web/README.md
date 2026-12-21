@@ -97,7 +97,8 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 (`page.testkit.ts`: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, and `thread`, `dock` and `composer.test.ts` in
 `lysica/`; a stylesheet imports as nothing there, so a map card is drawn too); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
-"Lysica" in it too (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`, `computers/`, and `kit/commander.test.ts`); the install surface against
+"Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,
+`computers/`, `audit/`, and `kit/commander.test.ts`); the install surface against
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to

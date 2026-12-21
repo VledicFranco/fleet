@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
+import { sessionName } from '../data/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 import { attention } from './attention.ts';
@@ -30,4 +31,9 @@ test('a browser profile\'s switch: Fleet\'s own words say her name, the profile\
   const off = profileSwitchText({ name: 'Lysica-work', inUse: 'x' }, false, () => 'Lysica notes');
   assert.equal(off.title, 'Lysica-work is yours alone');
   assert.equal(off.body, 'Aurora can no longer start a session with it, nor restart or move a session she started with it. Lysica notes still has it open: stop that session to end its use now.');
+});
+
+test('a session\'s name as the page shows it: hers by the name she goes by, any other as it is', () => {
+  const s = (name: string, role: string) => ({ name, role });
+  assert.deepEqual([s('Lysica', 'supervisor'), s('ops', 'supervisor'), s('Lysica-old', 'supervisor'), s('Lysica', 'worker')].map(sessionName), ['Aurora', 'ops', 'Lysica-old', 'Lysica']);
 });

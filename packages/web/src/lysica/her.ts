@@ -4,10 +4,10 @@
 // which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
 // one supervisor and the hub keeps her awake (ADR-008). Pure.
 import type { FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
-import { save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
+import { isHerSession, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
 import { isNight } from './mood.ts';
 
-export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === 'Lysica';
+export const isLysica: (s: SessionInfo) => boolean = isHerSession;
 
 export function herSession(sessions: SessionInfo[], nodes: NodeInfo[], retired: readonly string[] = []): SessionInfo | null {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));

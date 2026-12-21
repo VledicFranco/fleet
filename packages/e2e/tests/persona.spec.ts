@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { FleetEvent, PersonasInfo, SessionInfo } from '@fleet/protocol';
 import { Fleet, humanWindowPassed } from '../src/harness.ts';
 import { FakeGemini, FAKE_GEMINI_KEY } from '../src/fake-gemini.ts';
-import { login, openPanel } from '../src/ui.ts';
+import { login, openPanel, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 let gem: FakeGemini;
@@ -233,4 +233,13 @@ test('a yes shows what it allows as it is: with Aurora commanding, a session\'s 
   await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'lysica' });
   await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', /Lysica/);
   await expect(flag).toHaveAttribute('title', 'Lysica\'s suggestions waiting');
+});
+
+test('with Aurora commanding, her own session\'s page says her name; the session keeps the name the keeper finds', async ({ page }) => {
+  await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+  await expect.poll(async () => (await her()).session?.name, { timeout: 30_000 }).toBe('Lysica');
+  await login(page, fleet);
+  await openSession(page, fleet, (await her()).session!.id);
+  await expect(page.getByTestId('session-name')).toHaveText('Aurora');
+  await expect(page.locator('.term-title')).toHaveText(/ — Aurora$/);
 });

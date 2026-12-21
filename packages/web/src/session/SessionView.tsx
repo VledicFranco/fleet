@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, named, post, useDraft, wsManager } from '../data/index.ts';
+import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
 import { baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -58,7 +58,7 @@ export function SessionView({ id }: { id: string }) {
 
       <div className="session-main">
         <div className="session-term">
-          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${s.name}`} />
+          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} />
           <KeyBar sessionId={s.id} />
           <Composer key={s.id} s={s} asks={asks} />
         </div>
@@ -111,7 +111,7 @@ function Header({ s, online, suggestions, nodeName, accountName, others }: { s: 
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <h2 className="row gap wrap"><span data-testid="session-name">{s.name}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          <h2 className="row gap wrap"><span data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
             <span><Icon name="user" size={13} /><b data-testid="session-account">{accountName}</b></span>

@@ -1,6 +1,7 @@
 // Everything on the canvas, as rows (UX.md rule 13): the live sessions with a preview of their terminals, the logins left
 // open, the tasks, the cards of the owner's life, the finished sessions and the last events. The same states, in words.
 import { useMemo } from 'react';
+import { sessionName } from '../data/index.ts';
 import { cardKey, cardPath, cardTone, connectionPath, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, silent, ToneIcon, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
 import { isLysica } from '../lysica/index.ts';
 import { SessionRow } from './SessionRow.tsx';
@@ -22,7 +23,7 @@ export function ListView() {
     };
   }, [fleet.sessions]);
   const nodeName = new Map(fleet.nodes.map((n) => [n.id, n.name])), account = new Map(fleet.accounts.map((a) => [a.id, a.name]));
-  const sessName = new Map(fleet.sessions.map((s) => [s.id, s.name]));
+  const sessName = new Map(fleet.sessions.map((s) => [s.id, sessionName(s)]));
   const online = new Set(fleet.nodes.filter((n) => n.online).map((n) => n.id));
   const node = (id: string) => (fleet.nodes.length > 1 ? nodeName.get(id) ?? id : null);
   const waiting = (id: string) => fleet.suggestions.filter((x) => x.sessionId === id).length;

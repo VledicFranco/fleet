@@ -2,7 +2,7 @@
 // with its details.
 import { useEffect, useMemo, useState } from 'react';
 import type { FleetEvent } from '@fleet/protocol';
-import { errorText, get, named } from '../data/index.ts';
+import { errorText, get, named, sessionName, useCommander } from '../data/index.ts';
 import { compactData, eventText, Icon, PageLink, useFleet } from '../kit/index.ts';
 
 type Who = 'all' | 'human' | 'supervisor' | 'system';
@@ -30,7 +30,9 @@ export function AuditView() {
     return () => { cancelled = true; };
   }, [auditCount, lastAuditId]);
 
-  const sessionName = useMemo(() => new Map(fleet.sessions.map((s) => [s.id, s.name])), [fleet.sessions]);
+  // Hers by the name she goes by, so the names are made again when she changes.
+  const her = useCommander().name;
+  const names = useMemo(() => new Map(fleet.sessions.map((s) => [s.id, sessionName(s)])), [fleet.sessions, her]);
   const rows = [...events].sort((a, b) => b.id - a.id).filter((e) => who === 'all' || (e.actor ?? 'system') === who);
   return (
     <div className="card audit-card">
@@ -43,7 +45,7 @@ export function AuditView() {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      <table className="table audit">
+      <table className="table audit" data-testid="audit-log">
         <thead><tr><th>When</th><th>Who</th><th>What</th><th>Session</th><th>Details</th></tr></thead>
         <tbody>
           {rows.map((e) => (
@@ -52,7 +54,7 @@ export function AuditView() {
               <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{actorLabel(e.actor ?? 'system')}</span></td>
               <td><b>{named(eventText(e))}</b> <span className="muted small mono" data-testid="audit-kind">{e.kind.replace(/^audit\./, '')}</span></td>
               <td className={e.sessionId ? undefined : 'audit-none'}>
-                {e.sessionId ? <PageLink to={`/session/${encodeURIComponent(e.sessionId)}`}>{sessionName.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</PageLink> : '—'}
+                {e.sessionId ? <PageLink to={`/session/${encodeURIComponent(e.sessionId)}`}>{names.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</PageLink> : '—'}
               </td>
               <td className="muted small">{compactData(e.data)}</td>
             </tr>
