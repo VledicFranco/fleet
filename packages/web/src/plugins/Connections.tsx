@@ -3,7 +3,7 @@
 // A plugin this release does not have any more keeps its connections here, so their access can still be ended.
 import { useEffect, useState } from 'react';
 import type { PluginInstance, PluginState, WordsGrant } from '@fleet/protocol';
-import { errorText, pluginsApi, ui } from '../data/index.ts';
+import { errorText, named, pluginsApi, ui } from '../data/index.ts';
 import { cardPath, connectionPath, connectPath, Glyph, Icon, navigate, relTime, ToneIcon, troubleOf, useFleet, useLost, useTick } from '../kit/index.ts';
 import { mend } from './act.ts';
 import { ConnectionForm } from './Form.tsx';
@@ -34,7 +34,7 @@ export function Connections({ connect, edit }: { connect: string | null; edit: s
           </div>
           {p.instances.map((i) => <Row key={i.id} plugin={p} instance={i} />)}
           {!!p.info?.tools.length && (
-            <details className="plugin-tools"><summary>What Lysica can do with it <span className="count">{p.info.tools.length}</span></summary>
+            <details className="plugin-tools"><summary>{named('What Lysica can do with it')} <span className="count">{p.info.tools.length}</span></summary>
               <ul>{p.info.tools.map((t) => <li key={t.name}><code>{t.name}</code> {t.description}{t.words && <span className="chip">words</span>}</li>)}</ul>
             </details>
           )}
@@ -99,9 +99,9 @@ function Settings({ plugin, instance: i }: { plugin: PluginState; instance: Plug
           <div className="field">
             <label className="field-label" htmlFor="words">Who may read the words in it</label>
             <select id="words" value={i.words} disabled={busy} onChange={(e) => void change(() => pluginsApi.change(i.id, { words: e.target.value as WordsGrant }))} data-testid="connection-words">
-              {(Object.keys(WORDS) as WordsGrant[]).map((w) => <option key={w} value={w}>{WORDS[w]}</option>)}
+              {(Object.keys(WORDS) as WordsGrant[]).map((w) => <option key={w} value={w}>{named(WORDS[w])}</option>)}
             </select>
-            <span className="field-hint">Names, times and counts are always Lysica's to use. What other people wrote is not, until you say so here: a message can try to give her orders.</span>
+            <span className="field-hint">{named("Names, times and counts are always Lysica's to use. What other people wrote is not, until you say so here: a message can try to give her orders.")}</span>
           </div>
           <label className="switch-row"><input type="checkbox" className="switch" checked={i.enabled} disabled={busy} onChange={(e) => void change(() => pluginsApi.change(i.id, { enabled: e.target.checked }))} data-testid="connection-enabled" /><span><b>On</b><small className="muted">Off, it reads nothing and its cards go.</small></span></label>
         </>}

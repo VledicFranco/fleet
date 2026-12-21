@@ -1,7 +1,7 @@
-# Lysica's Gemini client: one REST call per picture (gemini-3-pro-image), reference images first with their roles named
-# in the prompt, the answer saved under tmp/lysica/raw/ so a rebuild never repaints unless asked (--repaint).
+# The looks' Gemini client: one REST call per picture (gemini-3-pro-image), reference images first with their roles named
+# in the prompt, the answer saved under tmp/<look>/raw/ so a rebuild never repaints unless asked (--repaint).
 # The key comes from GEMINI_API_KEY or the repository's .env.local (gitignored); it is never printed or written.
-# Every call is appended to tmp/lysica/calls.jsonl (what, when, how long, ok or not) so the spend can be counted.
+# Every call is appended to tmp/<look>/calls.jsonl (what, when, how long, ok or not) so the spend can be counted.
 import base64
 import json
 import os
@@ -13,8 +13,10 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-TMP = ROOT / "tmp" / "lysica"
+import look
+
+ROOT = look.ROOT
+TMP = look.TMP
 RAW = TMP / "raw"
 LOG = TMP / "calls.jsonl"
 MODEL = os.environ.get("LYSICA_MODEL", "gemini-3-pro-image")

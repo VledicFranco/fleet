@@ -1,6 +1,7 @@
 // The list's tasks: what each must produce, how Fleet checks it, and how far it is. One that waits for the
 // owner is answered in the tray of what needs them (UX.md rule 2); here it is only named.
 import type { TaskInfo } from '@fleet/protocol';
+import { named } from '../data/index.ts';
 import { Icon, navigate, relTime, sessionPath, shortPath, taskReasonText, taskStatusText, taskTone, ToneBadge } from '../kit/index.ts';
 
 export function TasksPanel({ tasks, online }: { tasks: TaskInfo[]; online: ReadonlySet<string> }) {
@@ -23,7 +24,7 @@ function TaskRow({ t, online }: { t: TaskInfo; online: boolean }) {
       </div>
       <p className="muted small">
         {shortPath(t.cwd)} · done when {check} · try {t.attempts}/{t.maxAttempts} · due {relTime(t.deadlineAt)}
-        {t.reason ? ` · ${taskReasonText(t.reason)}` : ''}
+        {t.reason ? ` · ${named(taskReasonText(t.reason))}` : ''}
       </p>
       {t.sessionId && (
         <div className="task-actions">

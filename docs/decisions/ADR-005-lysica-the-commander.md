@@ -48,7 +48,7 @@
    overwrites.
 6. **Voice goes through the hub too:** her replies are spoken with Gemini TTS sentence by sentence, the owner's
    recordings are transcribed by Gemini; both routes are owner-only.
-7. **Her art is generated offline and committed** (`scripts/lysica/`, Python like the two kits it copies): Gemini
+7. **Her art is generated offline and committed** (`scripts/looks/`, Python like the two kits it copies): Gemini
    paints her from committed canon references, code keys, die-cuts and encodes. Her live face swaps those frames by
    mood, blinks and moves its mouth with her voice level.
 

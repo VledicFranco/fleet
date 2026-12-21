@@ -202,11 +202,12 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 
 ### UC-26 · Who she is · part
 - «Be called something else, and be less formal.» → that name, voice, look and manner everywhere.
-- **Today:** her voice and model are settings (`packages/hub/src/main.ts:64-65`); since V-10's hub half her
-  name, character, style and voice come from one file the owner can change (`persona.spec.ts`); 32 of the page's source files
-  still name her. **Missing:** the page half of V-10, a neutral default, V-11, and changing her by talking to her.
+- **Today:** Fleet ships two commanders, Lysica and Aurora, each with her own pictures and voice; while nobody chose, the
+  page asks who commands first, and the owner switches, or makes their own over either, from her page (ADR-023,
+  `persona.spec.ts`); the page says the name in force wherever it names her. **Missing:** V-11 (a new look from the owner's
+  pictures), and changing her by talking to her.
 - **Passes when** `[free]` a hub started with another persona file shows and speaks only that name, and one without a file
-  uses a neutral default.
+  asks who commands first.
 
 ### UC-27 · Give me my computer back · part
 - «Why is this computer slow?» → what each session takes, and they shrink while the owner needs it.

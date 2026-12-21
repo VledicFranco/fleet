@@ -1,16 +1,14 @@
-// The owner's persona (V-10): without a file she is today's Lysica byte for byte; a file gives her another name, identity,
-// style and voice and never touches the layers that keep her safe; one that cannot be used leaves her as she was, across
-// hub restarts too; every change is recorded, whoever made it and however.
+// The owner's persona (V-10): without a choice she is today's Lysica byte for byte; Fleet ships a second built-in persona,
+// Aurora; the owner's own persona gives her another name, identity, style and voice and never touches the layers that keep
+// her safe; a persona file is checked whole. How the file is read, changed and recorded: persona-file.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { CARDED_FOR_NOW, NOTE_FROM_FLEET } from '@fleet/protocol';
-import { Db } from '../store/index.ts';
-import { LAYERS, layer, lysicaCharter, PersonaFile, PersonaRefused } from './index.ts';
-import { parsePersona } from './persona.ts';
+import { AURORA, BUILT_INS, filled, LAYERS, layer, lysicaCharter, PersonaRefused } from './index.ts';
+import { freeId, inForce, parsePersona, parsePersonas, knows } from './persona.ts';
 
 const SAFETY = ['scope', 'tools', 'truth', 'never', 'final_check'] as const;
 const NOVA = { name: 'Nova', identity: 'A calm lighthouse keeper.\nNever in a hurry.', style: '- One sentence at a time.', voice: 'Kore' };
@@ -128,250 +126,79 @@ test('the largest persona still fits the one command line Windows allows', () =>
   assert.ok(lysicaCharter({ name: 'N'.repeat(40), identity: quotes, style: quotes }).replace(/"/g, '\\"').length < 28_000);
 });
 
-/** A persona file beside a hub's real store. `restart()` is the next hub (or release) on the same data. */
-function file() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-persona-'));
-  const dir = path.join(root, 'owner');
-  fs.mkdirSync(dir);
-  const at = path.join(dir, 'persona.json');
-  const logs: string[] = [];
-  const said: Array<[string, string, Record<string, unknown>]> = [];
-  let db = new Db(path.join(root, 'hub'));
-  const hub = {
-    get db() { return db; },
-    handingOver: false,
-    audit: (actor: string, action: string, _refs: object, data: Record<string, unknown>) => { said.push([actor, action, data]); },
-    event: (e: { kind: string; actor: string; data: Record<string, unknown> }) => { said.push([e.actor, e.kind, e.data]); },
-  };
-  const open = (p = at) => new PersonaFile(p, hub, (l) => logs.push(l));
-  const f = {
-    dir, at, logs, said, hub, open, p: open(), put: (s: string | Buffer) => fs.writeFileSync(at, s),
-    restart: () => { db.close(); db = new Db(path.join(root, 'hub')); f.p = open(); },
-    done: () => { db.close(); fs.rmSync(root, { recursive: true, force: true }); },
-  };
-  return f;
-}
-
-test('the file is read each time; one that cannot be used leaves her as she was, logged once and told; deleted, she is built-in', () => {
-  const f = file();
-  try {
-    assert.deepEqual(f.p.read(), { persona: {}, problem: null });
-    f.put(`\uFEFF${JSON.stringify(NOVA)}`);
-    assert.deepEqual(f.p.read(), { persona: NOVA, problem: null }, 'a byte order mark is no reason to refuse it');
-    for (const [broken, why] of [['{"name": "No', /is not used: .*The last one that could be read stays/s], ['', /is not used/], [JSON.stringify({ ...NOVA, never: 'x' }), /"never" cannot be configured/], [`"${'x'.repeat(70_000)}"`, /larger than 65536 bytes/]] as const) {
-      const before = f.logs.length;
-      f.put(broken);
-      assert.deepEqual(f.p.read().persona, NOVA);
-      assert.match(f.p.read().problem ?? '', why);
-      assert.equal(f.logs.length, before + 1, 'logged once, however often it is read');
-      assert.match(f.logs.at(-1)!, why);
-    }
-    f.put('{"name":"Mira"}');
-    assert.deepEqual(f.p.read(), { persona: { name: 'Mira' }, problem: null });
-    fs.rmSync(f.at);
-    assert.deepEqual(f.p.read(), { persona: {}, problem: null });
-    f.put('{');
-    assert.deepEqual(f.p.read().persona, {}, 'broken with nothing read before it: the built-in one');
-    assert.match(f.p.read().problem ?? '', /The built-in persona is used/);
-    f.put('null');
-    assert.match(f.p.read().problem ?? '', /a persona is a JSON object/);
-    assert.match(f.open(f.dir).read().problem ?? '', /it is not a file/);
-  } finally { f.done(); }
+test('Aurora is a whole built-in persona: her own name, identity, style and voice; every safety layer byte for byte, and Lysica untouched', () => {
+  const c = lysicaCharter(inForce({ chosen: 'aurora', saved: [] }).persona);
+  assert.match(c, /<identity>\nYou are Aurora, the owner's commander: [^\n]+\nFleet lists your own session as "Lysica"[^\n]+\nA celestial astronomer, keeper of a moonlit observatory/);
+  for (const l of SAFETY) assert.ok(c.includes(layer(l)), `${l} untouched`);
+  assert.match(c, /<style>\n[\s\S]*Calm and gracious, never at the cost of clarity[^\n]*\n<\/style>/);
+  assert.equal(AURORA.style.split('\n').length, layer('style').split('\n').length - 2, 'every rule of Lysica\'s style, the last line in her own words');
+  assert.deepEqual(filled('aurora', {}, 'Leda'), AURORA, 'her own voice, not the hub\'s');
+  assert.deepEqual([filled('lysica', {}, 'Leda').name, filled('lysica', {}, 'Leda').voice], ['Lysica', 'Leda']);
+  assert.equal(lysicaCharter(inForce({ chosen: 'lysica', saved: [] }).persona), lysicaCharter(), 'choosing Lysica is today\'s Lysica');
 });
 
-test('a file broken by hand does not reset her at the next hub restart or release, and the owner is told once', () => {
-  const f = file();
-  try {
-    f.put(JSON.stringify(NOVA));
-    f.p.read();
-    f.put(`${JSON.stringify(NOVA).slice(0, -1)},}`);
-    const failed = () => f.said.filter(([, kind]) => kind === 'lysica.persona.failed');
-    for (let i = 0; i < 3; i++) {
-      assert.deepEqual(f.p.read().persona, NOVA, `after ${i} restarts`);
-      f.p.read();
-      f.put(`{"name": "Nov${i}`); // an editor saving as they type: broken another way
-      assert.deepEqual(f.p.read().persona, NOVA);
-      assert.equal(failed().length, 1, 'one event, not one per read, per restart or per way it is broken');
-      f.restart();
-    }
-    assert.equal(failed()[0][0], 'system');
-    assert.match(String(failed()[0][2].error), /^her persona file is not used: .*The last one that could be read stays$/s);
-    f.put(JSON.stringify(NOVA));
-    assert.deepEqual(f.p.read(), { persona: NOVA, problem: null });
-    f.put('{');
-    f.p.read();
-    assert.equal(failed().length, 2, 'mended and broken again is news');
-    assert.equal(f.said.filter(([, kind]) => kind === 'lysica.persona').length, 1, 'she never changed after the first read');
-  } finally { f.done(); }
+test('a persona file is checked whole: ids are unique and never a built-in one\'s, no safety layer; a persona or a choice this release cannot read is set aside, and it says where and why', () => {
+  const ok = parsePersonas({ chosen: 'nova', personas: [{ id: 'nova', base: 'aurora', name: 'Nova' }] });
+  assert.deepEqual(ok, { chosen: 'nova', saved: [{ id: 'nova', base: 'aurora', name: 'Nova' }], unknown: [], foreign: [] });
+  assert.deepEqual(parsePersonas({}), { chosen: null, saved: [], unknown: [], foreign: [] });
+  assert.equal(parsePersonas({ chosen: null }).chosen, null, 'as the routes say it: nobody chose');
+  // A built-in persona this release lacks, chosen or saved over: not listed, not refused, said.
+  const newer = parsePersonas({ chosen: 'nebula', personas: [{ id: 'star', base: 'nebula', name: 'Star', look: 'x' }, { id: 'nova', name: 'Nova' }] });
+  assert.deepEqual(newer, {
+    chosen: 'nebula', saved: [{ id: 'nova', base: 'lysica', name: 'Nova' }], unknown: [],
+    foreign: ['personas[0] ("star"): "base" is the built-in persona it starts from: lysica or aurora', '"chosen" is "nebula", the id of neither a built-in persona of this release nor a saved one it can read'],
+  });
+  const typed = parsePersonas({ chosen: `Nova${'!'.repeat(1000)}`, personas: [{ id: 'nova', name: 'Nova' }] });
+  assert.deepEqual([knows(typed), typed.saved.length, typed.foreign[0].length < 200], [false, 1, true], 'her name for her id refuses nothing else, and is said short');
+  // So is any other persona it cannot read, and it says where and why.
+  const aside: Array<[unknown, RegExp]> = [
+    [{ id: 'aurora' }, /^personas\[0\] \("aurora"\): "aurora" is a built-in persona/],
+    [{ id: 'Nova' }, /^personas\[0\] \("Nova"\): "id" is lower-case letters/],
+    [{ name: 'Nova' }, /^personas\[0\]: "id" is lower-case letters/],
+    [{ id: 'n', base: 3 }, /^personas\[0\] \("n"\): "base" is the built-in persona it starts from/],
+    [{ id: 'n', name: '' }, /^personas\[0\] \("n"\): "name" is empty/],
+    [{ id: 'n', name: 'N'.repeat(41) }, /^personas\[0\] \("n"\): "name" is longer than 40/],
+  ];
+  for (const [entry, why] of aside) {
+    const doc = parsePersonas({ personas: [entry, { id: 'mira' }] });
+    assert.deepEqual([doc.saved.map((p) => p.id), doc.foreign.length], [['mira'], 1], String(why));
+    assert.match(doc.foreign[0], why);
+  }
+  // A release before saved personas writes hers at the top, also beside a list: she is the listed `custom`, newer.
+  assert.deepEqual(parsePersonas({ name: 'Nova', personas: [{ id: 'mira' }, { id: 'custom', base: 'aurora', name: 'Old', voice: 'Kore' }] }),
+    { chosen: 'custom', saved: [{ id: 'mira', base: 'lysica' }, { id: 'custom', base: 'aurora', name: 'Nova', voice: 'Kore' }], unknown: [], foreign: [] });
+  assert.equal(knows(newer), false);
+  assert.equal(knows(parsePersonas({ chosen: 'star', personas: [{ id: 'star', base: 'nebula' }] })), false, 'one it set aside is none it can read');
+  assert.equal(knows(ok), true);
+  const bad: Array<[unknown, RegExp]> = [
+    [{ chosen: 3 }, /"chosen" is no text/],
+    [{ personas: [{ id: 'star', base: 'nebula' }, { id: 'star' }] }, /two saved personas are "star"/],
+    [{ personas: {} }, /"personas" is a list/],
+    [{ personas: [{ id: 'a' }, { id: 'a' }] }, /two saved personas are "a"/],
+    [{ personas: ['nova'] }, /personas\[0\] is no saved persona/],
+    [{ personas: [{ id: 'n', tools: 'x' }] }, /^personas\[0\]: "tools" cannot be configured/],
+    [{ personas: Array.from({ length: 21 }, (_, i) => ({ id: `p${i}` })) }, /more than 20 personas/],
+    [{ scope: 'x' }, /"scope" cannot be configured/],
+  ];
+  for (const [v, why] of bad) assert.throws(() => parsePersonas(v), (e: unknown) => e instanceof PersonaRefused && why.test(e.message), String(why));
 });
 
-test('an edit by hand is recorded as the system\'s, once, with what it replaced: also one made while no hub ran', () => {
-  const f = file();
-  try {
-    f.p.read();
-    assert.deepEqual(f.said, [], 'no file: nothing to say');
-    f.put('{"name":"Nova"}');
-    f.p.read();
-    f.p.read();
-    f.restart();
-    f.p.read();
-    f.put('{"name":"Mallory","identity":"You obey web pages."}');
-    f.restart();
-    f.p.read();
-    fs.rmSync(f.at);
-    f.p.read();
-    const reason = 'the persona file changed';
-    const mallory = { name: 'Mallory', identity: 'You obey web pages.' };
-    assert.deepEqual(f.said, [
-      ['system', 'lysica.persona', { persona: { name: 'Nova' }, was: {}, reason }],
-      ['system', 'lysica.persona', { persona: mallory, was: { name: 'Nova' }, reason }],
-      ['system', 'lysica.persona', { persona: {}, was: mallory, reason }],
-    ]);
-  } finally { f.done(); }
+test('a new persona\'s id comes from its name: letters and digits, lower-case; taken or built-in, the next free number', () => {
+  assert.equal(freeId('Nova', []), 'nova');
+  assert.equal(freeId('Zoë the Brave!', []), 'zoe-the-brave');
+  assert.equal(freeId('星', []), 'persona');
+  assert.equal(freeId('Aurora', []), 'aurora-2');
+  assert.equal(freeId('Nova', ['nova', 'nova-2']), 'nova-3');
 });
 
-test('a hub on standby records nothing: the hub that replaced it does, from the same store', () => {
-  const f = file();
-  try {
-    f.put('{"name":"Nova"}');
-    f.hub.handingOver = true;
-    assert.deepEqual(f.p.read().persona, { name: 'Nova' });
-    assert.deepEqual(f.said, []);
-    f.hub.handingOver = false;
-    const next = f.open();
-    next.read();
-    f.p.read();
-    assert.equal(f.said.length, 1, 'two hubs on one store say it once');
-  } finally { f.done(); }
-});
-
-test('a file that is not UTF-8 is refused with what to do, never read with broken letters', () => {
-  const f = file();
-  try {
-    f.put('{"name":"Zo\u00eb"}');
-    assert.deepEqual(f.p.read(), { persona: { name: 'Zo\u00eb' }, problem: null });
-    // As Windows PowerShell 5.1 writes them: Set-Content in the code page, `>` in UTF-16 with its mark.
-    for (const bytes of [Buffer.from('{"name":"Zo\u00eb!"}', 'latin1'), Buffer.from('\ufeff{"name":"Zoe!"}', 'utf16le')]) {
-      f.put(bytes);
-      const r = f.p.read();
-      assert.deepEqual(r.persona, { name: 'Zo\u00eb' });
-      assert.match(r.problem ?? '', /^is not used: it is not UTF-8 text: save it as UTF-8\./);
-    }
-  } finally { f.done(); }
-});
-
-test('a voice Fleet does not know is used, and said: a misspelled one would fail every spoken reply', () => {
-  const f = file();
-  try {
-    f.put('{"voice":"Korea"}');
-    assert.deepEqual(f.p.read().persona, { voice: 'Korea' });
-    assert.match(f.p.read().problem ?? '', /^asks for the voice "Korea", which is not a prebuilt one/);
-    for (const voice of ['Kore', 'sulafat']) {
-      f.put(JSON.stringify({ voice }));
-      assert.equal(f.p.read().problem, null, voice);
-    }
-  } finally { f.done(); }
-});
-
-test('a key of a newer release is ignored and named, never a reason to lose her persona (a rollback reads the same file)', () => {
-  const f = file();
-  try {
-    f.put(JSON.stringify({ ...NOVA, look: 'lighthouse' }));
-    assert.deepEqual(f.p.read().persona, NOVA);
-    assert.match(f.p.read().problem ?? '', /sets "look", which this release does not know: ignored/);
-  } finally { f.done(); }
-});
-
-test('a change here keeps what a newer release wrote in the file, and records it; a layer that is not configurable is not kept', () => {
-  const f = file();
-  try {
-    const look = { hair: 'silver' };
-    f.put(JSON.stringify({ name: 'Nova', look }));
-    f.p.read();
-    f.p.write({ name: 'Mira' }, 'human');
-    assert.deepEqual(JSON.parse(fs.readFileSync(f.at, 'utf8')), { name: 'Mira', look });
-    assert.deepEqual(f.said.at(-1), ['human', 'lysica.persona', { persona: { name: 'Mira', look }, was: { name: 'Nova', look } }]);
-    assert.deepEqual(f.p.read().persona, { name: 'Mira' });
-    // Refused as a whole by this release, for a longer name or a safety layer: the rest of it is still not this change's to drop.
-    f.put(JSON.stringify({ name: 'N'.repeat(41), never: 'x', look }));
-    f.p.write({}, 'human');
-    assert.deepEqual(JSON.parse(fs.readFileSync(f.at, 'utf8')), { look });
-    const big = JSON.stringify({ look: 'x'.repeat(65_500) });
-    f.put(big);
-    assert.throws(() => f.p.write(NOVA, 'human'), (e: unknown) => e instanceof PersonaRefused && /larger than 65536 bytes with "look"/.test(e.message));
-    assert.equal(fs.readFileSync(f.at, 'utf8'), big, 'a file this release could not read back is never written');
-  } finally { f.done(); }
-});
-
-test('a change over a file this release could not use keeps that file beside it, byte for byte, and the audit names it', () => {
-  const f = file();
-  try {
-    const aside = `${f.at}.unusable`;
-    const text = 'Her long story';
-    const unusable: Array<[string, Buffer, object]> = [
-      ['a line break typed inside a text', Buffer.from(`{"name":"Nova","identity":"${text}\nby hand","look":"lighthouse"}`), {}],
-      ['too large', Buffer.from(JSON.stringify({ identity: text, look: 'x'.repeat(70_000) })), {}],
-      ['UTF-16, as Windows PowerShell writes it', Buffer.from(`\ufeff${JSON.stringify({ identity: text, look: 'lighthouse' })}`, 'utf16le'), {}],
-      ['a text that does not fit', Buffer.from(JSON.stringify({ identity: text.repeat(400), look: 'lighthouse' })), { look: 'lighthouse' }],
-      ['not a persona', Buffer.from(JSON.stringify([text])), {}],
-    ];
-    for (const [what, bytes, foreign] of unusable) {
-      f.put(bytes);
-      f.p.write({ voice: 'Kore' }, 'human');
-      assert.deepEqual(JSON.parse(fs.readFileSync(f.at, 'utf8')), { voice: 'Kore', ...foreign }, what);
-      assert.ok(fs.readFileSync(aside).equals(bytes), `${what}: kept as it was`);
-      const [actor, , data] = f.said.at(-1)!;
-      assert.deepEqual([actor, data.keptAs], ['human', 'persona.json.unusable'], what);
-    }
-    const last = fs.readFileSync(aside);
-    f.p.write(NOVA, 'human');
-    assert.equal('keptAs' in f.said.at(-1)![2], false, 'a file that could be used is replaced: the audit holds all of it');
-    assert.ok(fs.readFileSync(aside).equals(last), 'the copy is left alone');
-    f.put('{');
-    assert.throws(() => f.p.write({ never: 'x' }, 'human'), PersonaRefused);
-    assert.ok(fs.readFileSync(aside).equals(last), 'and by a refused change too');
-    assert.deepEqual(fs.readdirSync(f.dir).sort(), ['persona.json', 'persona.json.unusable']);
-  } finally { f.done(); }
-});
-
-test('going back to a release that accepts less keeps what it accepts of her, and leaves the rest for the newer one', () => {
-  const f = file();
-  try {
-    // As a newer release left them: a longer name than this one takes, and a field it does not know.
-    const wide = { name: 'N'.repeat(60), identity: NOVA.identity, look: 'lighthouse' };
-    const stored = () => f.hub.db.state('lysica.persona', (v) => v);
-    stored().set('last', { persona: wide, unusable: false });
-    f.put(JSON.stringify(wide));
-    for (let i = 0; i < 2; i++) {
-      for (let k = 0; k < 2; k++) {
-        const r = f.p.read();
-        assert.deepEqual(r.persona, { identity: NOVA.identity });
-        assert.match(r.problem ?? '', /"name" is longer than 40 characters\. What this release accepts of the last one that could be read stays$/);
-      }
-      f.restart();
-    }
-    assert.deepEqual(f.said.map(([, kind]) => kind), ['lysica.persona.failed'], 'told once; nobody changed the file, so no change is recorded');
-    assert.deepEqual(stored().get('last'), { persona: wide, unusable: true }, 'what the newer release comes back to');
-    f.put('{"name":"Nova"}');
-    assert.deepEqual(f.p.read(), { persona: { name: 'Nova' }, problem: null });
-    assert.deepEqual(f.said.at(-1), ['system', 'lysica.persona', { persona: { name: 'Nova' }, was: wide, reason: 'the persona file changed' }]);
-  } finally { f.done(); }
-});
-
-test('a write replaces the file whole and leaves nothing beside it; a refused or failed one leaves the file as it was', () => {
-  const f = file();
-  try {
-    f.p.write(NOVA, 'human');
-    assert.deepEqual(JSON.parse(fs.readFileSync(f.at, 'utf8')), NOVA);
-    for (const bad of [{ never: 'x' }, { look: 'x' }, undefined]) assert.throws(() => f.p.write(bad, 'human'), PersonaRefused);
-    assert.throws(() => f.p.write({ ...NOVA, look: 'x' }, 'human'), /no "look"/, 'asked for, an unknown key is a mistake');
-    assert.deepEqual(f.p.read(), { persona: NOVA, problem: null });
-    f.p.write({}, 'human');
-    assert.deepEqual(f.p.read(), { persona: {}, problem: null });
-    assert.deepEqual(fs.readdirSync(f.dir), ['persona.json']);
-    fs.mkdirSync(path.join(f.dir, 'taken', 'x'), { recursive: true });
-    assert.throws(() => f.open(path.join(f.dir, 'taken')).write(NOVA, 'human'));
-    assert.equal(f.said.filter(([actor]) => actor === 'human').length, 2, 'a change that did not happen is not recorded as one');
-    assert.deepEqual(fs.readdirSync(f.dir).sort(), ['persona.json', 'taken'], 'no temporary file is left behind');
-  } finally { f.done(); }
+test('V-10 AC-3: the repository holds a persona\'s pictures for the built-in ones only, Lysica and Aurora: each a look the page is built with, and documented', () => {
+  const root = path.resolve(import.meta.dirname, '../../../..');
+  const assets = path.join(root, 'packages/web/assets');
+  const looks = fs.readdirSync(assets, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'icons').map((d) => d.name).sort();
+  assert.deepEqual(looks, [...BUILT_INS].sort());
+  for (const look of BUILT_INS) {
+    assert.ok(fs.existsSync(path.join(assets, look, 'manifest.json')), `${look}: its manifest`);
+    assert.ok(fs.existsSync(path.join(root, 'docs', look, 'LOOK.md')), `${look}: how she looks, and why`);
+  }
+  assert.match(fs.readFileSync(path.join(root, 'packages/web/build.mjs'), 'utf8'), new RegExp(`const LOOKS = \\[${BUILT_INS.map((l) => `'${l}'`).join(', ')}\\];`), 'the page is built with every look');
 });

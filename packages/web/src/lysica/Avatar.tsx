@@ -4,24 +4,26 @@
 // microphone levels in an animation frame and writes CSS variables, so React does not re-render at 60 fps. With reduced
 // motion she is still, but for her mouth: it says that she is the one speaking.
 import { useEffect, useRef, useState } from 'react';
-import { ART_BASE, type LysicaManifest, type MoodFrames } from '../data/index.ts';
+import { useCommander, type LysicaManifest, type MoodFrames } from '../data/index.ts';
 import { useMedia } from '../kit/index.ts';
 import { pickMood, type Mood } from './mood.ts';
 import { stillOf } from './still.ts';
 import type { Recorder, Speaker } from './voice.ts';
 
-const art = (p: string) => `${ART_BASE}${p}`;
+/** A file of the look this manifest belongs to. */
+const art = (m: LysicaManifest, p: string) => `${m.base}${p}`;
 
 /** Preload every frame once, so a mood change never flashes an empty face. */
 export function usePreload(manifest: LysicaManifest | null): void {
   useEffect(() => {
     if (!manifest) return;
-    for (const f of Object.values(manifest.avatar.moods)) for (const p of [f.base, f.blink, f.talk]) if (p) { const i = new Image(); i.src = art(p); }
+    for (const f of Object.values(manifest.avatar.moods)) for (const p of [f.base, f.blink, f.talk]) if (p) { const i = new Image(); i.src = art(manifest, p); }
   }, [manifest]);
 }
 
 export function Avatar({ manifest, mood, speaker, recorder, size = 340, testId }: { manifest: LysicaManifest | null; mood: Mood; speaker?: Speaker; recorder?: Recorder; size?: number; testId?: string }) {
   const root = useRef<HTMLDivElement>(null);
+  const { name } = useCommander();
   const moods = manifest?.avatar.moods ?? {};
   const shown = pickMood(mood, moods);
   const frames: MoodFrames | null = shown ? moods[shown] : null;
@@ -79,13 +81,13 @@ export function Avatar({ manifest, mood, speaker, recorder, size = 340, testId }
       <div className="ava-halo" aria-hidden="true" />
       <div className="ava-rings" aria-hidden="true"><i /><i /><i /></div>
       <div className="ava-body">
-        {frames && !broken ? layers.map((l, i) => (
+        {frames && manifest && !broken ? layers.map((l, i) => (
           <div key={l.key} className={`ava-layer${i === layers.length - 1 ? ' on' : ' off'}`}>
-            <img className="ava-frame ava-base" src={art(l.f.base)} alt={i === layers.length - 1 ? `Lysica, ${mood}` : ''} draggable={false} onError={() => setBroken(true)} />
-            {l.f.blink && <img className="ava-frame ava-blink" src={art(l.f.blink)} alt="" draggable={false} />}
-            {l.f.talk && <img className="ava-frame ava-talk" src={art(l.f.talk)} alt="" draggable={false} />}
+            <img className="ava-frame ava-base" src={art(manifest, l.f.base)} alt={i === layers.length - 1 ? `${name}, ${mood}` : ''} draggable={false} onError={() => setBroken(true)} />
+            {l.f.blink && <img className="ava-frame ava-blink" src={art(manifest, l.f.blink)} alt="" draggable={false} />}
+            {l.f.talk && <img className="ava-frame ava-talk" src={art(manifest, l.f.talk)} alt="" draggable={false} />}
           </div>
-        )) : <MoonSigil />}
+        )) : <MoonSigil name={name} />}
       </div>
       <div className="ava-fx" aria-hidden="true">{FX[mood]}</div>
     </div>
@@ -105,9 +107,9 @@ const FX: Partial<Record<Mood, JSX.Element>> = {
 };
 
 /** Shown when this UI was built without her art: a crescent moon that still breathes and glows by mood. */
-function MoonSigil() {
+function MoonSigil({ name }: { name?: string }) {
   return (
-    <svg className="ava-sigil" viewBox="0 0 100 100" aria-label="Lysica">
+    <svg className="ava-sigil" viewBox="0 0 100 100" aria-label={name} aria-hidden={name ? undefined : true}>
       <defs>
         <radialGradient id="lys-moon" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#f4f1ff" /><stop offset=".6" stopColor="#b9a3e3" /><stop offset="1" stopColor="#5b47a8" /></radialGradient>
         <mask id="lys-crescent"><rect width="100" height="100" fill="#fff" /><circle cx="62" cy="42" r="30" fill="#000" /></mask>
@@ -121,7 +123,7 @@ function MoonSigil() {
 /** Her small round portrait (the canvas, the dock, the conversation), or the sigil when there is no art. */
 export function Portrait({ manifest, size = 36, mood = 'idle' }: { manifest: LysicaManifest | null; size?: number; mood?: Mood }) {
   const m = manifest ? pickMood(mood, manifest.avatar.moods) : null;
-  const src = manifest?.profile ? art(manifest.profile) : m && manifest ? art(manifest.avatar.moods[m].base) : null;
+  const src = manifest?.profile ? art(manifest, manifest.profile) : m && manifest ? art(manifest, manifest.avatar.moods[m].base) : null;
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className="lys-portrait" style={{ width: size, height: size }} aria-hidden="true">
@@ -130,15 +132,16 @@ export function Portrait({ manifest, size = 36, mood = 'idle' }: { manifest: Lys
   );
 }
 
+/** A file of a look, by its manifest. */
 export const artUrl = art;
 
 /** One of her pictures; a moving one shows its still twin to someone who asked their system for reduced motion. */
-export function ArtImage({ manifest, file, ...img }: { manifest: LysicaManifest | null; file: string } & JSX.IntrinsicElements['img']) {
+export function ArtImage({ manifest, file, ...img }: { manifest: LysicaManifest; file: string } & JSX.IntrinsicElements['img']) {
   const still = stillOf(manifest, file);
   return (
     <picture>
-      {still && <source media="(prefers-reduced-motion: reduce)" srcSet={art(still)} />}
-      <img src={art(file)} {...img} />
+      {still && <source media="(prefers-reduced-motion: reduce)" srcSet={art(manifest, still)} />}
+      <img src={art(manifest, file)} {...img} />
     </picture>
   );
 }

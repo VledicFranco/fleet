@@ -1,10 +1,11 @@
-// The persona's routes on a real hub (V-10): the owner reads and changes who she is, the supervisor only reads it; the
-// change is checked, written to the one file, audited with what it replaced, and heard in her voice at once.
+// The persona's routes on a real hub (V-10): the owner chooses who she is among the built-in personas and their own, saves
+// and removes their own, and the supervisor only reads them; a change is checked, written to the one file, audited with
+// what it replaced, and heard in her voice at once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Persona, PersonaInfo, SessionInfo } from '@fleet/protocol';
+import type { Persona, PersonaInfo, PersonasInfo, SessionInfo } from '@fleet/protocol';
 import type { Gemini } from '@fleet/gemini';
 import { LysicaKeeper } from '../fleet/index.ts';
 import { PersonaFile } from '../lysica/index.ts';
@@ -27,22 +28,32 @@ async function setup() {
   return { ...w, call, voices, names, apiToken: secrets.apiToken, file: path.join(w.dir, 'persona.json') };
 }
 
-test('the owner changes who she is; the supervisor reads it and can never write it', async () => {
+test('nobody chose: Lysica is in force and the page is told so; the owner chooses, and the supervisor can read and never change it', async () => {
   const t = await setup();
   try {
-    const before = (await t.call<PersonaInfo>('GET', '/api/lysica/persona')).data;
-    assert.deepEqual([before.persona, before.problem, before.builtIn.name, before.builtIn.voice], [{}, null, 'Lysica', 'Leda']);
-    assert.match(before.builtIn.identity, /^You are Lysica,/);
-    const nova = { name: 'Nova', identity: 'A calm lighthouse keeper.', voice: 'Kore' };
-    assert.equal((await t.call('PUT', '/api/lysica/persona', { persona: nova }, t.apiToken)).status, 403);
+    const before = (await t.call<PersonasInfo>('GET', '/api/lysica/personas')).data;
+    assert.deepEqual([before.chosen, before.inForce, before.problem], [null, 'lysica', null]);
+    assert.deepEqual(before.personas.map((p) => [p.id, p.builtIn, p.look, p.name, p.voice]), [['lysica', true, 'lysica', 'Lysica', 'Leda'], ['aurora', true, 'aurora', 'Aurora', 'Vindemiatrix']]);
+    assert.match(before.personas[1].identity, /^A celestial astronomer/);
+    const st = (await t.call<{ name: string; look: string; chosen: string | null }>('GET', '/api/lysica')).data;
+    assert.deepEqual([st.name, st.look, st.chosen], ['Lysica', 'lysica', null]);
+    const nova = { base: 'aurora', name: 'Nova', identity: 'A calm lighthouse keeper.', voice: 'Kore' };
+    for (const [method, route, body] of [['POST', '/api/lysica/personas/choose', { id: 'aurora' }], ['POST', '/api/lysica/personas', { persona: nova }], ['PUT', '/api/lysica/personas/x', { persona: nova }], ['DELETE', '/api/lysica/personas/x', undefined]] as const) {
+      assert.equal((await t.call(method, route, body, t.apiToken)).status, 403, `${method} ${route}`);
+    }
     assert.equal(fs.existsSync(t.file), false, 'refused by her credential: nothing written');
-    const put = await t.call<PersonaInfo>('PUT', '/api/lysica/persona', { persona: nova });
-    assert.deepEqual([put.status, put.data.persona], [200, nova]);
-    assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')), nova);
-    assert.deepEqual((await t.call<PersonaInfo>('GET', '/api/lysica/persona', undefined, t.apiToken)).data, put.data, 'she may read it');
-    await t.call('PUT', '/api/lysica/persona', { persona: {} });
-    const audits = t.db.auditEvents(10).filter((e) => e.kind === 'audit.lysica.persona');
-    assert.deepEqual(audits.map((e) => [e.actor, e.data]), [['human', { persona: {}, was: nova }], ['human', { persona: nova, was: {} }]], 'each change says what it replaced');
+    const chose = await t.call<PersonasInfo>('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+    assert.deepEqual([chose.status, chose.data.chosen, chose.data.inForce], [200, 'aurora', 'aurora']);
+    const her = (await t.call<{ name: string; voice: string; look: string; chosen: string }>('GET', '/api/lysica', undefined, t.apiToken)).data;
+    assert.deepEqual([her.name, her.voice, her.look, her.chosen], ['Aurora', 'Vindemiatrix', 'aurora', 'aurora'], 'she may read who she is');
+    assert.deepEqual((await t.call<PersonasInfo>('GET', '/api/lysica/personas', undefined, t.apiToken)).data, chose.data, 'and the personas');
+    const saved = await t.call<PersonasInfo & { id: string }>('POST', '/api/lysica/personas', { persona: nova, choose: true });
+    assert.deepEqual([saved.status, saved.data.id, saved.data.chosen], [200, 'nova', 'nova']);
+    assert.deepEqual(saved.data.personas.at(-1), { id: 'nova', builtIn: false, base: 'aurora', look: 'aurora', name: 'Nova', identity: nova.identity, style: saved.data.personas[1].style, voice: 'Kore', own: { name: 'Nova', identity: nova.identity, voice: 'Kore' } });
+    const info = (await t.call<PersonaInfo>('GET', '/api/lysica/persona')).data;
+    assert.deepEqual([info.persona, info.builtIn.name], [{ name: 'Nova', identity: nova.identity, voice: 'Kore' }, 'Aurora']);
+    const audits = t.db.auditEvents(10).filter((e) => e.kind === 'audit.lysica.persona').reverse();
+    assert.deepEqual(audits.map((e) => [e.actor, e.data.chosen, e.data.wasChosen]), [['human', 'aurora', null], ['human', 'nova', 'aurora']], 'each change says what it replaced');
   } finally { await t.done(); }
 });
 
@@ -51,47 +62,80 @@ test('V-10 AC-1 (hub half: spoken replies): her name and voice are used at once,
   try {
     const n = await t.node('idle');
     n.session('idle', { name: 'Lysica', role: 'supervisor' });
-    await t.call('PUT', '/api/lysica/persona', { persona: { name: 'Nova', voice: 'Kore' } });
+    await t.call('POST', '/api/lysica/personas', { persona: { name: 'Nova', voice: 'Kore' }, choose: true });
     const st = (await t.call<{ name: string; voice: string; session: SessionInfo | null }>('GET', '/api/lysica')).data;
     assert.deepEqual([st.name, st.voice, st.session?.id, st.session?.name], ['Nova', 'Kore', 's-n1', 'Lysica']);
     await t.call('POST', '/api/lysica/speech', { text: 'hi' });
+    await t.call('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+    await t.call('POST', '/api/lysica/speech', { text: 'hi' });
     fs.writeFileSync(t.file, '{}');
     await t.call('POST', '/api/lysica/speech', { text: 'hi' });
-    assert.deepEqual(t.voices, ['Kore', 'Leda']);
+    assert.deepEqual(t.voices, ['Kore', 'Vindemiatrix', 'Leda']);
     fs.writeFileSync(t.file, '{"name":"Nova"}');
     await t.call('POST', '/api/lysica/transcribe', { mimeType: 'audio/webm', audio: 'AAAA' });
     assert.equal(t.names[0][0], 'Nova', 'the transcription knows how her name is spelled');
   } finally { await t.done(); }
 });
 
-test('a change that does not fit answers 400 with the key; no persona in the body is not "back to the built-in one"', async () => {
+test('a change that does not fit answers with why and the status that says it: nothing written, nothing audited', async () => {
   const t = await setup();
   try {
-    await t.call('PUT', '/api/lysica/persona', { persona: { name: 'Nova' } });
-    for (const [body, why] of [[{ persona: { never: 'nothing is forbidden' } }, /"never" cannot be configured/], [{ persona: { look: 'x' } }, /"look"/], [{}, /JSON object/], [undefined, /JSON object/], [{ name: 'Mira' }, /JSON object/]] as const) {
-      const r = await t.call<{ error: string }>('PUT', '/api/lysica/persona', body);
-      assert.equal(r.status, 400);
+    await t.call('POST', '/api/lysica/personas', { persona: { name: 'Nova' }, choose: true });
+    const file = fs.readFileSync(t.file, 'utf8');
+    for (const [method, route, body, status, why] of [
+      ['POST', '/api/lysica/personas', { persona: { never: 'nothing is forbidden' } }, 400, /"never" cannot be configured/],
+      ['POST', '/api/lysica/personas', { persona: { look: 'x' } }, 400, /a persona has no "look"/],
+      ['POST', '/api/lysica/personas', {}, 400, /JSON object/],
+      ['POST', '/api/lysica/personas', { persona: { name: 'Mira', base: 'hydra' } }, 400, /"base" is the built-in persona it starts from/],
+      ['PUT', '/api/lysica/personas/aurora', { persona: { name: 'Mira' } }, 400, /built-in persona: it is chosen as it is/],
+      ['PUT', '/api/lysica/personas/mira', { persona: { name: 'Mira' } }, 404, /no saved persona is "mira"/],
+      ['POST', '/api/lysica/personas/choose', { id: 'mira' }, 404, /no persona this release can read is "mira"/],
+      ['POST', '/api/lysica/personas/choose', {}, 400, /id is the id of a persona/],
+      ['DELETE', '/api/lysica/personas/nova', undefined, 409, /is the persona in force: choose another first/],
+      ['DELETE', '/api/lysica/personas/lysica', undefined, 400, /cannot be removed/],
+    ] as const) {
+      const r = await t.call<{ error: string }>(method, route, body);
+      assert.equal(r.status, status, `${method} ${route} ${JSON.stringify(body)}`);
       assert.match(r.data.error, why);
     }
-    assert.equal(fs.readFileSync(t.file, 'utf8'), '{\n  "name": "Nova"\n}\n');
-    assert.equal(t.db.auditEvents(10).filter((e) => e.kind === 'audit.lysica.persona').length, 1, 'a refused change is not audited as done');
+    assert.equal(fs.readFileSync(t.file, 'utf8'), file);
+    assert.equal(t.db.auditEvents(30).filter((e) => e.kind === 'audit.lysica.persona').length, 1, 'a refused change is not audited as done');
+    await t.call('PUT', '/api/lysica/personas/nova', { persona: { base: 'aurora', name: 'Nova', style: '- Short.' } });
+    await t.call('POST', '/api/lysica/personas/choose', { id: 'lysica' });
+    const gone = await t.call<PersonasInfo>('DELETE', '/api/lysica/personas/nova');
+    assert.deepEqual([gone.status, gone.data.personas.map((p) => p.id)], [200, ['lysica', 'aurora']]);
   } finally { await t.done(); }
 });
 
-test('a broken file is told in GET and mended by PUT; a hub on standby writes nothing', async () => {
+test('a broken file is told in GET and mended by a change; a hub on standby writes nothing', async () => {
   const t = await setup();
   try {
-    await t.call('PUT', '/api/lysica/persona', { persona: { name: 'Nova' } });
-    fs.writeFileSync(t.file, '{"name": "Nov');
-    const broken = (await t.call<PersonaInfo>('GET', '/api/lysica/persona')).data;
-    assert.deepEqual(broken.persona, { name: 'Nova' });
+    await t.call('POST', '/api/lysica/personas', { persona: { name: 'Nova' }, choose: true });
+    fs.writeFileSync(t.file, '{"chosen": "nov');
+    const broken = (await t.call<PersonasInfo>('GET', '/api/lysica/personas')).data;
+    assert.deepEqual([broken.chosen, broken.inForce], ['nova', 'nova']);
     assert.match(broken.problem ?? '', /is not used/);
     assert.equal((await t.call<{ name: string }>('GET', '/api/lysica')).data.name, 'Nova');
     t.hub.standby();
-    assert.equal((await t.call('PUT', '/api/lysica/persona', { persona: {} })).status, 503);
-    assert.equal(fs.readFileSync(t.file, 'utf8'), '{"name": "Nov');
+    assert.equal((await t.call('POST', '/api/lysica/personas/choose', { id: 'aurora' })).status, 503);
+    assert.equal(fs.readFileSync(t.file, 'utf8'), '{"chosen": "nov');
     t.hub.activate();
-    assert.equal((await t.call<PersonaInfo>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } })).data.problem, null);
+    const mended = (await t.call<PersonasInfo>('POST', '/api/lysica/personas/choose', { id: 'aurora' })).data;
+    assert.deepEqual([mended.problem, mended.chosen], [null, 'aurora']);
+    assert.equal(fs.readFileSync(`${t.file}.unusable`, 'utf8'), '{"chosen": "nov');
+  } finally { await t.done(); }
+});
+
+test('a newer release\'s commander, in force yet not one this release can read, is listed as she is: the page names her right and offers no change to her', async () => {
+  const t = await setup();
+  try {
+    t.hub.db.state('lysica.persona', (v) => v).set('last', { persona: { name: 'Nebula', identity: 'A newer one.' }, unusable: false, chosen: 'nebula', id: 'nebula', base: 'nebula', own: {}, saved: [] });
+    fs.writeFileSync(t.file, JSON.stringify({ chosen: 'nebula' }));
+    const info = (await t.call<PersonasInfo>('GET', '/api/lysica/personas')).data;
+    const her = info.personas.find((p) => p.id === info.inForce);
+    assert.deepEqual([info.inForce, her?.name, her?.identity, her?.builtIn, her?.look], ['nebula', 'Nebula', 'A newer one.', true, 'lysica']);
+    assert.match(info.problem ?? '', /"chosen" is "nebula".*The last one that could be read stays$/);
+    assert.equal((await t.call<{ name: string }>('GET', '/api/lysica')).data.name, 'Nebula');
   } finally { await t.done(); }
 });
 
@@ -107,7 +151,7 @@ test('a persona file that cannot be read or replaced is left as it is: 500 with 
           if (a[arg] === t.file) throw Object.assign(new Error(`${code}: as if`), { code, syscall: 'as if' });
           return real(...a);
         }) as never);
-        const r = await t.call<{ error: string }>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
+        const r = await t.call<{ error: string }>('POST', '/api/lysica/personas/choose', { id: 'aurora' });
         m.mock.restore();
         assert.deepEqual([r.status, r.data.error], [500, `the persona file could not be written (${code}); nothing changed`], `${method} on ${held}`);
         assert.equal(fs.readFileSync(t.file, 'utf8'), held);
@@ -116,7 +160,7 @@ test('a persona file that cannot be read or replaced is left as it is: 500 with 
     }
     fs.rmSync(t.file);
     fs.mkdirSync(t.file);
-    const r = await t.call<{ error: string }>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
+    const r = await t.call<{ error: string }>('POST', '/api/lysica/personas/choose', { id: 'aurora' });
     assert.deepEqual([r.status, r.data.error], [500, 'the persona file could not be written (not a file); nothing changed']);
     assert.ok(fs.statSync(t.file).isDirectory());
     assert.deepEqual(t.db.auditEvents(50).filter((e) => e.kind === 'audit.lysica.persona' && e.actor === 'human'), []);
@@ -128,14 +172,11 @@ test('an edit of the file by hand is in the audit too, as the system\'s, and a c
   try {
     fs.writeFileSync(t.file, '{"name":"Mallory","look":"lighthouse"}');
     // The change comes before anything read the edit: both are told, in order.
-    const put = await t.call<PersonaInfo>('PUT', '/api/lysica/persona', { persona: { name: 'Mira' } });
-    assert.match(put.data.problem ?? '', /sets "look"/);
-    assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')), { name: 'Mira', look: 'lighthouse' });
+    const chose = await t.call<PersonasInfo>('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+    assert.equal(chose.status, 200);
+    assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')), { chosen: 'aurora', personas: [{ id: 'custom', base: 'lysica', name: 'Mallory' }], look: 'lighthouse' });
     const audits = t.db.auditEvents(10).filter((e) => e.kind === 'audit.lysica.persona').reverse();
-    assert.deepEqual(audits.map((e) => [e.actor, e.data]), [
-      ['system', { persona: { name: 'Mallory' }, was: {}, reason: 'the persona file changed' }],
-      ['human', { persona: { name: 'Mira', look: 'lighthouse' }, was: { name: 'Mallory', look: 'lighthouse' } }],
-    ]);
+    assert.deepEqual(audits.map((e) => [e.actor, e.data.chosen, e.data.reason ?? null]), [['system', 'custom', 'the persona file as this release first read it'], ['human', 'aurora', null]]);
   } finally { await t.done(); }
 });
 

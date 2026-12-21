@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { errorText, ui, useUi } from '../data/index.ts';
+import { errorText, named, ui, useUi } from '../data/index.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { clockTime, compactData } from './format.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
@@ -37,9 +37,9 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
         <li key={e.id} className={`ev ev-${eventTone(e)}`} title={`${e.kind} ${compactData(e.data)}`}>
           <i className="ev-dot" />
           <span className="ev-body">
-            <b>{eventText(e)}</b>
+            <b>{named(eventText(e))}</b>
             {e.sessionId && sessionName?.(e.sessionId) ? <span className="chip">{sessionName(e.sessionId)}</span> : null}
-            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? 'Lysica' : e.actor}</span> : null}
+            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? named('Lysica') : e.actor}</span> : null}
             {eventDetail(e) && <span className="ev-detail">{eventDetail(e)}</span>}
           </span>
           <time className="ev-time">{clockTime(e.at)}</time>

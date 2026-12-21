@@ -1,4 +1,4 @@
-# Lysica's image kit: chroma key for Gemini's flat #00FF00 backgrounds (soft matte + despill), trimming, the sticker
+# The looks' image kit: chroma key for Gemini's flat #00FF00 backgrounds (soft matte + despill), trimming, the sticker
 # layout (art plus a caption in Fredoka), the die-cut white outline inside WhatsApp's 16 px margin, and the WebP encoder
 # that steps quality down until a file fits its size limit. Pillow and numpy only. The die-cut (dilate, fill_holes,
 # die_cut) follows the house technique of the owner's earlier sticker kits.
@@ -9,16 +9,15 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+import look
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-ASSETS = ROOT / "packages" / "web" / "assets" / "lysica"
-DOCS = ROOT / "docs" / "lysica"
-TMP = ROOT / "tmp" / "lysica"
+ASSETS, DOCS, TMP = look.ASSETS, look.DOCS, look.TMP
 FONT = HERE / "font" / "Fredoka.ttf"
 
-# Her palette (docs/lysica/LOOK.md): ink outline, skin, hair, armor, skirt, accent, war paint, blush.
-INK, SKIN, HAIR, SILVER = "#2a1846", "#b9a3e3", "#f4f1ff", "#d8dbea"
-INDIGO, TEAL, PAINT, BLUSH = "#2b2366", "#5ef2d6", "#8b5cd6", "#f2a7c3"
+# The look's ink: her outline, and the edge and extrusion of every caption.
+INK, ACCENT = look.L.INK, look.L.ACCENT  # ACCENT: the sparkles the animations draw
 WHITE = "#ffffff"
 LIGHT, DARK = "#efeae2", "#0b141a"  # WhatsApp's chat wallpapers, for the contact sheet
 
@@ -32,11 +31,12 @@ def load(path):
     return im.convert("RGB")
 
 
-def background(rgb):
+def background(rgb, bottom=True):
     """What Gemini painted behind her, read from the picture's border: "green" (as asked), "white" (it sometimes
-    ignores the colour), or "other"."""
+    ignores the colour), or "other". `bottom=False` leaves the bottom edge out: a bust is cut there by her shoulders."""
     a = np.asarray(rgb.convert("RGB")).astype(np.int16)
-    edge = np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3), a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
+    edge = np.concatenate([a[:4].reshape(-1, 3)] + ([a[-4:].reshape(-1, 3)] if bottom else [])
+                          + [a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
     if np.mean(edge[:, 1] - np.maximum(edge[:, 0], edge[:, 2]) > 150) > 0.8:
         return "green"
     if np.mean(edge.min(1) > 232) > 0.8:
@@ -44,11 +44,11 @@ def background(rgb):
     return "other"
 
 
-def key(rgb, lo=KEY_LO, hi=KEY_HI):
+def key(rgb, lo=KEY_LO, hi=KEY_HI, bottom=True):
     """Cut the flat green background out: a soft matte from the green spill, then the green unmixed from the edge
     pixels and clamped to max(R, B) near the edge, so no green fringe is left for the die-cut to frame. A white
     background is cut by a flood fill from the border instead (her bold outline stops it)."""
-    kind = background(rgb)
+    kind = background(rgb, bottom)
     if kind == "white":
         return key_white(rgb)
     if kind != "green":
@@ -208,6 +208,15 @@ def outline(im, stroke=8):
     white = Image.new("RGBA", big.size, (255, 255, 255, 0))
     white.putalpha(dilate(big.getchannel("A"), stroke))
     return Image.alpha_composite(white, big)
+
+
+def straight_cut(im, reach=3):
+    """The most edge pixels of a cutout in one column, as a fraction of its height. Hair, sleeves and hands curve: many in
+    one column are where a picture was cut off (a painting copies the edge of a reference that was cropped or erased).
+    Only a vertical cut shows: one tilted by 2 degrees or more does not."""
+    a = np.asarray(im.convert("RGBA").getchannel("A"))
+    solid, clear = a > 200, a < 20
+    return max((solid[:, :-reach] & clear[:, reach:]).sum(0).max(), (solid[:, reach:] & clear[:, :-reach]).sum(0).max()) / a.shape[0]
 
 
 def margin_ok(im, margin=16):

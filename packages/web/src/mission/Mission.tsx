@@ -3,10 +3,10 @@
 // open), the line to talk to Lysica, and the camera. Every other page is a panel over it (app/Panel.tsx); the canvas makes
 // room for a narrow one.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { useLocal } from '../data/index.ts';
+import { useCommander, useLocal } from '../data/index.ts';
 import { useActiveTasks, useFleet, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
-import { Dock, LysicaFace, useLysica } from '../lysica/index.ts';
+import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
@@ -98,7 +98,10 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
     fit: () => { if (!hidden) fit(); }, zoom: (by) => { if (!hidden) canvas.current?.zoom(by); }, next: () => { if (!hidden) next('needs-you'); },
   }), [fit, next, hidden]);
 
-  const setup = nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
+  const commander = useCommander();
+  // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
+  const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
+    : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
   // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
   const tray = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0 && cover === 'none';
   const open = small ? sheetOpen : trayOpen;

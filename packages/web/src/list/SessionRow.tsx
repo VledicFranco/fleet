@@ -1,6 +1,6 @@
 // One session in the list: its state, where it runs, its last answer and a live preview of its terminal.
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, post, ui } from '../data/index.ts';
+import { errorText, named, post, ui } from '../data/index.ts';
 import { attention, baseName, Icon, navigate, relTime, sessionPath, StateBadge } from '../kit/index.ts';
 
 export function SessionRow({ s, online, node, account, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; suggestions: number }) {
@@ -14,7 +14,7 @@ export function SessionRow({ s, online, node, account, suggestions }: { s: Sessi
       <div className="row between gap top">
         <b className="name session-title">{s.role === 'supervisor' && <Icon name="bot" />}{s.name}</b>
         <span className="row gap">
-          {suggestions > 0 && <span className="badge badge-warn">{suggestions}<span className="sr"> suggestions from Lysica</span></span>}
+          {suggestions > 0 && <span className="badge badge-warn">{suggestions}<span className="sr">{named(' suggestions from Lysica')}</span></span>}
           <StateBadge s={s} suggestions={suggestions} online={online} />
         </span>
       </div>

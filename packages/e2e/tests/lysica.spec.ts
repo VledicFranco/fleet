@@ -400,7 +400,7 @@ test('her studio through the fleet MCP: paint, save a new file, look, search; au
   await page.getByTestId('lys-tab-stickers').click();
   await expect(page.getByTestId('lys-stickerbook')).toBeVisible();
   await expect(page.getByTestId('lys-animated-avatar').locator('img')).toHaveCount(2);
-  // Her art as built (scripts/lysica/): every file the manifest names is served, and the pack is WhatsApp-sized.
+  // Her art as built (scripts/looks/): every file the manifest names is served, and the pack is WhatsApp-sized.
   const man = await (await fetch(`${fleet.url}/lysica/manifest.json`)).json() as { stickers: Array<{ file: string }>; animated: Array<{ file: string }>; avatar: { moods: Record<string, Record<string, string>> }; hero: string; profile: string; tray: string };
   const files = [man.hero, man.profile, man.tray, ...man.stickers.map((s) => s.file), ...man.animated.map((s) => s.file), ...Object.values(man.avatar.moods).flatMap((f) => Object.values(f))];
   expect(man.stickers.length).toBeGreaterThanOrEqual(36);

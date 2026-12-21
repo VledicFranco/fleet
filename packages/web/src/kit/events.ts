@@ -72,7 +72,7 @@ const EVENT_TEXT: Record<string, string> = {
   'lysica.waiting': 'Lysica is waiting to wake',
   'lysica.wake.failed': 'Lysica could not wake',
   'lysica.news.failed': 'Could not tell Lysica about a release',
-  'audit.lysica.persona': 'Changed who Lysica is',
+  'audit.lysica.persona': 'Changed who the commander is',
   'lysica.persona.failed': 'Could not use Lysica\'s persona file',
   'session.revived': 'Session started again',
   'session.domain': 'Session joined a domain',
@@ -151,6 +151,9 @@ export function rotationToastDetail(e: FleetEvent): string {
     : 'No other account on that computer has headroom.';
 }
 
+/** What the owner did to who commands (V-10): the record names the persona. */
+const PERSONA_ACT: Record<string, string> = { choose: 'Chose who commands', save: 'Saved a commander persona', remove: 'Removed a commander persona' };
+
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
   if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;
@@ -160,6 +163,7 @@ export function eventText(e: FleetEvent): string {
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  if (e.kind === 'audit.lysica.persona' && typeof e.data.act === 'string' && Object.hasOwn(PERSONA_ACT, e.data.act)) return PERSONA_ACT[e.data.act];
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;

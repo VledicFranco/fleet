@@ -11,4 +11,6 @@ export * from './ws.ts';
 export * from './store.ts';
 export * from './saved.ts';
 export * from './lysica.ts';
+export * from './persona.ts';
+export { named } from './name.ts';
 export * from './plugins.ts';

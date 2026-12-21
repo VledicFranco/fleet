@@ -2,13 +2,13 @@
 // that is always there (mission/) with the top bar over it, the page the address names in a panel over both, keyboard
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, authAfterFailedCheck, errorText, get, loadSaved, onUnauthorized, pluginsApi, wsManager, ui, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, wsManager, ui, useCommander, useUi } from '../data/index.ts';
 import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, rotationToastDetail, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
 import { ListView } from '../list/index.ts';
-import { LysicaView } from '../lysica/index.ts';
+import { LysicaView, PersonasDialog, usePersonas } from '../lysica/index.ts';
 import { Mission, type Cover, type MissionHandle } from '../mission/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { CardPanel, Connections, finishLogin } from '../plugins/index.ts';
@@ -127,7 +127,7 @@ function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
   switch (route.name) {
     case 'fleet': return null;
     case 'session': return { title: 'Session', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
-    case 'lysica': return { title: 'Lysica', icon: 'moon', size: 'wide', key: 'lysica', body: <LysicaView /> };
+    case 'lysica': return { title: named('Lysica'), icon: 'moon', size: 'wide', key: 'lysica', body: <LysicaView /> };
     case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView /> };
     case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
     case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };
@@ -153,6 +153,9 @@ function Shell() {
   const mission = useRef<MissionHandle>(null);
   const small = useMedia('(max-width: 1000px)');
   useFleetMoments();
+  usePersonas();
+  // Her name is in the bar, the panel's title and many a label: the whole shell is drawn again when she changes.
+  useCommander();
   useBackCloses(dialog !== null, ui.close);
 
   useEffect(() => { document.body.dataset.route = route.name; }, [route.name]);
@@ -195,6 +198,7 @@ function Shell() {
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
+      {dialog?.kind === 'personas' && <PersonasDialog edit={dialog.edit} />}
       <ConfirmDialog />
     </div>
   );
@@ -202,7 +206,7 @@ function Shell() {
 
 function Shortcuts() {
   const rows: Array<[string, string]> = [
-    ['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['/', 'Ask Lysica'], ['Space', 'Hold to talk to Lysica'], ['.', 'The next thing that needs you'], ['0', 'Show everything'], ['+ −', 'Nearer, farther'],
+    ['N', 'New session'], ['⌘K', 'New session, from anywhere'], ['/', named('Ask Lysica')], ['Space', named('Hold to talk to Lysica')], ['.', 'The next thing that needs you'], ['0', 'Show everything'], ['+ −', 'Nearer, farther'],
     ['F', 'Back to the canvas'], ...pageKeys(), ['A', 'Add a Claude account'], ['⌘↵', 'Send a prompt / start a session'], ['F6', 'Leave the terminal'], ['Esc', 'Close'], ['?', 'This list'],
   ];
   return (
