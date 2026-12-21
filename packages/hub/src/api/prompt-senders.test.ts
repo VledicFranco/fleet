@@ -5,8 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTE_FROM_FLEET } from '@fleet/protocol';
+import { loadSecrets } from '../auth/index.ts';
+import { DRIVE_ALL } from '../rules/index.ts';
 import { fleet, inMemory, onFile, passedOn } from './digest.testkit.ts';
-import { owner, world } from './world.testkit.ts';
+import { arrived, owner, sleep, world } from './world.testkit.ts';
+
+/** What her computer says as another prompt of Fleet's goes into the session (node session/note.ts ON_ITS_WAY). */
+const ON_ITS_WAY = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
+/** A prompt to the stand-in's session, from `as` (the owner's cookie, or the supervisor's token). */
+const prompt = (base: string, as: Record<string, string>, text: string) => fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', ...as }, body: JSON.stringify({ text }) });
 
 test('A-17 AC-2, AC-3: a background agent\'s report, another session\'s message and Fleet\'s note come as prompts, and are never the owner\'s words; what she writes after one is held back', async () => {
   const w = await world(undefined, null, undefined, {}, { digest: true });
@@ -185,7 +192,7 @@ test('a prompt that her computer refused, nothing typed, is written down with wh
   // A message from the phone, which then locks: the page that would show its toast is suspended as her computer refuses it.
   const w = await world();
   try {
-    const why = 'another prompt of Fleet\'s is on its way into it, and one typed now would go in with it as one: send it again once that one is in';
+    const why = ON_ITS_WAY;
     // Her computer holds it a moment for its turn before it says no.
     await w.node('idle', { refuse: { 'session.submit': why }, delayMs: 300 });
     const { base, cookie } = await owner(w);
@@ -196,5 +203,70 @@ test('a prompt that her computer refused, nothing typed, is written down with wh
     // How long the owner waited for that no, at least the time her computer held it: what a message sent again cost.
     const waited = written[0]?.data?.waitedMs;
     assert.ok(typeof waited === 'number' && waited >= 300, `waited ${waited} ms`);
+  } finally { await w.done(); }
+});
+
+test('the time a refused message waited counts from its request: the hub\'s wait for a note of Fleet\'s on its way in too', async () => {
+  const w = await world();
+  try {
+    await w.node('idle', { refuse: { 'session.submit': ON_ITS_WAY } });
+    const { base, cookie } = await owner(w);
+    w.hub.telling.set('s-n1', sleep(300).then(() => { w.hub.telling.delete('s-n1'); })); // a note on its way in, answered 300 ms later
+    assert.equal((await prompt(base, { cookie, origin: `http://${base}` }, 'Book the window seats')).status, 409);
+    const waited = w.db.sessionEvents('s-n1').find((e) => e.kind === 'audit.prompt')?.data?.waitedMs;
+    assert.ok(typeof waited === 'number' && waited >= 300, `waited ${waited} ms`);
+  } finally { await w.done(); }
+});
+
+test('a refusal at a login screen, or of a login session, is written down without its words, which may be a login code (P-3)', async () => {
+  const w = await world();
+  try {
+    const code = 'SECRETloginCODE123#state456';
+    const n1 = await w.node('gate', { refuse: { 'session.submit': ON_ITS_WAY } });
+    const { base, cookie } = await owner(w);
+    for (const [state, extra] of [['gate', { gate: 'login' }], ['idle', { role: 'login' }]] as const) {
+      n1.session(state, extra);
+      await n1.heard();
+      assert.equal((await prompt(base, { cookie, origin: `http://${base}` }, code)).status, 409);
+    }
+    const written = w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt');
+    assert.deepEqual(written.map((e) => ({ ...e.data, waitedMs: undefined })), [
+      { gate: 'login', reason: 'at a setup screen: its words are not kept', refused: ON_ITS_WAY, waitedMs: undefined },
+      { login: true, refused: ON_ITS_WAY, waitedMs: undefined },
+    ]);
+    assert.equal(JSON.stringify(w.db.recentEvents(1000)).includes(code), false);
+    assert.equal(onFile(w).includes(code), false);
+  } finally { await w.done(); }
+});
+
+test('a prompt whose computer\'s link was lost before it answered is not written down as refused: it may have been typed', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle', { hold: ['session.submit'] });
+    const { base, cookie } = await owner(w);
+    const sent = prompt(base, { cookie, origin: `http://${base}` }, 'Book the window seats');
+    await arrived(n1, 'session.submit');
+    n1.close();
+    assert.equal((await sent).status, 503);
+    assert.deepEqual(w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt' && 'refused' in (e.data ?? {})), []);
+  } finally { await w.done(); }
+});
+
+test('the supervisor\'s prompt never waits at its computer for its turn (`wait: false`): refused at once, sent again it is judged again, a suggestion once the owner took her grant back', async () => {
+  // Her prompt to a worker while the owner's own goes in there; meanwhile the owner turns «drive every worker» off.
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 });
+  try {
+    const n1 = await w.node('busy', { refuse: { 'session.submit': ON_ITS_WAY } });
+    const { base, cookie } = await owner(w);
+    const her = { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+    w.db.setSetting(DRIVE_ALL, 'true');
+    assert.equal((await prompt(base, her, 'Also update the changelog.')).status, 409);
+    assert.equal((await prompt(base, { cookie, origin: `http://${base}` }, 'Book the window seats')).status, 409);
+    const submits = () => n1.calls.filter((c) => c.method === 'session.submit');
+    assert.deepEqual(submits().map((c) => c.params.wait), [false, undefined], 'hers is refused at once there; the owner\'s waits for its turn');
+    w.db.setSetting(DRIVE_ALL, 'false');
+    const again = await prompt(base, her, 'Also update the changelog.');
+    assert.equal(again.status, 202, 'sent again, judged again: a suggestion for the owner');
+    assert.equal(submits().length, 2, 'nothing more reached its computer');
   } finally { await w.done(); }
 });

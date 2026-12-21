@@ -22,20 +22,25 @@ export const ECHO_MS = 2000;
 export const SECOND_LOOK_MS = 150;
 /** How often keys that keep coming, or a frame being drawn, are waited for before the note is refused. */
 const LOOKS = 5;
-/** How long a prompt that is no note waits for its turn (`inTurn`): its typing after it, well within the hub's wait for its answer. */
+/**
+ * How long a prompt that is no note waits for its turn (`inTurn`): its typing after it, well within the hub's wait for its answer. One whose
+ * sender's right to prompt can lapse meanwhile (the supervisor's, a task's retry) waits for none (`session.submit` `wait: false`).
+ */
 export const TURN_MS = 10_000;
+// The refusals of a prompt that is no note, each with «already under way»: the hub of the release before, which a rollback brings back
+// (ADR-006), answers those words with a 409 too (hub errors.ts nodeError), as this one does.
 /**
  * Why a prompt that is no note is refused once its wait for its turn ran out (`held`), whichever prompt of Fleet's is ahead of it (a note,
  * a prompt): that one goes in by itself, its Enter pressed or on its way, or it waits in Claude Code's queue.
  */
-export const ON_ITS_WAY = 'another prompt of Fleet\'s is on its way into it, and one typed now would go in with it as one: send it again once that one is in';
+export const ON_ITS_WAY = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
 /**
  * The same, where that one waits for a key at its terminal, which only someone there can press: a note's words not drawn gone from the
  * box of its idle session, or an Enter held for its prompt box to show again (pressWhenFree), which its screen may never show as one.
  */
-export const IN_ITS_BOX = 'another prompt of Fleet\'s is on its way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again';
+export const IN_ITS_BOX = 'another prompt of Fleet\'s is already under way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again';
 /** Why a prompt that is no note is refused when keys came into its terminal since it was sent: they may stand in its box, and its Enter would send them. */
-export const KEYS_MEANWHILE = 'keys were typed into its terminal since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+export const KEYS_MEANWHILE = 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
 
 /**
  * What the guard reads of its session. `look` brings what the screen shows up to date; `wait` waits until `until` holds, as far as `ms`,
@@ -52,7 +57,10 @@ export class NoteGuard {
   private holding = 0;
   /** A spawn's first prompt is not typed yet. */
   private firstPrompt = false;
-  /** When keys last went into its terminal, whoever typed them; and keys typed there (`input`: `session.input`, the owner's or the supervisor's). */
+  /**
+   * When keys last went into its terminal, whoever typed them, what xterm sends by itself included; and keys typed there (`input`: through
+   * `session.input`, the owner's or the supervisor's, but what xterm sends by itself, the mouse or focus, which writes nothing in its box).
+   */
   private keysAt = 0;
   private inputAt = 0;
   /** The words of the note last pasted, until it is seen in a prompt taken or seen nowhere any more (`noteOut`); null when none is out. */
@@ -146,14 +154,14 @@ export class NoteGuard {
 
   /**
    * A prompt that is no note, on its way from its start: `type` pastes it, given what `typable` gives (it looks at the screen as it is then)
-   * once it is its turn (`held`), as far as TURN_MS, else it is refused with why. A question (`asked`, as last read) ends the wait, and the
+   * once it is its turn (`held`), as far as `ms` (TURN_MS, or 0: refused at once where it is not its turn), else it is refused with why. A question (`asked`, as last read) ends the wait, and the
    * screen as it is then says whether one is asked (refused at once) or was answered meanwhile. Keys typed into its terminal since it was
    * sent refuse it as its turn comes, in the same step as the paste: they may stand in its box, and its Enter would send them, though its
    * sender was judged before them (the hub: a human typing wins).
    */
-  inTurn<P, T>(asked: () => boolean, typable: () => Promise<P>, type: (p: P) => Promise<T>): Promise<T> {
+  inTurn<P, T>(asked: () => boolean, typable: () => Promise<P>, type: (p: P) => Promise<T>, ms = TURN_MS): Promise<T> {
     return this.carrying(async () => {
-      for (const sent = Date.now(), end = sent + TURN_MS; ;) {
+      for (const sent = Date.now(), end = sent + ms; ;) {
         await this.s.wait(() => !this.held() || asked(), end - Date.now());
         const p = await typable();
         if (this.inputAt >= sent) throw new Error(KEYS_MEANWHILE);
@@ -165,14 +173,16 @@ export class NoteGuard {
   }
 
   /**
-   * Called as the Enter of words typed while it works is pressed: whether they are in Claude Code's queue since, the box that shows them now
-   * drawn without them (empty, or with its hint that a message is queued). Never before they showed: a box drawn before its paste is empty too.
+   * Called before the Enter of words pasted (at `pastedAt`) into a session at work: waits until its box shows them, as far as ECHO_MS from
+   * their paste (a loaded machine draws them late), and gives whether they are in Claude Code's queue since: the box that showed them drawn
+   * without them after the Enter (empty, or with its hint that a message is queued). Never where they did not show: a box drawn before their
+   * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: managed-session.ts typeIn).
    * From then on they are typed no more (`typed`), and no Enter is pressed for them again: one would send what stands in the box by then.
    */
-  queuing(): () => boolean {
-    const atWork = () => this.s.info().state === 'busy' || this.s.info().state === 'awaiting-permission';
-    const shown = atWork() && this.box() === BOX_HAS_WORDS;
-    return () => shown && atWork() && [null, BOX_QUEUED].includes(this.box());
+  async queuing(pastedAt: number): Promise<() => boolean> {
+    if (this.s.info().state !== 'busy') return () => false;
+    const shown = await this.s.wait(() => this.box() === BOX_HAS_WORDS, pastedAt + ECHO_MS - Date.now());
+    return () => shown && [null, BOX_QUEUED].includes(this.box());
   }
 
   /** Why a note may not be typed now, by the screen as it is drawn this very moment, or null. Synchronous: the paste follows in the same step. */

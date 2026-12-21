@@ -159,9 +159,29 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
-    else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: `Your message${str(d.text) ? ` «${str(d.text)}»` : ''} was not sent: ${str(d.refused)}` });
+    else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: refusedText(str(d.text), str(d.refused)) });
   }
   return out;
+}
+
+/** What the thread says of a message of the owner's that was refused with nothing typed: its words as the hub keeps them (2000 at most), and why. */
+export const refusedText = (text: string, why: string): string => `Your message${text ? ` «${text.slice(0, PROMPT_CAP)}»` : ''} was not sent: ${why}`;
+
+/** A refusal this page said already, in a toast, as its send was refused: that send's `after` (Pending) and what the thread says of it. */
+export interface Toasted { after: number; text: string }
+
+/**
+ * The thread without what this page said already (UX.md rule 14): for each refusal it toasted, the first entry after that send that says
+ * the same. Any other page shows it, and this one once reloaded: the page that sent it may be gone by then.
+ */
+export function withoutToasted(items: ThreadItem[], toasted: readonly Toasted[]): ThreadItem[] {
+  if (!toasted.length) return items;
+  const left = [...toasted];
+  return items.filter((i) => {
+    const k = i.kind === 'error' ? left.findIndex((x) => x.after < i.id && x.text === i.text) : -1;
+    if (k >= 0) left.splice(k, 1);
+    return k < 0;
+  });
 }
 
 /** The newest reply's id, or 0. */

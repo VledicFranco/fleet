@@ -62,7 +62,7 @@ type File = Pick<FeatureState<Sent[]>, 'update' | 'all'>;
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod): Promise<RpcResults['session.submit']> }) {
+  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod, waits: boolean): Promise<RpcResults['session.submit']> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
     bus.on('session.removed', (id: string) => this.guarded(() => this.change(id, () => [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
@@ -71,10 +71,14 @@ export class SentPrompts {
 
   stop(): void { clearInterval(this.sweeper); }
 
-  /** Types a prompt into a session for `by`, who the credential says it is (the hub itself for a note: `system`, `how` `session.note`). */
+  /**
+   * Types a prompt into a session for `by`, who the credential says it is (the hub itself for a note: `system`, `how` `session.note`). The
+   * supervisor's never waits at its computer for its turn behind another prompt of Fleet's (`waits` false: session.submit `wait: false`):
+   * whether she may prompt it was judged as she sent it, and the owner may take her grant back meanwhile; refused, sent again, it is judged again.
+   */
   async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit'): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, text, by); // first: she may take it before her computer has answered
-    try { return await this.h.type(s, text, how); } catch (e) {
+    try { return await this.h.type(s, text, how, by !== 'supervisor'); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }

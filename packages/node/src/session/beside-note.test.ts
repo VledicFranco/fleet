@@ -37,17 +37,75 @@ test('prompts of Fleet\'s go in one at a time: two sent at once go in each alone
   assert.deepEqual(c.prompts, ['Book the window seats', 'and a taxi']);
 });
 
-test('prompts sent at once while she works each go into Claude Code\'s queue once the one before them is in it: none waits for another to be taken, none is refused, each its own line', async (t) => {
-  // A quick burst of the owner's from the phone while she works: a prompt in her queue is typed no more once her box is drawn without it.
-  const c = claude(t, { queue: true, echoMs: 50 });
+for (const echoMs of [undefined, 600]) {
+  test(`prompts sent at once while she works each go into Claude Code's queue once the one before them is in it: none waits for another to be taken, none is refused, each its own line (her screen drawn ${echoMs ?? 'the testkit\'s'} ms after its keys)`, async (t) => {
+    // A quick burst of the owner's from the phone while she works: a prompt in her queue is typed no more once her box, which showed it, is
+    // drawn without it, with Claude Code's hint that a message waits there. On a loaded machine the box shows it late: it is waited for.
+    const c = claude(t, { queue: true, ...(echoMs ? { echoMs } : {}) });
+    await c.idle();
+    c.turn('<task-notification>a1 done</task-notification>');
+    const words = ['one', 'two', 'three', 'four'];
+    assert.deepEqual(await Promise.all(words.map((w) => c.s.submit(w))), words.map(() => ({ accepted: false, queued: true })));
+    assert.deepEqual(c.queued(), words, 'each pasted once the one before it was in her queue: never two before an Enter');
+    c.endTurn();
+    await until(() => c.prompts.length === 2);
+    assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', words.join('\n')]);
+  });
+}
+
+test('words her box did not show by their Enter (drawn later than 2 s) are typed until their wait to be taken is over: a box drawn before their paste says nothing of where they went, and the next prompt waits for it', async (t) => {
+  const c = claude(t, { queue: true, echoMs: 2500 });
   await c.idle();
   c.turn('<task-notification>a1 done</task-notification>');
-  const words = ['one', 'two', 'three', 'four'];
-  assert.deepEqual(await Promise.all(words.map((w) => c.s.submit(w))), words.map(() => ({ accepted: false, queued: true })));
-  assert.deepEqual(c.queued(), words, 'each pasted once the one before it was in her queue: never two before an Enter');
+  let pastedBefore: boolean | null = null;
+  const first = c.s.submit('one').then((r) => { pastedBefore = c.written.includes(bracketedPaste('two')); return r; });
+  assert.deepEqual(await Promise.all([first, c.s.submit('two')]), [{ accepted: false, queued: true }, { accepted: false, queued: true }]);
+  assert.equal(pastedBefore, false, 'the second was pasted only once the first one\'s wait was over');
+  assert.deepEqual(c.queued(), ['one', 'two']);
   c.endTurn();
   await until(() => c.prompts.length === 2);
-  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', words.join('\n')]);
+});
+
+test('an idle session\'s Enter waits for no echo: pressed before its words show, so keys typed meanwhile have no longer to join them than ever', async (t) => {
+  // Only a session at work waits to see the words (to tell they went into its queue); an idle one takes them, or its Enter is pressed again.
+  const c = claude(t, { echoMs: 1500 });
+  await c.idle();
+  let shown: boolean | null = null;
+  const p = c.s.pty!, write = p.write.bind(p);
+  p.write = (d: string) => { if (d === KEYS.enter && shown === null) shown = c.s.mirror.screenText().includes('Book the window seats'); write(d); };
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: true });
+  assert.equal(shown, false);
+});
+
+test('a prompt sent once the one before it went in from her queue goes in at once: that one\'s typing ended once, though its end is told twice (in her queue, and taken)', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  const g = (c.s as unknown as { notes: NoteGuard }).notes;
+  const one = c.s.submit('one');
+  await until(() => c.queued().length === 1 && g.held() === null); // in her queue: typed no more
+  c.endTurn();
+  assert.deepEqual(await one, { accepted: true });
+  const from = performance.now();
+  assert.deepEqual(await c.s.submit('two'), { accepted: true });
+  assert.ok(performance.now() - from < TURN_MS, 'not held by the one before it');
+  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', 'one', 'two']);
+});
+
+test('no Enter is pressed again for words that went into her queue: one would send what stands in her box by then, a draft of the owner\'s', async (t) => {
+  // Her turn ends while they wait to be taken, and the hook of the prompt they went in with is lost: nothing says they went in, and she is idle.
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  const hook = c.s.handleHook.bind(c.s);
+  c.s.handleHook = (p) => { if (p.prompt !== 'Book the window seats') hook(p); };
+  const sent = c.s.submit('Book the window seats');
+  await until(() => c.queued().length === 1);
+  c.endTurn();
+  c.s.write('stop, use the other bran', { human: true });
+  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual([c.prompts, c.events.filter((e) => e.kind === 'session.submit.retry')], [['<task-notification>a1 done</task-notification>', 'Book the window seats'], []]);
+  assert.deepEqual(c.written.slice(-1), ['stop, use the other bran'], 'the owner\'s draft stands alone in the box: no Enter after it');
 });
 
 test('a prompt whose Enter waits for a question is being typed until it goes in: one sent as the question is answered goes in after it, alone', async (t) => {
@@ -92,6 +150,23 @@ test('a prompt sent while a note waits in Claude Code\'s queue (her turn began a
   await c.idle();
   assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: true });
   assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE, 'Book the window seats']);
+});
+
+test('a prompt that may not wait for its turn (`wait: false`: the supervisor\'s, a task\'s retry) is refused at once behind a note on its way, nothing typed', async (t) => {
+  // Whether its sender may prompt this session was judged as it was sent: held, it would go in after the owner took that back.
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a1 done</task-notification>'));
+  const note = c.note();
+  await until(() => c.queued().length === 1);
+  const from = performance.now();
+  await assert.rejects(c.s.submit('Also update the changelog.', { wait: false }), (e: Error) => e.message === ON_ITS_WAY);
+  assert.ok(performance.now() - from < TURN_MS, 'at once, not when a wait for its turn ran out');
+  assert.deepEqual(c.written.filter((w) => w.includes('changelog')), []);
+  await note;
+  c.endTurn();
+  await c.idle();
+  assert.deepEqual(await c.s.submit('Also update the changelog.', { wait: false }), { accepted: true }, 'its turn, it goes in as any');
 });
 
 test('a question that opens while a prompt waits for a note refuses it at once, with the question\'s words, nothing typed', async (t) => {
@@ -195,6 +270,23 @@ test('keys typed into its terminal while a prompt waits for its turn refuse it w
   assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE]);
 });
 
+test('what xterm sends by itself over its terminal while a prompt waits for its turn (the mouse moved over it, focus gone and back) is no key: the prompt goes in in its turn', async (t) => {
+  // Claude Code turns on mouse and focus reports (?1003h with ?1006h, ?1004h), and the relay passes on all the terminal sends (session.input).
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a1 done</task-notification>'));
+  const note = c.note();
+  await until(() => c.queued().length === 1);
+  const plain = c.s.submit('Book the window seats');
+  for (const report of ['\x1b[<35;40;12M', '\x1b[O', '\x1b[I']) c.s.write(report, { human: true });
+  c.endTurn();
+  await note;
+  const r = await plain;
+  assert.ok(r.accepted || r.queued, JSON.stringify(r));
+  await until(() => c.prompts.length === 3);
+  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE, 'Book the window seats']);
+});
+
 // ---------------------------------------------------------------- the owner's keys are never held
 test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
   // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
@@ -213,4 +305,9 @@ test('the owner\'s keys are never held: one typed as a note is pasted goes in at
   assert.deepEqual(await d.note(), { accepted: true });
   assert.deepEqual([atOnce, d.written], [[bracketedPaste(NOTE), '1'], [bracketedPaste(NOTE), '1', KEYS.enter]]);
   assert.deepEqual([d.prompts, d.events.filter((e) => e.kind === 'hook.PostToolUse').length], [[NOTE], 1], 'the 1 answered the dialog, never the box');
+});
+
+test('each refusal of a prompt that waited for its turn says «already under way»: the hub of the release before, which a rollback brings back, answers those words with a 409 too', () => {
+  // That hub's pattern (hub errors.ts nodeError, as main has it) knows none of these refusals by any other words.
+  for (const why of [ON_ITS_WAY, IN_ITS_BOX, KEYS_MEANWHILE]) assert.match(why, /already under way/);
 });

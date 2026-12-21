@@ -69,7 +69,7 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
 test('a prompt that was typed and never sent says so, and why, and so does one refused with nothing typed; a press taken back has words too', () => {
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
-  const refused = event('audit.prompt', { text: 'Book the window seats', refused: 'another prompt of Fleet\'s is on its way into it' });
+  const refused = event('audit.prompt', { text: 'Book the window seats', refused: 'another prompt of Fleet\'s is already under way into it' });
   assert.deepEqual([eventText(refused), eventTone(refused), eventDetail(refused)], ['A prompt was refused: nothing was typed', 'warn', 'Book the window seats'], 'refused with nothing typed is no prompt sent');
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
   for (const kind of ['event.kept', 'audit.event.triage']) assert.notEqual(eventText(event(kind)), kind, 'what happened outside has words too (ADR-020)');

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, safeImage, speechChunks, speechText, stillPending, threadFrom, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedText, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
@@ -213,6 +213,18 @@ test('she takes an order only where words reach her: typed into a question they 
   assert.deepEqual([takes('gate'), takes('awaiting-permission'), takes('limited'), takes('spawning'), takes('exited')], [false, false, false, false, false]);
 });
 
+test('a refusal the page toasted is not said again in its thread: one toast takes the first entry after its send that says the same, no other', () => {
+  const why = 'another prompt of Fleet\'s is already under way into it';
+  const refused = (id: number, text: string) => ({ ...ev(id, 'audit.prompt', { text, refused: why }), actor: 'human' }) as FleetEvent;
+  const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: 'fix the build' }), refused(4, 'and the docs'), refused(6, 'and the docs'), refused(7, 'and the tests')]);
+  const ids = (items: ThreadItem[]) => items.map((i) => i.id);
+  assert.deepEqual(ids(withoutToasted(t, [{ after: 3, text: refusedText('and the docs', why) }])), [1, 6, 7]);
+  assert.deepEqual(ids(withoutToasted(t, [{ after: 4, text: refusedText('and the docs', why) }])), [1, 4, 7], 'only after its send');
+  assert.deepEqual(ids(withoutToasted(t, [{ after: 3, text: refusedText('and the docs', 'another reason') }])), [1, 4, 6, 7], 'only the same words and reason');
+  assert.equal(withoutToasted(t, []), t, 'another page toasted nothing');
+  assert.equal(refusedText('x'.repeat(PROMPT_CAP + 5), why), refusedText('x'.repeat(PROMPT_CAP), why), 'its words as far as the hub keeps them');
+});
+
 test('the thread: prompts, her acts and replies, and a message of the owner\'s refused with nothing typed, in event order, once each', () => {
   const events = [
     ev(5, 'hook.Stop', { lastMessage: 'Two workers are on it.' }),
@@ -225,12 +237,12 @@ test('the thread: prompts, her acts and replies, and a message of the owner\'s r
     ev(7, 'hook.UserPromptSubmit', { prompt: '   ' }),
     ev(8, 'audit.prompt', { text: 'fix the build', accepted: true }),
     // Her computer refused one of the owner's with nothing typed: the page that sent it may have been gone by then. Hers are her own.
-    { ...ev(9, 'audit.prompt', { text: 'and the docs', refused: 'another prompt of Fleet\'s is on its way into it' }), actor: 'human' } as FleetEvent,
-    { ...ev(10, 'audit.prompt', { text: 'steer it', refused: 'another prompt of Fleet\'s is on its way into it' }), actor: 'supervisor' } as FleetEvent,
+    { ...ev(9, 'audit.prompt', { text: 'and the docs', refused: 'another prompt of Fleet\'s is already under way into it' }), actor: 'human' } as FleetEvent,
+    { ...ev(10, 'audit.prompt', { text: 'steer it', refused: 'another prompt of Fleet\'s is already under way into it' }), actor: 'supervisor' } as FleetEvent,
   ];
   const t = threadFrom(events);
   assert.deepEqual(t.map((i) => i.kind), ['you', 'act', 'ask', 'her', 'error', 'error']);
-  assert.equal(t[5].kind === 'error' && t[5].text, 'Your message «and the docs» was not sent: another prompt of Fleet\'s is on its way into it');
+  assert.equal(t[5].kind === 'error' && t[5].text, 'Your message «and the docs» was not sent: another prompt of Fleet\'s is already under way into it');
   assert.deepEqual(t[1], { kind: 'act', id: 2, at: events[2].at, tool: 'fleet_spawn', label: 'Started a worker', icon: 'spawn', detail: 'build-fix' });
   assert.equal(lastReplyId(t), 5);
   assert.equal(bareTool('mcp__claude_ai_Docs__batch'), 'batch');

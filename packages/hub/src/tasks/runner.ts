@@ -386,7 +386,8 @@ export class TaskRunner {
       this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
       return;
     }
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt })
+    // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false })
       .catch((e: unknown) => this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`));
   }
 

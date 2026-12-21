@@ -34,7 +34,9 @@ function ansi(line: string): { data: string; caret: { row: number; col: number }
  * and one read with other keys is a new line among them, as Claude Code takes a chunk of text for a paste (docs/spikes/tui-web: "text\r"
  * in one chunk). Each prompt it took is in `prompts`, so two that went in as one are seen. Unless told what to show, it draws the box as
  * 2.1.353 did: the cursor hidden, the caret an inverse blank behind what stands in it. With `queue`, what is sent while it works waits in
- * its queue (`turn` begins a turn of its own, `endTurn` ends it), and all that waited goes in as one prompt, one per line, as its turn ends.
+ * its queue (`turn` begins a turn of its own, `endTurn` ends it), its empty box drawn with Claude Code's hint that a message waits there
+ * (`Press up to edit queued messages`, drawn as 2.1.353 draws a hint: its first letter under the caret, the rest grey), and all that waited
+ * goes in as one prompt, one per line, as its turn ends, which draws the box again.
  * `exits` ends it by itself (a crash, /exit), and what stood in its box, its queue or its dialogs goes with it; `s.start` starts it again.
  */
 export function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string; queue?: true } = {}) {
@@ -57,14 +59,19 @@ export function claude(t: { after(f: () => void): void }, opts: { echoMs?: numbe
   const stop = () => {
     working = false;
     hook('Stop', { last_assistant_message: 'done' });
-    if (queued.length) take(queued.splice(0).join('\n'));
+    if (queued.length) { take(queued.splice(0).join('\n')); draw(); }
   };
   const show = (line: string, hidden = opts.cursor === 'hidden') => {
     const { data, caret } = ansi(line);
     const cursor = hidden ? '\x1b[?25l' : `\x1b[?25h${caret === null ? '\x1b[6;1H' : `\x1b[${3 + caret.row};${caret.col + 1}H`}`;
     print(`\x1b[2J\x1b[H⏺ Done.\r\n${top}\r\n${data}\r\n${rule()}\r\n${opts.footer ?? '  ? for shortcuts'}${cursor}`);
   };
-  const draw = () => { if (asked.length) print(`\x1b[2J\x1b[H${asked[0].screen}`); else if (fixed !== null) show(fixed); else show(`❯ ${box.replaceAll('\n', '\r\n  ')}« »`, true); };
+  const draw = () => {
+    if (asked.length) print(`\x1b[2J\x1b[H${asked[0].screen}`);
+    else if (fixed !== null) show(fixed);
+    else if (!box && queued.length) show('❯ «P»‡ress up to edit queued messages‡', true);
+    else show(`❯ ${box.replaceAll('\n', '\r\n  ')}« »`, true);
+  };
   const later = () => setTimeout(draw, opts.echoMs ?? 300);
   const hook = (name: string, more: object = {}) => s.handleHook({ hook_event_name: name, ...more });
   /** One key, a paste, or a run of text read at once. */
@@ -87,11 +94,11 @@ export function claude(t: { after(f: () => void): void }, opts: { echoMs?: numbe
       later();
       return;
     }
-    if (d.startsWith('\x1b')) { later(); return; } // an Esc, an arrow: nothing written
+    if (d.startsWith('\x1b')) { later(); return; } // an Esc, an arrow, the mouse, focus: nothing written
     box += d.replaceAll('\r', '\n');
     later();
   };
-  const read = (chunk: string) => { for (const [d] of chunk.matchAll(/\x1b\[200~[^]*?\x1b\[201~|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b|[^\x1b]+/g)) key(d); };
+  const read = (chunk: string) => { for (const [d] of chunk.matchAll(/\x1b\[200~[^]*?\x1b\[201~|\x1b\[[0-9;?<>]*[ -/]*[@-~]|\x1b|[^\x1b]+/g)) key(d); };
   const spawner = () => ({
     pid: 2 ** 30, exit: null, resize: () => {}, kill: () => {}, onExit: (f: typeof exited) => { exited = f; return () => {}; },
     onData: (f: typeof print) => { print = f; },

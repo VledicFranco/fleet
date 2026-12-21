@@ -44,8 +44,8 @@ when the two disagree, this package wins.
     `ADDED_KINDS`, the kinds a request may add;
   - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
-  `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
-  `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
+  `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`, `typedKeys` (what of a terminal's input somebody typed: what xterm sends by itself, focus,
+  the mouse and its answers to the program, taken out), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
   vault or profile name (`VAULT_NAME`, `profileKey`), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
   anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`) and how it quotes anyone's words (`quotedInNote`); what a session waits for (`promptRefusal`, `sameQuestion`); and how a prompt it
   took is read (`src/prompts.ts`), one rule for the hub, which tells by it who sent a prompt, and the page, which tells by it
@@ -70,7 +70,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
-terminal bytes), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts` and `cardlog.ts`.
+terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts` and `cardlog.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door

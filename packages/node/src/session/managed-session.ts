@@ -5,12 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
-import { bracketedPaste, KEYS } from '@fleet/protocol';
+import { bracketedPaste, KEYS, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { NoteGuard } from './note.ts';
+import { NoteGuard, TURN_MS } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
@@ -236,7 +236,7 @@ export class ManagedSession {
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
-    this.notes.keys(opts.human);
+    this.notes.keys(opts.human === true && typedKeys(data) !== ''); // what xterm sends by itself (focus, the mouse) is no key typed there
     this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
 
@@ -295,15 +295,16 @@ export class ManagedSession {
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
    * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
+   * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
    */
-  async submit(text: string, only: { emptyBox?: boolean } = {}): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.emptyBox) {
       await this.notes.firstLook();
       const p = await this.typable(), refused = this.notes.refusal();
       if (refused) throw new Error(refused);
       return this.typeIn(p, text, true);
     }
-    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(), (p) => this.typeIn(p, text, false));
+    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(), (p) => this.typeIn(p, text, false), only.wait === false ? 0 : TURN_MS);
   }
 
   /** Its process, if nothing is asked by the screen as it is this moment; throws why not. */
@@ -325,17 +326,18 @@ export class ManagedSession {
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
     if (note) this.notes.pasted(text);
-    const typed = this.notes.typed();
+    const typed = this.notes.typed(), pastedAt = Date.now();
     p.write(bracketedPaste(text));
     try {
       await sleep(250);
+      const queued = await this.notes.queuing(pastedAt); // at work: once its box shows them, 2 s at most, as only then where its Enter sends them shows
       if (await this.asks() && this.pty === p) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
         void this.pressWhenFree(p).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
-      const queued = this.notes.queuing(), entered = Date.now();
+      const entered = Date.now();
       p.write(KEYS.enter);
       await this.waiters.wait(() => settled() || queued(), 4000);
       const inQueue = !settled() && queued();

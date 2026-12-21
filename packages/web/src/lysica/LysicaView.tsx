@@ -8,7 +8,7 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, stillPending, threadFrom, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, refusedText, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending, type Toasted } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -27,6 +27,7 @@ export function LysicaView() {
   const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
+  const [toasted, setToasted] = useState<readonly Toasted[]>([]); // refusals said in a toast, which the thread says no more
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
   const [lastTouch, setLastTouch] = useState(Date.now());
@@ -79,13 +80,17 @@ export function LysicaView() {
   });
 
   // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
-  // takes back only itself (withUnsent).
+  // takes back only itself (withUnsent), and is said once, in its toast: its entry in the thread is not shown here (withoutToasted).
   const say = async (text: string) => {
     const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)) };
     const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
-    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) { drop(); throw e; }
+    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) {
+      drop();
+      setToasted((x) => [...x, { after: mine.after, text: refusedText(text, errorText(e)) }]); // every caller toasts what it throws
+      throw e;
+    }
   };
   const fail = (e: string) => ui.toast('err', e);
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
@@ -162,7 +167,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread key={s.id} items={items} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
+            {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
               onResend={(t) => void say(t).catch((e) => fail(errorText(e)))} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}

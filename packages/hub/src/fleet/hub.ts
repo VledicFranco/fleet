@@ -132,7 +132,7 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how) => this.rpc(s.nodeId, how, { sessionId: s.id, text }) });
+    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, waits) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(waits ? {} : { wait: false }) }) });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));
     this.releases = new ReleaseDesk({

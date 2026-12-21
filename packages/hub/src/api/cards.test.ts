@@ -309,6 +309,7 @@ test('a task\'s retry is decided after the note on its way to its worker: the ow
     await stops();
     await until('the retry', () => texts().length === 2);
     assert.match(texts()[1], /not done yet/);
+    assert.equal(n1.calls.filter((c) => c.method === 'session.submit').at(-1)?.params.wait, false, 'never held at its computer for its turn: whether it may go in was judged as it was sent');
     took();
     n1.close();
   } finally { await w.done(); }

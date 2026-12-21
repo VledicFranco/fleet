@@ -3,7 +3,7 @@
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import { saved, wsManager } from '../data/index.ts';
+import { saved, ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
 import { LysicaFace } from './Face.tsx';
@@ -265,4 +265,26 @@ test('her panel keeps each message of the owner\'s as its own: one failed takes 
   await wait(50);
   assert.deepEqual([told(), sending(), p.text('lys-read-as-fleets')], [['yes', 'yes', 'yes'], 1, null], 'sent again, in its place');
   await p.close();
+});
+
+test('a message refused with nothing typed is said once on her panel that sent it, in its toast; another page, or this one opened anew, says it in her conversation', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  const why = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
+  hub.set('/api/sessions/l/prompt', () => { throw new Error(why); });
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  await wait(50);
+  await p.fire('lys-input', 'onChange', { target: { value: 'and the docs' } });
+  await p.tap('lys-send');
+  await wait(50);
+  // The hub's record of it, which reaches every page, this one too.
+  await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
+  assert.equal(ui.get().toasts.filter((x) => x.title === why).length, 1, 'said in its toast');
+  assert.doesNotMatch(p.text('lys-thread') ?? '', /was not sent/, 'and not again in her conversation');
+  await p.close();
+  const q = await draw(createElement(LysicaView));
+  await wait(50);
+  assert.match(q.text('lys-thread') ?? '', /Your message «and the docs» was not sent: another prompt of Fleet's is already under way/);
+  await q.close();
 });

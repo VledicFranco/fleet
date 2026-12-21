@@ -93,7 +93,12 @@ export const RpcMethods = {
   'session.forget': z.object({ sessionId: z.string() }),
   'session.trust': z.object({ sessionId: z.string() }),
   'session.input': z.object({ sessionId: z.string(), data: z.string() }),
-  'session.submit': z.object({ sessionId: z.string(), text: z.string() }),
+  /**
+   * `wait: false`: where another prompt of Fleet's is on its way into the session, refused at once with nothing typed, never held for its
+   * turn (10 s at most otherwise): for a sender whose right to prompt it was judged as it was sent and may lapse meanwhile (the supervisor's,
+   * a task's retry), whose next send is judged again. A node before it drops the field and waits as for any.
+   */
+  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional() }),
   /**
    * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
    * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node
