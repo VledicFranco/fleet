@@ -246,17 +246,20 @@ test('a retry is said sent back only while its task is still on it, and a submit
   await lost.stop('w1');
   await settled(() => lost.kinds().includes('task.retried'));
   assert.deepEqual([lost.store.get(a.id)!.attempts, lost.kinds().filter((k) => k === 'task.retried').length], [2, 1]);
-  // Canceled while the computer answers: nothing says it was sent back after it ended.
-  let answer = () => {};
-  const slow = world({ check: () => missing, slowSubmit: () => new Promise<void>((r) => { answer = r; }) });
-  const b = (await slow.runner.create(brief, 'owner')).task;
-  await slow.runner.tick();
-  await slow.stop('w1');
-  await settled(() => slow.calls.some((c) => c.method === 'session.submit'));
-  slow.runner.cancel(b.id);
-  answer();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(slow.kinds().slice(slow.kinds().indexOf('task.canceled')), ['task.canceled'], 'nothing after its end');
+  // Canceled while the computer answers, or while its answer is lost: nothing says it was sent back after it ended.
+  for (const lose of [false, true]) {
+    let answer = () => {};
+    const timedOut = () => new HttpError(504, 'session.submit timed out', false);
+    const slow = world({ check: () => missing, slowSubmit: () => new Promise<void>((r) => { answer = r; }), ...(lose ? { unprompted: timedOut } : {}) });
+    const b = (await slow.runner.create(brief, 'owner')).task;
+    await slow.runner.tick();
+    await slow.stop('w1');
+    await settled(() => slow.calls.some((c) => c.method === 'session.submit'));
+    slow.runner.cancel(b.id);
+    answer();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(slow.kinds().slice(slow.kinds().indexOf('task.canceled')), ['task.canceled'], lose ? 'lost: nothing after its end' : 'nothing after its end');
+  }
 });
 
 test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
