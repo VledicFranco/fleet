@@ -42,12 +42,12 @@ function Session({ c }: { c: Of<'session'> }) {
   return (
     <Frame tone={c.tone} name={s.name} says={says} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
-        {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title="Lysica's suggestions waiting"><Icon name="bot" size={12} />{c.suggestions}</span>}
+        {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
       <p className="mc-meta" title={s.cwd}><Icon name="folder" size={12} />{baseName(s.cwd)}<span className="mc-by"><Icon name="user" size={12} />{c.account}</span></p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
-      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? named(why.text) : s.lastMessage ?? ''}</p>}
+      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
     </Frame>
   );
 }
@@ -58,7 +58,7 @@ function Task({ c }: { c: Of<'task'> }) {
     <Frame tone={c.tone} name={t.objective} says={taskStatusText(t.status)} open={() => navigate('/list')} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
       <Head tone={c.tone} name={t.objective} icon={<Icon name="check" size={14} />} />
       <p className="mc-meta">{taskStatusText(t.status)}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
-      <p className="mc-last">{t.reason ? named(taskReasonText(t.reason)) : shortPath(t.cwd)}</p>
+      <p className="mc-last">{t.reason ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
     </Frame>
   );
 }

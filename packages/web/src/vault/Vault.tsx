@@ -114,7 +114,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
     try {
       await vault.profileAgents(p.nodeId, p.name, agents);
       const t = profileSwitchText(p, agents, (id) => session(id)?.name ?? id.slice(0, 8));
-      ui.toast('ok', named(t.title), named(t.body));
+      ui.toast('ok', t.title, t.body);
       onChanged();
     } catch (e) { ui.toast('err', `Could not change ${p.name}`, errorText(e)); } finally { setBusy(null); }
   };
