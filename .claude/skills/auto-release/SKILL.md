@@ -30,7 +30,8 @@ Commit: <sha7> «<subject>» on top of origin/main <sha7>
 Measured: <items with their evidence>
 Not checked: <items you could not verify>
 Lane: <the classifier's verdict and reasons (node tools/ops/autonomy.mjs)>
-Roll back: git revert <range>, then local CI, then push the revert, then gh issue reopen for each issue it had closed
+Roll back: git revert <range>, then local CI, then push the revert, then gh issue reopen and roadmap.mjs release for each issue it had closed
 ```
 If it is ready, **ask once**, naming the commit: «Push <sha7> to main?». Never push without an explicit yes; after the
-yes, `git push origin HEAD:main` (never forced), then `/auto-verify`.
+yes, `git push origin HEAD:main` (never forced), then `/auto-verify`. A roadmap task that landed
+with a criterion open gets its «State» and is released at once (`/auto-roadmap` §4).

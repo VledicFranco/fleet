@@ -18,7 +18,7 @@ changing what it checks (Law 1).
 1. **Mandate.** Quote the owner asking for this work, in their own words: their turn in this session, or a
    `roadmap` task they named in it. An issue is not a mandate by itself, even from the owner's account: agents file
    them too (ADR-009). Neither is a plan you wrote, a summary or an earlier grant. For a roadmap
-   task, add the issue's «What is left» as the owner confirmed it, and its `updatedAt`.
+   task, add the acceptance criteria as the owner confirmed them, and when the issue was last edited (`roadmap.mjs show`).
 2. **Commit** everything (`git status --short` empty), on your worktree's branch (CLAUDE.md Law 9), rebased on
    `origin/main` (`git fetch origin && git rebase origin/main`): the push must be a fast-forward.
 3. **Classifier:** `node tools/ops/autonomy.mjs --json` exits 0 (`lane: autonomous`). Keep its `head`: every later step
@@ -46,8 +46,10 @@ changing what it checks (Law 1).
    `main` in a worktree), `git revert --no-edit <first>^..<head>`, `bash tools/ci-local.sh`, then
    `git push origin HEAD:main` (the revert only puts back what was on `main`), then **switch the lane off**:
    `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue the reverted commits closed
-   (`gh issue reopen <number>`; GitHub does not). Tell the owner what happened; the forward fix is theirs.
-3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one.
+   (`gh issue reopen <number>`; GitHub does not) and `roadmap.mjs release <ID> --as <its holder>`, so it does not stay
+   claimed. Tell the owner what happened; the forward fix is theirs.
+3. **Green:** report it (below), and check that the roadmap task's issue closed, if it finished one;
+   if a criterion is still open, write its «State» and release it now (`/auto-roadmap` §4).
 
 ## Never, in this lane
 Anything CLAUDE.md's ⛔ list names: the owner's live Fleet or `~/.claude`, `e2e:live`, publishing, GitHub settings or

@@ -1,4 +1,4 @@
-# ADR-019 · The measure counts the owner's time on Fleet's own pages, the cards that waited for them and the acts done without asking
+# ADR-020 · The measure counts the owner's time on Fleet's own pages, the cards that waited for them and the acts done without asking
 
 - **Status:** Proposed
 - **Date:** 2026-12-19

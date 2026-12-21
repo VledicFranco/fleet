@@ -1,4 +1,4 @@
-# ADR-018 · A Claude Code of a major version without recorded screens starts no session, and the node stays online
+# ADR-019 · A Claude Code of a major version without recorded screens starts no session, and the node stays online
 
 - **Status:** Proposed
 - **Date:** 2026-12-19

@@ -71,6 +71,19 @@ test('status says why a computer starts nothing, and stays silent about the othe
   assert.deepEqual(st.nodes.map((n: { blocked?: string }) => n.blocked), ['Claude Code 3.0.0 is blocked', undefined]);
 });
 
+test('status says what the live release changed, for when the owner asks (O-10), and null when nobody knows', async () => {
+  const changes = { subjects: ['Cards answer in one tap'], total: 3, dropped: 0 };
+  for (const [known, said] of [[changes, changes], [undefined, null]]) {
+    const { tools, server } = fakeServer();
+    const client = stubClient([], () => ({ status: 200, data: {} }));
+    const st = await client.fleet();
+    client.fleet = async () => ({ ...st, hub: { release: 'b'.repeat(40), releasing: false, branch: 'main', changes: known } }) as unknown as FleetState;
+    registerFleetTools(server as never, client);
+    const { release } = JSON.parse((await tools.get('fleet_status')!({})).content[0].text);
+    assert.deepEqual([release.hub, release.changes], ['b'.repeat(40), said]);
+  }
+});
+
 test('the client sends the bearer token and turns an error status into "<status>: <error>"', async () => {
   let auth = '';
   const srv = http.createServer((req, res) => { auth = req.headers.authorization ?? ''; res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'human is typing in this session' })); });

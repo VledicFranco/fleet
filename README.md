@@ -14,7 +14,7 @@ has its own Claude subscription accounts; when one runs out, its work moves to a
 always awake, with a voice, a memory and tasks.
 
 - Vision: [`docs/vision.md`](docs/vision.md)
-- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
+- Roadmap: [the issues labelled `roadmap`](https://github.com/VledicFranco/fleet/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap), kept as [`docs/standards/roadmap.md`](docs/standards/roadmap.md) says
 - Decisions, and why: [`docs/decisions/`](docs/decisions/README.md)
 - Contract between packages (messages, REST, screens): [`docs/spec.md`](docs/spec.md)
 - UI design rules: [`packages/web/UX.md`](packages/web/UX.md)
@@ -87,7 +87,8 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    (`fleet_status`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`, `fleet_answer_permission`,
    `fleet_spawn`, `fleet_handoff`, …), her studio, memory and tasks. Per session you grant her **observe** (its prompts become suggestions
    you accept) or **drive**. While you are typing in a session it is refused. Everything it does is in
-   **Audit**.
+   **Audit**. Her name, character and voice are yours to change: `persona.json` in the hub's data folder
+   (`docs/spec.md` «Lysica»); the page's own texts still say Lysica.
 6. **Releases.** Run the hub and the nodes under the keeper (`npm run hub:keeper`, `npm run node:keeper`, same
    variables) and Fleet updates itself: **Release origin/main** on the fleet page builds that commit and starts the
    new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a
@@ -148,6 +149,9 @@ records the verdict; `sh tools/hooks/install.sh` makes `git push` to main refuse
 and specialist agents ([`docs/standards/agent-tooling.md`](docs/standards/agent-tooling.md)); hooks print context at
 start and run the gates before an agent stops. An optional autonomous lane lets an agent push a standard change
 without asking, once the owner switches it on ([`docs/standards/autonomous-lane.md`](docs/standards/autonomous-lane.md)).
+How agents build fast with no loss of quality, what was measured here and what each run learned:
+[`docs/standards/building-fast.md`](docs/standards/building-fast.md). What Lysica is measured against, as use cases
+with a check each: [`docs/use-cases.md`](docs/use-cases.md).
 
 ## History
 

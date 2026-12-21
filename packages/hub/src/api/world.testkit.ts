@@ -79,6 +79,16 @@ export async function world(shared?: string, release: string | null = null, vaul
   return { dir, hub, db, server, dial, node, done, tasks };
 }
 
+/** Resolves once `cond` holds; a test waits for what it needs, never a fixed time (a busy computer takes longer). */
+export async function until(what: string, cond: () => boolean, ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; !cond(); await sleep(10)) if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+}
+/** The first `method` call to reach a stand-in node, once it has. */
+export async function arrived(node: { calls: Array<{ method: string; params: Record<string, unknown> }> }, method: string): Promise<{ method: string; params: Record<string, unknown> }> {
+  await until(`${method} to reach the node`, () => node.calls.some((c) => c.method === method));
+  return node.calls.find((c) => c.method === method)!;
+}
+
 /** The owner's cookie for `w`'s hub, and its address. */
 export async function owner(w: Awaited<ReturnType<typeof world>>): Promise<{ base: string; cookie: string }> {
   const base = `127.0.0.1:${(w.server.address() as AddressInfo).port}`;

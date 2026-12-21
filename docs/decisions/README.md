@@ -23,8 +23,9 @@ new ADR that names it, never edited to say something else.
 | [ADR-014](ADR-014-every-agent-works-in-its-own-worktree.md) | Every agent works in its own worktree, never in the clone's checkout, and assumes other agents share the clone | Accepted 2026-12-17 |
 | [ADR-015](ADR-015-fleet-on-a-local-kubernetes-cluster.md) | Fleet runs on a local Kubernetes cluster (k3d, one Helm chart); every agent gets test environments through the same canary as production; local CI runs its checks at once in containers | Accepted 2026-12-18 |
 | [ADR-016](ADR-016-features-keep-state-on-the-hub.md) | Any feature keeps its state through one door on the hub's SQLite file; the registry, the page's preferences and the node's unsent events survive a redeploy | Accepted 2026-12-19 |
-| [ADR-018](ADR-018-an-unknown-major-version-of-claude-code-starts-nothing.md) | A node whose Claude Code is a major version without recorded screens stays online and starts no session; sessions wait for a start that knows it | Proposed |
-| [ADR-019](ADR-019-the-measure-counts-fleets-own-pages.md) | The measure counts the owner's time on Fleet's own pages, the cards that waited for them and the acts done without asking, per week, on the hub | Proposed |
+| [ADR-018](ADR-018-the-roadmap-has-outcomes-horizons-and-native-links.md) | The roadmap is epics (outcomes) with tasks as sub-issues, one horizon each (now, next, later), order as GitHub's «blocked by» links, requirements in a fixed shape, and one tool to keep it; amends ADR-009 | Accepted 2026-12-20 |
+| [ADR-019](ADR-019-an-unknown-major-version-of-claude-code-starts-nothing.md) | A node whose Claude Code is a major version without recorded screens stays online and starts no session; sessions wait for a start that knows it | Proposed |
+| [ADR-020](ADR-020-the-measure-counts-fleets-own-pages.md) | The measure counts the owner's time on Fleet's own pages, the cards that waited for them and the acts done without asking, per week, on the hub | Proposed |
 
 ## Moved or removed (cites in code and older documents still mean these)
 | Cite | Where it is now |

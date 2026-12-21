@@ -12,13 +12,14 @@ import { Db } from './store/index.ts';
 import { Hub, LysicaKeeper } from './fleet/index.ts';
 import { closeServer, createServer, type VaultDeps } from './api/index.ts';
 import { attachKeeper } from './keeper/index.ts';
-import { MediaStore } from './lysica/index.ts';
+import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { gateModeOf, limitFrom } from './rules/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { MemoryFeed, geminiEmbedder } from './memory/index.ts';
 import { localEmbedder } from '@fleet/embed';
 import { TaskRunner } from './tasks/index.ts';
 import { MeasureWatch } from './measure/index.ts';
+import { followTasks } from './workstreams/index.ts';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import { SessionGrants } from './vault/index.ts';
 import { Datastores } from './datastores/index.ts';
@@ -62,8 +63,9 @@ const gemini = env.GEMINI_API_KEY ? createGemini({ apiKey: env.GEMINI_API_KEY, b
 const browserHosts = allowedHosts(env, publicUrl);
 for (const e of browserHosts.unreadable) console.warn(`[fleet-hub] FLEET_HUB_ALLOWED_HOSTS: "${e}" names no host; ignored`);
 const auth = new Auth(secrets, browserHosts.hosts);
-const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined });
-const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper };
+const persona = new PersonaFile(path.resolve(env.FLEET_LYSICA_PERSONA || path.join(dataDir, 'persona.json')), hub);
+const keeper = new LysicaKeeper(hub, { apiToken: auth.apiTokenForSupervisor(), enabled: env.FLEET_LYSICA_KEEP !== 'off', model: env.FLEET_LYSICA_MODEL || undefined, persona: () => persona.read().persona });
+const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona };
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */
 function numberEnv(name: string, min: number, max: number, whole = false): number | undefined {
   const raw = env[name];
@@ -107,6 +109,7 @@ const memory = memoryOn
 const minSimilarity = numberEnv('FLEET_MEMORY_MIN_SIMILARITY', 0, 1);
 // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
 const tasks = new TaskRunner(hub, db.tasks);
+followTasks(hub); // a linked task's end goes on its workstream's timeline (A-21)
 // The measure (B-3): the cards asked of the owner and the acts done without asking, per week.
 const measure = new MeasureWatch(hub);
 // The vault (ADR-010): the owner's non-Claude secrets in <data>/vault.db under a master key in the OS keychain (account:
