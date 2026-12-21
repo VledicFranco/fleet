@@ -44,12 +44,14 @@ npm run build:web
 # No owner password (ADR-013): keep the hub on 127.0.0.1 behind your VPN, since whoever reaches it is the owner.
 npm run hub
 #   FLEET_HUB_PORT=7300  FLEET_HUB_HOST=127.0.0.1  FLEET_HUB_DATA=~/.fleet/hub
+#   Your jobs, businesses and home as domains: copy packages/hub/domains.example.json to <data>/domains.json, edit it, restart.
 #   Reach it through `tailscale serve`, or a reverse proxy only your VPN can reach; never from the internet.
 
 # A node (each computer). Dials out to the hub; nothing listens on the network.
 FLEET_HUB_URL=wss://hub.example.ts.net FLEET_NODE_TOKEN='<nodeToken from secrets.json>' \
 FLEET_NODE_NAME=laptop FLEET_ROOTS=~/code npm run node
 #   FLEET_NODE_DATA=~/.fleet/node  FLEET_MAX_SESSIONS=8  FLEET_CLAUDE_BIN=claude
+#   FLEET_MAX_MEMORY_MB=8000 (unset: no limit) refuses new work while its sessions take more than that together
 ```
 
 Open the hub URL: it opens the fleet, no password. The page is one canvas with everything on it: Lysica, the computers,

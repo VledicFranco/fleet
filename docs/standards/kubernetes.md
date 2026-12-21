@@ -49,6 +49,22 @@ The namespace `fleet-prod`: hub, one node (`docker`), MongoDB and Postgres. Its 
 
 By hand, the last resort: `npm run k8s -- helm rollback fleet -n fleet-prod`.
 
+**Your domains** ([`docs/spec.md`](../spec.md) «Domains») go beside the hub's other data, and it reads them when it starts (about
+10 s without the page; sessions go on). Before the first file, `prod deploy` once (a release does not bring the keeper): a
+keeper from before domains takes a hub that refuses the file for a broken release and starts the one before it, which knows
+no domains and stays once the file is right.
+```bash
+# MSYS_NO_PATHCONV: without it, Git Bash on Windows turns /data into a folder of its own
+MSYS_NO_PATHCONV=1 npm run k8s -- kubectl -n fleet-prod exec -i deploy/hub -- tee /data/hub/domains.json < domains.json
+npm run k8s -- kubectl -n fleet-prod rollout restart deploy/hub
+npm run k8s -- prod logs        # a mistake in the file is here, with its line: the hub starts once the file is right
+```
+After 3 minutes of a refused file Kubernetes ends the container, then waits up to 5 minutes to start it again, and `exec`
+finds none: `rollout restart` once more, and copy the corrected file within 3 minutes.
+
+Leave `FLEET_DOMAINS` out of the file `prod secrets` loads: it only names another path inside the container, and one that is
+not there stops the hub.
+
 **The data** is in four Docker volumes outside the cluster, with the names Docker Compose gives them
 (`fleet-master_fleet-hub-data`, `fleet-master_fleet-mongo-data`, `fleet-master_fleet-pg-data`,
 `fleet-node_fleet-node-data`): deleting the cluster keeps them, deleting them deletes the vault, the accounts' logins and

@@ -1,93 +1,12 @@
-// Self-test: drive fake-claude through a real PTY + headless xterm, exactly like the fleet node does.
-import { test, after } from 'node:test';
+// Self-test: drive fake-claude through a real PTY + headless xterm, exactly like the fleet node does (pty.testkit.ts).
+// What a SessionStart hook tells the conversation: context.test.ts.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { fakeClaudeBin } from './index.ts';
-
-const require = createRequire(import.meta.url);
-const pty = require('node-pty') as typeof import('node-pty');
-const { Terminal } = require('@xterm/headless') as typeof import('@xterm/headless');
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// Every temp folder is named fleet-… (what /auto-close sweeps) and removed when the file's tests end.
-const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `fleet-${p}`))); made.push(d); return d; };
-after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-
-// ---- hook receiver -----------------------------------------------------------------------
-type Hook = { url: string; auth?: string; body: any };
-const hooks: Hook[] = [];
-const server = http.createServer((req, res) => {
-  let b = '';
-  req.on('data', (c) => (b += c));
-  req.on('end', () => {
-    hooks.push({ url: req.url ?? '', auth: req.headers.authorization, body: JSON.parse(b || '{}') });
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end('{}');
-  });
-});
-await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-const port = (server.address() as any).port as number;
-after(() => server.close());
-
-const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd'];
-function settingsFor(tag: string, extra: Record<string, unknown> = {}) {
-  const s: any = { hooks: {}, ...extra };
-  for (const ev of HTTP_EVENTS) s.hooks[ev] = [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${port}/hook/${tag}`, headers: { Authorization: `Bearer ${tag}` } }] }];
-  return s;
-}
-const hooksFor = (tag: string, ev?: string) => hooks.filter((h) => h.url === `/hook/${tag}` && (!ev || h.body.hook_event_name === ev));
-
-function seed(configDir: string, cwd: string, usage?: { weekPct: number; sessionPct: number }) {
-  fs.mkdirSync(configDir, { recursive: true });
-  fs.writeFileSync(path.join(configDir, '.fake-onboarded'), 'x');
-  fs.writeFileSync(path.join(configDir, '.fake-credentials.json'), '{"fake":true}');
-  fs.writeFileSync(path.join(configDir, '.fake-trusted.json'), JSON.stringify([cwd]));
-  if (usage) fs.writeFileSync(path.join(configDir, '.fake-usage.json'), JSON.stringify(usage));
-}
-
-// ---- PTY driver ----------------------------------------------------------------------------
-function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Record<string, string> }) {
-  const cols = 110, rows = 32;
-  const term = new Terminal({ cols, rows, allowProposedApi: true });
-  const p = pty.spawn(process.execPath, [fakeClaudeBin, ...(opts.args ?? [])], {
-    name: 'xterm-256color', cols, rows, cwd: opts.cwd,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: opts.configDir, FAKE_CLAUDE_DELAY_MS: '60', ...(opts.env ?? {}) } as Record<string, string>,
-  });
-  let exit: { exitCode: number } | null = null;
-  let raw = '';
-  p.onData((d) => { raw += d; term.write(d); });
-  p.onExit((e) => { exit = e; });
-  const screen = () => {
-    const b = term.buffer.active;
-    const out: string[] = [];
-    for (let i = 0; i < term.rows; i++) out.push(b.getLine(b.viewportY + i)?.translateToString(true) ?? '');
-    return out.join('\n');
-  };
-  const waitFor = async (re: RegExp, timeout = 6000) => {
-    const t0 = Date.now();
-    while (Date.now() - t0 < timeout) { if (re.test(screen())) return; await sleep(20); }
-    throw new Error(`timeout waiting for ${re}\n----- screen -----\n${screen()}`);
-  };
-  const waitExit = async (timeout = 4000) => {
-    const t0 = Date.now();
-    while (!exit && Date.now() - t0 < timeout) await sleep(20);
-    return exit;
-  };
-  const type = async (s: string) => { p.write(s); await sleep(80); };
-  const kill = async () => { if (!exit) { p.kill('SIGHUP'); await waitExit(); } };
-  return { p, term, screen, waitFor, waitExit, type, kill, raw: () => raw };
-}
-async function waitHook(tag: string, ev: string, n = 1, timeout = 6000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeout) { if (hooksFor(tag, ev).length >= n) return hooksFor(tag, ev); await sleep(20); }
-  throw new Error(`timeout waiting for hook ${ev} x${n} (${tag}); got ${hooksFor(tag).map((h) => h.body.hook_event_name).join(',')}`);
-}
+import { hooksFor, seed, settingsFor, sleep, start, tmp, waitHook } from './pty.testkit.ts';
 
 // ---- tests ---------------------------------------------------------------------------------
 test('--version and auth status exit codes', () => {
@@ -267,6 +186,20 @@ test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on 
   } finally { await s.kill(); }
 });
 
+test('«use ToolSearch» calls that tool as Claude Code does: its two hooks within the turn', async () => {
+  const configDir = tmp('fc-use-');
+  const cwd = tmp('fc-usecwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('use'))] });
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    await s.type('use ToolSearch');
+    await s.type('\r');
+    assert.equal((await waitHook('use', 'Stop'))[0].body.last_assistant_message, 'Used ToolSearch');
+    assert.deepEqual(hooksFor('use').filter((h) => h.body.tool_name).map((h) => [h.body.hook_event_name, h.body.tool_name]), [['PreToolUse', 'ToolSearch'], ['PostToolUse', 'ToolSearch']]);
+  } finally { await s.kill(); }
+});
+
 test('limit reached: limit text + StopFailure, no Stop', async () => {
   const configDir = tmp('fc-limit-');
   const cwd = tmp('fc-limitcwd-');
@@ -326,6 +259,48 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
     await s.type('\x1b');
     await s.waitFor(/⏺ \[interrupted\]/);
     assert.equal((await waitHook('mcp', 'Stop'))[0].body.last_assistant_message, '[interrupted]');
+  } finally { await s.kill(); }
+});
+
+test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an inverse blank behind what stands there, no hint; ← opens the agent view, its hint grey with its first letter under the caret, Esc returns; «!» is shell mode', async () => {
+  const configDir = tmp('fc-hint-');
+  const cwd = tmp('fc-hintcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('hint'))] });
+  /** The box's line, the one above the last rule, as drawn: each cell with i (inverse), d (dim), g (a colour of 24 bits). */
+  const boxLine = (n = 12) => {
+    const b = s.term.buffer.active, cell = b.getNullCell(), at = (y: number) => b.getLine(b.viewportY + y)!;
+    let end = s.term.rows - 1;
+    while (end > 0 && !/^─{10,}/.test(at(end).translateToString(true))) end--;
+    const line = at(end - 1);
+    return Array.from({ length: n }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isInverse() ? 'i' : ''}${c.isDim() ? 'd' : ''}${c.isFgRGB() ? 'g' : ''}`; }).join('|');
+  };
+  const cursorHidden = () => s.raw().lastIndexOf('\x1b[?25l') > s.raw().lastIndexOf('\x1b[?25h');
+  try {
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ', 'nothing but the caret');
+    assert.ok(cursorHidden());
+    await s.type('hi');
+    await s.waitFor(/❯ hi/);
+    assert.equal(boxLine(6), '❯| |h|i| i| ', 'typed words are drawn as they are, the caret behind them');
+    await s.type('\r');
+    await s.waitFor(/⏺ Echo: hi/);
+    await s.waitFor(/\? for shortcuts/);
+    // After a turn the fake draws no suggestion either: an assumption, for the recorded run had no turn (its README, «Not seen»).
+    assert.equal(boxLine(4), '❯| | i| ', 'after a turn: no suggestion, as assumed');
+    await s.type('\x1b[D');
+    await s.waitFor(/describe a task for a new session/);
+    assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
+    assert.match(s.screen(), /Your session moved to the background · enter to open · esc to return/);
+    await s.type('x');
+    assert.match(s.screen(), /describe a task for a new session/, 'nothing typed there');
+    await s.type('\x1b');
+    await s.waitFor(/\? for shortcuts/);
+    assert.equal(boxLine(4), '❯| | i| ');
+    await s.type('!');
+    await s.waitFor(/^! \s*$/m);
+    assert.equal(boxLine(4), '!| | i| ', 'the box holds «!» where the mark was, and the caret');
+    assert.ok(cursorHidden());
   } finally { await s.kill(); }
 });
 

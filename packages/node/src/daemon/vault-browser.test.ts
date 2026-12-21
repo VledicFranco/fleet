@@ -117,6 +117,17 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
   } finally { f.cleanup(); }
 });
 
+test('of two sessions started at once on one profile, or for the node\'s last place, one starts', async () => {
+  const f = fixture();
+  try {
+    const started = async (one: Partial<SpawnParams>) => (await Promise.allSettled([1, 2].map(() => f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', ...one })))).map((r) => r.status);
+    assert.deepEqual((await started({ browser: { profile: 'gmail' } })).sort(), ['fulfilled', 'rejected']);
+    for (let n = f.spawned.length; n < 7; n++) await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' });
+    assert.deepEqual((await started({})).sort(), ['fulfilled', 'rejected'], 'maxSessions is 8');
+    assert.equal(f.spawned.length, 8);
+  } finally { f.cleanup(); }
+});
+
 test('a profile name and its folder are one: Work and work open browser-profiles/work, as the hub keeps one record', async () => {
   assert.equal(profileDir('/d', 'Work'), path.join('/d', 'browser-profiles', 'work'));
   assert.equal(profileDir('/d', 'work'), profileDir('/d', 'WORK'));
@@ -254,7 +265,7 @@ test('the grant and the browser survive a node restart: state.json keeps them, t
     const host: SessionHost = {
       claudeBin: claude, dataDir: dir, hookBaseUrl: () => 'http://127.0.0.1:1', spawner: (o) => { spawned.push(o); throw new Error('stub'); },
       configDirFor: () => path.join(dir, 'acc'), chainStatuslineFor: () => null,
-      changed: () => {}, event: () => {}, usage: () => {}, limit: () => {}, exited: () => {},
+      changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {},
       launch: (x) => resolveLaunch(x, (b) => browserServer(dir, b, null)),
     };
     assert.throws(() => new ManagedSession(host, { ...ps.info }, back).start(true), /stub/);

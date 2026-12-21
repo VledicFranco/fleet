@@ -3,6 +3,7 @@
 // one, and it groups tasks (model.ts, TaskInfo) without replacing them. The hub keeps these as they are here, and two
 // releases of it read them (ADR-016): they grow by optional fields only.
 import { z } from 'zod';
+import { WrittenWith } from './model.ts';
 
 /** Who wrote something, from the credential it came with; `fleet` is the hub itself. Never from the request. */
 export const WorkstreamSource = z.enum(['owner', 'lysica', 'fleet']);
@@ -29,23 +30,28 @@ export const WorkstreamEntry = z.object({
   text: z.string(),
   /** The words are a worker's, a page's or another person's: data, whoever added them, never the owner's word. */
   outside: z.literal(true).optional(),
+  /** Of the text, when it is Lysica's. */
+  integrity: WrittenWith.optional(),
   /** The task it is about. */
   task: z.number().optional(),
 });
 export type WorkstreamEntry = z.infer<typeof WorkstreamEntry>;
 
-const said = { by: WorkstreamSource, at: z.string() };
+/** `integrity` only on Lysica's words (model.ts). */
+const said = { by: WorkstreamSource, at: z.string(), integrity: WrittenWith.optional() };
 
 export const Workstream = z.object({
   id: z.number(),
   objective: z.string(),
   /** When it is finished, in words. */
   done: z.string(),
-  /** A label and nothing more: it opens and closes nothing until domains are built (A-14). */
+  /** A label in whoever's words opened it, and nothing more: it is not checked against the owner's domains (domains.ts), and opens and closes nothing. */
   domain: z.string().optional(),
   /** The workstream it is part of. */
   parent: z.number().optional(),
   by: WorkstreamSource,
+  /** Of the objective, `done` and the domain, when Lysica opened it. */
+  integrity: WrittenWith.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   next: z.object({ step: z.string(), ...said }).optional(),

@@ -31,7 +31,7 @@ test('a file named with an @ in someone\'s message is not attached', () => {
 
 function session(events: Array<{ kind: string; data: Record<string, unknown> }>, sealed = true) {
   const typed: string[] = [];
-  const host = { dataDir: os.tmpdir(), changed: () => {}, event: (_s: unknown, kind: string, data: Record<string, unknown>) => { events.push({ kind, data }); }, limit: () => {}, usage: () => {}, exited: () => {} } as unknown as SessionHost;
+  const host = { dataDir: os.tmpdir(), changed: () => {}, event: (_s: unknown, kind: string, data: Record<string, unknown>) => { events.push({ kind, data }); }, hubReadsWhole: () => true, limit: () => {}, usage: () => {}, exited: () => {} } as unknown as SessionHost;
   const info = { id: 'r1', nodeId: 'n', accountId: 'a', name: 'reader', cwd: '/x', role: 'probe', state: 'idle', createdAt: '', updatedAt: '', cols: 100, rows: 30, autoRotate: false, grant: 'observe', limitHit: null } as SessionInfo;
   const s = new ManagedSession(host, info, sealed ? { sealed: true } : {});
   s.pty = { pid: 1, write: (d: string) => { typed.push(d); }, resize: () => {}, kill: () => {}, onData: () => {}, onExit: () => {} } as unknown as ManagedSession['pty'];
@@ -58,7 +58,7 @@ test('nobody opens or types into a reader, Lysica or a browser: it can only be e
   let stopped = 0;
   s.stop = async () => { stopped++; };
   const node = { session: () => s } as unknown as Parameters<typeof dispatchRpc>[0];
-  for (const [method, p] of [['session.screen', {}], ['session.snapshot', {}], ['session.submit', { text: 'hi' }], ['session.input', { data: 'x' }]] as const) {
+  for (const [method, p] of [['session.screen', {}], ['session.snapshot', {}], ['session.submit', { text: 'hi' }], ['session.note', { text: 'hi' }], ['session.input', { data: 'x' }]] as const) {
     await assert.rejects(dispatchRpc(node, method, { sessionId: 'r1', ...p }), /own reader/, method);
   }
   await dispatchRpc(node, 'session.kill', { sessionId: 'r1' });
@@ -122,6 +122,32 @@ test('a computer that could not end it starts none: on Windows a reading is refu
     assert.deepEqual([spawned, fs.readdirSync(dir)], [0, []]);
     await assert.rejects(book('linux').read('a', 'Summarise.'), /^Error: started$/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a computer runs one reader at a time, whatever the account: the next one starts once the first one\'s session has ended', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reader-'));
+  const { s } = session([]);
+  try {
+    const started: string[] = [];
+    let end: (() => void) | null = null;
+    let up = false;
+    s.stop = () => new Promise<void>((r) => { end = () => { up = false; end = null; r(); }; });
+    const stopping = async () => { while (!end) await new Promise((r) => setImmediate(r)); return end; };
+    const host = { nodeId: () => 'n', dataDir: dir, shuttingDown: () => false, spawn: async (p: { accountId: string }) => { if (up) throw new Error('two side by side'); up = true; started.push(p.accountId); return s.info; }, session: () => s } as unknown as AccountHost;
+    const book = new AccountBook(host, 'linux');
+    book.load(['a', 'b'].map((id) => ({ id, nodeId: 'n', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false })));
+    const busy = async () => { for (const id of ['a', 'b']) await assert.rejects(book.read(id, 'Summarise.'), /^Error: a reader is already running on this computer$/); };
+    const first = book.read('a', '/no text'); // refused at once, and then its session is ended
+    await busy();
+    const ended = await stopping();
+    await busy();
+    ended();
+    await assert.rejects(first, /starts with its instructions/);
+    const second = book.read('b', '/no text');
+    (await stopping())();
+    await assert.rejects(second, /starts with its instructions/);
+    assert.deepEqual(started, ['a', 'b']);
+  } finally { s.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('its transcript is deleted, and only its own', () => {

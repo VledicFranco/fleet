@@ -84,9 +84,12 @@ export function contextLine(title: string, where: string | null, at: string): st
 export const digest = (...parts: string[]): string => createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32);
 
 /**
- * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google),
- * JSON Web Tokens, and «password: …»-style assignments. Memory never holds one (P-3): an episode has them replaced
- * by `[redacted]`, a fact that holds one is refused.
+ * Shapes of secrets: private keys, provider tokens (Anthropic, OpenAI-style, GitHub, Slack, AWS, Google), what a
+ * webhook's sender signs with (`whsec_` and base64, ADR-020 §7), JSON Web Tokens, and «password: …»-style assignments.
+ * Memory never holds one (P-3): an episode has them replaced by `[redacted]`, a fact that holds one is refused. Anyone
+ * outside Fleet may have written the text (ADR-020), so none may take more than linear time. A web token's three parts
+ * are not bounded and its `eyJ` may begin at any `-`: the lookahead finds the first such place of a run once and, being
+ * atomic, is not tried again at the next. What the run held before it is `keep`, and stays.
  */
 const SECRETS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -97,7 +100,8 @@ const SECRETS: RegExp[] = [
   /\b(xox[a-eoprs]|xapp|xwfp)-[A-Za-z0-9%+/=-]{10,}|\bhooks\.slack\.com\/(services|workflows|triggers)\/[\w/-]{20,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bya29\.[\w.-]{20,}|\b1(\/\/|\\\/\\\/|%2[Ff]%2[Ff])0[\w-]{20,}|\bGOCSPX-[\w-]{20,}|\bAIza[\w-]{30,}|\bAQ\.Ab[\w-]{30,}|(?:\/|%2[Ff])private-[0-9a-f]{20,}/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /\bwhsec_[A-Za-z0-9+/_-]{20,}={0,2}/g,
+  /(?<![A-Za-z0-9_-])(?=(?<keep>[A-Za-z0-9_-]*?)\b(?<head>eyJ[A-Za-z0-9_-]{8,}))\k<keep>\k<head>\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\b(password|passwd|pwd|secret|token|api[_-]?key|oauth[_-]?token)\b(\s*[:=]\s*|\s+is\s+)["']?[^\s"']{6,}/gi,
 ];
 
@@ -105,9 +109,17 @@ const SECRETS: RegExp[] = [
 export function redact(text: string): { text: string; redacted: number } {
   let n = 0;
   let out = text;
-  for (const re of SECRETS) out = out.replace(re, () => { n++; return '[redacted]'; });
+  for (const re of SECRETS) {
+    out = out.replace(re, (...m) => {
+      n++;
+      return `${(m.at(-1) as { keep?: string }).keep ?? ''}[redacted]`; // the named groups; the text, which has no `keep`, for a shape without any
+    });
+  }
   return { text: out, redacted: n };
 }
 
-/** Characters that print as nothing (zero-width, bidi controls): dropped before anything is stored or matched. */
-export const visible = (s: string): string => s.replace(/[​-‏‪-‮⁠-⁤﻿]/g, '');
+/**
+ * Characters that print as nothing (soft hyphen, zero-width, bidi marks and isolates, the tag characters that can spell a
+ * hidden sentence): dropped before anything is stored or matched.
+ */
+export const visible = (s: string): string => s.replace(/[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e0fff}]/gu, '');

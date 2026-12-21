@@ -12,6 +12,14 @@ export const lower = (a: Integrity, b: Integrity): Integrity => (atLeast(a, b) ?
 /** What an episode is: a prompt a session took, a session's reply, a supervisor suggestion, a note. */
 export const EPISODE_KINDS = ['prompt', 'reply', 'suggestion', 'note'] as const;
 export type EpisodeKind = (typeof EPISODE_KINDS)[number];
+/**
+ * Which episodes are the owner's own words to Lysica, in SQL. `by_owner` is written with a `principal` prompt, whose
+ * writer says the owner sent it. A hub from before the column labelled every prompt she took so, a background agent's
+ * report too, and left it empty: `trustOfRow`.
+ */
+export const OWNER_SAID = 'by_owner = 1';
+/** An episode's label as read: a `principal` prompt nobody vouched for is `untrusted`. */
+export const trustOfRow = (r: Record<string, unknown>): Integrity => (r.kind === 'prompt' && r.integrity === 'principal' && r.by_owner !== 1 ? 'untrusted' : r.integrity as Integrity);
 
 /** What a fact is about. Procedure (how the owner wants things done) is for short rules; long ones belong in git. */
 export const FACT_KINDS = ['preference', 'project', 'person', 'procedure', 'decision', 'note'] as const;
@@ -90,15 +98,18 @@ export interface Hit {
   text: string;
   integrity: Integrity;
   sessionId: string | null;
-  /** The fused score (RRF); only its order means anything. */
+  /** The fused score (RRF); only its order means anything (0 for the newest rows, which are ordered by time). */
   score: number;
-  /** Which sides found it. */
+  /** Which sides found it; neither for the newest rows. */
   by: Array<'words' | 'meaning'>;
 }
 
 export interface SearchResult {
-  /** `hybrid` when the query had a vector; `words` when there is no embedder, it failed or it was too slow. */
-  mode: 'hybrid' | 'words';
+  /**
+   * `hybrid` when the query had a vector; `words` when there is no embedder, it failed or it was too slow; `newest` when
+   * nothing was asked for: the latest rows, newest first.
+   */
+  mode: 'hybrid' | 'words' | 'newest';
   hits: Hit[];
 }
 

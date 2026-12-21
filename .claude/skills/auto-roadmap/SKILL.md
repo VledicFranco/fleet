@@ -59,9 +59,9 @@ Then read its issue, the decisions it cites, `docs/spec.md` for what it touches,
 - A blocker you discover goes in your report as the command that records it (`roadmap.mjs link <ID> --blocked-by <ID>`).
 
 ## 4. Finish
-Commit (one line saying what changes for the owner), `/auto-review` until clean, `bash tools/ci-local.sh`, then
-`/auto-ship` (the lane) or `/auto-release` (the owner's grant). It stays claimed until it lands, so nobody builds beside
-it on an old base; a session that gives up releases it.
+Commit (one line saying what changes for the owner), `/auto-review` until clean, `bash tools/ci-local.sh` (in the
+background: it may wait for its turn), then `/auto-ship` (the lane) or `/auto-release` (the owner's grant). It stays
+claimed until it lands, so nobody builds beside it on an old base; a session that gives up releases it.
 - **Landed with a criterion open** (it waits for the owner, or for another part): at once, write its «State» (`export` it,
   then `apply` with `number`, `asRead`, `done`, `left`) and `release` it. Left claimed, it holds one of the five places.
   Then `ready` offers it as work anybody can take: if what is left waits for the owner, or for another task, your report

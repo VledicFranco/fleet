@@ -11,6 +11,8 @@ package builds its command line, environment and per-session settings, and reads
   `CLAUDE_CONFIG_DIR`), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
   statusline relay and its chaining), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
+- **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
+  ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
   proof that nothing is asked), whether it works, whether a menu stands open in the box's place, its options, the words that tell
   it from another one, what it asks to be allowed if its words are known, limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
@@ -22,7 +24,8 @@ package builds its command line, environment and per-session settings, and reads
   speaks against the call; any other number only says it can be its, and `hasAll` that all of it stands there;
   `retitled(a, b)`: two looks of MCP dialogs whose titles differ; `sameCall(a, b)`: two calls given the same, a shell command's description aside;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
-  screen-text logic in Fleet.
+  screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
+  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives.
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).
@@ -41,7 +44,12 @@ dialogs, their titles and their options, whose words are the strings of the prog
 without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; a gate or a dialog stands where the prompt box was, so while
 the box is drawn the same words are only somebody's, in the conversation or being typed; the box is the one that the last rule on the screen
 closes, also with the session's name in its upper rule or with its top off the screen; «esc to interrupt» counts in the spinner and under the
-box alone; a question is the paragraph right above its options),
+box alone; a question is the paragraph right above its options; an empty box holds nothing but the caret, or a hint, and what is typed or pasted is
+drawn in the terminal's own colour, never dim (a run of 2.1.353 recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`: the
+cursor hidden, the caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter inverse; 2.1.112's code
+drew its hint dim; how an image or dictation is drawn was not seen), so a caret past the box's start, or cells not all drawn alike in a style no typed
+word has (dim, or a colour of their own), read as words, and so does a draft whose last lines look like an empty box; such cells count as the hint only
+under Claude Code's caret at the box's start, the hint's inverse first letter (a letter or a quote, drawn apart from the rest; on a sign or a space it stands on words, and the terminal's cursor shown there allows nothing in the box), since what stands in a box has the caret behind it, and only as a hint Claude Code is known to draw (`Try "…"`), since a theme may draw typed words in one colour and the caret over them in the terminal's),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 
@@ -50,7 +58,7 @@ One file per concern listed above; `relay/` holds the two tiny scripts Claude Co
 commands (they POST to the node's loopback receiver with the session's secret).
 
 ## Verification
-`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whose question a dialog is (`asks-for.test.ts`), the command
+`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included). fake-claude (`packages/fake-claude`) reproduces every
 screen the classifier knows, and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.

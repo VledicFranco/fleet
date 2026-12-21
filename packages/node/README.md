@@ -36,6 +36,7 @@ its `brief` is what the audit log may keep. `state.json` keeps no question and n
 ## Ports
 `PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
 `@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+`ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
 
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, `sealOutcome`: what a reader's hooks may say,
@@ -45,7 +46,7 @@ state or by any menu on its screen, read again at that moment; an Enter held for
 process or not at all. A question ends with the very call it was about, done or failed, or by the screen: the prompt box has been back for a moment, or
 after an answer another dialog stands there. A dialog that is not recognised is still a dialog. Another call's end, the turn's, or a queued prompt
 takes nothing from a question whose menu stands there; where no menu does, the turn's end is enough, or a few seconds after an answer that Fleet
-typed, so that a prompt box Fleet does not know holds nothing for good. An answered question is never asked again, unless its key was lost; one whose
+typed, so that a prompt box Fleet does not know holds nothing for good. A note of Fleet's (`session.note`, `session/note.ts`) goes only into the empty prompt box of an idle session where no other prompt of Fleet's is on its way: the box is read off the screen as drawn (`@fleet/claude`'s `boxRefusal`: as 2.1.353 draws it, the cursor hidden and the caret an inverse cell), after keys typed into it had 2 s to show, twice, the second time in the same step as the paste. The owner's keys (`session.input`) are never held: each goes into the terminal as it comes, where the screen stands then (a key typed at a dialog answers that dialog, never a screen drawn later). Keys typed into the box between a prompt's paste and its Enter go in with it; with a note, the prompt then holds `[Fleet]` (at its start, or behind keys typed in front of it), and a prompt that holds it anywhere counts as Fleet's (untrusted), never the owner's. An answered question is never asked again, unless its key was lost; one whose
 dialog never came is remembered for 10 minutes, so that a late dialog still asks all that its hook said, and no other question is answered
 on a dialog that can be its; nor any after a hook was lost, for as long. Agents ask side
 by side: the card is the question whose own words the dialog on the screen draws, judged anew at every look, and an answer is typed only into the dialog
@@ -53,41 +54,49 @@ of the question it was given to, as the key of the option that says it (a no whe
 question is the only one known is no proof: where the dialog speaks against it (another tool's, other values, the sandbox's own question about a
 connection), or does not tell which of several it is, none is typed. Then an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
-everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7).
+everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
+owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). A folder has one spelling
+(`workdirs/real-path.ts`): the disk's own, also in a container that has it mounted from Windows or macOS; on a mapped
+drive it keeps the drive, since `cmd.exe` runs in no `\\server` path.
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
+and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
+`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
-`state.json` keeps, and as what; `update.ts` updating to a release; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
+`state.json` keeps, and as what; `update.ts` updating to a release; `digest.ts` asks the hub what Lysica is told as her conversation starts, for 1.5 s at most (A-17); `watched.ts` the
+terminals the hub shows somebody; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
 end of the keeper channel) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/node test`: the state machine, what an event may say of a tool call, when a restart may happen and the canary's
 verdict (`session/signals.test.ts`); when a question is asked, answered and over, on a clock the test moves
 (`session/questions.test.ts`); what is typed, held or refused around one, against a stub PTY (`session/managed-session.test.ts`), and around
-several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
+several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); a note of Fleet's into an empty box alone, read through the mirror and the classifier off screens drawn as Claude Code draws them (the box's rows of a run of 2.1.353 byte for byte, and every scene of the two recorded runs replayed whole, among them), with keys that show late, and the owner's keys never held (one typed during the paste joins the note; one typed at a dialog over it answers that dialog), on a terminal read in chunks as a PTY hands them over, and the guard's two looks on a screen of their own (`session/note.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
 what state.json keeps, never a question nor a preview, and a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
-(`daemon/vault-browser.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
-nobody, its transcript deleted and no other, none started on Windows (`daemon/reader.test.ts`);
-the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
+(`daemon/vault-browser.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
+(`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
+nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
+the memory limit and the session cap, who they refuse and who they never do (`daemon/memory-limit.test.ts`); what a
+session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
-(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`). The e2e suite runs real nodes against
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
-updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`).
+updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
+(`resources.spec.ts`).
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks, a prompt whose held Enter
 could never be pressed (`session.submit.undelivered`),
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
-(`node.update.*`). The process logs to stderr with
+(`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation

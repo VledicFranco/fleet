@@ -2,7 +2,7 @@
 // and account controls, its browser and granted secrets, and the session's events.
 import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
-import { KEYS, NOTE_FROM_FLEET, promptRefusal, type KeyName } from '@fleet/protocol/browser';
+import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, useDraft, wsManager } from '../data/index.ts';
 import { baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
@@ -67,7 +67,7 @@ export function SessionView({ id }: { id: string }) {
             <h3>Last answer</h3>
             <pre className="last-message-full" data-testid="session-last-message">{s.lastMessage ?? ''}</pre>
             {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
-            {s.lastPrompt && <div className="muted small last-prompt">{s.role === 'supervisor' && s.lastPrompt.startsWith(NOTE_FROM_FLEET) ? 'Fleet told her about a release' : `You asked: ${s.lastPrompt}`}</div>}
+            {s.lastPrompt && <div className="muted small last-prompt">{s.role === 'supervisor' && fleetNoteAt(s.lastPrompt) >= 0 ? 'Fleet told her about a release' : `You asked: ${s.lastPrompt}`}</div>}
           </div>
           <div className="card">
             <h3>Timeline</h3>

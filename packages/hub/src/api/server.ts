@@ -1,7 +1,7 @@
 // The hub's HTTP and WebSocket server: the built web UI, the page's cookie (no password, browser requests checked:
 // ADR-013), the REST API (docs/spec.md; every feature's routes, features.ts), /ws for browsers and /ws/node for nodes.
-// Who is calling is decided from the credential (auth/; a session's vault token by vault/, on the one route that takes
-// it), and owner-only routes answer anyone else with 403.
+// Who is calling is decided from the credential (auth/; a session's vault token by vault/, a sender's signature by
+// webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Actor } from '@fleet/protocol';
@@ -31,13 +31,14 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
   const router = routerOf(features);
 
   const server = http.createServer(async (req, res) => {
+    if (res.headersSent) return; // sent on to the hub that replaced this one (keeper/channel.ts)
     const url = new URL(req.url ?? '/', 'http://localhost');
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
       res.end(JSON.stringify(body));
     };
     try {
-      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res);
+      if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
       if (refused) return json(403, { error: refused, refused: true });
@@ -45,11 +46,13 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       // caller with a credential, so nobody else can make the hub buffer 24 MiB.
       const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
-      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, limit) : {};
+      const hit = router.match(req.method ?? '', url.pathname);
+      const signed = hit?.route.credential === 'signature'; // its route reads the exact bytes itself
+      const body = !signed && (req.method === 'POST' || req.method === 'PUT') ? await readJson(req, limit) : {};
+      if (res.headersSent) return; // sent on while its body came: the hub was replaced meanwhile
       // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
       // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
       if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
-      const hit = router.match(req.method ?? '', url.pathname);
       let actor: Actor;
       let vaultSession: VaultSession | undefined;
       if (hit?.route.credential === 'vault-session') {
@@ -58,6 +61,8 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
         if (!t.ok) return json(t.status, { error: t.error });
         actor = 'system';
         vaultSession = { sessionId: t.sessionId, nodeId: t.nodeId, names: t.names, by: t.by };
+      } else if (signed) {
+        actor = 'system'; // nobody: the route accepts the signature or answers 401, and reads no actor
       } else {
         const who = auth.actor(req);
         if (!who) return json(401, { error: 'not logged in' });

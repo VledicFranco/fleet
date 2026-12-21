@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NeedsSetup, z } from '@fleet/plugin-kit';
-import { HttpError } from '../errors.ts';
+import { HttpError, nodeError } from '../errors.ts';
 import { Db } from '../store/index.ts';
 import { ReaderDesk, type Readers } from './desk.ts';
 import { form, ground, host, sleep, thing, until } from './host.testkit.ts';
@@ -27,6 +27,17 @@ test('a computer that cannot read is passed over, and each try is audited withou
   assert.ok(!JSON.stringify(audits).includes('hello'));
 });
 
+test('a computer still at an earlier reading is passed over; with no other it says to ask again, and then it is asked again', async () => {
+  const busy = new Set(['one']), asked: string[] = [];
+  const desk = (...nodes: string[]) => new ReaderDesk(hub({ candidates: () => nodes.map((nodeId) => ({ nodeId, accountId: 'a' })), ask: async (n) => { asked.push(n); if (busy.has(n)) throw nodeError('a reader is already running on this computer'); return ANSWER; } }), db, { model: 'haiku' });
+  assert.equal((await desk('one', 'two').read(request, who)).items.length, 1);
+  const alone = desk('one');
+  await assert.rejects(alone.read(request, who), (e) => e instanceof NeedsSetup && /still at an earlier summary\. Ask again in a few minutes$/.test(e.message));
+  busy.clear();
+  assert.equal((await alone.read(request, who)).items.length, 1);
+  assert.deepEqual(asked, ['one', 'two', 'one', 'one']);
+});
+
 test('with nobody to read, it says so', async () => {
   await assert.rejects(new ReaderDesk(hub({ candidates: () => [] }), db, { model: 'haiku' }).read(request, who), (e) => e instanceof NeedsSetup && /no Claude account/.test(e.message));
 });
@@ -39,8 +50,30 @@ test('a Windows computer is not asked: nothing is spent or audited, and it says 
     for (let i = 0; i < 61; i++) await assert.rejects(desk().read(request, { ...who, actor: 'supervisor' }), (e) => e instanceof NeedsSetup && /runs Windows/.test(e.message));
     assert.deepEqual(asked, []);
     await desk({ nodeId: 'new', accountId: 'b' }).read(request, { ...who, actor: 'supervisor' });
-    assert.deepEqual(asked, ['audit', 'new']);
+    assert.deepEqual(asked, ['new', 'audit'], 'on record once it was not refused');
   } finally { store.close(); fs.rmSync(own, { recursive: true, force: true }); }
+});
+
+test('a summary that every computer refuses, still at an earlier one, costs nothing of her sixty and is not audited', async () => {
+  const own = fs.mkdtempSync(path.join(dir, 'busy-')), store = new Db(own), audited: string[] = [];
+  const busy = new Set(['one', 'two']);
+  const desk = new ReaderDesk(hub({
+    candidates: () => ['one', 'two'].map((nodeId) => ({ nodeId, accountId: 'a' })),
+    ask: async (n) => { if (busy.has(n)) throw nodeError('a reader is already running on this computer'); throw new Error('its account ran out'); },
+    audit: (_a, d) => audited.push(String(d.nodeId)),
+  }), store, { model: 'haiku' });
+  const spent = () => store.state('plugins.reads', (v) => v as string[]).get('supervisor')?.length ?? 0;
+  const ask = () => desk.read(request, { ...who, actor: 'supervisor' });
+  try {
+    for (let i = 0; i < 61; i++) await assert.rejects(ask(), (e) => e instanceof NeedsSetup && /Ask again in a few minutes$/.test(e.message));
+    assert.deepEqual([spent(), audited], [0, []]);
+    busy.delete('two');
+    await assert.rejects(ask(), /did not answer/);
+    assert.deepEqual([spent(), audited], [1, ['two']], 'the second took it: one is spent, and only that one is on record');
+    busy.add('two');
+    await assert.rejects(ask(), /Ask again/);
+    assert.equal(spent(), 1, 'only its own count is taken back');
+  } finally { store.close(); }
 });
 
 test('one at a time, and a failed one does not stop the next', async () => {

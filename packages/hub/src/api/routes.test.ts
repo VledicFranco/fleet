@@ -9,12 +9,14 @@ import type { Ctx } from './router.ts';
 // The owner-only routes, pinned: dropping one from this list, or the `humanOnly` flag from a route, is a change to who
 // may do what (P-1, D-3) and goes to the owner (tools/ops/autonomy.mjs holds this file).
 const OWNER_ONLY = [
+  'GET /api/domains',
   'GET /api/state',
   'PUT /api/state/:key',
   'DELETE /api/state/:key',
   'POST /api/sessions/:id/trust',
   'POST /api/sessions/:id/grant',
   'POST /api/sessions/:id/auto-rotate',
+  'DELETE /api/sessions/:id/domain',
   'POST /api/accounts',
   'POST /api/accounts/:id/login',
   'DELETE /api/accounts/:id',
@@ -49,6 +51,9 @@ const OWNER_ONLY = [
 // The routes a session's vault token opens (ADR-010): this one alone. Every other route takes an actor's credential.
 const SESSION_TOKEN_ONLY = ['GET /api/vault/session/:name'];
 
+// The routes a sender's signature opens (ADR-020, which amends ADR-013): this one alone. Its caller is nobody.
+const SIGNED_ONLY = ['POST /api/webhooks/:origin'];
+
 function stubHub(session: Partial<SessionInfo>) {
   const audits: string[] = [];
   const rpcs: string[] = [];
@@ -59,6 +64,8 @@ function stubHub(session: Partial<SessionInfo>) {
     db: { setting: () => null },
     audit: (_a: Actor, action: string) => { audits.push(action); },
     rpc: async (_n: string, method: string) => { rpcs.push(method); return { ok: true }; },
+    // Prompts go through the hub's record of who sent them (fleet/prompts.ts), which types them with `rpc`.
+    prompts: { submit: (x: SessionInfo, text: string) => hub.rpc(x.nodeId, 'session.submit', { sessionId: x.id, text }) },
   } as unknown as Hub;
   return { hub, audits, rpcs };
 }
@@ -69,6 +76,7 @@ test('the owner-only routes are exactly these', () => {
   const routes = apiRouter(stubHub({}).hub).list();
   assert.deepEqual(routes.filter((r) => r.humanOnly).map((r) => r.route).sort(), OWNER_ONLY);
   assert.deepEqual(routes.filter((r) => r.credential === 'vault-session').map((r) => r.route), SESSION_TOKEN_ONLY);
+  assert.deepEqual(routes.filter((r) => r.credential === 'signature').map((r) => r.route), SIGNED_ONLY);
   assert.equal(new Set(routes.map((r) => r.route)).size, routes.length, 'no route registered twice');
 });
 

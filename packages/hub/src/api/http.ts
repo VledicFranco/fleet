@@ -1,4 +1,4 @@
-// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB),
+// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB) or the exact bytes of one,
 // serving the built web UI's static files, and stopping the server without cutting a response being sent.
 import type http from 'node:http';
 import fs from 'node:fs';
@@ -25,7 +25,26 @@ export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<R
   });
 }
 
-export function serveStatic(dir: string, pathname: string, res: http.ServerResponse): void {
+/** The body's exact bytes, at most `limit` (at most MAX_BODY). One past it is read to its end and not kept, so its sender gets the 413. */
+export function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= limit) chunks.push(c); else chunks = [];
+      if (size > MAX_BODY) { reject(new HttpError(413, 'body too large')); req.destroy(); }
+    });
+    req.on('end', () => { if (size > limit) reject(new HttpError(413, 'body too large')); else resolve(Buffer.concat(chunks)); });
+    req.on('error', reject);
+  });
+}
+
+/**
+ * `replaced`: another hub has the port (ADR-006), so this one's files are the build before's. Never cached: the page may
+ * be the new hub's, and would be given this bundle under its own bundle's name until the cache lets go.
+ */
+export function serveStatic(dir: string, pathname: string, res: http.ServerResponse, replaced = false): void {
   const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
   let file = path.join(dir, safe);
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -35,7 +54,7 @@ export function serveStatic(dir: string, pathname: string, res: http.ServerRespo
     file = path.join(dir, 'index.html');
   }
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }).end('web UI not built: run `npm run build:web`'); return; }
-  const fresh = path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file));
+  const fresh = replaced || (path.dirname(file) === dir && ALWAYS_FRESH.has(path.basename(file)));
   // Only the page's own code runs: what a plugin, an agent or a message wrote is never a script here (ADR-017 §6).
   // Never in a frame: without a password a page on another port of this computer (the same site to the cookie) could
   // frame the fleet under a decoy and have the owner click through it (ADR-013).

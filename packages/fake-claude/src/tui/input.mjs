@@ -64,6 +64,8 @@ function onKey(k) {
 
 function onMainKey(k) {
   if (S.usagePanel) { if (k.type === 'esc') { S.usagePanel = false; render(); } return; }
+  // The agent view, opened by ← on an empty box: Esc returns; what is typed there would start a new agent, which fake-claude has not.
+  if (S.agentView) { if (k.type === 'esc') { S.agentView = false; render(); } return; }
   if (S.permission) {
     const p = S.permission;
     const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(i === 2 ? 'deny' : 'allow'); };
@@ -80,6 +82,7 @@ function onMainKey(k) {
     case 'enter': submit(); return;
     case 'shift-tab': { const i = MODES.indexOf(S.mode); S.mode = MODES[(i + 1) % MODES.length] ?? 'default'; break; }
     case 'esc': if (S.busy && S.interrupt) S.interrupt(); else S.input = ''; break;
+    case 'left': if (S.input || S.busy) return; S.agentView = true; break;
     default: return;
   }
   render();

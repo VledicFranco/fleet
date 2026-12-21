@@ -1,12 +1,16 @@
 // Every feature of the hub, in the order they start (ADR-017): a new one is its own route file and one line here. Each is
 // given its part of the hub; a hub that runs without one (no key, switched off, a test) leaves it out of `parts`, and
 // its routes answer so.
+import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
+import { digestRoutes } from './digest.ts';
+import { domainRoutes } from './domains.ts';
+import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
 import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
@@ -14,16 +18,18 @@ import { memoryRoutes } from './memory.ts';
 import { personaRoutes } from './persona.ts';
 import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
+import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
 import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
 import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
+import { webhookRoutes } from './webhooks.ts';
 import { workstreamRoutes } from './workstreams.ts';
 
-/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off. */
-export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number }
+/** Memory as the routes need it: the feed (store and embedder), or null when the hub runs with FLEET_MEMORY=off; and the digest, which works without it. */
+export interface MemoryDeps { feed: MemoryFeed | null; minSimilarity?: number; digest?: Digest }
 
 export interface Parts {
   lysica?: LysicaDeps & { run?: Pick<LysicaKeeper, 'start' | 'stop'> };
@@ -32,10 +38,11 @@ export interface Parts {
   vault?: VaultDeps;
   datastores?: DatastoresDeps & { start?(): void; close?(): Promise<void> };
   plugins?: PluginDeps;
+  events?: EventDeps;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
@@ -45,15 +52,22 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'accounts', routes: (r) => accountRoutes(r, hub) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
+    { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
     { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
+    { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
     { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
+    // Which domain a session is in is the hub's registry's own (fleet/hub.ts), so there is nothing to start here.
+    { name: 'domains', routes: (r) => domainRoutes(r, hub, vault) },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
+    // Sources run only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
+    { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => events.desk?.serve(), standby: () => events.desk?.standby() },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).
     { name: 'plugins', routes: (r) => pluginRoutes(r, hub, plugins), serve: () => plugins.host?.serve(), standby: (fatal) => { void plugins.host?.standby(fatal); }, close: () => plugins.host?.closed() },
   ];

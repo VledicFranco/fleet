@@ -2,6 +2,7 @@
 // /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
 // session, then answers: a permission's dialog is drawn only after that answer. A permission (or a hook that does not say
 // what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
+// Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
 import http from 'node:http';
 
 export interface HookTarget {
@@ -15,7 +16,10 @@ export interface HookTarget {
 
 export interface HookReceiver { readonly port: number; close(): void }
 
-export function startHookReceiver(lookup: (sessionId: string) => HookTarget | undefined): Promise<HookReceiver> {
+/** What a SessionStart hook is answered with (null: nothing), asked once its session has taken it. Claude Code waits for it. */
+export type StartReply = (sessionId: string, hook: Record<string, unknown>) => Promise<object | null>;
+
+export function startHookReceiver(lookup: (sessionId: string) => HookTarget | undefined, told: StartReply = async () => null): Promise<HookReceiver> {
   const server = http.createServer((req, res) => {
     req.on('error', () => { /* the relay gave up (its own timeout): nothing to answer */ });
     const m = req.url?.match(/^\/(hook|statusline)\/([\w-]+)/);
@@ -29,12 +33,16 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     req.on('close', () => { if (!req.complete && asks()) s.hookLost(); });
     // The session hears of it before the reply leaves: Claude Code draws a permission's dialog only after that reply.
     req.on('end', () => {
+      const answer = (o: object | null) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o ?? {})); };
+      let j: Record<string, unknown>;
       try {
-        const j: unknown = JSON.parse(body || '{}');
-        if (typeof j !== 'object' || j === null || Array.isArray(j)) throw new Error('not an object');
-        if (m[1] === 'hook') s.handleHook(j as Record<string, unknown>); else s.handleStatusline(j as Record<string, unknown>);
-      } catch { if (asks()) s.hookLost(); }
-      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+        const p: unknown = JSON.parse(body || '{}');
+        if (typeof p !== 'object' || p === null || Array.isArray(p)) throw new Error('not an object');
+        j = p as Record<string, unknown>;
+      } catch { if (asks()) s.hookLost(); answer(null); return; }
+      try { if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j); } catch { if (asks()) s.hookLost(); }
+      if (m[1] === 'hook' && j.hook_event_name === 'SessionStart') told(m[2], j).then(answer, () => answer(null));
+      else answer(null);
     });
   });
   return new Promise((resolve, reject) => {

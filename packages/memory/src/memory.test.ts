@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { MemoryStore, FACT_LIMITS } from './store.ts';
 import { search } from './search.ts';
 import { createIndexer } from './indexer.ts';
@@ -125,6 +129,82 @@ test('search caps: three hits from one session at most', async () => {
   const r = await search(m, null, 'flaky test');
   assert.equal(r.hits.filter((h) => h.sessionId === 's1').length, 3);
   assert.ok(r.hits.some((h) => h.sessionId === 's9'));
+});
+
+test('A-17 AC-2: with nothing to look for, the newest rows answer, newest first; the owner\'s own words alone when asked, with or without words', async () => {
+  const m = new MemoryStore(':memory:');
+  const at = (minute: number) => ({ at: `2026-12-14T10:${String(minute).padStart(2, '0')}:00.000Z` });
+  const owner = { kind: 'prompt' as const, integrity: 'principal' as const, sessionId: 'lysica' };
+  for (let i = 0; i < 5; i++) m.addEpisode(ep({ ...owner, ...at(i), text: `seats by the window, request ${i}` }));
+  m.addEpisode(ep({ ...at(6), kind: 'prompt', text: 'seats in a worker\'s prompt' }));
+  m.addEpisode(ep({ ...at(7), text: 'seats in a reply', integrity: 'untrusted' }));
+  m.remember({ kind: 'decision', subject: 'trip', text: 'We fly', author: 'owner' }, at(8).at);
+  const texts = async (q: string, o: Parameters<typeof search>[3] = {}) => (await search(m, null, q, o)).hits.map((h) => h.text);
+  assert.deepEqual((await search(m, bagEmbedder(), '  ')).mode, 'newest');
+  assert.deepEqual((await texts('')).slice(0, 4), ['We fly', 'seats in a reply', 'seats in a worker\'s prompt', 'seats by the window, request 4']);
+  assert.deepEqual(await texts('', { only: 'owner', limit: 2 }), ['seats by the window, request 4', 'seats by the window, request 3']);
+  assert.deepEqual(await texts('', { only: 'facts' }), ['We fly']);
+  assert.deepEqual(await texts('', { sessionId: 's1' }), ['seats in a reply', 'seats in a worker\'s prompt'], 'a session\'s own: no facts');
+  assert.deepEqual(await texts('', { since: at(7).at, only: 'episodes' }), ['seats in a reply']);
+  const found = await search(m, bagEmbedder(), 'window seats', { only: 'owner' });
+  assert.equal(found.hits.length, 5, 'she talks with the owner in one session: no cap of three');
+  assert.ok(found.hits.every((h) => h.integrity === 'principal'));
+});
+
+test('A-17 AC-2: the owner\'s latest messages, each once by its first piece, and how many there are', () => {
+  const m = new MemoryStore(':memory:');
+  const said = (minute: number, text: string) => m.addEpisode(ep({ kind: 'prompt', integrity: 'principal', at: `2026-12-14T10:0${minute}:00.000Z`, text }));
+  assert.deepEqual(m.ownerSaid(3), { latest: [], total: 0 });
+  said(1, 'first');
+  assert.ok(said(2, `A long one. ${'word '.repeat(2000)}`) > 1, 'kept in pieces');
+  said(3, 'third');
+  m.addEpisode(ep({ kind: 'prompt', at: '2026-12-14T10:04:00.000Z', text: 'to a worker' }));
+  const { latest, total } = m.ownerSaid(2);
+  assert.equal(total, 3);
+  assert.deepEqual(latest.map((e) => e.text.slice(0, 11)), ['third', 'A long one.']);
+});
+
+test('A-17 AC-2: a prompt an older hub labelled the owner\'s is nobody\'s: it took a background agent\'s report for one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-memory-'));
+  const file = path.join(dir, 'memory.db');
+  /** As the release before writes a row: it names its own columns, and knows of no other. */
+  const older = (db: DatabaseSync, n: number) => db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash)
+    VALUES (?, 'prompt', 'lysica', 'n1', 'Lysica', 'c', ?, 'principal', ?)`).run(`2026-12-14T10:0${n}:00.000Z`, `an agent reports, the owner wants window ${n}`, `h${n}`);
+  const before = new DatabaseSync(file);
+  before.exec(`CREATE TABLE episodes (
+    id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, session_id TEXT, node_id TEXT,
+    title TEXT NOT NULL, context TEXT NOT NULL, text TEXT NOT NULL CHECK (length(text) <= 4000),
+    integrity TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, embedding BLOB, embed_tries INTEGER NOT NULL DEFAULT 0, embed_after TEXT)`);
+  older(before, 1);
+  before.close();
+  let m = new MemoryStore(file);
+  try {
+    older(m.db, 2); // it shares the file for a while more, and a rollback brings it back (ADR-006)
+    assert.deepEqual(m.ownerSaid(5), { latest: [], total: 0 });
+    m.addEpisode(ep({ kind: 'prompt', integrity: 'principal', sessionId: 'lysica', at: '2026-12-14T10:03:00.000Z', text: 'a seat by the window, please' }));
+    m.close();
+    m = new MemoryStore(file); // a second start changes nothing
+    assert.deepEqual(m.ownerSaid(5).latest.map((e) => e.text), ['a seat by the window, please']);
+    for (const q of ['', 'window']) assert.deepEqual((await search(m, null, q, { only: 'owner' })).hits.map((h) => h.text), ['a seat by the window, please']);
+    assert.deepEqual((await search(m, null, '')).hits.map((h) => h.integrity), ['principal', 'untrusted', 'untrusted']);
+    assert.equal(m.episode(1)!.integrity, 'untrusted');
+  } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('A-17 AC-2: what the owner said is read from an index of its own, however much the workers said', () => {
+  const m = new MemoryStore(':memory:');
+  const asked: string[] = [];
+  const prepare = m.db.prepare.bind(m.db);
+  m.db.prepare = (sql: string) => { asked.push(sql); return prepare(sql); };
+  m.addEpisode(ep({ kind: 'prompt', integrity: 'principal', text: 'window seats' }));
+  asked.length = 0;
+  assert.equal(m.ownerSaid(5).total, 1);
+  const plans = asked.filter((q) => /by_owner/.test(q)).map((q) => (prepare(`EXPLAIN QUERY PLAN ${q}`).all(...(q.includes('?') ? [5] : [])) as Array<{ detail: string }>).map((r) => r.detail).join('; '));
+  assert.equal(plans.length, 2, 'the latest, and how many');
+  for (const plan of plans) {
+    assert.match(plan, /USING COVERING INDEX episodes_owner/);
+    assert.doesNotMatch(plan, /TEMP B-TREE|SCAN episodes(?! USING COVERING INDEX episodes_owner)/, plan);
+  }
 });
 
 test('facts: a writer\'s taint lowers what is stored, a writer replaces their own fact, caps are per author, forget erases the subject', () => {

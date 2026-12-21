@@ -6,10 +6,13 @@ export * from './model.ts';
 export * from './messages.ts';
 export * from './plugin.ts';
 export * from './keeper.ts';
+export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)
+export * from './domains.ts'; // the owner's lives, as they describe them in a file (A-14)
 export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';
 export * from './media.ts';
+export * from './resources.ts';
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
 export * from './persona.ts';

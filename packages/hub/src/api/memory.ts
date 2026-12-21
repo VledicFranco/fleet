@@ -1,9 +1,9 @@
 // Memory's routes (RFC 002 §3, docs/spec.md «Memory»): search what any session was told or answered and the facts
-// worth keeping, list facts, remember one (or replace one), forget one, and the store's counts. The owner and the
+// worth keeping (the newest when nothing is looked for, A-17), list facts, remember one (or replace one), forget one, and the store's counts. The owner and the
 // supervisor both call them; who wrote a fact is decided by the credential (the owner's cookie or token → `owner`,
 // the supervisor's API token → `lysica`), never by the request, and every write is audited (`audit.memory.*`). A fact
 // Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate.
-import { FACT_KINDS, MemoryRefused, search, type FactKind } from '@fleet/memory';
+import { FACT_KINDS, MemoryRefused, ONLY, search, type FactKind } from '@fleet/memory';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
@@ -43,15 +43,15 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
   r.route('GET', '/api/memory/search', async (c) => {
     const m = need(memory);
     const q = (c.url.searchParams.get('q') ?? '').trim();
-    if (!q) throw new HttpError(400, 'q is required');
     if (q.length > 500) throw new HttpError(400, 'q is longer than 500 characters');
-    const only = c.url.searchParams.get('only');
-    if (only && only !== 'facts' && only !== 'episodes') throw new HttpError(400, 'only is facts or episodes');
+    const asked = c.url.searchParams.get('only');
+    const only = ONLY.find((o) => o === asked);
+    if (asked && !only) throw new HttpError(400, `only is one of ${ONLY.join(', ')}`);
     return search(m.store, m.embedder, q, {
       limit: limitParam(c, 8),
       sessionId: c.url.searchParams.get('session') ?? undefined,
       since: c.url.searchParams.get('since') ?? undefined,
-      only: (only as 'facts' | 'episodes' | null) ?? undefined,
+      only,
       minSimilarity,
     });
   });

@@ -7,17 +7,18 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
-- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fourteen `fleet_*` tools
-  (`fleet_status`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
+- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fifteen `fleet_*` tools
+  (`fleet_status`, `fleet_digest`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
   `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
-  `registerTaskTools(server, client)` registers the four task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
-  `fleet_task_cancel`; RFC 002 A-4). `registerWorkstreamTools(server, client)` registers the seven workstream tools (`fleet_workstreams`,
+  `registerTaskTools(server, client)` registers the five task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
+  `fleet_task_brief`, `fleet_task_cancel`; RFC 002 A-4): only `fleet_task_brief` answers with the words a task was filed with. `registerWorkstreamTools(server, client)` registers the seven workstream tools (`fleet_workstreams`,
   `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`, `fleet_workstream_reopen`) on `/api/workstreams*` (A-21).
   `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
-  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010);
+  vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two
+  event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process, with all of these and the plugins' tools. The node starts it
   for a supervisor session through `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session
@@ -40,26 +41,32 @@ relay takes the place of the SDK's two handlers that list and call tools, and ke
 tools are left out, and stderr says so.
 
 ## Domain
-How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
+`fleet_status` adds to the fleet's state how many outside events wait (`GET /api/events`, ADR-020) and what each session and node
+takes (`GET /api/resources`, O-12), each left out on a hub from before it; one that fails takes neither the other nor the
+domains with it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
 current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
-`secrets` grants a worker only those; the hub audits each by name (ADR-010). A plugin's tool never takes the name of one of
+`secrets` grants a worker only those; the hub audits each by name (ADR-010). Once the owner has domains (ADR-021),
+`fleet_status` lists them and every answer about a worker has its `domain`; which folders, accounts and secrets a domain
+has is the owner's to read. A plugin's tool never takes the name of one of
 Fleet's; when the list is asked and what a hub that is away means is in the spec («Plugins»).
 
 ## Inside
 `client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
-`tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts` and `vault.ts` (the tools of each), `plugins.ts`
+`tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
+fenced and apart) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit).
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
+probe sessions hidden, what sessions take (and a hub that cannot say), a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
 browser; `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
-refused, a hub that is away or has no plugins.
+refused, a hub that is away or has no plugins; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
+and states alone.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
 

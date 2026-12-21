@@ -1,20 +1,23 @@
-// What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder,
-// the tasks, the vault, the master's datastores. One that cannot open leaves the hub up, and its routes say why.
+// What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder, her digest,
+// the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
 import { localEmbedder, type LocalEmbedder } from '@fleet/embed';
 import { MemoryStore } from '@fleet/memory';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
-import type { Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
+import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
+import { Digest } from './digest/index.ts';
+import { EventDesk } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { TaskRunner } from './tasks/index.ts';
 import { SessionGrants } from './vault/index.ts';
+import { WebhookSource } from './webhook/index.ts';
 
 const complain = (line: string) => console.error(`[fleet-hub] ${line}`);
 const say = (line: string) => console.log(`[fleet-hub] ${line}`);
@@ -31,17 +34,23 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const lysica = { gemini, media: new MediaStore(path.join(dataDir, 'lysica', 'media'), hub.db), voice: env.FLEET_LYSICA_VOICE || DEFAULT_VOICE, keeper, persona, run: keeper };
   const { feed, local } = openMemory(hub, c, gemini);
   const vault = openVault(hub, c);
+  const plugins = openPlugins(hub, c, vault);
+  // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
+  // What the owner's tray shows of the plugins is in it: until decision cards exist, the board's lines that ask the owner stand for them.
+  const digest = new Digest(hub, feed?.store ?? null, { plugins: () => plugins.host?.state() ?? [] });
+  hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   return {
     parts: {
       lysica,
-      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1) },
+      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1), digest },
       // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
       tasks: new TaskRunner(hub, hub.db.tasks),
       vault,
       // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
-      plugins: openPlugins(hub, c, vault),
+      plugins,
+      events: openEvents(hub, vault),
     },
     more: [{
       name: 'embedder',
@@ -96,6 +105,12 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
     complain(`the vault is not open: ${problem}`);
     return { vault: null, key: null, grants, problem };
   }
+}
+
+/** What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. */
+function openEvents(hub: Hub, { vault }: VaultDeps): EventDeps {
+  const webhooks = new WebhookSource(vault);
+  return { desk: new EventDesk(hub, [webhooks]), webhooks };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

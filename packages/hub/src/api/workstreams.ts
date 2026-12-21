@@ -5,7 +5,7 @@
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { idOf, Workstreams } from '../workstreams/index.ts';
-import { limitParam, shadowGate } from './common.ts';
+import { limitParam, shadowGate, supervisorsWords } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
 export function workstreamRoutes(r: Router, hub: Hub): void {
@@ -25,15 +25,15 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
 
   r.route('GET', '/api/workstreams/:id', (c) => ({ workstream: store().get(id(c)), ...store().timeline(id(c), limitParam(c, 50)) }));
 
-  r.route('POST', '/api/workstreams', (c) => write(c, 'open', () => store().open(c.body, c.actor), (w) => ({ workstream: w.id, parent: w.parent ?? null })));
+  r.route('POST', '/api/workstreams', (c) => write(c, 'open', () => store().open(c.body, c.actor, supervisorsWords(hub, c)), (w) => ({ workstream: w.id, parent: w.parent ?? null })));
 
-  r.route('POST', '/api/workstreams/:id', (c) => write(c, 'update', () => store().update(id(c), c.body, c.actor),
+  r.route('POST', '/api/workstreams/:id', (c) => write(c, 'update', () => store().update(id(c), c.body, c.actor, supervisorsWords(hub, c)),
     (w) => ({ workstream: w.id, parent: w.parent ?? null, changed: ['next', 'waits', 'parent'].filter((k) => c.body[k] !== undefined) })));
 
-  r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor) }),
+  r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor, supervisorsWords(hub, c)) }),
     ({ entry }) => ({ workstream: id(c), kind: entry.kind, outside: entry.outside ?? false, task: entry.task ?? null })));
 
-  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body, c.actor), (w) => ({ workstream: w.id })));
+  r.route('POST', '/api/workstreams/:id/close', (c) => write(c, 'close', () => store().close(id(c), c.body, c.actor, supervisorsWords(hub, c)), (w) => ({ workstream: w.id })));
 
   // Both may: a close of hers can be undone, and the owner asks for it by talking to her.
   r.route('POST', '/api/workstreams/:id/reopen', (c) => write(c, 'reopen', () => store().reopen(id(c), c.actor), (w) => ({ workstream: w.id })));

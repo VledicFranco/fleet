@@ -1,0 +1,112 @@
+// Domains (A-14, ADR-021): the owner's lives described in one file. Every worker carries the domain of its folder and keeps
+// it through a restart, another account and an edited file, until the owner lets the file decide again; a file with a mistake
+// stops the start and names the line.
+import { test, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HUB_EXIT_REFUSED, type AccountInfo, type DomainsReport } from '@fleet/protocol';
+import { Fleet, FLEET_ROOT } from '../src/harness.ts';
+
+let fleet: Fleet;
+let mine: AccountInfo;
+let team: AccountInfo;
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  mine = await fleet.loggedInAccount('alpha', 'mine');
+  team = await fleet.loggedInAccount('alpha', 'team');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+test.describe.configure({ mode: 'serial' });
+
+const file = () => path.join(fleet.dir, 'hub', 'domains.json');
+const folder = (name: string) => path.join(fleet.root('alpha'), name);
+/** The owner writes the file and starts the hub again: what is in it takes effect then. */
+async function restartWith(domains: Array<Record<string, unknown>>): Promise<void> {
+  fs.writeFileSync(file(), JSON.stringify({ domains }, null, 2));
+  await fleet.stopHub();
+  await fleet.startHub();
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
+}
+const domains = async () => Object.fromEntries((await fleet.state()).sessions.filter((s) => s.role === 'worker').map((s) => [s.name, s.domain]));
+const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
+
+test('A-14 AC-2: without a domains file the hub has no domains, and a worker is in the one built in', async () => {
+  await fleet.readyWorker('alpha', 'bakery', { accountId: mine.id });
+  expect((await fleet.state()).domains).toEqual([]);
+  expect(await domains()).toEqual({ bakery: 'default' });
+});
+
+test('A-14 AC-3 (the API, not the page): with two domains, every worker carries the one its folder is in', async () => {
+  await fleet.ok('PUT', '/api/vault/SHOP_KEY', { value: 'e2e-domains-shop' });
+  await restartWith([
+    { id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }], accounts: ['mine', 'team'], secrets: ['SHOP_KEY', 'TILL_KEY'] },
+    { id: 'band', name: 'The band', folders: [{ path: folder('band'), node: 'alpha' }], accounts: ['nobody'] },
+  ]);
+  await fleet.readyWorker('alpha', 'band', { accountId: mine.id });
+  await fleet.readyWorker('alpha', 'loose', { accountId: mine.id });
+  expect(await domains(), 'the one already running joined too').toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
+  expect((await fleet.state()).domains).toEqual([{ id: 'bakery', name: 'The bakery' }, { id: 'band', name: 'The band' }]);
+  const report = await fleet.ok<DomainsReport>('GET', '/api/domains');
+  expect(report.file).toBe(file());
+  expect(report.warnings, 'not of the secret the vault has').toEqual([
+    'bakery has the secret TILL_KEY, and the vault has none of that name',
+    'band has the account nobody, and Fleet has none of that name',
+  ]);
+  expect((await fleet.api('GET', '/api/domains', undefined, 'supervisor')).status).toBe(403);
+});
+
+test('a conversation stays in its domain: on another account, and when the file gives its folder to another', async () => {
+  const bakery = await fleet.session('bakery');
+  await fleet.ok('POST', `/api/sessions/${bakery.id}/handoff`, { accountId: team.id });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === bakery.id && x.accountId === team.id && x.state === 'idle'), 30_000, 'on the other account');
+  expect((await fleet.session('bakery')).domain).toBe('bakery');
+  await restartWith([
+    { id: 'bakery', name: 'The bakery', folders: [{ path: folder('band') }] },
+    { id: 'band', name: 'The band', folders: [{ path: folder('bakery') }] },
+  ]);
+  await fleet.stopNode('alpha');
+  await fleet.startNode('alpha');
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online) && s.sessions.some((x) => x.id === bakery.id && x.state === 'idle'), 30_000, 'resumed');
+  expect(await domains()).toEqual({ bakery: 'bakery', band: 'band', loose: 'default' });
+  expect(await joined(), 'each joined once').toEqual(['bakery', 'band']);
+});
+
+test('the owner is told which conversations the file no longer has where they are, and lets it decide again for one', async () => {
+  const bakery = await fleet.session('bakery');
+  const stays = async () => (await fleet.ok<DomainsReport>('GET', '/api/domains')).warnings.filter((w) => w.includes(' stays in '));
+  expect(await stays()).toHaveLength(2);
+  expect((await stays()).join()).toContain(`DELETE /api/sessions/${bakery.id}/domain`);
+  expect((await fleet.api('DELETE', `/api/sessions/${bakery.id}/domain`, undefined, 'supervisor')).status).toBe(403);
+  await fleet.ok('DELETE', `/api/sessions/${bakery.id}/domain`);
+  expect(await domains()).toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+  expect(await stays(), 'the other one is as it was').toHaveLength(1);
+});
+
+test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub names the line, opens no port, and starts once it is right', async () => {
+  const right = fs.readFileSync(file(), 'utf8');
+  fs.writeFileSync(file(), `{ "domains": [
+  { "id": "bakery", "name": "The bakery", "folders": [{ "path": "/srv/shop" }] },
+  { "id": "band", "name": "The band",
+    "folders": [{ "path": "/srv/shop" }] }
+] }`);
+  await fleet.stopHub();
+  const hub = spawn(process.execPath, ['packages/hub/bin/fleet-hub.mjs'], {
+    cwd: FLEET_ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GEMINI_API_KEY: '', FLEET_HUB_PORT: String(fleet.port), FLEET_HUB_DATA: path.join(fleet.dir, 'hub'), FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', FLEET_VAULT_KEY: 'file' },
+  });
+  let said = '';
+  hub.stdout.on('data', (d) => (said += d));
+  hub.stderr.on('data', (d) => (said += d));
+  const late = setTimeout(() => hub.kill('SIGKILL'), 30_000);
+  const code = await new Promise((resolve) => hub.once('close', resolve));
+  clearTimeout(late);
+  expect(code, said).toBe(HUB_EXIT_REFUSED);
+  expect(said).toContain(`${file()}:4: domains[1].folders[0].path: the domain bakery already has this folder`);
+  expect(said).not.toContain('listening');
+  await expect(fetch(fleet.url)).rejects.toThrow();
+  fs.writeFileSync(file(), right);
+  await fleet.startHub();
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
+  expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+});

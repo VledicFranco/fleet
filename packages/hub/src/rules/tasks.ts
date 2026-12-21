@@ -4,6 +4,7 @@
 // attempts remain. Every way a task ends without being solved has a closed reason (TASK_RESIDUALS).
 import path from 'node:path';
 import type { DoneCheck, SessionInfo, TaskInfo, TaskResidual, TaskStatus } from '@fleet/protocol';
+import { saysNoRoom } from '../errors.ts';
 
 export const TASK_LIMITS = {
   /** A lease outlives a few ticks: renewed every tick while the session lives. */
@@ -93,6 +94,12 @@ export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskM
   t.attempts < t.maxAttempts ? { to: 'retry', reason: 'the worker went away' } : { to: 'residual', reason: 'worker_exited' };
 
 /**
+ * Whether a computer's usual file system takes `App` and `app` for one folder, by the system it reports (`win32 x64`). A
+ * container that has a folder mounted from such a computer reports Linux: there the node gives the one spelling the disk has.
+ */
+export const ignoresCase = (nodeOs?: string): boolean => /^(win32|darwin)/.test(nodeOs ?? '');
+
+/**
  * Whether two folders on one computer are the same. Both should come from the node (`workdirs.resolve`, a session's
  * folder), which resolves symlinks; here separators, `.`, `..` and a trailing slash do not matter, and case does not on
  * Windows and macOS (their usual file systems ignore it; a case-sensitive volume only gets a stricter rule).
@@ -100,9 +107,22 @@ export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskM
 export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
   const norm = (p: string) => {
     const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
-    return /^(win32|darwin)/.test(nodeOs ?? '') ? n.toLowerCase() : n;
+    return ignoresCase(nodeOs) ? n.toLowerCase() : n;
   };
   return norm(a) === norm(b);
+}
+
+/**
+ * Why a task waits for room on its computer (errors.ts noRoom): the node's refusal up to the end of its first sentence,
+ * which is Fleet's own words and figures. What follows names sessions, and a name is free text, while a task's reason is
+ * read by Lysica as the hub's own word (mcp tasks.ts); she sees who takes what in fleet_status.
+ */
+export const roomReason = (refusal: string): string => refusal.split('. ', 1)[0];
+
+/** The reason of a task that ran out of time: `deadline`, and for one that only ever waited, what it waited for last. */
+export function deadlineReason(t: Pick<TaskInfo, 'attempts' | 'reason'>): string {
+  if (t.attempts || !t.reason) return 'deadline';
+  return `deadline: ${saysNoRoom(t.reason) ? 'it never had room' : 'it never got a worker'} (${t.reason})`;
 }
 
 /** Statuses a task never leaves. */

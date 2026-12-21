@@ -5,5 +5,6 @@ export { createServer, type LysicaDeps } from './api/index.ts';
 export { findLysica, lysicaCharter, MediaStore, LYSICA_NAME, planKeep } from './lysica/index.ts';
 export { Auth, loadSecrets, type Secrets } from './auth/index.ts';
 export { Db } from './store/index.ts';
+export { TaskRunner } from './tasks/index.ts';
 export { HttpError } from './errors.ts';
 export * from './rules/index.ts';

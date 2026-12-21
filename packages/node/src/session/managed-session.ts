@@ -4,11 +4,13 @@
 // answered only on the owner's word.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asked, RpcResults, SessionBrowser, SessionInfo, Usage } from '@fleet/protocol';
+import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
+import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
+import { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
@@ -32,6 +34,8 @@ export interface SessionHost {
   chainStatuslineFor(accountId: string): string | null;
   changed(s: ManagedSession): void;
   event(s: ManagedSession, kind: string, data: Record<string, unknown>): void;
+  /** The hub on the current link reads a long prompt's `whole` (its welcome says `digest`): only such a hub is sent it. */
+  hubReadsWhole(): boolean;
   usage(s: ManagedSession, u: Usage): void;
   limit(s: ManagedSession, message: string): void;
   exited(s: ManagedSession): void;
@@ -39,43 +43,20 @@ export interface SessionHost {
   launch(extras: LaunchExtras): ResolvedLaunch;
 }
 
-/**
- * A vault grant (ADR-010): `token` goes into this session's environment only, beside FLEET_VAULT_URL (built from the
- * node's own FLEET_HUB_URL); `names` into its prompt.
- */
-export interface VaultGrant { token: string; names: string[] }
-
-/** What a session is launched with beyond its account, as saved with it (state.json) for resumes and handoffs. */
-export interface LaunchExtras {
-  mcpConfig?: Record<string, unknown>;
-  appendSystemPrompt?: string;
-  allowedTools?: string[];
-  /** Its browser (ADR-010): the host adds the `playwright` server at each start, built for the code that runs then. */
-  browser?: SessionBrowser;
-  vault?: VaultGrant;
-  /** A reader (ADR-017 §10): it can only answer, and what is said in it stays on this node. */
-  sealed?: boolean;
-}
-
-/** One start's MCP config, prompt, allowed tools and the variables only this session gets. */
-export interface ResolvedLaunch {
-  mcpConfig?: Record<string, unknown>;
-  appendSystemPrompt?: string;
-  allowedTools?: string[];
-  sealed?: boolean;
-  env: Record<string, string>;
-}
-
 export class ManagedSession {
   readonly mirror: TerminalMirror;
   readonly secret = secret();
   pty: PtyProcess | null = null;
+  /** When its claude last started, on the clock that never jumps (performance.now). */
+  startedAt = 0;
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
   /** What it asks, and what its screen shows of that. */
   private questions = new Questions();
   private lastPreviewAt = 0;
   private promptSubmits = 0;
+  /** Whether a note of Fleet's may go in now (note.ts). */
+  private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify() });
   /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
   private given = false;
   private lastAutoTrust = 0;
@@ -173,6 +154,7 @@ export class ManagedSession {
       throw new Error(`could not start ${claudeFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.pty = p;
+    this.startedAt = performance.now();
     // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
     this.questions = new Questions();
     this.mirror.write(WIPE);
@@ -213,6 +195,16 @@ export class ManagedSession {
     return this.stopPromise;
   }
 
+  /**
+   * What the memory limit counts (O-12): its claude, or its place between the two claudes of a handoff (pid -1: none),
+   * since it comes back whatever started meanwhile. Null for one that exited, also while it is handed over. A hidden one
+   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions.
+   */
+  get place(): { id: string; name: string | null; pid: number; startedAt: number } | null {
+    if (!this.pty && !(this.handingOff && this.info.state !== 'exited')) return null;
+    return { id: this.id, name: this.info.role === 'probe' ? null : this.info.name, pid: this.pty?.pid ?? -1, startedAt: this.startedAt };
+  }
+
   /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */
   get killRequested(): boolean { return this.stopping && !this.replacing; }
 
@@ -242,7 +234,8 @@ export class ManagedSession {
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
-    this.pty.write(data);
+    this.notes.keys();
+    this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
 
   /**
@@ -297,12 +290,21 @@ export class ManagedSession {
 
   /**
    * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
-   * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them.
+   * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
+   * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste.
    */
-  async submit(text: string): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean } = {}): Promise<RpcResults['session.submit']> {
+    if (only.emptyBox) await this.notes.firstLook();
     const open = await this.asks(), p = this.pty;
     if (!p) throw new Error('session is not running');
     if (open) throw new Error(open);
+    const refused = only.emptyBox ? this.notes.refusal() : null;
+    if (refused) throw new Error(refused);
+    return this.notes.carrying(() => this.typeIn(p, text));
+  }
+
+  /** The paste, its Enter and the wait for it to be taken. Nothing in it throws. */
+  private async typeIn(p: PtyProcess, text: string): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
     const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
@@ -316,7 +318,7 @@ export class ManagedSession {
     if (await this.asks() && this.pty === p) {
       // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
       // or a new Claude Code could stop every prompt.)
-      void this.pressWhenFree(p);
+      void this.notes.carrying(() => this.pressWhenFree(p));
       return { accepted: false, queued: true };
     }
     p.write(KEYS.enter);
@@ -336,7 +338,9 @@ export class ManagedSession {
   }
 
   /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle. */
-  async promptWhenReady(prompt: string): Promise<void> {
+  promptWhenReady(prompt: string): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt), true); }
+
+  private async promptOnceIdle(prompt: string): Promise<void> {
     const ok = await this.waitFor((i) => i.state === 'idle', 5 * 60_000);
     if (!ok) { this.host.event(this, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
     await sleep(300);
@@ -358,7 +362,7 @@ export class ManagedSession {
 
   // ------------------------------------------------------------------ signals
   handleHook(p: Record<string, unknown>): void {
-    const o = hookOutcome(this.info, p);
+    const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.promptTaken) this.promptSubmits++;

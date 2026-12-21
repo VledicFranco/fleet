@@ -28,8 +28,8 @@ changing what it checks (Law 1).
 ## 2. The evidence
 1. **Independent review:** `/auto-review` (a fresh subagent that did not write the change). Fix every critical, high
    and medium finding, fix or drop the low ones, commit, and run the classifier and the review again on the new head.
-2. **Local CI:** `bash tools/ci-local.sh`, then `bash tools/ci-local.sh --status` exits 0 for that head. A new commit
-   needs a new run.
+2. **Local CI:** `bash tools/ci-local.sh` in the background (it may wait for its turn), then `bash tools/ci-local.sh
+   --status` exits 0 for that head. A new commit needs a new run.
 3. **The commit body** of the last commit carries the evidence (amend it before the run, or put it in a final commit):
    `Mandate: «…»`, `Lane: autonomous (tools/ops/autonomy.mjs)`, `Review: <verdict, findings fixed>`,
    `Local CI: pass (tree <sha7>)`.
@@ -43,7 +43,8 @@ changing what it checks (Law 1).
 1. `/auto-verify <sha>` run by a **separate evaluator** (a fresh subagent): GitHub's CI on the pushed commit, and the
    gates on `origin/main`.
 2. **Red:** in your worktree, `git fetch origin && git switch -c revert-<sha7> origin/main` (never check out local
-   `main` in a worktree), `git revert --no-edit <first>^..<head>`, `bash tools/ci-local.sh`, then
+   `main` in a worktree), `git revert --no-edit <first>^..<head>`, `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`
+   (in the background; `main` is red, so it never queues behind another full run), then
    `git push origin HEAD:main` (the revert only puts back what was on `main`), then **switch the lane off**:
    `gh variable set AGENT_AUTONOMY --body off`. Reopen every issue the reverted commits closed
    (`gh issue reopen <number>`; GitHub does not) and `roadmap.mjs release <ID> --as <its holder>`, so it does not stay

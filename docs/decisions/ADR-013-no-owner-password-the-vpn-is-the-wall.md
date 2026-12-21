@@ -3,6 +3,8 @@
 - **Status:** Accepted (2026-12-18, by the owner, «Remove the need for a password, since this always runs within a VPN we dont need it»)
 - **Date:** 2026-12-18
 - **Decided by:** the owner
+- **Amended by:** [ADR-020](ADR-020-one-door-for-what-happens-outside.md) §7, which the owner has not read yet: a signature is a
+  credential too, on `POST /api/webhooks/:origin` alone (Decision 3 and «Wrong if»)
 
 ## Context
 - Fleet runs only inside the owner's tailnet: the hub listens on `127.0.0.1` (`packages/hub/src/main.ts`,

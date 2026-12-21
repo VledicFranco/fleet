@@ -1,77 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { DatabaseSync } from 'node:sqlite';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { HttpError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
-import { TaskStore } from '../store/index.ts';
-import { TaskRunner } from './index.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import { brief, world } from './tasks.testkit.ts';
 
-type Call = { method: string; params: Record<string, unknown> };
-
-/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns. */
-function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
-  let clock = Date.UTC(2026, 11, 14, 10, 0);
-  const calls: Call[] = [];
-  const events: FleetEvent[] = [];
-  const sessions = new Map<string, SessionInfo>();
-  const reported = new Set(['n1']);
-  const nodes = new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]);
-  let spawned = 0;
-  let checks = 0;
-  const humans = new Set<string>();
-  const suggestions: Array<{ id: number; sessionId: string; text: string; status: string }> = [];
-  const bus = new EventEmitter();
-  const hub = {
-    bus, sessions, nodes, reported,
-    humanIsActive: (id: string) => humans.has(id),
-    db: {
-      setting: () => null,
-      addSuggestion: (sessionId: string, text: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending' }; suggestions.push(x); return x; },
-      suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
-      withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
-      resolveSuggestion: (id: number, status: string) => { const x = suggestions.find((y) => y.id === id && y.status === (status === 'accepted' ? 'sending' : 'pending')); if (x) x.status = status; return x ?? null; },
-    },
-    suggestionChanged: () => {},
-    accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', status: 'ready' }], ['a2', { id: 'a2', nodeId: 'n1', status: 'ready' }]]),
-    pickAccount: () => (o.pick === null ? null : { id: o.pick ?? 'a1' }),
-    fullAccounts: () => new Set(o.full ?? []),
-    // The supervisor's budget (V-4): `full` refuses her tasks' workers; each one let through is recorded by spawn id.
-    budget: { taskWorker: (t: { createdBy: string }) => {
-      if (!o.budget || t.createdBy !== 'supervisor') return null;
-      if (o.budget.full) throw new HttpError(429, 'the supervisor\'s budget is spent');
-      const spawnId = `sp-${o.budget.holds.length + 1}`;
-      o.budget.holds.push(spawnId);
-      return spawnId;
-    }, started: (s: { id: string }) => o.budget?.holds.push(`started ${s.id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`) },
-    event: (e: FleetEvent) => { events.push(e); return e; },
-    rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params });
-      if (method === 'session.spawn') {
-        if (o.spawnFails) throw new Error('node said no');
-        if (o.slowSpawn && spawned >= 1) await o.slowSpawn;
-        const s = { id: `w${++spawned}`, nodeId: 'n1', cwd: params.cwd, role: 'worker', state: 'busy' } as SessionInfo;
-        sessions.set(s.id, s);
-        return s;
-      }
-      if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
-      if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
-      return { accepted: true };
-    },
-  } as unknown as Hub;
-  const store = new TaskStore(new DatabaseSync(':memory:'));
-  const runner = new TaskRunner(hub, store, { now: () => clock, log: () => {}, tickMs: 3_600_000 });
-  runner.start(); // listens for Stop hooks; its own timer is an hour away (ticks are driven by hand)
-  const stop = async (sessionId: string) => { bus.emit('event', { kind: 'hook.Stop', sessionId } as FleetEvent); await new Promise((r) => setTimeout(r, 0)); };
-  return {
-    hub, store, runner, calls, events, sessions, reported, nodes, stop, humans, suggestions,
-    advance: (ms: number) => { clock += ms; },
-    kinds: () => events.map((e) => e.kind),
-  };
-}
-
-const brief = { objective: 'Write the release notes', output: 'NOTES.md', nodeId: 'n1', cwd: '/w/app', done: { kind: 'file', path: 'NOTES.md', contains: 'v1.2' } };
 const found = { exists: true, bytes: 40, contains: true, refused: null };
 const missing = { exists: false, bytes: null, contains: null, refused: null };
 
@@ -216,9 +147,14 @@ test('an owner check waits for the owner; cancel stops tracking; refusals: one t
 test('a stale step never revives a final task: a task solved while the tick waited on another spawn stays solved', async () => {
   let release!: () => void;
   const w = world({ check: () => found, slowSpawn: new Promise<void>((r) => { release = r; }) });
-  const b = (await w.runner.create({ ...brief, cwd: '/w/b' }, 'owner')).task;
-  await w.runner.tick(); // B gets w1
+  w.reported.delete('n1'); // nothing is claimed until both are filed, and A's folder is taken for now
   const a = (await w.runner.create({ ...brief, cwd: '/w/a' }, 'owner')).task; // A's spawn will hang
+  const b = (await w.runner.create({ ...brief, cwd: '/w/b' }, 'owner')).task;
+  w.sessions.set('hand', { id: 'hand', nodeId: 'n1', cwd: '/w/a', role: 'worker', state: 'idle' } as SessionInfo);
+  w.reported.add('n1');
+  for (let i = 0; i < 2; i++) await w.runner.tick(); // B gets w1 (the first may join the pass that filing began)
+  assert.deepEqual([w.store.get(a.id)!.status, w.store.get(b.id)!.sessionId], ['queued', 'w1']);
+  w.sessions.delete('hand');
   w.sessions.get('w1')!.state = 'exited';
   w.advance(3 * 60_000); // B's lease has run out, as the tick will see it
   const tick = w.runner.tick(); // claims A first (hangs), B's step waits behind it
@@ -273,6 +209,18 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.store.get(t.id)!.attempts, 2);
   assert.equal(w.suggestions.length, 1, 'a suggestion for the owner, not a prompt');
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
+});
+
+test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
+  for (const [by, integrity, kept] of [['supervisor', 'model', 'model'], ['supervisor', 'untrusted', 'untrusted'], ['supervisor', undefined, 'untrusted']] as const) {
+    const w = world({ check: () => missing });
+    const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, by, integrity)).task;
+    assert.equal(t.integrity, integrity);
+    await w.runner.tick();
+    w.sessions.get('w1')!.grant = 'observe';
+    await w.stop('w1');
+    assert.deepEqual(w.suggestions.map((s) => s.integrity), [kept], `${by} ${integrity}`);
+  }
 });
 
 test('a worker already running under the task\'s name is adopted, not doubled; one task per folder ignores spelling', async () => {

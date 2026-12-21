@@ -7,6 +7,7 @@
 // answer (`refused`), not an error, so the hub can tell «no» from «not allowed».
 import fs from 'node:fs';
 import path from 'node:path';
+import { realPath } from '../workdirs/index.ts';
 
 /** How much of a file is read to look for `contains`. */
 export const CHECK_READ_LIMIT = 1024 * 1024;
@@ -21,7 +22,7 @@ export function checkFile(cwd: string, rel: string, contains?: string, since?: s
   if (rel.includes('\0')) return refuse('bad_path');
   if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return refuse('absolute_path');
   let root: string;
-  try { root = fs.realpathSync(cwd); } catch { return refuse('no_folder'); }
+  try { root = realPath(cwd); } catch { return refuse('no_folder'); }
   const inside = (p: string) => {
     const r = path.relative(root, p);
     return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
@@ -30,7 +31,7 @@ export function checkFile(cwd: string, rel: string, contains?: string, since?: s
   if (!inside(target)) return refuse('outside_folder');
   let real: string;
   try {
-    real = fs.realpathSync(target);
+    real = realPath(target);
   } catch {
     return { exists: false, bytes: null, contains: null, fresh: null, refused: null };
   }
@@ -43,7 +44,7 @@ export function checkFile(cwd: string, rel: string, contains?: string, since?: s
     const id = fs.fstatSync(fd, { bigint: true });
     let now: string;
     let approved: fs.BigIntStats;
-    try { now = fs.realpathSync(target); approved = fs.statSync(now, { bigint: true }); } catch { return refuse('changed'); }
+    try { now = realPath(target); approved = fs.statSync(now, { bigint: true }); } catch { return refuse('changed'); }
     if (!inside(now) || approved.ino !== id.ino || approved.dev !== id.dev) return refuse('changed');
     if (!st.isFile()) return { exists: false, bytes: null, contains: null, fresh: null, refused: 'not_a_file' };
     const fresh = since ? st.mtimeMs >= Date.parse(since) : null;

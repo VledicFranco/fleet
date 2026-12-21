@@ -3,6 +3,7 @@
 // that makes no sense is said on stderr and replaced by its default; a limit on the supervisor is never lifted by a typo.
 import os from 'node:os';
 import path from 'node:path';
+import { domainsOrExit } from './domains/index.ts';
 import type { HubConfig } from './fleet/index.ts';
 import { gateModeOf, limitFrom } from './rules/index.ts';
 
@@ -37,7 +38,10 @@ function limitEnv(env: NodeJS.ProcessEnv, name: string, max: number): number | u
   return limit;
 }
 
-/** Reads the configuration, and takes out of `env` what nothing this hub starts may inherit. */
+/**
+ * Reads the configuration, and takes out of `env` what nothing this hub starts may inherit. A domains file with a mistake
+ * ends the process here: main.ts calls this before it opens, writes or serves anything (ADR-021).
+ */
 export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv {
   const underKeeper = env.FLEET_KEEPER === '1' && hasChannel;
   const release = underKeeper && env.FLEET_RELEASE ? env.FLEET_RELEASE : null;
@@ -48,11 +52,12 @@ export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv 
   const port = Number(env.FLEET_HUB_PORT ?? 7300);
   const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
   const publicUrl = env.FLEET_HUB_PUBLIC_URL || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
+  const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
   return {
-    env, underKeeper, release, host, port, publicUrl,
-    dataDir: path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub')),
+    env, underKeeper, release, host, port, publicUrl, dataDir,
     hub: {
       publicUrl,
+      domains: domainsOrExit(env.FLEET_DOMAINS, dataDir), // the owner's lives (A-14)
       allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
       // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
       maxSessionsPerAccount: numberEnv(env, 'FLEET_MAX_SESSIONS_PER_ACCOUNT', 1, 1000, true),

@@ -13,7 +13,7 @@ import { loadSecrets } from '../auth/index.ts';
 import { MediaStore } from '../lysica/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
 import type { Db } from '../store/index.ts';
-import { arrived, owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, until, world } from './world.testkit.ts';
 
 const t = new Date().toISOString();
 const worker = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -46,7 +46,6 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
   const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } });
   try {
     const node = await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     const spawns = () => node.calls.filter((c) => c.method === 'session.spawn');
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     const spawnId = spawns()[0].params.spawnId;
@@ -55,7 +54,7 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     assert.deepEqual(w.db.budget.running().map((r) => [r.nodeId, r.sessionId]), [['n1', 's-new']]);
     // The node reports her session with that id: it is hers by it.
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string }) });
-    await sleep(100);
+    await node.heard();
     assert.deepEqual([...new Set(w.db.budget.running().map((r) => `${r.nodeId} ${r.sessionId} ${r.live}`))], ['n1 s-new true'], 'where it runs is recorded, for a hub that restarts');
     assert.equal(w.db.budget.workers(['session:s-new']).size, 1, 'by its session id too, for a node that drops the spawn id');
     const refused = await spawn(w, 'supervisor');
@@ -65,7 +64,7 @@ test("the supervisor runs at most its workers at once; the owner's are not hers,
     assert.equal((await spawn(w, 'owner')).status, 200, "the owner's spawn is not the supervisor's");
     assert.equal(spawns()[1].params.spawnId, undefined, "the owner's spawn is not marked as hers");
     node.send({ t: 'session', session: worker('s-new', { spawnId: spawnId as string, state: 'exited' }) });
-    await sleep(100);
+    await node.heard();
     assert.deepEqual(w.db.budget.running(), [], 'recorded as exited, for a hub that restarts');
     assert.equal((await spawn(w, 'supervisor')).status, 200);
   } finally { await w.done(); }
@@ -75,7 +74,6 @@ test('a spawn in flight holds its place (two at once, one place: one refused); a
   const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } });
   try {
     const node = await w.node('exited', { accounts, delayMs: 300, results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     const both = await Promise.all([1, 2].map(() => spawn(w, 'supervisor')));
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
     assert.equal(node.calls.filter((c) => c.method === 'session.spawn').length, 1);
@@ -83,7 +81,6 @@ test('a spawn in flight holds its place (two at once, one place: one refused); a
   const v = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 5 } });
   try {
     await v.node('exited', { accounts, refuse: { 'session.spawn': 'no such cwd' } });
-    await sleep(100);
     assert.equal((await spawn(v, 'supervisor')).status, 400);
     assert.deepEqual([v.hub.budget.usage().workers.used, v.hub.budget.usage().startsLastHour.used], [0, 0], 'a start the node refused holds nothing');
   } finally { await v.done(); }
@@ -92,17 +89,15 @@ test('a spawn in flight holds its place (two at once, one place: one refused); a
   const x = await world(undefined, null, undefined, { supervisor: { workers: 3 } });
   try {
     const node = await x.node('exited', { accounts, hold: ['session.spawn'] });
-    await sleep(100);
     const pending = spawn(x, 'supervisor');
     const spawnId = (await arrived(node, 'session.spawn')).params.spawnId as string;
     node.close();
     assert.notEqual((await pending).status, 200);
     assert.equal(x.hub.budget.usage().workers.used, 1, 'held while the node may still start it');
     const back = await x.node('exited', { accounts });
-    await sleep(50);
     assert.equal(x.hub.budget.usage().workers.used, 0, 'its inventory shows no such session: the place frees');
     back.send({ t: 'session', session: worker('s-late', { spawnId }) });
-    await sleep(100);
+    await back.heard();
     assert.deepEqual([...x.hub.budget.workers().live], ['s-late']);
   } finally { await x.done(); }
 });
@@ -113,7 +108,6 @@ test('starts an hour: spawns and filings count, across a restart of the hub; an 
   try {
     w.db.budget.spend('start', new Date(Date.now() - 61 * 60_000));
     await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new'), 'workdirs.resolve': { cwd: '/w/a' } } });
-    await sleep(100);
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     const filed = await call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
     assert.equal(filed.status, 200, JSON.stringify(filed.body));
@@ -121,7 +115,6 @@ test('starts an hour: spawns and filings count, across a restart of the hub; an 
   const v = await world(dir, null, undefined, { supervisor: { startsPerHour: 3 } }, { tasks: true });
   try {
     await v.node('exited', { accounts, results: { 'session.spawn': worker('s-new'), 'workdirs.resolve': { cwd: '/w/b' } } });
-    await sleep(100);
     assert.equal(v.hub.budget.usage().startsLastHour.used, 2, 'the spawn and the filing before the restart count, the hour-old one does not');
     assert.equal((await spawn(v, 'supervisor')).status, 200);
     const oldest = v.db.budget.since('start', new Date(Date.now() - 60 * 60_000).toISOString()).oldest!;
@@ -137,7 +130,6 @@ test('her tasks: a filing holds a worker place (refused when none is left), and 
   const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } }, { tasks: true });
   try {
     const node = await w.node('exited', { accounts, results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': worker('s-task') } });
-    await sleep(100);
     const filed = await call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
     assert.equal(filed.status, 200);
     assert.equal(w.hub.budget.usage().workers.used, 1, 'the task waiting for its worker holds a place');
@@ -146,7 +138,7 @@ test('her tasks: a filing holds a worker place (refused when none is left), and 
     const spawnId = node.calls.find((c) => c.method === 'session.spawn')!.params.spawnId as string;
     assert.equal(typeof spawnId, 'string', "her task's worker carries an id the node keeps");
     node.send({ t: 'session', session: worker('s-task', { spawnId }) });
-    await sleep(100);
+    await node.heard();
     const task = (filed.body.task as { id: number }).id;
     assert.equal((await call(w, 'supervisor', `/api/tasks/${task}/cancel`, {})).status, 200);
     assert.deepEqual([...w.hub.budget.workers().live], ['s-task'], 'canceled, its worker still runs, and is still hers');
@@ -162,15 +154,14 @@ test('a handoff that starts an exited worker again is a start and a worker of he
     w.db.setSetting(DRIVE_ALL, 'true');
     // The stand-in's own session s-n1 is exited, on a2.
     const node = await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new'), 'session.handoff': worker('s-n1', { accountId: 'a1' }) } });
-    await sleep(100);
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     node.send({ t: 'session', session: worker('s-new', { spawnId: node.calls[0].params.spawnId as string }) });
-    await sleep(100);
+    await node.heard();
     const refused = await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
     assert.equal(refused.status, 429);
     assert.ok(!node.calls.some((c) => c.method === 'session.handoff'), 'the node was never asked');
     node.send({ t: 'session', session: worker('s-new', { state: 'exited' }) });
-    await sleep(100);
+    await node.heard();
     assert.equal((await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' })).status, 200);
     assert.deepEqual([...w.hub.budget.workers().live], ['s-n1'], 'restarted by her, it is hers');
     assert.equal(w.hub.budget.usage().startsLastHour.used, 2);
@@ -209,7 +200,6 @@ test('with no limits the supervisor is not held back, and what it spends is stil
   const w = await world();
   try {
     await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     for (let i = 0; i < 3; i++) assert.equal((await spawn(w, 'supervisor')).status, 200);
     assert.equal(w.hub.budget.usage().startsLastHour.used, 3);
   } finally { await w.done(); }
@@ -219,16 +209,18 @@ test('until a linked computer has reported its sessions, a start of hers that ne
   const w = await world(undefined, null, undefined, { supervisor: { workers: 2 } });
   try {
     await w.node('exited', { nodeId: 'n2', accounts, results: { 'session.spawn': worker('s-new', { nodeId: 'n2' }) } });
-    // n1 is linked at once and sends its inventory 400 ms later (the stand-in is ready once it sent it).
-    const linking = w.node('exited', { accounts: [{ id: 'b1', status: 'ready' }], inventoryDelayMs: 400 });
-    await sleep(150);
+    // n1 is linked at once and sends its inventory once told to.
+    let report!: () => void;
+    const told = new Promise<void>((r) => { report = r; });
+    const linking = w.node('exited', { accounts: [{ id: 'b1', status: 'ready' }], before: () => told });
+    await until('n1 to be linked', () => w.hub.linkedNodes().includes('n1'));
     const onN2 = () => call(w, 'supervisor', '/api/sessions', { nodeId: 'n2', cwd: '/w' });
     const early = await onN2();
     assert.equal(early.status, 503, JSON.stringify(early.body));
     assert.match(String(early.body.error), /every online computer has reported its sessions/);
     assert.equal(w.hub.budget.usage().startsLastHour.used, 0, 'nothing recorded');
+    report();
     await linking;
-    await sleep(50);
     assert.equal((await onN2()).status, 200);
   } finally { await w.done(); }
 });
@@ -236,18 +228,16 @@ test('until a linked computer has reported its sessions, a start of hers that ne
 test('a filing and a spawn at once, one place: one is refused; a filing refused, or one already filed, gives its start back', async () => {
   const w = await world(undefined, null, undefined, { supervisor: { workers: 1, startsPerHour: 10 } }, { tasks: true });
   try {
-    await w.node('exited', { accounts, delayMs: 300, results: { 'session.spawn': worker('s-new'), 'workdirs.resolve': { cwd: '/w/a' } } });
-    await sleep(100);
+    const node = await w.node('exited', { accounts, delayMs: 300, results: { 'session.spawn': worker('s-new'), 'workdirs.resolve': { cwd: '/w/a' } } });
     const both = await Promise.all([
       call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } }),
-      (async () => { await sleep(20); return spawn(w, 'supervisor'); })(),
+      arrived(node, 'workdirs.resolve').then(() => spawn(w, 'supervisor')),
     ]);
     assert.deepEqual(both.map((r) => r.status), [200, 429], JSON.stringify(both.map((r) => r.body)));
   } finally { await w.done(); }
   const v = await world(undefined, null, undefined, { supervisor: { workers: 5, startsPerHour: 10 } }, { tasks: true });
   try {
     for (const nodeId of ['n1', 'n2']) await v.node('exited', { nodeId, accounts: [{ id: `${nodeId}-a`, status: 'ready' }], delayMs: 200, results: { 'workdirs.resolve': { cwd: '/w/a' } } });
-    await sleep(100);
     const bad = await call(v, 'supervisor', '/api/tasks', { output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
     assert.equal(bad.status, 400);
     assert.deepEqual([v.hub.budget.usage().workers.used, v.hub.budget.usage().startsLastHour.used], [0, 0], 'a refused filing holds nothing');
@@ -265,7 +255,6 @@ test('a handoff of hers that fails while the session is still exited gives its s
   try {
     w.db.setSetting(DRIVE_ALL, 'true');
     await w.node('exited', { accounts, refuse: { 'session.handoff': 'the account is gone' } });
-    await sleep(100);
     const early = await call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'nope' });
     assert.equal(early.status, 409, 'refused by the hub before the node is asked');
     assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [0, 0]);
@@ -281,7 +270,6 @@ test('a handoff of hers the node did not answer may have started the session: it
   try {
     w.db.setSetting(DRIVE_ALL, 'true');
     const node = await w.node('exited', { accounts, hold: ['session.handoff'] });
-    await sleep(100);
     const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
     await arrived(node, 'session.handoff');
     node.close();
@@ -289,7 +277,6 @@ test('a handoff of hers the node did not answer may have started the session: it
     assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [1, 1], 'the node may have started it');
     assert.equal((await spawn(w, 'supervisor')).status, 429, 'its place is held while n1 is away');
     await w.node('busy', { accounts, results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     assert.deepEqual([...w.hub.budget.workers().live], ['s-n1'], 'it did: hers');
     assert.equal((await spawn(w, 'supervisor')).status, 429);
   } finally { await w.done(); }
@@ -300,13 +287,12 @@ test('her worker counts while its link is down and after a restart of the hub, a
   const dir = w.dir;
   try {
     const node = await w.node('exited', { accounts, results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     assert.equal((await spawn(w, 'supervisor')).status, 200);
     node.send({ t: 'session', session: worker('s-new', { spawnId: node.calls[0].params.spawnId as string }) });
-    await sleep(100);
+    await node.heard();
     assert.ok(w.db.budget.running().every((r) => r.leftAt === null));
     node.close();
-    await sleep(100);
+    await node.left();
     assert.ok(w.db.budget.running().every((r) => r.leftAt !== null), 'it counts as last seen from when the link closed');
     assert.deepEqual([...w.hub.budget.workers().live], ['s-new']);
   } finally { await w.done(true); }
@@ -321,13 +307,11 @@ test('a handoff the node fails after it started the session again on its own acc
   try {
     w.db.setSetting(DRIVE_ALL, 'true');
     const node = await w.node('exited', { accounts, hold: ['session.handoff'], results: { 'session.spawn': worker('s-new') } });
-    await sleep(100);
     const pending = call(w, 'supervisor', '/api/sessions/s-n1/handoff', { accountId: 'a1' });
     await arrived(node, 'session.handoff');
     // As the node does when it cannot copy the conversation: the session runs again, then the error.
     const id = node.held.find((c) => c.method === 'session.handoff')!;
     node.session('busy');
-    await sleep(50);
     node.send({ t: 'rpc.result', id: id.id, ok: false, error: 'handoff failed: could not copy the conversation' });
     assert.notEqual((await pending).status, 200);
     assert.deepEqual([w.hub.budget.usage().workers.used, w.hub.budget.usage().startsLastHour.used], [1, 1]);

@@ -127,6 +127,12 @@ export const SessionInfo = z.object({
   secrets: z.array(VaultName).optional(),
   /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
   spawnId: SpawnId.optional(),
+  /**
+   * The id of the domain a worker works for (ADR-021): the hub's word, written over whatever its computer reports. Absent:
+   * not a worker (Lysica works for all of them), or an older hub; a worker without one counts as in DEFAULT_DOMAIN. It may
+   * name a domain the owner's file no longer has.
+   */
+  domain: z.string().optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
@@ -165,10 +171,20 @@ export const FleetEvent = z.object({
 export type FleetEvent = z.infer<typeof FleetEvent>;
 export type NewFleetEvent = Omit<FleetEvent, 'id'>;
 
+/**
+ * How far the one who wrote a text could be trusted then (the harness's integrity): `principal` is the owner; `model`
+ * Lysica while nothing from outside was in her conversation, or the hub itself; `untrusted` Lysica after she had read
+ * a worker, a page or a mail. Kept with her words (A-17), so that a later conversation is never handed what an outside
+ * text may have put in them. Absent where nobody recorded it: read as `untrusted`, unless the owner wrote it.
+ */
+export const WrittenWith = z.enum(['untrusted', 'model', 'principal', 'record']);
+export type WrittenWith = z.infer<typeof WrittenWith>;
+
 export const Suggestion = z.object({
   id: z.number(),
   sessionId: z.string(),
   text: z.string(),
+  integrity: WrittenWith.optional(),
   /** `sending`: the owner accepted it and its text is on the way to the worker. */
   status: z.enum(['pending', 'sending', 'accepted', 'dismissed']),
   createdAt: z.string(),
@@ -189,7 +205,10 @@ export type DoneCheck = z.infer<typeof DoneCheck>;
 export const TASK_STATUSES = ['queued', 'working', 'verifying', 'suspended', 'solved', 'residual', 'canceled'] as const;
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
-/** Why a task ended without being solved: a closed list (the harness's residual reasons, in Fleet's words). */
+/**
+ * Why a task ended without being solved: a closed list (the harness's residual reasons, in Fleet's words). After `deadline`,
+ * one that never got a worker also says what it waited for.
+ */
 export const TASK_RESIDUALS = ['check_failed', 'check_unavailable', 'worker_exited', 'spawn_failed', 'deadline', 'owner_rejected', 'retry_dismissed', 'no_account'] as const;
 export type TaskResidual = (typeof TASK_RESIDUALS)[number];
 
@@ -215,6 +234,8 @@ export const TaskInfo = z.object({
   reason: z.string().nullable(),
   verified: z.boolean(),
   createdBy: z.string(),
+  /** Of the words she gave it (objective, output, folder), when Lysica filed it. */
+  integrity: WrittenWith.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** When the task's first worker started, on its computer's clock: a done file must be newer. */
@@ -223,6 +244,8 @@ export const TaskInfo = z.object({
   checkedAt: z.string().nullable(),
   /** The suggestion holding the task's retry while the owner decides (a retry Lysica may not send to an observed worker). */
   suggestionId: z.number().nullable(),
+  /** A start of it once got no answer and cost no attempt: the next one that gets none costs one. */
+  startLost: z.boolean().optional(),
   finishedAt: z.string().nullable(),
 });
 export type TaskInfo = z.infer<typeof TaskInfo>;

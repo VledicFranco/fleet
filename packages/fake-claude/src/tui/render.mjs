@@ -1,12 +1,20 @@
 // Drawing the screens real Claude Code 2.1.341 shows (docs/spec.md «Screens fake-claude must reproduce»): onboarding,
 // login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim. (The plan
-// dialog is not from a recorded screen: its words are the program's own strings.)
+// dialog is not from a recorded screen: its words are the program's own strings.) The prompt box and the agent view are drawn as
+// 2.1.353 drew them in a run recorded raw (docs/spikes/tui-web/results/2026-12-20-box-windows): the terminal's cursor hidden, the
+// caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter under the caret.
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
 const L = (text = '', color) => ({ text, color });
+/** The caret: an inverse blank behind what stands in the box. */
+const CARET = '\x1b[7m \x1b[27m';
+/** The grey of a hint and of the agent view's lines. */
+const GREY = '\x1b[38;2;168;168;168m';
+/** The agent view's hint: its first letter under the caret, the rest grey. */
+const AGENT_HINT = 'describe a task for a new session';
 
 function wrap(line, width) {
   const { text, color } = line;
@@ -21,40 +29,42 @@ function wrap(line, width) {
     if (rest.trim() === '') { rest = ''; break; }
   }
   if (rest) out.push({ text: rest, color });
+  if (line.caret) out[out.length - 1].caret = true;
   return out;
 }
 
-function screenLines() {
-  const W = cols();
+/** The lines of the screen up, each no wider than the terminal. */
+function screenLines(W) {
   const rule = (ch = '─') => L(ch.repeat(W), COLOR.dim);
   const sel = (on, text) => L(`${on ? ' ❯ ' : '   '}${text}`, on ? COLOR.blue : undefined);
+  const gate = (ls) => ls.flatMap((l) => wrap(l, W)).slice(0, rows());
   switch (S.screen) {
     case 'onboarding':
-      return [
+      return gate([
         L(' Welcome to Claude Code v' + VERSION, COLOR.bold), L('.'.repeat(Math.min(58, W)), COLOR.dim),
         L('       █████████', COLOR.orange), L('      ██▄█████▄██', COLOR.orange), L('       █████████', COLOR.orange), L('.......█ █   █ █' + '.'.repeat(Math.max(0, Math.min(58, W) - 16)), COLOR.orange),
         L(), L(" Let's get started."), L(), L(' Choose the text style that looks best with your terminal', COLOR.bold), L(' To change this later, run /theme', COLOR.gray), L(),
         ...['✔ Auto (match terminal)', '  Dark mode', '  Light mode', '  Dark mode (colorblind-friendly)', '  Light mode (colorblind-friendly)'].map((t, i) => sel(S.themeSel === i, t)),
-      ];
+      ]);
     case 'login-method':
-      return [
+      return gate([
         L(' Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.'), L(),
         L(' Select login method:', COLOR.bold), L(),
         ...['1. Claude account with subscription · Individual, Team, or Enterprise', '2. Anthropic Console account · API usage billing', '3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI'].map((t, i) => sel(S.loginSel === i, t)),
-      ];
+      ]);
     case 'login-code':
-      return [L(' Browse to the following URL to sign in:'), L(), L(' https://claude.ai/oauth/authorize?fake=1&code=true', COLOR.blue), L(), L(` Paste code here if prompted > ${S.code}`)];
+      return gate([L(' Browse to the following URL to sign in:'), L(), L(' https://claude.ai/oauth/authorize?fake=1&code=true', COLOR.blue), L(), L(` Paste code here if prompted > ${S.code}`)]);
     case 'login-done':
-      return [L(' Login successful. Press Enter to continue…', COLOR.bold)];
+      return gate([L(' Login successful. Press Enter to continue…', COLOR.bold)]);
     case 'trust':
-      return [
+      return gate([
         rule(), L(' Accessing workspace:', COLOR.yellow), L(), L(` ${cwd}`, COLOR.bold), L(),
         L(" Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first."),
         L(), L(" Claude Code'll be able to read, edit, and execute files here."), L(), L(' Security guide', COLOR.gray), L(),
         sel(S.trustSel === 0, 'No, exit'), sel(S.trustSel === 1, 'Yes, I trust this folder'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
-      ];
+      ]);
     default:
-      return mainLines(W, rule);
+      return S.agentView ? agentLines(W) : mainLines(W, rule);
   }
 }
 
@@ -68,8 +78,6 @@ function mainLines(W, rule) {
   if (opts.appendSystemPrompt != null) top.push(L(`System prompt appended (${opts.appendSystemPrompt.length} chars)`, COLOR.gray));
   top.push(L());
   let bottom;
-  let cursorLine = -1;
-  let cursorCol = 1;
   if (S.usagePanel) {
     const u = readUsage();
     const bar = (pct) => '█'.repeat(Math.max(0, Math.min(50, Math.round(pct / 2)))).padEnd(50);
@@ -98,9 +106,10 @@ function mainLines(W, rule) {
     if (S.busy) bottom.push(L('✻ Thinking… (esc to interrupt)', COLOR.orange));
     else if (S.note) bottom.push(L(S.note, COLOR.gray));
     bottom.push(rule());
-    cursorLine = bottom.length + inputLines.length - 1;
-    inputLines.forEach((t, i) => bottom.push(L(`${i === 0 ? '❯ ' : '  '}${t}`)));
-    cursorCol = 3 + inputLines[inputLines.length - 1].length;
+    // Shell mode: a «!» typed first stands where the mark was. The caret stands behind the last line.
+    const shell = S.input.startsWith('!');
+    if (shell) inputLines[0] = inputLines[0].slice(1);
+    inputLines.forEach((t, i) => bottom.push({ ...L(`${i === 0 ? (shell ? '! ' : '❯ ') : '  '}${t}`), caret: i === inputLines.length - 1 }));
     bottom.push(rule());
     if (S.statusText != null && settings.statusLine?.command) bottom.push(L(`  ${S.statusText}`));
     bottom.push(S.mode === 'default' ? L('  ? for shortcuts', COLOR.gray) : L(`  ⏵⏵ ${S.mode} mode on (shift+tab to cycle)`, COLOR.yellow));
@@ -111,20 +120,35 @@ function mainLines(W, rule) {
   const room = Math.max(0, rows() - topW.length - bottomW.length);
   const visibleConv = room === 0 ? [] : wrapAll(S.conv).slice(-room);
   const filler = Array.from({ length: Math.max(0, room - visibleConv.length) }, () => L());
-  const lines = [...topW, ...visibleConv, ...filler, ...bottomW].slice(-rows());
-  const row = Math.max(0, lines.length - bottomW.length + cursorLine);
-  return { lines, cursor: cursorLine >= 0 ? { row, col: cursorCol } : null };
+  return [...topW, ...visibleConv, ...filler, ...bottomW].slice(-rows());
+}
+
+/** The agent view (← on an empty box), its sections empty but for this session, and its own box. */
+function agentLines(W) {
+  const grey = (text) => L(text, GREY);
+  const top = [
+    L(` ▐▛███▜▌   Claude Code v${VERSION}`, COLOR.orange), L(`▝▜█████▛▘  New sessions: ${modelDisplay} · medium effort`, COLOR.gray), L(`  ▘▘ ▝▝    ${cwd}`, COLOR.gray),
+    L('           1 awaiting input'), L(),
+    grey('  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it'), L(),
+    L('  Needs input', COLOR.bold), grey('  Sessions that have a question or need your decision land here'), L('❯ ✻ current session', COLOR.blue), L(),
+    L('  Working', COLOR.bold), grey('  Sessions at work, even after you exit. New ones default to a git worktree'), L(),
+    L('  Completed', COLOR.bold), grey('  Finished sessions wait here for you to review'),
+  ];
+  const rule = { text: '─'.repeat(W), styled: `\x1b[2m${'─'.repeat(W)}\x1b[22m` };
+  const box = { text: `❯ ${AGENT_HINT}`, styled: `${GREY}❯ ${COLOR.reset}\x1b[7m${AGENT_HINT[0]}\x1b[27m${GREY}${AGENT_HINT.slice(1)}${COLOR.reset}` };
+  const bottom = [rule, box, rule, grey('  enter to return · space to reply · ctrl+x to remove · ? for shortcuts')];
+  const topW = top.flatMap((l) => wrap(l, W)), room = Math.max(0, rows() - topW.length - bottom.length);
+  return [...topW, ...Array.from({ length: room }, () => L()), ...bottom].slice(-rows());
 }
 
 function render() {
   if (S.exiting) return;
   const W = cols();
-  const res = screenLines();
-  const lines = Array.isArray(res) ? res.flatMap((l) => wrap(l, W)).slice(0, rows()) : res.lines;
-  const cursor = Array.isArray(res) ? null : res.cursor;
-  const body = lines.map((l) => (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W))).join('\r\n');
-  const cur = cursor ? `\x1b[${Math.min(rows(), cursor.row + 1)};${Math.min(W, cursor.col)}H` : '';
-  try { process.stdout.write(`\x1b[H\x1b[2J${body}${cur}`); } catch {}
+  const lines = screenLines(W);
+  const drawn = (l) => (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W)) + (l.caret && l.text.length < W ? CARET : '');
+  const body = lines.map((l) => l.styled ?? drawn(l)).join('\r\n');
+  // The terminal's cursor stays hidden, as Claude Code keeps it: the caret is drawn.
+  try { process.stdout.write(`\x1b[?25l\x1b[H\x1b[2J${body}`); } catch {}
 }
 
 export { L, render };

@@ -5,8 +5,10 @@ import { opts, cwd, transcriptPath, FILES, readJson, COLOR } from './config.mjs'
 
 export const S = {
   screen: 'main', themeSel: 0, loginSel: 0, code: '', trustSel: 0,
-  input: '', conv: [], busy: false, mode: opts.mode || 'default', permission: null, usagePanel: false,
+  input: '', conv: [], busy: false, mode: opts.mode || 'default', permission: null, usagePanel: false, agentView: false,
   statusText: null, turns: 0, queue: [], interrupt: null, started: false, exiting: false, ctrlCAt: 0, note: null,
+  // context.mjs: what hooks told the model, what of it the transcript does not hold yet, whether hooks of a start run.
+  context: [], unsaved: [], starting: false, compacted: false, lastReplyAt: null,
 };
 
 /** --resume: the transcript must exist in this config dir (that is what a handoff copies). */
@@ -21,8 +23,13 @@ export function restoreConversation() {
   }
   for (const h of history) {
     const content = typeof h.message?.content === 'string' ? h.message.content : '';
-    if (h.type === 'user') S.conv.push({ text: `❯ ${content}`, color: COLOR.gray });
-    else if (h.type === 'assistant') S.conv.push({ text: `⏺ ${content}` }, { text: '✻ Baked for 1s', color: COLOR.dim });
+    if (h.type === 'compacted') { S.conv = []; S.context = []; }
+    else if (h.type === 'context') S.context.push(content);
+    else if (h.type === 'user') S.conv.push({ text: `❯ ${content}`, color: COLOR.gray });
+    else if (h.type === 'assistant') {
+      S.conv.push({ text: `⏺ ${content}` }, { text: '✻ Baked for 1s', color: COLOR.dim });
+      S.lastReplyAt = Date.parse(h.timestamp) || null;
+    }
   }
 }
 

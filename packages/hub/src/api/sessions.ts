@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { browserAsked, grantRefusal, heldSecretsRefusal, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
-import { guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str } from './common.ts';
+import { guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
@@ -147,7 +147,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
     if (guard(hub, c, s, 'prompt', 'prompt') === 'suggest') {
-      const sug = hub.db.addSuggestion(s.id, text);
+      const sug = hub.db.addSuggestion(s.id, text, supervisorsWords(hub, c));
       hub.suggestionChanged(sug);
       hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
       c.res.statusCode = 202;
@@ -155,9 +155,14 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     }
     mustTakePrompt(hub, s);
     if (c.actor === 'human') hub.markHuman(s.id);
-    const r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text });
-    // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3).
-    hub.audit(c.actor, 'prompt', refs(s), s.role === 'login' || s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r });
+    // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3). At a gate the words may be a
+    // login code too, pasted here as the page says: the act is audited, never its words.
+    const gate = s.state === 'gate' ? s.gate ?? 'gate' : null;
+    const r = await hub.prompts.submit(s, text, c.actor);
+    const kept = s.role === 'login' ? { login: true }
+      : gate ? { gate, reason: 'at a setup screen: its words are not kept', ...r }
+        : s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r };
+    hub.audit(c.actor, 'prompt', refs(s), kept);
     return r;
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {

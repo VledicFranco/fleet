@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, modelId, log, sleep, readJson, writeJson } from './config.mjs';
+import { FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
 import { S, isTrusted, readUsage } from './state.mjs';
 import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
+import { clearConversation, compactConversation, startConversation } from './context.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -21,7 +22,7 @@ async function enterMain() {
   render();
   if (!S.started) {
     S.started = true;
-    await fireHook('SessionStart', { source: opts.resume ? 'resume' : 'startup', model: modelId });
+    await startConversation(opts.resume ? 'resume' : 'startup');
     runStatusline();
     processQueue();
   }
@@ -91,6 +92,12 @@ function inShape(text) {
   return JSON.stringify({ items: notes.map(([, n, s]) => ({ notes: [Number(n)], gist: `In short: ${JSON.parse(s).split(': ').at(-1).split(' ').slice(0, 10).join(' ')}` })) });
 }
 
+/** A tool called by name, for what its hooks tell: Claude Code runs them for its own tools too (ToolSearch, for one). */
+async function doUse(tool) {
+  for (const hook of ['PreToolUse', 'PostToolUse']) await fireHook(hook, { tool_name: tool, tool_input: {} });
+  return `Used ${tool}`;
+}
+
 async function runTurn(text) {
   const u = readUsage();
   if (u.weekPct >= 100 || u.sessionPct >= 100) {
@@ -108,11 +115,14 @@ async function runTurn(text) {
   S.interrupt = () => { early = true; };
   render();
   await fireHook('UserPromptSubmit', { prompt: text });
+  if (S.compacted) { S.compacted = false; appendTranscript('compacted', ''); }
+  for (const t of S.unsaved.splice(0)) appendTranscript('context', t); // nothing is written before the first prompt
   appendTranscript('user', text);
   const example = opts.sealed ? inShape(text) : null;
   const create = opts.sealed ? null : /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const plan = opts.sealed ? null : /^plan (.+)/i.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
+  const tool = opts.sealed ? null : /^use (\w+)$/.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
@@ -121,12 +131,15 @@ async function runTurn(text) {
   else if (example !== null) answer = example;
   else if (plan) answer = await doPlan(plan[1]);
   else if (create) answer = await doCreate(create[1]);
+  else if (tool) answer = await doUse(tool[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
+  else if (text === 'context') answer = S.context.join('\n') || '(no context)';
   else answer = `Echo: ${text}`;
   S.busy = false;
   if (answer === null) { S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
   S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));
   appendTranscript('assistant', answer);
+  S.lastReplyAt = Date.now();
   const nu = readUsage();
   nu.weekPct = Math.min(100, nu.weekPct + PCT_PER_PROMPT);
   nu.sessionPct = Math.min(100, nu.sessionPct + PCT_PER_PROMPT);
@@ -139,7 +152,7 @@ async function runTurn(text) {
 }
 
 function processQueue() {
-  if (S.busy || S.permission || S.screen !== 'main' || !S.started) return;
+  if (S.busy || S.permission || S.starting || S.screen !== 'main' || !S.started) return;
   const next = S.queue.shift();
   if (next != null) runTurn(next);
 }
@@ -152,11 +165,13 @@ function submit() {
     const cmd = text.split(/\s+/)[0];
     if (cmd === '/usage') { S.usagePanel = true; render(); return; }
     if (cmd === '/exit') { exit(0, 'prompt_input_exit'); return; }
+    const anew = { '/clear': clearConversation, '/compact': compactConversation }[cmd];
+    if (anew && !S.busy && !S.permission) { void anew().then(processQueue); return; }
     S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ \u00a0Unknown command: ${cmd}`, COLOR.gray));
     render();
     return;
   }
-  if (S.busy || S.permission) { S.queue.push(text); render(); return; }
+  if (S.busy || S.permission || S.starting) { S.queue.push(text); render(); return; }
   runTurn(text);
 }
 

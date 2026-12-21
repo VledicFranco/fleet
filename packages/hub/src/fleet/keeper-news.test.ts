@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { NOTE_FROM_FLEET } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { exitedLysica, launchedNow, stub } from './keeper.testkit.ts';
+import { OLDER_NODE } from './note.ts';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -15,11 +16,11 @@ function live(opts: Parameters<typeof stub>[0] = {}) {
   t.hub.sessions.set('her', { ...exitedLysica(), id: 'her', state: 'idle' });
   launchedNow(t, 'her');
   t.hub.news.live(B, A, CHANGES);
-  const told = () => t.calls.filter((c) => c.method === 'session.submit').map((c) => String(c.params.text));
+  const told = () => t.calls.filter((c) => c.method === 'session.note').map((c) => String(c.params.text));
   return { ...t, told };
 }
 
-test('O-10 AC-2, AC-3: a release that goes live is told to her once, with both subjects, and audited as the system', async () => {
+test('O-10 AC-2, AC-3: a release that goes live is told to her once, with both subjects, sent and audited as the system', async () => {
   const t = live();
   await t.keeper.settle();
   await t.keeper.settle();
@@ -27,6 +28,7 @@ test('O-10 AC-2, AC-3: a release that goes live is told to her once, with both s
   assert.ok(t.told()[0].startsWith(NOTE_FROM_FLEET));
   assert.match(t.told()[0], /bbbbbbbbbbbb[\s\S]*- First change\n- Second change/);
   assert.deepEqual(t.audits, ['prompt']);
+  assert.deepEqual(t.senders, ['system'], 'the hub\'s record of who sent what has it as the hub\'s own (A-17)');
   // Then it is taken back: one more.
   t.hub.news.back(B, A, 'the new hub exited (exit code 3)');
   await t.keeper.settle();
@@ -49,7 +51,7 @@ test('it waits for her: mid-turn, the owner typing, a resume prompt pending, her
   await waits('a rotation\'s resume prompt goes first', () => t.hub.pendingResume.add('her'), () => t.hub.pendingResume.clear());
   await waits('her computer has the release still to take', () => { t.hub.releases.awaitsUpdate = () => true; }, () => { t.hub.releases.awaitsUpdate = () => false; });
   await waits('a release is in its canary: what is live may be gone in a moment', () => { t.hub.release.releasing = true; }, () => { t.hub.release.releasing = false; });
-  await waits('her terminal holds a half-written message', () => { t.hub.drafts.has = () => true; }, () => { t.hub.drafts.has = () => false; });
+  await waits('a note of Fleet\'s is on its way into her', () => t.hub.telling.set('her', Promise.resolve()), () => t.hub.telling.clear());
   await waits('her computer is restarting', () => { t.hub.releases.restarting = () => ['n1']; }, () => { t.hub.releases.restarting = () => []; });
   const hub = t.hub as unknown as { handingOver: boolean };
   await waits('another hub has the port', () => { hub.handingOver = true; }, () => { hub.handingOver = false; });
@@ -80,7 +82,7 @@ test('a new charter comes first: she is restarted with it, and then told', async
   assert.deepEqual(t.calls.map((c) => c.method), ['session.kill'], 'not told a moment before she restarts');
   await t.keeper.settle(); // revived, idle
   await t.keeper.settle();
-  assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.revive', 'session.submit']);
+  assert.deepEqual(t.calls.map((c) => c.method), ['session.kill', 'session.revive', 'session.note']);
 });
 
 test('while her note is being typed, the hub says so: a prompt of the owner\'s waits for it', async () => {
@@ -112,4 +114,29 @@ test('a note that was never typed is kept for later; one that may have been is n
   const ignored = live({ submitted: false });
   await ignored.keeper.settle();
   assert.deepEqual([ignored.events, ignored.hub.news.untold()], [['lysica.news.failed'], []], 'typed but not taken: said, not typed again');
+});
+
+test('words in her prompt box hold the note back, which her node says as it types nothing: said once, kept, and told once the box is empty', async (c) => {
+  const box: { failSubmit?: Error } = { failSubmit: new HttpError(400, 'words stand in its prompt box', true) };
+  const t = live(box);
+  await t.keeper.settle();
+  assert.deepEqual([t.told().length, t.hub.news.untold().length, t.events], [1, 1, ['lysica.news.failed']]);
+  c.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
+  await t.keeper.settle();
+  assert.deepEqual([t.told().length, t.events], [2, ['lysica.news.failed']], 'tried again after a minute, not said again');
+  c.mock.timers.setTime(Date.now() + 61_000);
+  delete box.failSubmit; // sent or cleared
+  await t.keeper.settle();
+  assert.deepEqual([t.told().length, t.hub.news.untold(), t.audits], [3, [], ['prompt']], 'the box empty: told, and audited once');
+  c.mock.timers.reset();
+});
+
+test('a node of a release before session.note types nothing: the note waits for its update, and the owner reads why', async () => {
+  const t = live({ failSubmit: new HttpError(400, 'unknown method session.note', true) });
+  const said: unknown[] = [];
+  t.hub.event = (e: { kind: string; data?: unknown }) => { t.events.push(e.kind); said.push(e.data); };
+  await t.keeper.settle();
+  assert.equal(t.hub.news.untold().length, 1, 'kept');
+  assert.deepEqual(said, [{ error: OLDER_NODE, again: true }]);
+  assert.equal(t.calls.some((c) => c.method === 'session.submit'), false, 'never sent where nothing would look at the box');
 });

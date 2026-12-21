@@ -40,6 +40,15 @@
    nodes redial after 50 ms, the page after 100 ms). A node link first finishes the RPCs in flight on it, so a call
    made just before the switch is answered, not failed. The old hub stays as the fallback until the new hub has passed
    its watch, which means staying alive and having every node the old hub had.
+   *Amended 2026-12-20:* the old hub never cuts a silent connection. It used to close the idle ones at the switch and
+   every 500 ms, and Node calls a connection idle also while a request is on its way to it or the end of a response is
+   still being sent: the caller got ECONNRESET or half an answer. Now each connection ends with its next response, one
+   open at the switch included (`connection: close`), or at the keep-alive timeout the client was told (5 s; Node closes
+   it a second later); one that never sent a request ends at Node's headers timeout (60 to 90 s), or with the hub. An
+   API request that still comes on one is not answered by the old hub, whose nodes are gone, but sent on: a `307` to its
+   own address, which a `fetch` asks again on a new connection, of the new hub; so is one whose body was still coming at
+   the switch, for which nothing was done yet. A hub whose release is rolled back stands by 7 s before it is stopped, for
+   the same reason; the keeper takes another release meanwhile.
 4. **Nodes follow the hub, one at a time,** each when its sessions are between turns and none is switching accounts. A node stops as on SIGTERM, so
    its sessions resume in the new release. The new release must reach the hub, stay up and have every resumed session
    running; otherwise the release before it starts again and resumes the same sessions (a new release on trial keeps
@@ -72,6 +81,12 @@
   stream would pass through one more process. Passing the socket costs nothing after the handoff.
 - **A blue/green pair of ports with the page told to move:** every client (nodes, pages, supervisors' MCP servers)
   would have to learn the new port. The public port is what they already know.
+- **Closing the old hub's silent connections sooner** (at the switch, or after a second): a client may send on one until
+  the time it was told, and the hub cannot see a request on its way, so any earlier moment only moves the loss.
+- **Handing them back to the keeper for the new hub, or forwarding their requests to it:** either would spare the caller
+  a second request, but a keeper not yet restarted would drop the sockets, and forwarding is the proxy refused above.
+- **Letting the old hub answer them:** it calls every node it handed over offline. A prompt would fail (503), a wait hang
+  until the hub is stopped, and a read say, with a 200, that a computer is offline when it is not.
 - **Updating all nodes at once:** one bad release would stop every computer's sessions together; one at a time, a bad
   release stops at the first.
 - **Letting the supervisor release any ref:** a session could then write code and run it as the hub without the
@@ -88,6 +103,21 @@
   are unchanged. A release is one button on the dashboard, or `fleet_release` for the supervisor.
 - Two hubs share the SQLite database during a canary (`busy_timeout` 5 s). Both write events; the old hub stops writing
   once it is stopped.
+- For up to 5 s after a switch, the first API request on a connection kept open from before gets a `307`; on one that
+  never sent a request (a browser's spare one), until the old hub is stopped at the commit: the watch, and up to 150 s
+  more while nodes reconnect. A client that follows no redirect must ask again itself. Fleet's own all follow, but for
+  a session reading its secret with `curl`, which the old hub therefore answers itself (the value, or a 503). It answers
+  a webhook (`POST /api/webhooks/:origin`) itself too, with a 503 and nothing kept, since senders follow no redirect on a
+  POST: one that retries (Standard Webhooks, Stripe) reaches the new hub, one that does not, such as GitHub, loses the
+  event as it would to a 307 (ADR-020 §7).
+- The page's files on such a connection still come from the old hub, since a service worker cannot use a redirected one. A
+  page reloaded in those seconds may be the old build once more, or the new page with the old build's code; either says
+  again that Fleet was updated, and the next reload brings the new build whole, since the old hub's files are then
+  `no-store` (in a browser's cache, its `app.js` would be kept five minutes under the name of the new one).
+- A request is still cut if it is on its way just as the old hub is stopped, on a connection that had never sent one, or
+  whose last answer had begun before the switch (a long download) and has just ended; and so is an upload begun before
+  the switch whose body is still coming when the old hub is stopped (it is sent on only once read whole).
+- With `FLEET_KEEPER_WATCH_MS` under 7 s (tests), a committed release stops the old hub with silent connections still open.
 - An update never stops a node in the middle of a turn, but it can wait up to an hour for one to end. A prompt that
   arrives in the instant between the last check and the stop is interrupted, and the conversation resumes without it.
   A rollback does cut turns: a turn started in a new release during its watch is stopped with that release, and the

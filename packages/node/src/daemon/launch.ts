@@ -1,7 +1,10 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
-// the session's first record, and whether an exited session may be started again.
+// the session's first record and the transcript it resumes, whether the computer has room for it, and whether an exited
+// session may be started again.
+import path from 'node:path';
+import { transcriptPath } from '@fleet/claude';
 import { profileKey, type SessionBrowser, type SessionInfo, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
@@ -9,14 +12,18 @@ import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.
 export interface McpCommand { node: string; tsx: string; main: string }
 
 /** One `fleet` server entry of an --mcp-config. */
-export interface McpEntry { command: string; args: string[]; env: Record<string, string> }
+export interface McpEntry { command: string; args: string[]; env: Record<string, string>; alwaysLoad: boolean }
 
 /** The `playwright` server entry: it inherits the session's environment, so it has no `env` of its own. */
 export interface BrowserEntry { command: string; args: string[] }
 
-/** The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. */
+/**
+ * The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. Its tools load with her
+ * conversation (`alwaysLoad`: «Exempt a server from deferral», https://code.claude.com/docs/en/mcp, read 2026-12-20), so
+ * she never needs ToolSearch for them, whose answer holds other servers' words (the provenance gate counts it: hub rules/supervisor-gate.ts).
+ */
 export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): McpEntry {
-  return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken } };
+  return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken }, alwaysLoad: true };
 }
 
 /**
@@ -74,7 +81,8 @@ export function vaultUrlFor(hubUrl: string): string {
 /**
  * One start's launch: the saved extras with the `playwright` server added for a browser (`browserServer` builds it
  * for the code that runs now, so a resume after an update gets this release's paths), the vault paragraph appended to
- * the charter, and the vault grant (its token, and `vaultUrl`) as variables for this session alone.
+ * the charter, the vault grant (its token, and `vaultUrl`) as variables for this session alone, and Claude Code's own
+ * notes switched off for a supervisor.
  */
 export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = ''): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
@@ -88,6 +96,10 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
   if (prompt) out.appendSystemPrompt = prompt;
   if (x.vault) out.env = { FLEET_VAULT_URL: vaultUrl, FLEET_VAULT_TOKEN: x.vault.token };
+  // Lysica's memory is Fleet's alone (A-17): Claude Code would keep notes of its own beside it, in files no rule of
+  // Fleet's reaches (https://code.claude.com/docs/en/memory), and load them after a /clear whatever she had read when she
+  // wrote them (ADR-022, Consequences: what becomes of the ones she has). A worker keeps them: they belong to its project.
+  if (servers.fleet) out.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   return out;
 }
 
@@ -121,14 +133,32 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
   return null;
 }
 
+/**
+ * Why this computer may not start one more session with this role now, or null: its session cap, then the owner's memory
+ * limit (resources/watch.ts). A hidden session (role `probe`: a usage check, a reader) is not counted by the cap, and what
+ * it takes is by the limit. For both a session that is between its two claudes (a handoff) has its place: it comes back.
+ */
+export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ place: unknown; info: SessionInfo }>, maxSessions: number, memory: { refusal(role: SessionInfo['role']): string | null }): string | null {
+  const live = [...sessions].filter((s) => s.place && s.info.role !== 'probe').length;
+  return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
+}
+
+/**
+ * The transcript `--resume` reads for this session: the one under its own id. Claude Code's last word on the path
+ * (`transcriptPath`) says which folder, and after a `/clear` it names another file there, or one not written yet.
+ */
+export function ownTranscript(info: Pick<SessionInfo, 'id' | 'cwd' | 'transcriptPath'>, configDir: string): string {
+  return info.transcriptPath ? path.join(path.dirname(info.transcriptPath), `${info.id}.jsonl`) : transcriptPath(configDir, info.cwd, info.id);
+}
+
 /** Why an exited session cannot be revived now, or null when it can. */
 export function reviveRefusal(o: {
-  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; running: number; maxSessions: number; profileHeldBy?: string | null;
+  info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null;
 }): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (o.info.role !== 'worker' && o.info.role !== 'supervisor') return 'only worker/supervisor sessions can be revived';
   if (o.accountStatus === 'needs-login') return `account ${o.accountName} needs login`;
-  if (o.running >= o.maxSessions) return `node session cap reached (${o.maxSessions})`;
+  if (o.noRoom) return o.noRoom;
   if (o.profileHeldBy) return `browser profile ${o.info.browser?.profile} is in use by session ${o.profileHeldBy}`;
   return null;
 }

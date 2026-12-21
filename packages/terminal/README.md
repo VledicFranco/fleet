@@ -10,8 +10,9 @@ server-side copy of its screen, and make sure that when it stops, everything it 
   `stopPty(p, graceMs)` (SIGHUP, a grace period, then SIGKILL and the process tree).
 - **Screen mirror** (`src/mirror.ts`): `TerminalMirror` numbers every output chunk (`seq`), keeps a bounded ring, feeds
   a headless xterm, and answers `snapshot()` (for a late joiner: screen plus the `seq` it covers), `screenText()`,
-  `preview(lines)`, `onChunk(cb)`, `resize`, `flush`.
-- **Process trees** (`src/proctree.ts`): `processTable`, `descendantsOf`, `treeOf`, `isAlive`, `commandOf`,
+  `preview(lines)`, `drawn()` (the screen cell by cell, dim or inverse and in which colour, the cursor and whether the program shows it, and whether a frame is
+  being drawn), `onChunk(cb)`, `resize`, `flush`.
+- **Process trees** (`src/proctree.ts`): `processTable`, `descendantsOf`, `treeOf`, `treesOf` (several at once), `isAlive`, `commandOf`,
   `terminateTree(root, opts)` and `terminateKnown(list)`, which signal a remembered process only while the same pid
   still runs the same command line, and never Fleet itself, its ancestors or its process group.
 

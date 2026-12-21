@@ -1,5 +1,5 @@
 // What this fake-claude run is: its version, the flags it was started with, the account folder it plays in, the
-// session and transcript it serves, the test knobs from the environment, and small file helpers. Read once at start.
+// session and transcript it serves (a /clear changes both), the test knobs from the environment, and small file helpers.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -26,10 +26,15 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--append-system-prompt') opts.appendSystemPrompt = next();
   else if (a === '--tools') opts.sealed = next() === ''; // no tools at all: words in, words out
 }
-const sessionId = opts.resume || opts.sessionId || crypto.randomUUID();
+let sessionId = opts.resume || opts.sessionId || crypto.randomUUID();
 const cwd = process.cwd();
 const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
-const transcriptPath = path.join(configDir, 'projects', slug, `${sessionId}.jsonl`);
+let transcriptPath = path.join(configDir, 'projects', slug, `${sessionId}.jsonl`);
+/** /clear: another session id, and a transcript of its own (importers see both change). */
+export function newSession() {
+  sessionId = crypto.randomUUID();
+  transcriptPath = path.join(path.dirname(transcriptPath), `${sessionId}.jsonl`);
+}
 const settings = opts.settings || {};
 const modelId = opts.model || 'claude-opus-5-5';
 const modelDisplay = /haiku/i.test(modelId) ? 'Haiku 5.5' : /sonnet/i.test(modelId) ? 'Sonnet 5.5' : 'Opus 5.5';

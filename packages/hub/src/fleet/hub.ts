@@ -3,40 +3,24 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub } from '@fleet/protocol';
+import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub, DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
+import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal, type SupervisorLimits } from '../rules/index.ts';
+import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
-import { Drafts, DRAFTS, readDraft } from './drafts.ts';
+import type { HubConfig } from './config.ts';
+import { readSent, SENT, SentPrompts } from './prompts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
+import { DRAFTS, OlderHubDrafts, readDraft } from './older-hub.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
-
-export interface HubConfig {
-  publicUrl: string;
-  allowedPermissionModes: string[];
-  /** How many worker and supervisor sessions one account may run at once (H-3); undefined: no cap per account. */
-  maxSessionsPerAccount?: number;
-  /** The supervisor's budget (V-4): its workers at once, its starts an hour, its studio calls a day; unset caps nothing. */
-  supervisor?: SupervisorLimits;
-  rotateResumePrompt: string;
-  humanActiveMs: number;
-  /** WebSocket keep-alive: ping interval; a socket that misses a whole interval is terminated. */
-  heartbeatMs: number;
-  /** The supervisor's provenance gate (RFC 002 §2): `shadow` (the default) audits the writes it would hold; `off` skips it. */
-  supervisorGate?: 'shadow' | 'off';
-  /** The release this hub runs (ADR-006), or null for a source checkout. */
-  release?: string | null;
-  /** What a release defaults to, and all the supervisor may release (the keeper enforces it). */
-  releaseBranch?: string;
-  /** The id of the web UI build the hub serves, read each time it tells a page (`webBuildId` from `@fleet/web`). */
-  webBuild?: () => string | null;
-}
+import { LatestResources } from './resources.ts';
+import { SessionWaits } from './waits.ts';
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
 const RECONNECT_GRACE_MS = 5000;
@@ -52,6 +36,8 @@ export class Hub {
   readonly nodes = new Map<string, NodeInfo>();
   readonly accounts = new Map<string, AccountInfo>();
   readonly sessions = new Map<string, SessionInfo>();
+  /** What each node's sessions take, as it last measured (O-12). */
+  readonly resources = new LatestResources(this.sessions);
   /** Online nodes whose inventory arrived since they connected: for those the hub knows every session. */
   readonly reported = new Set<string>();
   /** When this hub started (the keeper gives nodes a moment to report in). */
@@ -68,38 +54,45 @@ export class Hub {
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
   /** A handoff of this session succeeded with `launch`, relaunchFor's answer for that very handoff (the keeper records what Lysica now runs with). */
   relaunched: (s: SessionInfo, launch: Relaunch) => void = () => {};
+  /** What Lysica is told as Claude Code starts her conversation (digest/, set by parts.ts), or null: nothing, or not hers to ask. */
+  digestFor: (nodeId: string, ask: DigestAsk) => string | null = () => null;
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
-  /** closeAll ran: the hub is stopping, and a long poll asked now is answered at once (as it is if its condition holds, timedOut if not). */
-  private stopping = false;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
-  /** Fleet's own note on its way into a session (teller.ts): a prompt of the owner's waits for it, or both go in as one. */
+  /** Fleet's own note on its way into a session (note.ts): a prompt of the owner's waits for it, or both go in as one. */
   readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
   /** When the public port was last routed here: the owner may have been typing on the hub before (humanIsActive). */
   private activatedAt = 0;
   readonly bus = new EventEmitter();
+  private readonly waits = new SessionWaits(this.bus, this.sessions);
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
-  /** Sessions whose input box may hold an unsent message of the owner's. */
-  readonly drafts: Drafts;
+  /** Types a prompt for somebody, a note of Fleet's too (note.ts), and knows who sent the ones Lysica takes. */
+  readonly prompts: SentPrompts;
+  /** Where the owner's keys may have left words, for the hub of the release before, which a rollback can bring back (older-hub.ts). */
+  private readonly olderHub: OlderHubDrafts;
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
   private readonly rotation: Rotation;
   /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
   private readonly recall: Recall;
+  /** Which of the owner's domains each worker is in (A-14, domains/). */
+  readonly domains: SessionDomains;
 
   constructor(readonly db: Db, readonly cfg: HubConfig) {
     for (const n of db.nodes()) this.nodes.set(n.id, n);
     this.recall = new Recall(db, this, () => !this.standingBy);
     this.recall.load();
+    this.domains = new SessionDomains(cfg.domains, db, this);
+    this.domains.load();
     this.bus.setMaxListeners(1000);
     this.caps = new AccountCaps(cfg.maxSessionsPerAccount, this.sessions, this.accounts);
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
@@ -114,7 +107,7 @@ export class Hub {
       handoff: (id, to, actor) => this.handoff(id, to, actor),
       relaunchRefused: (s, actor) => this.relaunchRefused(s, actor),
       submitRefusal: (s) => this.submitRefusal(s),
-      rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
+      submit: (s, text) => this.prompts.submit(s, text, 'system'),
       audit: (actor, action, refs, data) => this.audit(actor, action, refs, data),
       event: (e) => this.event(e),
     });
@@ -131,8 +124,9 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
+    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how) => this.rpc(s.nodeId, how, { sessionId: s.id, text }) });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
+    this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));
     this.releases = new ReleaseDesk({
       news: this.news,
       webBuild: () => cfg.webBuild?.() ?? null,
@@ -157,6 +151,7 @@ export class Hub {
       sessions: [...this.sessions.values()],
       events: this.db.recentEvents(200),
       suggestions: this.db.pendingSuggestions(),
+      domains: this.domains.brief(),
       hub: this.releases.info(),
     };
   }
@@ -172,10 +167,11 @@ export class Hub {
     return (m) => this.broadcast(m);
   }
 
-  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent {
-    const ev = this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() });
+  event(e: Omit<NewFleetEvent, 'at'> & { at?: string }): FleetEvent { return this.announce(this.db.addEvent({ ...e, at: e.at ?? new Date().toISOString() })); }
+  /** An event in the database is told to the open pages and to memory (hub/src/memory/feed.ts). */
+  announce(ev: FleetEvent): FleetEvent {
     this.broadcast({ t: 'event', event: ev });
-    this.bus.emit('event', ev); // memory listens (hub/src/memory/feed.ts)
+    this.bus.emit('event', ev);
     return ev;
   }
 
@@ -184,19 +180,20 @@ export class Hub {
   }
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
+  showSession(s: SessionInfo): void { this.broadcast({ t: 'session', session: s }); }
 
   /** Something about nodes, accounts or sessions changed (the Lysica keeper listens). */
   private changed(): void { this.bus.emit('changed'); }
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
 
-  /** The owner's keys for a session's terminal: on their way first, so that nothing the hub keeps of them holds one up. */
-  async type(s: SessionInfo, data: string): Promise<unknown> {
+  /** The owner's keys for a session's terminal. */
+  type(s: SessionInfo, data: string): Promise<unknown> {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
     this.markHuman(s.id);
     this.terminalTyped.set(s.id, Date.now());
-    this.drafts.typed(s, data);
-    try { return await sent; } catch (e) { this.drafts.lost(s.id); throw e; }
+    this.olderHub.typed(s.id, data);
+    return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
   humanIsActive(sessionId: string): boolean {
@@ -215,11 +212,11 @@ export class Hub {
    * (they answer timedOut, as on standby, instead of holding the stop until its grace and being cut).
    */
   closeAll(): void {
-    this.stopping = true;
     this.recall.stop();
+    this.prompts.stop();
     this.links.closeAll(1001, 'hub shutting down');
     this.relay.closeAll(1001, 'hub shutting down');
-    this.bus.emit('waits.end');
+    this.waits.stop();
   }
 
   /**
@@ -232,7 +229,7 @@ export class Hub {
     this.releases.standby();
     this.links.handOver(1012, 'hub replaced by a new release', HAND_OVER_MS);
     this.relay.closeAll(1012, 'hub replaced by a new release');
-    this.bus.emit('waits.end');
+    this.waits.end();
   }
 
   /** The public port is routed here: nodes are redialling, so an RPC waits a moment for its node before failing. */
@@ -242,6 +239,7 @@ export class Hub {
     this.budget.serving(this.links.linked());
     this.activatedAt = Date.now();
     this.recall.load();
+    this.domains.load();
     this.releases.resume(RECONNECT_GRACE_MS);
     this.links.expectReconnects(RECONNECT_GRACE_MS);
     this.resumePending();
@@ -249,8 +247,8 @@ export class Hub {
     for (const nodeId of this.links.linked()) { this.rotation.rotateMissed(nodeId); this.placeFreed(nodeId); }
   }
 
-  /** Sends the resume prompts of rotations a hub before this one started (rotation.ts). */
-  resumePending(): void { this.rotation.resumePending(); }
+  /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions on links it still has. */
+  resumePending(): void { this.rotation.resumePending(); this.domains.serving(); }
 
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
@@ -268,7 +266,7 @@ export class Hub {
     this.reported.delete(info.id);
     this.db.saveNode(info);
     this.broadcast({ t: 'node', node: info });
-    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: info.name, claudeVersion: info.claudeVersion, release: info.release } });
+    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: m.name, claudeVersion: m.claudeVersion, release: info.release } });
     this.changed();
   }
 
@@ -276,6 +274,7 @@ export class Hub {
     const n = this.nodes.get(nodeId);
     if (n) this.nodes.set(n.id, { ...n, online: false, lastSeen: new Date().toISOString() });
     this.reported.delete(nodeId);
+    this.resources.gone(nodeId);
     this.relay.nodeGone(nodeId);
     this.changed();
     // Handed over to the hub that replaced this one: not offline. The database is shared with that hub, which records
@@ -303,8 +302,9 @@ export class Hub {
         this.relay.reattach(m.sessions.map((s) => s.id));
         this.reported.add(nodeId);
         this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
-        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do.
+        // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do, and domains.
         if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
+        this.domains.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
         this.rotation.rotateMissed(nodeId);
         this.placeFreed(nodeId); // it may have dropped sessions that held places under the cap
         this.changed();
@@ -326,13 +326,15 @@ export class Hub {
         this.changed();
         break;
       }
+      case 'resources': this.resources.take(nodeId, m.reading); break;
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.
       case 'event':
         if (m.event.kind === 'session.exited' && m.event.sessionId) {
           if (m.event.data?.requested) this.stopRequested.add(m.event.sessionId); else this.stopRequested.delete(m.event.sessionId);
         }
-        this.event({ ...m.event, nodeId });
+        this.event({ ...m.event, nodeId, data: this.prompts.signed(nodeId, m.event) });
         break;
+      case 'digest.ask': this.links.send(nodeId, { t: 'digest', id: m.id, text: this.digestFor(nodeId, m) }); break;
       default: break; // hello again, or rpc.result (the links settle those)
     }
   }
@@ -354,15 +356,17 @@ export class Hub {
   }
 
   /**
-   * A removed session's browser-profile chooser goes with it, but not on standby: the database is shared with the hub
+   * A removed session's browser-profile chooser and domain go with it, but not on standby: the database is shared with the hub
    * that replaced this one, which may know the session still (as SessionGrants does for grants).
    */
   private forgetChoice(sessionId: string): void {
     if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
+    this.domains.forget(sessionId);
   }
 
   private setSession(s: SessionInfo, react = true): void {
     const prev = this.heard(s.id);
+    this.domains.mark(s); // on the object itself: an RPC's answer, given on to whoever asked, carries it too
     this.sessions.set(s.id, s);
     this.recall.session(prev, s);
     // A session with a named profile and no chooser on record: the spawn whose id it carries (one the node did not
@@ -370,6 +374,7 @@ export class Hub {
     if (s.browser?.profile && !this.standingBy) this.db.profiles.adopt(s);
     if (!this.standingBy) this.budget.seen(s);
     this.broadcast({ t: 'session', session: s });
+    this.domains.keep(s);
     this.bus.emit(`session:${s.id}`, s);
     this.changed();
     if (react) this.sessionChanged(prev, s);
@@ -388,9 +393,7 @@ export class Hub {
     try { held = this.caps.hold(method, params as Record<string, unknown>); } catch (e) { return Promise.reject(e); }
     // Register returned entities right away: the node's own (batched) update may arrive a few ms later,
     // and API callers (UI navigation, supervisor) expect read-after-write.
-    const wentIn = method === 'session.submit' ? this.drafts.sending((params as RpcParams<'session.submit'>).sessionId) : null;
     return this.links.rpc(nodeId, method, params, timeoutMs, (r) => {
-      wentIn?.(r as RpcResults['session.submit']);
       try {
         if (SESSION_RESULTS.has(method)) this.setSession(r as SessionInfo);
         else if (ACCOUNT_RESULTS.has(method)) this.setAccount(r as AccountInfo);
@@ -459,30 +462,8 @@ export class Hub {
   /** A rotation's resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
   hasPendingResume(sessionId: string): boolean { return this.rotation.hasPendingResume(sessionId); }
 
-  /**
-   * Resolves true when pred holds; false on timeout, removal or abort (the caller went away). A standby or a stop
-   * ends the waits already open with false (the caller asks again, of the hub that has the port then). A wait asked
-   * while the hub stops gets false at once unless its condition holds; one asked on standby waits as usual (a
-   * rollback may make this hub the active one again).
-   */
+  /** Resolves true when pred holds; false on timeout, removal or abort, and when this hub stops or stands by (waits.ts). */
   waitSession(sessionId: string, pred: (s: SessionInfo) => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
-    const cur = this.sessions.get(sessionId);
-    if (!cur || signal?.aborted) return Promise.resolve(false);
-    if (pred(cur)) return Promise.resolve(true);
-    if (this.stopping) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      const key = `session:${sessionId}`;
-      const on = () => {
-        const s = this.sessions.get(sessionId);
-        if (!s) { done(false); return; }
-        if (pred(s)) done(true);
-      };
-      const abort = () => done(false);
-      const done = (v: boolean) => { clearTimeout(t); this.bus.off(key, on); this.bus.off('waits.end', abort); signal?.removeEventListener('abort', abort); resolve(v); };
-      const t = setTimeout(() => done(false), timeoutMs);
-      this.bus.on(key, on);
-      this.bus.on('waits.end', abort);
-      signal?.addEventListener('abort', abort, { once: true });
-    });
+    return this.waits.wait(sessionId, pred, timeoutMs, signal);
   }
 }

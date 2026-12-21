@@ -2,6 +2,7 @@
 // user name or password reaches the answer or the log. The route is tested in api/datastores.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { Datastores, type StoreOpeners } from './index.ts';
 
 const MONGO_URL = 'mongodb://mongoadmin:M0ngoPassw0rd@mongo:27017/fleet?authSource=admin';
@@ -28,6 +29,42 @@ function stubs(script: { mongo?: () => Promise<unknown>; pg?: () => Promise<unkn
 }
 
 const noLeak = (what: string) => { for (const l of LEAKS) assert.ok(!what.includes(l), `${l} leaked into: ${what}`); };
+
+/** How long this process has waited for a CPU so far, in ms: Linux tells it (/proc/self/schedstat), elsewhere 0. */
+function cpuWait(): number {
+  try { return Number(fs.readFileSync('/proc/self/schedstat', 'utf8').split(' ')[1]) / 1e6; } catch { return 0; }
+}
+/**
+ * What a look counts of the `gap` since the one before, `waited` of it for a CPU. Whole up to 100 ms: a starved
+ * computer holds a look that long while a timer runs on. Past that, all but the wait: a check blocking this process
+ * counts, however it slices the block, and a busy computer holding it up does not. A busy-wait (a loop spinning
+ * until a deadline) counts only the CPU it got on a starved computer, since no clock tells it from slowed work: a
+ * calm run catches it.
+ */
+const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
+/**
+ * What `start` gives, and how long it took in looks 10 ms apart, each `counted`. The clock starts before `start` is
+ * called: a check that blocks before its first await counts too. Where nothing tells the wait, the clock counts whole.
+ */
+async function took<T>(start: () => Promise<T>): Promise<{ got: T; ms: number }> {
+  let ms = 0, last = Date.now(), held = cpuWait();
+  const look = () => {
+    const [now, w] = [Date.now(), cpuWait()];
+    ms += counted(now - last, w - held);
+    [last, held] = [now, w];
+  };
+  const t = setInterval(look, 10).unref(); // a check that never ends fails the test, and does not hold its process
+  try { const got = await start(); look(); return { got, ms }; } finally { clearInterval(t); }
+}
+
+test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
+  assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
+});
+
+test('the clock counts what blocks this process before the first await of what it times', async () => {
+  const { ms } = await took(async () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); });
+  assert.ok(ms >= 250, `a block of 300 ms (${ms} ms)`);
+});
 
 test('unconfigured: both stores say so, and nothing is opened', async () => {
   const s = stubs();
@@ -78,9 +115,8 @@ test('down: the error is answered and logged with every URL, user and password r
 test('slow: a store that does not answer within the timeout is reported down, and the other is unaffected', async () => {
   const s = stubs({ mongo: () => new Promise(() => undefined) });
   const d = new Datastores({ mongoUrl: MONGO_URL, pgUrl: PG_URL, timeoutMs: 50, log: () => undefined }, s.openers);
-  const t0 = Date.now();
-  const h = await d.health();
-  assert.ok(Date.now() - t0 < 1000);
+  const { got: h, ms } = await took(() => d.health());
+  assert.ok(ms < 1000, `no longer than its timeout and a margin (${ms} ms)`);
   assert.deepEqual(h.mongo, { configured: true, ok: false, error: 'no answer within 50 ms' });
   assert.equal(h.postgres.ok, true);
 });

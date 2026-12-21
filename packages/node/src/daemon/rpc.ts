@@ -18,7 +18,7 @@ export interface RpcTarget {
   removeAccount(id: string): Promise<{ ok: true }>;
   readWith(id: string, text: string, model?: string): Promise<{ answer: string }>;
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
-  resolveFolder(cwd: string): string;
+  resolveFolder(cwd: string): Promise<string>;
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
 }
 
@@ -66,6 +66,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
     case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text));
+    case 'session.note': return d.session(p.sessionId).submit(String(p.text), { emptyBox: true });
     case 'session.interrupt': d.session(p.sessionId).write(KEYS.esc); return { ok: true };
     case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };
     case 'session.resize': d.session(p.sessionId).resize(Number(p.cols), Number(p.rows)); return { ok: true };
@@ -88,7 +89,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.remove': return d.removeAccount(p.accountId);
     case 'account.read': return d.readWith(p.accountId, String(p.text), typeof p.model === 'string' ? p.model : undefined);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
-    case 'workdirs.resolve': return { cwd: d.resolveFolder(String(p.cwd)) };
+    case 'workdirs.resolve': return { cwd: await d.resolveFolder(String(p.cwd)) };
     case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined, typeof p.since === 'string' ? p.since : undefined);
     case 'node.update': return d.update(String(p.release), typeof p.drainMs === 'number' ? p.drainMs : undefined, typeof p.humanActiveMs === 'number' ? p.humanActiveMs : undefined);
   }

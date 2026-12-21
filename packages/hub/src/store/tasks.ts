@@ -3,7 +3,8 @@
 // and an outcome. Writes are guarded by the attempt they belong to, so a stale step (a worker that lost its lease)
 // cannot overwrite a newer one. Pure storage: what happens next is decided in rules/tasks.ts, done in tasks/.
 import type { DatabaseSync } from 'node:sqlite';
-import type { DoneCheck, TaskInfo, TaskStatus } from '@fleet/protocol';
+import type { DoneCheck, TaskInfo, TaskStatus, WrittenWith } from '@fleet/protocol';
+import { addColumns, writtenWith } from './columns.ts';
 
 type Row = Record<string, unknown>;
 
@@ -19,13 +20,14 @@ export interface NewTask {
   maxAttempts: number;
   deadlineAt: string;
   createdBy: string;
+  integrity?: WrittenWith;
 }
 
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId'>>;
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'>>;
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
-  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id',
+  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];
@@ -37,12 +39,11 @@ export class TaskStore {
         output TEXT NOT NULL, done TEXT NOT NULL, node_id TEXT NOT NULL, cwd TEXT NOT NULL, account_id TEXT, model TEXT,
         session_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
         lease_until TEXT, deadline_at TEXT NOT NULL, reason TEXT, verified INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER);
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER);
       CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, id);
     `);
-    // A table made before these columns existed gets them (the branch's early hubs).
-    const have = new Set((db.prepare('PRAGMA table_info(tasks)').all() as Row[]).map((c) => String(c.name)));
-    for (const [c, type] of [['started_at', 'TEXT'], ['checked_at', 'TEXT'], ['suggestion_id', 'INTEGER']]) if (!have.has(c)) db.exec(`ALTER TABLE tasks ADD COLUMN ${c} ${type}`);
+    // A table made before these columns existed gets them.
+    addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT' });
   }
 
   /** Files a task, or returns the one already filed under its key (`existing`). */
@@ -50,8 +51,8 @@ export class TaskStore {
     const old = this.byKey(t.key);
     if (old) return { task: old, existing: true };
     const r = this.db.prepare(`INSERT INTO tasks (key, objective, output, done, node_id, cwd, account_id, model, status, max_attempts,
-      deadline_at, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`)
-      .run(t.key, t.objective, t.output, JSON.stringify(t.done), t.nodeId, t.cwd, t.accountId, t.model, t.maxAttempts, t.deadlineAt, t.createdBy, now, now);
+      deadline_at, created_by, integrity, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`)
+      .run(t.key, t.objective, t.output, JSON.stringify(t.done), t.nodeId, t.cwd, t.accountId, t.model, t.maxAttempts, t.deadlineAt, t.createdBy, t.integrity ?? null, now, now);
     return { task: this.get(Number(r.lastInsertRowid))!, existing: false };
   }
 
@@ -102,8 +103,8 @@ function toTask(r: Row): TaskInfo {
     nodeId: String(r.node_id), cwd: String(r.cwd), accountId: (r.account_id as string) ?? null, model: (r.model as string) ?? null,
     sessionId: (r.session_id as string) ?? null, status: r.status as TaskStatus, attempts: Number(r.attempts), maxAttempts: Number(r.max_attempts),
     leaseUntil: (r.lease_until as string) ?? null, deadlineAt: String(r.deadline_at), reason: (r.reason as string) ?? null, verified: Boolean(r.verified),
-    createdBy: String(r.created_by), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+    createdBy: String(r.created_by), integrity: writtenWith(r.integrity), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     startedAt: (r.started_at as string) ?? null, checkedAt: (r.checked_at as string) ?? null,
-    suggestionId: r.suggestion_id === null || r.suggestion_id === undefined ? null : Number(r.suggestion_id), finishedAt: (r.finished_at as string) ?? null,
+    suggestionId: r.suggestion_id === null || r.suggestion_id === undefined ? null : Number(r.suggestion_id), startLost: Boolean(r.start_lost), finishedAt: (r.finished_at as string) ?? null,
   };
 }

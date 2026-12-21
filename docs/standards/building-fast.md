@@ -64,14 +64,13 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    - Wrong if: over ten similar tasks each, medium builds need more reviews than high ones.
 
 7. **Ration the full test run.** While working: `npm run verify` and the one browser test file you touch
-   ([`local-ci.md`](local-ci.md)). Start a full run only when fewer than two are running
-   (`docker ps --filter label=fleet-ci` names each run) and no other project's containers are busy
-   (`docker stats --no-stream`).
-   - Evidence, here: a full run takes a median 107 s alone. One pair that ran mostly together took 155 and 158 s,
-     against 214 in turn (weak: one pair, one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team:
-     a 5.5-minute suite took 8 beside another; 72 of 203 runs hit a time limit
-     ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
-   - Wrong if: a full run is red only on the gates, or two at once take over 214 s or fail more often than one alone.
+   ([`local-ci.md`](local-ci.md)). Full runs take turns: start one in the background, and it waits while another runs
+   (it says whose). Start it when no other project's containers are busy (`docker stats --no-stream`).
+   - Evidence, here: a full run takes a median 107 s alone. Side by side, two ended after about 157 s each; in turn
+     they end after about 107 and 214 s, 160 on average: the same time, and neither disturbs the other (weak: one pair,
+     one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team: a 5.5-minute suite took 8 beside
+     another; 72 of 203 runs hit a time limit ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
+   - Wrong if: a full run is red only on the gates, or two in turn end later on average than two side by side.
 
 8. **Read your own diff cold, then get one strong fresh reviewer** (`/auto-review`). Give it the issue's text and the
    change, never your opinion that it works, and ask for everything it finds.
@@ -159,6 +158,21 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | The suspected cause of a failure was tried alone before fixing: it was right, and the planned fix failed the same way | Try the cause and the fix in isolation first |
 | 2026-12-20 | CI's output went through `tail`, whose exit code said success on a red run | Read the recorded verdict (`--status`), never the pipe's exit code |
 | 2026-12-20 | Another session needed the computer calm for a release; agents inside a running workflow take no messages, so the heaviest one was stopped | Commit early, so stopping costs little; say in the brief when heavy runs may start |
+| 2026-12-20 | Tests rewritten to be steady under load let through 14 of 25 deliberate breakages that the old ones caught: late by seconds, or happening twice | Run the old and the new test against the same broken product; a limit is the time the product promises plus a margin. No proof that the old test fails under load, no rewrite |
+| 2026-12-20 | An agent asked to test under load started 12 containers; the load reached 84 on 32 threads and another session's full run failed by timeouts | A brief that asks for load names a ceiling in cores, and who else is running |
+| 2026-12-20 | `git merge-tree --write-tree` does not exist in this computer's git (2.36); the error was counted as "0 conflicts" and passed on to another session | A count of zero needs proof that the command ran: print its exit code. Try a merge for real, in a worktree of its own (`git merge --no-commit`, list, `--abort`) |
+| 2026-12-20 | The hub's structure changed under finished branches. Each was carried over once, onto the commit that lands first, and reviewed for the merge only: three of four were ready at the first such review | Carry over once, as late as possible; tell the reviewer the feature is settled and the merge is not |
+| 2026-12-20 | One of those merges loosened a test's assertion to get it green; the reviewer found it by breaking what it no longer saw | In a merge, every changed assertion is named in the report and checked by the reviewer |
+| 2026-12-20 | Three reviews found the same kind of fault in one place. The fourth was asked to build the other design and measure both: the design stayed, for a reason nobody had known (21 s per start), and one small fix was left | Before a redesign (step 9), have the reviewer try it and measure |
+| 2026-12-20 | Agents share the lead's worktree and scratch folder: one unpacked files over another's, and the lead switched branches under a running review | Every agent makes a folder of its own and checks that the name is free; the lead switches branches only when no reviewer runs there |
+| 2026-12-20 | Tests that timed a stop in short looks, a late look counted as 16 ms, passed a stop blocked 5 s in pieces and a kill sent 4.5 s late on a starved computer | A test that bounds a time takes off only what Linux says its process waited for a CPU; it never guesses the load from how late its looks come. A busy-wait still hides on a starved computer: a calm run catches it |
+| 2026-12-20 | That clock, handed a stop already called, began after the stop's first await: a stop that blocked 4 s before it passed | A clock is handed the call, never its promise, and starts before it |
+| 2026-12-20 | The account's five-hour usage limit stopped every agent at once for an hour; work resumed when it cleared, but one workflow could not be resumed after the session's id changed | Commit early and say in each result where the work stands, so a stop costs a rerun of one step; a workflow's journal belongs to its session |
+| 2026-12-20 | The lead stopped a workflow whose agent had restarted after the limit and was committing a merge | Read an agent's transcript time before stopping it; a stopped agent's commit is kept and built on, never redone |
+| 2026-12-20 | Reviews that removed each condition of a security check in turn, and ran the tests, found checks no test pinned, where three earlier readings found none | Ask every review of a guard to remove each of its conditions and name the ones whose removal leaves the tests green |
+| 2026-12-20 | A mechanism added to fix a low finding (holding the owner's keys while a note went in) drew a new medium or high in each of three reviews; at worst a held Enter approved a dialog the owner never saw | Before adding machinery for a low, compare its worst failure with the low's; here the low's was the cheaper one, so the machinery went |
+| 2026-12-20 | A premise no capture had checked (the empty prompt box's hint is drawn dim) was wrong: Claude Code draws it in a grey colour. A run of the real program with no account, a made-up key and nothing sent showed it | Check a screen premise on the real program before building on it; its first run must start outside the user's profile, or it reads the user's own commands |
+| 2026-12-20 | The lead ran the gates and the commit in one command without `&&`: a merge was committed on a red file-size gate | Chain the commit after the gates; a red gate stops the commit |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every

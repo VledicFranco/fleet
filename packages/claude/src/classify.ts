@@ -31,14 +31,14 @@ export interface ScreenClass {
   loginSuccess: boolean;
 }
 
-const RULE = /^\s*[─━]{10,}/;
+export const RULE = /^\s*[─━]{10,}/;
 /** The rule above the prompt box: the session's name stands in it, which on a phone leaves little of the rule. */
-const TOP = /^\s*[─━]/;
-const MARK = /^[\s│]*❯/;
+export const TOP = /^\s*[─━]/;
+export const MARK = /^[\s│]*❯/;
 const OPTION = /^[\s│❯]*(\d+)\.\s+(.*)/;
 const MARKED = /^[\s│]*❯\s*\d+\.\s/;
 const INTERRUPT = /esc\s+to\s+interrupt/i;
-const column = (l: string): number => l.search(/\S/);
+export const column = (l: string): number => l.search(/\S/);
 const ASKS = /.*((?:Do you want to (create|make this edit to|edit|overwrite|proceed|run|allow Claude to fetch|allow|fetch)|Would you like to proceed)\b.*\?)/;
 
 /** The titles of the dialogs that only one tool has. */

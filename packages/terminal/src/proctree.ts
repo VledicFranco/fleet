@@ -2,7 +2,9 @@
 // background jobs) must not outlive it. Uses `ps` (macOS, Linux); on Windows these helpers do nothing.
 import { execFile } from 'node:child_process';
 
-export interface ProcInfo { pid: number; ppid: number; pgid: number; command: string }
+/** Where a process stands: itself, its parent and its process group. */
+export interface ProcPlace { pid: number; ppid: number; pgid: number }
+export interface ProcInfo extends ProcPlace { command: string }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -137,4 +139,28 @@ export function treeOf(table: Map<number, ProcInfo>, rootPid: number): ProcInfo[
   const out = new Map(descendantsOf(table, rootPid).map((p) => [p.pid, p]));
   for (const p of table.values()) if (p.pgid === rootPid && p.pid !== rootPid) out.set(p.pid, p);
   return [...out.values()];
+}
+
+/**
+ * The processes of several owners at once, each from its roots: those, all they started, and the rest of any process
+ * group one of these leads. The table is gone through once, however many owners and roots there are; a process goes to
+ * the first owner that reaches it.
+ */
+export function treesOf<P extends ProcPlace>(table: Map<number, P>, owners: Iterable<{ id: string; roots: Iterable<number> }>): Map<string, P[]> {
+  const under = new Map<number, P[]>();
+  const put = (pid: number, p: P) => { const list = under.get(pid); if (list) list.push(p); else under.set(pid, [p]); };
+  for (const p of table.values()) {
+    put(p.ppid, p);
+    if (p.pgid && p.pgid !== p.pid) put(p.pgid, p); // 0: Windows, which has no groups
+  }
+  const out = new Map<string, P[]>();
+  const taken = new Set<number>();
+  for (const { id, roots } of owners) {
+    const own: P[] = [];
+    const take = (p: P | undefined) => { if (p && !taken.has(p.pid)) { taken.add(p.pid); own.push(p); } };
+    for (const pid of roots) take(table.get(pid));
+    for (const p of own) for (const next of under.get(p.pid) ?? []) take(next); // `own` grows as it is walked
+    out.set(id, own);
+  }
+  return out;
 }

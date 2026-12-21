@@ -2,7 +2,9 @@
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import type { DomainBrief } from './domains.ts';
 import type { PluginState } from './plugin.ts';
+import { ResourcesMessage } from './resources.ts';
 import type { ReleaseChanges } from './keeper.ts';
 
 // ---------------------------------------------------------------- node -> hub
@@ -28,9 +30,18 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session'), session: SessionInfo }),
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
+  ResourcesMessage,
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
+  /**
+   * Claude Code (re)started Lysica's conversation and holds its first prompt for a moment: what must she know to go on
+   * (A-17)? The hub answers `digest` with the same `id`. `source` is the SessionStart hook's; `idleSeconds`, how long ago
+   * her last reply was, comes only with a conversation that still has its context. Sent only to a hub whose `welcome` said
+   * it answers.
+   */
+  z.object({ t: z.literal('digest.ask'), id: z.number(), sessionId: z.string(), source: z.string(), idleSeconds: z.number().nonnegative().optional() }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;
+export type DigestAsk = Extract<NodeToHub, { t: 'digest.ask' }>;
 
 // ---------------------------------------------------------------- hub -> node
 export const SpawnParams = z.object({
@@ -82,6 +93,12 @@ export const RpcMethods = {
   'session.trust': z.object({ sessionId: z.string() }),
   'session.input': z.object({ sessionId: z.string(), data: z.string() }),
   'session.submit': z.object({ sessionId: z.string(), text: z.string() }),
+  /**
+   * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
+   * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node
+   * of an older release answers «unknown method» and types nothing, where it would drop an option it does not know and type anyway.
+   */
+  'session.note': z.object({ sessionId: z.string(), text: z.string() }),
   'session.interrupt': z.object({ sessionId: z.string() }),
   /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
   'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),
@@ -133,6 +150,7 @@ export interface RpcResults {
    * nothing says it was taken.
    */
   'session.submit': { accepted: boolean; queued?: true };
+  'session.note': { accepted: boolean; queued?: true };
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };
@@ -158,10 +176,14 @@ export interface TermSnapshot { sessionId: string; seq: number; cols: number; ro
 
 export const HubToNode = z.discriminatedUnion('t', [
   // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
-  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional() }),
+  // `digest`: it answers `digest.ask`, and reads a supervisor's long prompt's `whole` (older hubs omit it: they are
+  // neither asked nor sent it, which they would record).
+  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional(), digest: z.boolean().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),
+  /** The answer to `digest.ask`: the text Claude Code adds to her conversation, or null for nothing (A-17). */
+  z.object({ t: z.literal('digest'), id: z.number(), text: z.string().nullable() }),
 ]);
 export type HubToNode = z.infer<typeof HubToNode>;
 
@@ -201,6 +223,8 @@ export interface FleetState {
   sessions: SessionInfo[];
   events: FleetEvent[];
   suggestions: Suggestion[];
+  /** The domains the owner described, in their order, without DEFAULT_DOMAIN (ADR-021). Absent or empty: none. */
+  domains?: DomainBrief[];
   /** Absent from hubs that predate releases. */
   hub?: HubInfo;
 }

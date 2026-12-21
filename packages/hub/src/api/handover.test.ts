@@ -2,15 +2,12 @@
 // after it takes the port it treats every session as typed in, since it cannot know whether the owner was typing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@fleet/protocol';
 import { EventEmitter } from 'node:events';
-import net from 'node:net';
 import { attachKeeper } from '../keeper/index.ts';
-import { owner, sleep, soon, until, world } from './world.testkit.ts';
-
+import { arrived, owner, sleep, soon, until, world } from './world.testkit.ts';
 
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
   const w = await world();
@@ -78,27 +75,6 @@ test('a session a hub before this one is rotating is not rotated again; a rotati
   } finally { await w.done(); }
 });
 
-test('a hub on standby serves a connection its keeper routes to it (a rollback under way), then closes it', async () => {
-  const w = await world();
-  const proc = Object.assign(new EventEmitter(), { send: () => true });
-  attachKeeper(w.hub, w.server, proc);
-  // The keeper's public port, as a plain listener that hands every connection to the hub over the "channel".
-  // (Over a real channel the hub gets a fresh socket for the handle; here it is the accepted one itself.)
-  const front = net.createServer((socket) => proc.emit('message', { t: 'conn' }, socket));
-  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
-  const get = () => new Promise<string>((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: (front.address() as AddressInfo).port, path: '/api/me', agent: false, timeout: 3000 }, (res) => { res.resume(); resolve(`${res.statusCode} ${res.headers.connection}`); });
-    req.on('error', (e) => resolve(`error: ${e.message}`));
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-  });
-  try {
-    proc.emit('message', { t: 'standby' });
-    assert.equal(await get(), '401 close', 'served, and its connection closed after the response');
-    proc.emit('message', { t: 'active' });
-    assert.match(await get(), /^401 /);
-  } finally { await new Promise((r) => front.close(r)); await w.done(); }
-});
-
 test('a node that went to sleep is linked but silent: the canary does not count it among the nodes to get back', async () => {
   const w = await world();
   try {
@@ -126,6 +102,20 @@ test('the keeper\'s health check hears only the nodes that answer a ping: a sile
     assert.deepEqual(sent.find((m) => m.t === 'health'), { t: 'health', id: 7, ok: true, detail: '', nodes: ['awake'], restarting: [] });
     awake.close();
     asleep.close();
+  } finally { await w.done(); }
+});
+
+test('the abilities are told when the hub takes the port, when it loses it (before its nodes leave) and when it is rolled back to', async () => {
+  const w = await world();
+  const proc = Object.assign(new EventEmitter(), { send: () => true });
+  const told: string[] = [];
+  const tell = (what: string) => () => { told.push(`${what}, linked: ${w.hub.linkedNodes().join() || 'none'}`); };
+  attachKeeper(w.hub, w.server, proc, { serve: tell('serve'), standby: tell('standby') });
+  try {
+    await w.node('idle');
+    assert.deepEqual(told, [], 'on trial: not before it has the port');
+    for (const t of ['active', 'standby', 'active']) proc.emit('message', { t });
+    assert.deepEqual(told, ['serve, linked: n1', 'standby, linked: n1', 'serve, linked: none']);
   } finally { await w.done(); }
 });
 
@@ -263,7 +253,7 @@ test('a node link opened before the hand-over that says hello after it is sent o
 
 test('keystrokes in a terminal hold a supervisor release back; a prompt sent whole (the chat with Lysica) does not', async () => {
   const R = 'f'.repeat(40);
-  const w = await world(undefined, R);
+  const w = await world(undefined, R, undefined, { humanActiveMs: 2_000 }); // the window lasts until she asks, on a busy computer too
   w.hub.releases.keeper = { release: async () => ({ release: R, current: false }) };
   try {
     const n1 = await w.node('idle');
@@ -280,35 +270,6 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
     ws.close();
     n1.close();
   } finally { await w.done(); }
-});
-
-test('a message the owner left half written in a terminal is known to the hub of the next release, until it is sent or Claude Code starts anew', async () => {
-  const old = await world();
-  const next = await world(old.dir); // started for its canary while the old one serves
-  try {
-    const n1 = await old.node('idle');
-    const { base, cookie } = await owner(old);
-    const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
-    await new Promise((r) => ws.once('open', r));
-    const keys = async (data: string) => { const before = n1.calls.length; ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data })); await until('the keys to reach the node', () => n1.calls.length > before); };
-    const event = async (kind: string) => { const heard = new Promise<void>((r) => old.hub.bus.on('event', (e: { kind: string }) => { if (e.kind === kind) r(); })); n1.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data: {} } }); await heard; };
-    await keys('tell the build ses');
-    assert.equal(next.hub.drafts.has('s-n1'), true, 'the new hub, which saw no key, knows');
-    await event('hook.UserPromptSubmit');
-    assert.equal(next.hub.drafts.has('s-n1'), true, 'an earlier message, queued while it worked, went in');
-    await keys('sion\r');
-    await event('hook.UserPromptSubmit');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'sent');
-    await keys('again');
-    await event('hook.SessionStart');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'started again: its box is empty');
-    n1.session('gate');
-    await until('the question', () => old.hub.sessions.get('s-n1')?.state === 'gate');
-    await keys('1');
-    assert.equal(next.hub.drafts.has('s-n1'), false, 'the answer to a question is no message');
-    ws.close();
-    n1.close();
-  } finally { await old.done(true); await next.done(); }
 });
 
 test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompts of anyone else are judged and typed as before', async () => {
@@ -332,21 +293,30 @@ test('a prompt of the owner\'s waits for Fleet\'s own note on its way in; prompt
     await until('the next one, which waits for no prompt of theirs', () => texts().length === 2);
     took(); took();
     assert.deepEqual([(await sent).status, (await second).status], [200, 200]);
-    // A key of the owner's in the terminal, then a message from the page: it took whatever stood there with it.
-    assert.equal((await post('keys', { data: '\u001b' })).status, 200);
-    assert.equal(w.hub.drafts.has('s-n1'), true);
-    const third = prompt('from the page');
-    await until('the third', () => texts().length === 3);
-    took();
-    await third;
-    assert.equal(w.hub.drafts.has('s-n1'), false);
-    // An Enter its computer never got sent nothing, so a message that goes in later is not the owner's half one.
-    assert.equal((await post('keys', { data: 'half' })).status, 200);
     n1.close();
-    await until('the node to be gone', () => w.hub.nodes.get('n1')?.online === false);
-    assert.equal((await post('keys', { data: '\r' })).status, 503);
-    w.hub.bus.emit('event', { kind: 'hook.UserPromptSubmit', sessionId: 's-n1', nodeId: 'n1', data: {} });
-    assert.equal(w.hub.drafts.has('s-n1'), true);
+  } finally { await w.done(); }
+});
+
+test('the owner\'s keys in a terminal hold back the notes of the release before, should a rollback bring its hub back: that one reads no box; focus coming and going is no key', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    const { base, cookie } = await owner(w);
+    // That hub's own reading of the file (its drafts.ts): a draft written less than a day ago holds its notes back, and one whose `sends` is
+    // 0 stays until Claude Code starts anew or a prompt it typed goes in.
+    const older = w.db.state('terminal.drafts', (v) => v as { at: number; sends: number });
+    const holds = () => { const d = older.get('s-n1'); return d !== null && Date.now() - d.at < 24 * 3600_000; };
+    const keys = (data: string) => fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: `http://${base}` }, body: JSON.stringify({ data }) });
+    assert.equal(holds(), false);
+    // What xterm sends by itself as the owner leaves the terminal and comes back (Claude Code asks for focus reports, ?1004h): no key.
+    for (const report of ['\u001b[O', '\u001b[I']) assert.equal((await keys(report)).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input'], 'they reach the terminal');
+    assert.equal(holds(), false, 'that hub\'s notes are not held back for them');
+    assert.equal((await keys('and also check the invoices')).status, 200);
+    assert.deepEqual(n1.calls.map((c) => c.method), ['session.input', 'session.input', 'session.input']);
+    assert.equal(holds(), true);
+    assert.equal(older.get('s-n1')?.sends, 0, 'no prompt that goes in later is taken to have sent them');
+    n1.close();
   } finally { await w.done(); }
 });
 
@@ -362,7 +332,7 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
     await sleep(200);
     w.hub.activate(); // the new hub failed its watch after rotating it: rolled back here
     // Its hello comes first; its inventory, saying the session is idle on its new account, 250 ms later.
-    const again = await w.node('idle', { accounts, inventoryDelayMs: 250 });
+    const again = await w.node('idle', { accounts, before: () => sleep(250) });
     await sleep(1500);
     assert.deepEqual(again.calls.map((c) => c.method).filter((m) => m === 'session.handoff' || m === 'session.submit'), [], 'not handed off a second time');
     again.close();
@@ -386,4 +356,36 @@ test('a rotation\'s resume prompt waits while its session must not be typed into
     assert.equal(w.hub.hasPendingResume('s-n1'), false);
     n1.close();
   } finally { await w.done(); }
+});
+
+test('A-17: the owner\'s prompt Lysica takes on the hub being replaced is theirs there, and the hub that took over does not make the same words theirs again', async () => {
+  const old = await world();
+  let fresh: Awaited<ReturnType<typeof world>> | null = null;
+  const lysica = { id: 'l1', name: 'Lysica', role: 'supervisor' } as const;
+  const took = (n: { send(m: Record<string, unknown>): void }) => n.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n1', sessionId: 'l1', kind: 'hook.UserPromptSubmit', data: { prompt: 'Go ahead and deploy' } } });
+  /** Who the hubs (one file) say sent the latest prompt she took, once they have recorded `count`. */
+  const sender = async (count: number) => {
+    await until(`${count} prompts recorded`, () => old.db.sessionEvents('l1').filter((e) => e.kind === 'hook.UserPromptSubmit').length >= count);
+    return old.db.sessionEvents('l1').findLast((e) => e.kind === 'hook.UserPromptSubmit')!.data.sentBy;
+  };
+  try {
+    const n = await old.node('idle', { hold: ['session.submit'] });
+    n.session('idle', lysica);
+    await until('the old hub to know Lysica', () => old.hub.sessions.get('l1')?.state === 'idle');
+    const { base, cookie } = await owner(old);
+    const sent = fetch(`http://${base}/api/sessions/l1/prompt`, { method: 'POST', headers: { cookie, origin: `http://${base}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Go ahead and deploy' }) })
+      .then((r) => r.status, (e: unknown) => String(e)); // settled even if the test fails before it is awaited
+    await arrived(n, 'session.submit');
+    old.hub.standby(); // a release took the port; her computer's link stays while session.submit waits for its answer
+    took(n); // Claude Code took it: its hook goes out on this link before the answer
+    assert.equal(await sender(1), 'human');
+    n.send({ t: 'rpc.result', id: n.held[0].id, ok: true, result: { accepted: true } });
+    assert.equal(await sent, 200);
+    fresh = await world(old.dir);
+    const n2 = await fresh.node('idle');
+    n2.session('idle', lysica);
+    await until('the new hub to know Lysica', () => fresh!.hub.sessions.get('l1')?.state === 'idle');
+    took(n2); // the same words, later, from somewhere nobody sent them through Fleet
+    assert.equal(await sender(2), null, 'sent once, taken once already');
+  } finally { if (fresh) await fresh.done(true); await old.done(); }
 });

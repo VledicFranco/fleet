@@ -13,5 +13,7 @@ const REASON: Record<string, string> = {
 
 export const taskStatusText = (s: string): string => STATUS[s] ?? s;
 
-/** The hub's closed codes read as sentences; its own sentences pass through. */
-export const taskReasonText = (r: string): string => REASON[r] ?? r.replace(/^refused: (\w+)$/, 'the file could not be checked ($1)');
+/** The hub's closed codes read as sentences, also what a task that ran out of time had waited for; its own sentences pass through. */
+export const taskReasonText = (r: string): string => REASON[r] ?? r
+  .replace(/^deadline: (.+?) \((.+)\)$/, (_, why: string, last: string) => `${REASON.deadline}: ${why} (${taskReasonText(last)})`)
+  .replace(/^refused: (\w+)$/, 'the file could not be checked ($1)');

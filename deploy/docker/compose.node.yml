@@ -21,6 +21,8 @@ services:
       - FLEET_NODE_NAME=${FLEET_NODE_NAME:?set FLEET_NODE_NAME in .env}
       - FLEET_MAX_SESSIONS=${FLEET_MAX_SESSIONS:-8}
       - FLEET_REPO_URL=${FLEET_REPO_URL:-https://github.com/VledicFranco/fleet.git}
+      # Passed only when set: the most memory all its sessions may take together before it refuses new ones.
+      - FLEET_MAX_MEMORY_MB
       # Passed only when set: another browser than the image's (chrome on amd64, chromium on arm64).
       - FLEET_BROWSER
       - FLEET_KEEPER_WATCH_MS=${FLEET_KEEPER_WATCH_MS:-15000}

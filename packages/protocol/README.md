@@ -7,9 +7,13 @@ when the two disagree, this package wins.
 
 ## Interface
 - `@fleet/protocol` (`src/index.ts`):
-  - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`, the task record (`TaskInfo`, `DoneCheck`, `TASK_STATUSES`, `TASK_RESIDUALS`; RFC 002 A-4),
+  - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`, `WrittenWith` (how far whoever wrote a record's words could be trusted, A-17), the task record (`TaskInfo`, `DoneCheck`, `TASK_STATUSES`, `TASK_RESIDUALS`; RFC 002 A-4),
     `WorkdirItem`, the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
+  - the domains (`src/domains.ts`, A-14, ADR-021): the owner's file (`DomainsFile`, `Domain`, `DomainFolder`, `DomainId`) with
+    every reason to refuse one, `folderKey` (how two folders are compared), `DEFAULT_DOMAIN`, what is shown of them
+    (`DomainBrief`, `DomainsReport`), and the exit code that tells the hub's keeper a file was refused (`HUB_EXIT_REFUSED`, in
+    `src/keeper.ts`);
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
   - what plugins show (`src/plugin.ts`, ADR-017): the six states everything on the canvas is in (`Tone`), a card
@@ -22,9 +26,15 @@ when the two disagree, this package wins.
     release changes (`ReleaseChanges`, at most `RELEASE_SUBJECTS` subjects); the
     limits each side times the other by (`RELEASE_PREPARE_MS`, `RELEASE_ANSWER_MS`); a node's exit codes for its
     keeper (`NODE_EXIT_REFUSED`, `NODE_EXIT_HELD`); and `CLAUDE_CREDENTIAL_ENV`, never passed to what Fleet starts;
+  - what happened outside Fleet and waits for a decision (`src/events.ts`, E-1, ADR-020): `NewOutsideEvent` as a source
+    hands it over, `OutsideEvent` as listed and `WholeOutsideEvent` with its payload, `EventTriage` and its answer
+    `TriagedEvent`, the queue (`OutsideEventList`, `EventSourceInfo`), the names (`EventSourceId`, `EventKind`,
+    `EventRef`), `EVENT_LIMITS`, and how `carded` is written until decision cards exist (`CARDED_FOR_NOW`). Not `FleetEvent`,
+    the log of what Fleet did;
   - the frame codec, keys and names below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);
+  - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
   - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
     `ADDED_KINDS`, the kinds a request may add;
   - Lysica's persona (`src/persona.ts`, V-10): `Persona` (what the owner may set) and `PersonaInfo` (what its route answers).
@@ -48,12 +58,12 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `workstreams.ts` (an objective and its timeline), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and `names.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`) and a node's
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`) and a node's
 exit codes keeping their numbers (`keeper.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to
 end.

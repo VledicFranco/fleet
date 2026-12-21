@@ -17,7 +17,7 @@ Pushing to `main` is a ⛔ act (CLAUDE.md): the owner's words in their turn, or 
 | 1 | Committed and up to date | `git status --short` empty; `git fetch origin && git log HEAD..origin/main --oneline` empty (rebase if not) |
 | 2 | Gates green | `npm run gates` (and `--selftest` when `tools/gates/` changed) |
 | 3 | Adversarial review done (Law 2) | `/auto-review` verdict: no critical, high or medium open; `/security-review` too for auth, arbitration, credentials, process handling |
-| 4 | Local CI green for this tree (Law 7) | `bash tools/ci-local.sh --status` exits 0; otherwise `bash tools/ci-local.sh` once, after item 3's fixes are committed |
+| 4 | Local CI green for this tree (Law 7) | `bash tools/ci-local.sh --status` exits 0; otherwise `bash tools/ci-local.sh` once, in the background (it may wait for its turn), after item 3's fixes are committed |
 | 5 | Tests came with the change (Law 8) | the diff adds or changes a unit test or an e2e test for each behaviour change; a new real screen has its verbatim fixture and its fake-claude twin |
 | 6 | Docs in step | `docs/spec.md` for messages, routes, variables; the README of each package whose interface changed; `Closes #<number>` in the commit for a finished roadmap task; an ADR for a decision worth one |
 | 7 | Scope rules hold | the diff adds no multi-user feature (P-1), reads no credential (P-3), calls no model API (P-4); the actor still comes from the credential |

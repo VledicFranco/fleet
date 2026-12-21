@@ -3,7 +3,7 @@
 // all of it. Also the text helpers the thread, the dock and her voice need: safe markdown blocks, a reply as plain lines,
 // what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
+import { NOTE_FROM_FLEET, fleetNoteAt } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -77,7 +77,8 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
     const d = e.data ?? {};
-    if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).startsWith(NOTE_FROM_FLEET)) out.push({ kind: 'note', id: e.id, at: e.at, text: str(d.prompt).slice(NOTE_FROM_FLEET.length), ...(str(d.prompt).length >= PROMPT_CAP ? { cut: true } : {}) });
+    const note = e.kind === 'hook.UserPromptSubmit' ? fleetNoteAt(str(d.prompt)) : -1;
+    if (note >= 0) out.push({ kind: 'note', id: e.id, at: e.at, text: str(d.prompt).slice(note + NOTE_FROM_FLEET.length), ...(str(d.prompt).length >= PROMPT_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });

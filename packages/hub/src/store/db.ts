@@ -7,12 +7,14 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion } from '@fleet/protocol';
+import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion, WrittenWith } from '@fleet/protocol';
 import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
 import { BudgetStore } from './budget.ts';
 import { FeatureState } from './state.ts';
+import { OutsideStore } from './outside.ts';
+import { addColumns, writtenWith } from './columns.ts';
 
 type Row = Record<string, unknown>;
 
@@ -23,6 +25,8 @@ export class Db {
   readonly grants: GrantStore;
   readonly profiles: ProfileStore;
   readonly budget: BudgetStore;
+  /** What happened outside Fleet (ADR-020); `events` is the log of what Fleet did. */
+  readonly outside: OutsideStore;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -39,6 +43,7 @@ export class Db {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, file TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL, prompt TEXT, parent TEXT, actor TEXT, created_at TEXT NOT NULL);
     `);
+    addColumns(this.db, 'suggestions', { integrity: 'TEXT' }); // since A-17
     // A suggestion left `sending` by a hub that stopped mid-delivery may have reached its worker: it counts as accepted.
     this.db.prepare("UPDATE suggestions SET status = 'accepted', resolved_at = ? WHERE status = 'sending'").run(new Date().toISOString());
     this.tasks = new TaskStore(this.db);
@@ -46,10 +51,24 @@ export class Db {
     this.profiles = new ProfileStore(this.db);
     this.budget = new BudgetStore(this.db);
     FeatureState.create(this.db);
+    this.outside = new OutsideStore(this.db);
   }
 
   /** A feature's own state, kept across restarts and releases (state.ts): `parse` checks what is read. */
   state<T>(feature: string, parse: (v: unknown) => T): FeatureState<T> { return new FeatureState(this.db, feature, parse); }
+
+  /** Everything `write` writes here, or nothing of it when it throws. It waits for nothing, and tells nobody before this returns. */
+  atomic<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = write();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK'); // a full disk may have ended it already
+      throw e;
+    }
+  }
 
   addEvent(e: NewFleetEvent): FleetEvent {
     const r = this.db.prepare('INSERT INTO events (at, node_id, session_id, account_id, kind, actor, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -88,15 +107,16 @@ export class Db {
     return (this.db.prepare('SELECT info FROM nodes').all() as Row[]).map((r) => ({ ...JSON.parse(String(r.info)), online: false }));
   }
 
-  addSuggestion(sessionId: string, text: string): Suggestion {
+  /** `integrity`: how far whoever wrote the text could be trusted then (the digest shows no words of an untrusted one). */
+  addSuggestion(sessionId: string, text: string, integrity?: WrittenWith): Suggestion {
     const createdAt = new Date().toISOString();
-    const r = this.db.prepare("INSERT INTO suggestions (session_id, text, status, created_at) VALUES (?, ?, 'pending', ?)").run(sessionId, text, createdAt);
-    return { id: Number(r.lastInsertRowid), sessionId, text, status: 'pending', createdAt, resolvedAt: null };
+    const r = this.db.prepare("INSERT INTO suggestions (session_id, text, status, created_at, integrity) VALUES (?, ?, 'pending', ?, ?)").run(sessionId, text, createdAt, integrity ?? null);
+    return { id: Number(r.lastInsertRowid), sessionId, text, integrity, status: 'pending', createdAt, resolvedAt: null };
   }
 
   suggestion(id: number): Suggestion | null {
     const r = this.db.prepare('SELECT * FROM suggestions WHERE id = ?').get(id) as Row | undefined;
-    return r ? { id: Number(r.id), sessionId: String(r.session_id), text: String(r.text), status: r.status as Suggestion['status'], createdAt: String(r.created_at), resolvedAt: (r.resolved_at as string) ?? null } : null;
+    return r ? { id: Number(r.id), sessionId: String(r.session_id), text: String(r.text), integrity: writtenWith(r.integrity), status: r.status as Suggestion['status'], createdAt: String(r.created_at), resolvedAt: (r.resolved_at as string) ?? null } : null;
   }
 
   /** Settles a pending suggestion (dismissed), or a sending one (accepted, once delivered); null when it was not in that state. */
