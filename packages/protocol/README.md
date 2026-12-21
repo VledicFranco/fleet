@@ -34,7 +34,8 @@ when the two disagree, this package wins.
   - what is asked of the owner (`src/cards.ts`, H-9): `NewDecisionCard` as an asker hands it in (all that is missing refused at
     once), `DecisionCard` as the hub keeps it and sends it to every page (`cards` on connect, then `card`), `ReadCard` (a card
     read back, `GET /api/cards/:id`, with `forYou` for the supervisor's token alone: whether it was asked for her session), `DecisionOption`,
-    `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`;
+    `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`; and what the hub logs of a card (`src/cardlog.ts`): `CARD_AUDITS`,
+    `CARD_EVENTS`, `CARD_LOG`, which the page has words for;
   - the frame codec, keys, names, what a session waits for and how a prompt it took is read, below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
     media store and the supervisor's studio tools share (ADR-005);
@@ -51,7 +52,7 @@ when the two disagree, this package wins.
   which of the owner's messages arrived: `promptWords` (its words alone, without the marks Claude Code puts around a long paste
   and what prints as nothing), `promptMadeOf` (which of the prompts sent it is, one per line, the longest first, each once;
   of a prompt cut short, the last may be cut, in a mark too) and `visible` (a text without the characters that print as
-  nothing, which memory and the hub drop before they keep someone's words). The page takes all else, the plugins' shapes too, with `import type`.
+  nothing, which memory and the hub drop before they keep someone's words); what the hub logs of a decision card (`CARD_LOG`). The page takes all else, the plugins' shapes too, with `import type`.
 
 ## Boundary
 Plain data only: everything here is JSON-serializable or a byte layout. No I/O, no timers, no Node or DOM API, so the
@@ -69,7 +70,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
-terminal bytes), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts` and `prompts.ts`.
+terminal bytes), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts` and `cardlog.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door

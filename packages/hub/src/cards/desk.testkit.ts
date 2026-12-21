@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { FleetEvent, HubToBrowser, NewDecisionCard, SessionInfo } from '@fleet/protocol';
+import { CARD_LOG, type FleetEvent, type HubToBrowser, type NewDecisionCard, type SessionInfo } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
 import { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
@@ -41,7 +41,12 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cards-')
     events: (kind: string) => db.recentEvents(200).filter((e: FleetEvent) => e.kind === kind),
     /** What every open page was told of the cards, card by card. */
     told: () => sent.flatMap((m) => (m.t === 'card' ? [m.card] : [])),
-    close: () => { w.cards.standby(); hub.closeAll(); db.close(); },
+    close: () => {
+      // All it logged of a card is what @fleet/protocol names (CARD_LOG), which the page has words for (web kit/events.ts).
+      const unnamed = db.recentEvents(100_000).map((e: FleetEvent) => e.kind).filter((k: string) => /^(?:audit\.)?card\./.test(k) && !CARD_LOG.includes(k));
+      w.cards.standby(); hub.closeAll(); db.close();
+      assert.deepEqual(unnamed, [], 'logged of a decision card, and not in CARD_LOG');
+    },
     done: () => { w.close(); fs.rmSync(dir, { recursive: true, force: true }); },
     /** The hub is gone, without a word; the next one starts on the same file. */
     restart: () => { w.close(); return desk(dir, clock); },

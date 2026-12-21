@@ -11,7 +11,7 @@ import { boxRefusal, classifyScreen } from '@fleet/claude';
 import { bracketedPaste, KEYS, NOTE_FROM_FLEET, type SessionInfo } from '@fleet/protocol';
 import { TerminalMirror } from '@fleet/terminal';
 import { ManagedSession } from './managed-session.ts';
-import { NoteGuard } from './note.ts';
+import { NOTE_OUT, NoteGuard } from './note.ts';
 import { ASKS, dialog, host, info, RM, until } from './typed.testkit.ts';
 
 const NOTE = '[Fleet] Release b0b0 is live.';
@@ -37,14 +37,30 @@ function ansi(line: string): { data: string; caret: { row: number; col: number }
  * them; a paste goes into the box; an Enter read alone sends what stands there (UserPromptSubmit, then Stop) or answers the open question,
  * and one read with other keys is a new line among them, as Claude Code takes a chunk of text for a paste (docs/spikes/tui-web: "text\r"
  * in one chunk). Each prompt it took is in `prompts`, so two that went in as one are seen. Unless told what to show, it draws the box as
- * 2.1.353 did: the cursor hidden, the caret an inverse blank behind what stands in it.
+ * 2.1.353 did: the cursor hidden, the caret an inverse blank behind what stands in it. With `queue`, what is sent while it works waits in
+ * its queue (`turn` begins a turn of its own, `endTurn` ends it), and all that waited goes in as one prompt, one per line, as its turn ends.
  */
-function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string } = {}) {
+function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; cursor?: 'shown' | 'hidden'; footer?: string; queue?: true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-note-'));
   const written: string[] = [], prompts: string[] = [], events: Array<{ kind: string; data: object }> = [];
   let print = (_: string) => {}, box = '', fixed: string | null = null, top = rule(), pasted: (() => void) | null = null, answered: (() => void) | null = null, step = '';
   /** The questions open, the first one's dialog on the screen. */
   const asked: Array<{ call: object; screen: string }> = [];
+  /** It works on a turn (`queue` alone), and what waits for that turn to end. */
+  let working = false;
+  const queued: string[] = [];
+  /** It takes a prompt: a turn that ends 50 ms later, but one the test begins (`turn`), which ends when the test says. */
+  const take = (prompt: string, own = true) => {
+    prompts.push(prompt);
+    hook('UserPromptSubmit', { prompt });
+    if (opts.queue) working = true;
+    if (own) setTimeout(stop, 50);
+  };
+  const stop = () => {
+    working = false;
+    hook('Stop', { last_assistant_message: 'done' });
+    if (queued.length) take(queued.splice(0).join('\n'));
+  };
   const show = (line: string, hidden = opts.cursor === 'hidden') => {
     const { data, caret } = ansi(line);
     const cursor = hidden ? '\x1b[?25l' : `\x1b[?25h${caret === null ? '\x1b[6;1H' : `\x1b[${3 + caret.row};${caret.col + 1}H`}`;
@@ -69,7 +85,7 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
     }
     if (d.startsWith('\x1b[200~')) { box += d.slice(6, -6); later(); const then = pasted; pasted = null; then?.(); return; }
     if (d === KEYS.enter) {
-      if (box.trim()) { prompts.push(box); hook('UserPromptSubmit', { prompt: box }); box = ''; setTimeout(() => hook('Stop', { last_assistant_message: 'done' }), 50); }
+      if (box.trim()) { if (working) queued.push(box); else take(box); box = ''; }
       later();
       return;
     }
@@ -104,6 +120,10 @@ function claude(t: { after(f: () => void): void }, opts: { echoMs?: number; curs
     /** Runs `f` once a key answered a question, in the same step: its dialog gone, its hooks sent. */
     whenAnswered: (f: () => void) => { answered = f; },
     idle: () => until(() => s.info.state === 'idle' && s.lastClass?.box === true),
+    /** A turn begins that the box did not start (a background agent's report), until `endTurn`. */
+    turn: (prompt: string) => take(prompt, false),
+    endTurn: () => stop(),
+    queued: () => [...queued],
   };
 }
 
@@ -245,6 +265,62 @@ test('a note while another prompt is being typed is refused; two notes at once g
   assert.deepEqual(c.prompts, ['the owner\'s words', NOTE]);
 });
 
+// ---------------------------------------------------------------- a prompt sent through Fleet never goes in with a note
+test('a prompt sent between a note\'s paste and its Enter waits for the note to be taken, and goes in alone after it: never one prompt with it', async (t) => {
+  // The owner's message from her page, while the hub no longer waits for the note: the hub before it was replaced did, or its wait ran out.
+  const c = claude(t);
+  await c.idle();
+  let plain: Promise<unknown> = Promise.resolve();
+  c.whenPasted(() => { plain = c.s.submit('Book the window seats'); });
+  assert.deepEqual(await c.note(), { accepted: true });
+  assert.deepEqual(await plain, { accepted: true });
+  assert.deepEqual(c.prompts, [NOTE, 'Book the window seats']);
+});
+
+test('a prompt sent while a note waits in Claude Code\'s queue (her turn began as it went in) is refused when its wait runs out, nothing typed; once the note is in, it goes in alone', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a1 done</task-notification>'));
+  const note = c.note();
+  await until(() => c.queued().length === 1);
+  await assert.rejects(c.s.submit('Book the window seats'), (e: Error) => e.message === NOTE_OUT);
+  await note;
+  assert.deepEqual([c.queued(), c.written.filter((w) => w.includes('window seats'))], [[NOTE], []], 'the note waits in the queue, alone');
+  c.endTurn();
+  await c.idle();
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: true });
+  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE, 'Book the window seats']);
+});
+
+test('a note is out until a prompt that holds it is taken, its claude ends, or, typed, its idle session\'s box is drawn empty; while one is out no other note goes in', async (t) => {
+  const box = (line: string) => `\x1b[2J\x1b[H⏺ Done.\r\n${rule()}\r\n❯ ${line}\r\n${rule()}\r\n  ? for shortcuts\x1b[3;3H`;
+  const { g, m } = guard(t, box(NOTE));
+  await m.flush();
+  let typed = () => {};
+  const typing = g.carrying(() => { g.pasted(NOTE); return new Promise<void>((r) => { typed = r; }); }, 'note');
+  assert.equal(g.noteOut(), NOTE_OUT);
+  m.write(box(''));
+  await m.flush();
+  assert.equal(g.noteOut(), NOTE_OUT, 'an empty box while it is typed: its paste may not show yet');
+  g.took('<task-notification>a1 done</task-notification>');
+  assert.equal(g.noteOut(), NOTE_OUT, 'another prompt taken is not the note');
+  g.took(`x${NOTE}\nBook the window seats`);
+  assert.equal(g.noteOut(), null, 'taken with keys typed before it and a message queued behind it');
+  typed();
+  await typing;
+  // Typed, and not seen taken: out while its words stand in the box, gone once the box is drawn empty.
+  g.pasted(NOTE);
+  m.write(box(NOTE));
+  await m.flush();
+  assert.deepEqual([g.noteOut(), g.refusal()], [NOTE_OUT, 'another prompt of Fleet\'s goes first']);
+  m.write(box(''));
+  await m.flush();
+  assert.deepEqual([g.noteOut(), g.refusal()], [null, null]);
+  g.pasted(NOTE);
+  g.ended();
+  assert.equal(g.noteOut(), null, 'its claude ended');
+});
+
 // ---------------------------------------------------------------- the owner's keys are never held
 test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
   // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
@@ -274,7 +350,7 @@ function guard(t: { after(f: () => void): void }, screen: string, looked: (n: nu
   t.after(() => m.dispose());
   m.write(screen);
   let looks = 0;
-  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); } });
+  const g = new NoteGuard({ mirror: () => m, info: () => ({ state: 'idle' }) as SessionInfo, sealed: () => false, look: () => { looked(looks++, m); return m.flush(); }, wait: async (until) => until(), changed: () => {} });
   return { g, m, looks: () => looks };
 }
 

@@ -52,14 +52,14 @@ Lysica's own ports (`lysica/voice.ts`).
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
 (`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
-in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
+in plain words (`kit/events.ts`, releases, updates and every event of a decision card included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
 something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
 rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events (who sent a prompt by the hub's record, `sentBy`, never by its
 words: the owner's bubble only for `human` (or an older hub's event without `sentBy` and without `[Fleet] `), a note of Fleet's for `system`,
-hers for `supervisor`, nobody's for any other; a message waits as «sending…» until her session took those words, alone or with others sent while she was busy, one per line, whoever is recorded (a note of Fleet's aside: a message that went in with one stays «sending…», for she read it as Fleet's, and sent again it goes in as the owner's), read as the hub reads who sent them: `promptMadeOf` of `@fleet/protocol/browser`, a long paste's marks and what prints as nothing aside, the longest first, each once) and her code-picked
+hers for `supervisor`, nobody's for any other; a message waits as «sending…» until her session took those words after it was sent, alone or with others sent while she was busy, one per line, whoever is recorded (a note of Fleet's takes none: a message whose words stand as whole lines of one is shown «She read this inside a note of Fleet's, not as yours», with «Send as yours», which sends it again in its place, never as a second entry), read as the hub reads who sent them: `promptMadeOf` of `@fleet/protocol/browser`, a long paste's marks and what prints as nothing aside, the longest first, each once) and her code-picked
 mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each moving picture shows under reduced motion
 (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md).
 
@@ -92,7 +92,7 @@ hers) ← `mission` ← `app` ← `main.tsx`.
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification
-`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
+`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`: no event the hub's code logs for a decision card shows as its raw name, `kit/plugins.test.ts`, `kit/vault.test.ts`,
 `accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,

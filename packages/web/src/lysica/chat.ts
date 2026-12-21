@@ -85,20 +85,53 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
   i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
 
 /**
- * What the owner sent that her session has not taken yet, each prompt taking the messages it is made of, by the rule the hub
- * tells who sent it by (@fleet/protocol `promptMadeOf`): as words, a long paste's marks and what prints as nothing aside;
- * messages that waited for her turn go in as one, one per line, the longest first, each once. A record the node cut at
- * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could
- * not keep is nobody's (`unsigned`), and still arrived. Fleet's own notes are never the owner's message.
+ * A message of the owner's on its way to her: «sending…» until her session takes it. `after`: the newest event this page had as it was
+ * sent; only a prompt after that can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took,
+ * so she read them as Fleet's, never as the owner's (her charter: a note is never the owner speaking). Her computer types no prompt
+ * beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the two go in as one.
  */
-export function stillPending(pending: readonly string[], items: readonly ThreadItem[]): string[] {
-  const left = [...pending];
+export interface Pending { text: string; after: number; read?: 'fleets' }
+
+/** Whether these words stand as whole lines of a note she took: one or more of its lines, one after another, are those words and no more. */
+function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): boolean {
+  const words = promptWords(text);
+  const lines = note.text.split('\n');
+  if (note.cut) lines.pop(); // the beginning of a line only, or of a paste's mark
+  for (let a = 0; a < lines.length; a++) {
+    for (let b = a + 1; b <= lines.length; b++) {
+      const run = promptWords(lines.slice(a, b).join('\n'));
+      if (run === words) return words !== '';
+      if (run.length > words.length) break;
+    }
+  }
+  return false;
+}
+
+/**
+ * What the owner sent that her session has not taken as theirs yet. Each prompt after one was sent takes the messages it is made of, by
+ * the rule the hub tells who sent it by (@fleet/protocol `promptMadeOf`): as words, a long paste's marks and what prints as nothing
+ * aside; messages that waited for her turn go in as one, one per line, the longest first, each once. A record the node cut at
+ * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could not keep
+ * is nobody's (`unsigned`), and still arrived. A note of Fleet's takes none: a message whose words stand as whole lines in one is
+ * `read: 'fleets'`, and still waits to be sent again as the owner's. Unchanged ones are the same objects.
+ */
+export function stillPending(pending: readonly Pending[], items: readonly ThreadItem[]): Pending[] {
+  let left = [...pending];
   for (const i of items) {
-    if (!isPrompt(i) || i.kind === 'note') continue;
-    for (const t of promptMadeOf(i.text, left, promptWords, { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
+    if (!isPrompt(i)) continue;
+    const since = left.filter((p) => p.after < i.id);
+    if (i.kind === 'note') left = left.map((p) => (!p.read && since.includes(p) && inNote(p.text, i) ? { ...p, read: 'fleets' } : p));
+    else for (const t of promptMadeOf(i.text, since, (p) => promptWords(p.text), { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
   }
   return left;
 }
+
+/** What waits once the owner sent `mine`'s words: one entry for the same words, never two; sent again, `mine` takes its place. */
+export const withSent = (pending: readonly Pending[], mine: Pending): Pending[] =>
+  (pending.some((p) => p.text === mine.text) ? pending.map((p) => (p.text === mine.text ? mine : p)) : [...pending, mine]);
+
+/** The newest event of the conversation's, or 0. */
+export const newestId = (items: readonly ThreadItem[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
 
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {

@@ -5,6 +5,7 @@
 export * from './model.ts';
 export * from './messages.ts';
 export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
+export * from './cardlog.ts'; // what the hub logs of one
 export * from './plugin.ts';
 export * from './keeper.ts';
 export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)

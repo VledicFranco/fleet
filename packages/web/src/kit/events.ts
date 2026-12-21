@@ -41,6 +41,14 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.workstream.entry': 'Added to a workstream\'s timeline',
   'audit.workstream.close': 'Closed a workstream',
   'audit.workstream.reopen': 'Took up a workstream again',
+  // Decision cards (H-9): who asked hears how a card ended as a note of Fleet's.
+  'audit.card.create': 'A decision card asks you',
+  'audit.card.answer': 'Answered a decision card',
+  'audit.card.withdraw': 'A decision card was withdrawn: whoever asked it is gone',
+  'card.expired': 'A decision card ended unanswered',
+  'audit.card.told': 'Whoever asked a decision card heard how it ended',
+  'card.untold': 'Whoever asked a decision card has not heard how it ended yet',
+  'audit.card.lost': 'Whoever asked a decision card never heard how it ended',
   // What happened outside Fleet (ADR-020): both name the event by its number, never a word of it.
   'event.kept': 'Something from outside waits for Lysica',
   'audit.event.triage': 'Decided about something from outside',
@@ -139,6 +147,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
+  'audit.card.create': 'warn', 'audit.card.answer': 'ok', 'audit.card.withdraw': 'warn', 'card.expired': 'warn', 'audit.card.told': 'ok', 'card.untold': 'warn', 'audit.card.lost': 'err',
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'node.update.done': 'ok', 'node.update.failed': 'err',
 };
