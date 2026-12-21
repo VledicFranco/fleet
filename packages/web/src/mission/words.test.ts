@@ -2,7 +2,7 @@
 // word "Lysica" in them too (UX.md: a yes shows what it allows as it is).
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { draw, newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
@@ -33,8 +33,16 @@ test('a session card\'s flag says whose suggestions wait, and follows a switch t
   const p = await draw(createElement(CardView, { card }));
   assert.equal(p.props('suggestion-count').title, 'Aurora\'s suggestions waiting');
   assert.equal(p.text('last-message'), '1 suggestion from Aurora waiting');
-  await commands('lysica');
+  await act(() => commands('lysica'));
   assert.equal(p.props('suggestion-count').title, 'Lysica\'s suggestions waiting');
   assert.equal(p.text('last-message'), '1 suggestion from Lysica waiting');
+  await p.close();
+});
+
+test('a session card shows what the session asks as it is', async () => {
+  const asks = { ...session, state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'create Lysica-notes.txt' } } as SessionInfo;
+  const card: Card = { id: 's:s1', rows: 1, tone: 'needs-you', kind: 'session', session: asks, account: 'main', suggestions: 0, task: null };
+  const p = await draw(createElement(CardView, { card }));
+  assert.equal(p.text('last-message'), 'Wants to use Write: create Lysica-notes.txt');
   await p.close();
 });
