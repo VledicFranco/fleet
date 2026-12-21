@@ -320,6 +320,23 @@ test('several permissions at once are a card each, whoever answers the others', 
   } finally { await w.done(); }
 });
 
+test('one key the owner sends through the keys route is one card, with more permissions queued behind it', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('busy');
+    await sleep(50);
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const c = watching(w);
+    for (const what of ['a', 'b', 'c']) request(n, what);
+    await sleep(50);
+    c.later(5_000);
+    assert.equal((await call(w, 'POST', '/api/sessions/s-n1/keys', { keys: ['1'] })).status, 200);
+    await sleep(50);
+    assert.equal(c.cards(), 1);
+    c.m.stop();
+  } finally { await w.done(); }
+});
+
 test('suggestions and tasks: one card each, however the owner answers', async () => {
   const w = await world(undefined, null, undefined, {}, { tasks: true });
   try {

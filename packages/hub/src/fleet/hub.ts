@@ -129,7 +129,8 @@ export class Hub {
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      type: (s, data) => this.type(s, data),
+      // Keys typed in the terminal reach the measure (B-3) here; the keys route's own audit tells it of those.
+      type: (s, data) => { this.bus.emit('typed', s.id, data); return this.type(s, data); },
     }, cfg.heartbeatMs);
     this.drafts = new Drafts(db.state(DRAFTS, readDraft), this.bus, { session: (id) => this.sessions.get(id), standingBy: () => this.standingBy });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
@@ -187,7 +188,6 @@ export class Hub {
     this.markHuman(s.id);
     this.terminalTyped.set(s.id, Date.now());
     this.drafts.typed(s, data);
-    this.bus.emit('typed', s.id, data);
     try { return await sent; } catch (e) { this.drafts.lost(s.id); throw e; }
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */

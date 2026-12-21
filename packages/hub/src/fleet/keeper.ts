@@ -413,12 +413,13 @@ export class LysicaKeeper {
   /**
    * Running with an older launch (a node's release resumed her with the charter it saved; a hub restarted with a new
    * charter or model): once she has sat idle for the typing window, with no rotation's resume prompt waiting and her
-   * computer not updating, she is stopped and revived in the same conversation with the current launch (next step).
+   * computer not updating or blocked, she is stopped and revived in the same conversation with the current launch (next step).
    */
   private async refreshIfStale(s: SessionInfo, now: number): Promise<void> {
     const hub = this.hub;
     const stale = staleLaunch(s, readLaunched(hub.db.setting(LYSICA_LAUNCHED)), this.fingerprint(), this.typing());
-    const busyNode = hub.releases.updating(s.nodeId) !== null || hub.releases.restarting().includes(s.nodeId);
+    // A computer whose Claude Code is blocked (O-3) would refuse her revive: she stays as she is until it is let through.
+    const busyNode = hub.releases.updating(s.nodeId) !== null || hub.releases.restarting().includes(s.nodeId) || Boolean(hub.nodes.get(s.nodeId)?.claudeBlocked);
     if (!stale || busyNode || hub.hasPendingResume(s.id)) { this.staleSince = null; return; }
     if (this.staleSince?.id !== s.id) this.staleSince = { id: s.id, at: now };
     if (now - this.staleSince.at < (this.o.refreshQuietMs ?? hub.cfg.humanActiveMs)) return; // a later tick decides

@@ -47,6 +47,22 @@ test('an edited persona reaches her between turns, in the same conversation; a n
   assert.equal(t.hub.submitRefusal(t.hub.sessions.get('old')!), null, 'she is back with it');
 });
 
+test('on a computer whose Claude Code is blocked (O-3), an edited persona waits: she is not stopped where she cannot come back', async () => {
+  let persona: Persona = {};
+  const t = stub({ persona: () => persona });
+  t.hub.sessions.set('old', { ...exitedLysica(), state: 'idle' });
+  launchedNow(t, 'old');
+  const n1 = t.hub.nodes.get('n1')!;
+  t.hub.nodes.set('n1', { ...n1, claudeBlocked: 'Claude Code 3.0.0 is blocked' });
+  persona = { name: 'Nova' };
+  for (let i = 0; i < 3; i++) await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => c.method), [], 'nothing stopped');
+  t.hub.nodes.set('n1', { ...n1, claudeBlocked: null });
+  for (let i = 0; i < 3; i++) await t.keeper.settle();
+  assert.deepEqual(t.calls.map((c) => [c.method, c.params.sessionId]), [['session.kill', 'old'], ['session.revive', 'old']]);
+  assert.match(charter(t.calls[1]), /You are Nova,/);
+});
+
 test('an edit that lands while she is being started, revived or moved still reaches her afterwards', async () => {
   for (const how of ['session.spawn', 'session.revive', 'move'] as const) {
     let persona: Persona = {};
