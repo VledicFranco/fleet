@@ -145,10 +145,10 @@ export class NoteGuard {
     this.s.changed();
   }
 
-  /** Why nothing may be pasted into its prompt box, by the screen as drawn this very moment (@fleet/claude boxRefusal), or null: it is empty. */
   /** Its prompt box is drawn without words: empty, or with Claude Code's hint that a message is queued. */
   boxWithout(): boolean { return [null, BOX_QUEUED].includes(this.box()); }
 
+  /** Why nothing may be pasted into its prompt box, by the screen as drawn this very moment (@fleet/claude boxRefusal), or null: it is empty. */
   box(): string | null {
     const m = this.s.mirror();
     return boxRefusal(classifyScreen(m.screenText()), m.drawn());
