@@ -2,8 +2,8 @@
 // workstream may hold another, when one may end, and how long and how many everything may be. Each refusal is an
 // HttpError the routes pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that
 // count as acting only (supervisor-gate.ts).
-import { redact, visible } from '@fleet/memory';
-import { ADDED_KINDS, WAIT_KINDS, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
+import { redact } from '@fleet/memory';
+import { ADDED_KINDS, WAIT_KINDS, visible, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 
 export const WORKSTREAM_LIMITS = {

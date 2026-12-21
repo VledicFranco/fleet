@@ -42,7 +42,7 @@ test('fleet MCP exposes the supervisor tools and a cross-node status', async () 
   // Every tool of Fleet's own, and the board's: a plugin's tools come with the first account of it (plugins.spec.ts).
   expect(tools).toEqual(['board_list', 'board_pin', 'board_unpin', 'fleet_answer_permission', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_brief', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
-    'fleet_event_triage', 'fleet_events',
+    'fleet_event_triage', 'fleet_events', 'fleet_card',
     'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstream_reopen', 'fleet_workstreams',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',

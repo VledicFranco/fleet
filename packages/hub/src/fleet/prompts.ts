@@ -10,13 +10,12 @@
 // words sent once are somebody's once, on whichever hub she takes them. What was given while her session stood at a gate
 // (a login screen) is kept nowhere: it may be a login code.
 import type { EventEmitter } from 'node:events';
-import { visible } from '@fleet/memory';
-import type { Actor, FleetEvent, NewFleetEvent, RpcResults, SessionInfo } from '@fleet/protocol';
+import { promptMadeOf, promptWords, type Actor, type FleetEvent, type NewFleetEvent, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
 export const SENT = 'prompts.sent';
-/** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`plain`). */
+/** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`promptWords`, @fleet/protocol). */
 export interface Sent { at: number; by: Actor; text: string }
 export const readSent = (v: unknown): Sent[] => {
   const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string';
@@ -39,35 +38,20 @@ const SWEEP_MS = 60_000;
 const LEAST: readonly Actor[] = ['supervisor', 'system', 'human'];
 const coming = (s: Sent): boolean => Date.now() < s.at + KEEP_MS;
 
-/**
- * The line Claude Code puts before and after a long paste, exactly as it writes it (the program's own pattern, 2.1.353). Any
- * other tag is words: what it holds was read too.
- */
-const MARK = /<\/?pasted_content id="[0-9a-f]{4}">/g;
-/** The words alone, one space between each: Claude Code drops what prints as nothing, and marks a long paste. */
-const plain = (raw: string): string => visible(raw.replace(MARK, ' ')).split(/\s+/).filter(Boolean).join(' ');
 /** The whole prompt she took, as the node passed it on; null when only its beginning is known. */
 function all(prompt: string, whole: unknown): string | null {
   if (whole === undefined) return prompt.length < PROMPT_CAP ? prompt : null; // a node before `whole`: what followed the cut nobody knows
   return typeof whole === 'string' && whole.startsWith(prompt) ? whole : null;
 }
 
-/** Which of what waits are all these words, one after another, each once; null when some of them nobody sent. */
-function made(seen: string, all: readonly Sent[]): Sent[] | null {
-  // The longest words first, so that one prompt is not taken for two shorter ones; of the same words, the least trusted sender's.
-  const left = all.toSorted((a, b) => b.text.length - a.text.length || LEAST.indexOf(a.by) - LEAST.indexOf(b.by));
-  const took: Sent[] = [];
-  // Prompts that waited for her turn to end may go in as one, one per line.
-  for (let o = 0; o < seen.length;) {
-    const rest = `${seen.slice(o)} `;
-    const s = left.find((x) => rest.startsWith(`${x.text} `));
-    if (!s) return null;
-    left.splice(left.indexOf(s), 1);
-    took.push(s);
-    o += s.text.length + 1;
-  }
-  return took;
-}
+/**
+ * Which of what waits are all the words she took, one after another, each once (prompts that waited for her turn to end
+ * may go in as one, one per line); null when some of them nobody sent. As words, by the rule the page reads her prompts by
+ * too (@fleet/protocol `promptMadeOf`): the longest first, so that one prompt is not taken for two shorter ones; of the
+ * same words, the least trusted sender's.
+ */
+const made = (prompt: string, all: readonly Sent[]): Sent[] | null =>
+  promptMadeOf(prompt, all, (s) => s.text, { before: (a, b) => LEAST.indexOf(a.by) - LEAST.indexOf(b.by) });
 
 /** How a prompt is typed: `session.submit`, or `session.note`, a note of Fleet's own, which the node types only into an empty prompt box. */
 export type PromptMethod = 'session.submit' | 'session.note';
@@ -78,7 +62,7 @@ type File = Pick<FeatureState<Sent[]>, 'update' | 'all'>;
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod): Promise<RpcResults['session.submit']> }) {
+  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod, waits: boolean): Promise<RpcResults['session.submit']> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
     bus.on('session.removed', (id: string) => this.guarded(() => this.change(id, () => [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
@@ -87,10 +71,14 @@ export class SentPrompts {
 
   stop(): void { clearInterval(this.sweeper); }
 
-  /** Types a prompt into a session for `by`, who the credential says it is (the hub itself for a note: `system`, `how` `session.note`). */
+  /**
+   * Types a prompt into a session for `by`, who the credential says it is (the hub itself for a note: `system`, `how` `session.note`). The
+   * supervisor's never waits at its computer for its turn behind another prompt of Fleet's (`waits` false: session.submit `wait: false`):
+   * whether she may prompt it was judged as she sent it, and the owner may take her grant back meanwhile; refused, sent again, it is judged again.
+   */
   async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit'): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, text, by); // first: she may take it before her computer has answered
-    try { return await this.h.type(s, text, how); } catch (e) {
+    try { return await this.h.type(s, text, how, by !== 'supervisor'); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }
@@ -126,7 +114,7 @@ export class SentPrompts {
 
   /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
   private sent(s: SessionInfo, text: string, by: Actor): () => void {
-    const words = plain(text);
+    const words = promptWords(text);
     if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
     const sent: Sent = { at: Date.now(), by, text: words };
     this.guarded(() => this.change(s.id, (all) => [...all, sent]));
@@ -139,10 +127,9 @@ export class SentPrompts {
   /** She took this whole prompt: who sent it, or null when its words are not, every one of them, what somebody sent. */
   private taken(id: string, prompt: string): Actor | null {
     return this.guarded(() => {
-      const seen = plain(prompt);
       let by = null as Actor | null;
       this.change(id, (all) => {
-        const took = made(seen, all);
+        const took = made(prompt, all);
         by = LEAST.find((x) => took?.some((s) => s.by === x)) ?? null;
         return took ? all.filter((s) => !took.includes(s)) : all;
       });

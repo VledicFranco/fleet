@@ -25,7 +25,7 @@ package builds its command line, environment and per-session settings, and reads
   `retitled(a, b)`: two looks of MCP dialogs whose titles differ; `sameCall(a, b)`: two calls given the same, a shell command's description aside;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
-  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives.
+  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives; its reasons are constants a caller may tell apart (`BOX_HAS_WORDS`, `BOX_QUEUED`: empty but for the hint that a message waits in its queue).
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage`, `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).

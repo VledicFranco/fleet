@@ -3,7 +3,7 @@
 // of the owner's repository, each on one line and the list cut to a fixed size, never a body, a pull request or an
 // issue. Pure.
 import { clip, oneLine } from '@fleet/harness';
-import { NOTE_OPENING, RELEASE_SUBJECTS, type ReleaseChanges } from '@fleet/protocol';
+import { NOTE_OPENING, quotedInNote, RELEASE_SUBJECTS, type ReleaseChanges } from '@fleet/protocol';
 
 export type ReleaseNote =
   /** The release passed its canary and is what the hub runs. */
@@ -15,8 +15,8 @@ export type ReleaseNote =
 
 const SUBJECT = 200;
 const REASON = 300;
-/** Text from a commit, a build or a computer's name, on one line; an `@` at the start of a word would make Claude Code attach that file. */
-const quote = (text: string, max: number): string => clip(oneLine(text), max).replace(/(^|\s)@(?=\S)/g, '$1\\@');
+/** Text from a commit, a build or a computer's name, on one line, as a note quotes it. */
+const quote = (text: string, max: number): string => quotedInNote(clip(oneLine(text), max));
 const name = (release: string | null): string => (release ? release.slice(0, 12) : 'the source checkout');
 const commits = (n: number): string => `${n} ${n === 1 ? 'commit' : 'commits'}`;
 
