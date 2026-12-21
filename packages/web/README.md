@@ -52,13 +52,13 @@ Lysica's own ports (`lysica/voice.ts`).
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
 (`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
-in plain words (`kit/events.ts`, releases and updates included, and a session's last prompt: a note of Fleet's says so, any other is
-only the last prompt, `promptLine`), all that waits for the owner as decision cards
+in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
 something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
-rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events and her code-picked
+rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events (who sent a prompt by the hub's record, `sentBy`, never by its
+words: a note of Fleet's is `system`, and words holding `[Fleet]` that the owner did not send are nobody's) and her code-picked
 mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each moving picture shows under reduced motion
 (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md).
 

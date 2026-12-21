@@ -63,7 +63,7 @@ export type EventState = z.infer<typeof EventState>;
 /**
  * Where an event went: `<what>:<its id>`, such as `workstream:3`, `task:12`, `session:<id>`, `card:<id>` (a decision card,
  * H-9) or `board:<id>` (a card of Lysica's board that asks the owner). Never a sentence, so it can be shown apart from outside
- * text. The hub checks a workstream; the others it takes as said.
+ * text. The hub checks a workstream and a decision card; the others it takes as said.
  */
 export const EventRef = z.string().regex(/^[a-z]{1,20}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'a reference is <what>:<id>, such as workstream:3 or task:12');
 

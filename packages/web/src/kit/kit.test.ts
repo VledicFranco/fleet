@@ -2,20 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { attention } from './attention.ts';
-import { eventDetail, eventText, eventTone, promptLine, rotationToastDetail } from './events.ts';
+import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, shortPath } from './format.ts';
 import { steady } from './moved.ts';
 
 const session = (over: Partial<SessionInfo>) => ({ id: 's', nodeId: 'n', accountId: 'a', name: 'x', cwd: '/home/me/repo', role: 'worker', state: 'idle', ...over }) as SessionInfo;
 const event = (kind: string, data: Record<string, unknown> = {}) => ({ id: 1, at: '2026-01-01T00:00:00.000Z', kind, data, nodeId: null, sessionId: null, accountId: null, actor: 'system' }) as FleetEvent;
-
-test('a session\'s last prompt: a note of Fleet\'s says so, whatever it is about and whoever took it; any other is nobody\'s in particular', () => {
-  const card = '[Fleet] This is Fleet itself, about decision card c1, which the owner was shown for this session.\nThe question: «Deploy?»';
-  assert.equal(promptLine(card), 'A note from Fleet: This is Fleet itself, about decision card c1, which the owner was shown for this session.\nThe question: «Deploy?»');
-  assert.equal(promptLine('x[Fleet] This is Fleet itself, not the owner: news about the releases you run on.'), 'A note from Fleet: This is Fleet itself, not the owner: news about the releases you run on.', 'behind a key typed in front of it');
-  assert.equal(promptLine('fix the tests'), 'Last prompt: fix the tests', 'the owner, Lysica or a task may have sent it');
-  assert.equal(promptLine('what does [Fleet] mean?'), 'Last prompt: what does [Fleet] mean?');
-});
 
 test('paths and times read as the owner would say them', () => {
   assert.equal(shortPath('/home/me/Repositories/fleet'), '~/Repositories/fleet');

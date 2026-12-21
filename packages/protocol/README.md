@@ -44,8 +44,8 @@ when the two disagree, this package wins.
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`,
   `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
-  vault or profile name (`VAULT_NAME`, `profileKey`), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`), its
-  words in a prompt (`fleetNote`, which the page shows as Fleet's) and how it quotes anyone's words (`quotedInNote`). The page takes all else, the plugins' shapes too, with `import type`.
+  vault or profile name (`VAULT_NAME`, `profileKey`), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
+  anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`) and how it quotes anyone's words (`quotedInNote`). The page takes all else, the plugins' shapes too, with `import type`.
 
 ## Boundary
 Plain data only: everything here is JSON-serializable or a byte layout. No I/O, no timers, no Node or DOM API, so the

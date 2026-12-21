@@ -16,7 +16,7 @@ import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
 export const SENT = 'prompts.sent';
-/** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`plain`). */
+/** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`promptWords`). */
 export interface Sent { at: number; by: Actor; text: string }
 export const readSent = (v: unknown): Sent[] => {
   const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string';
@@ -44,8 +44,11 @@ const coming = (s: Sent): boolean => Date.now() < s.at + KEEP_MS;
  * other tag is words: what it holds was read too.
  */
 const MARK = /<\/?pasted_content id="[0-9a-f]{4}">/g;
-/** The words alone, one space between each: Claude Code drops what prints as nothing, and marks a long paste. */
-const plain = (raw: string): string => visible(raw.replace(MARK, ' ')).split(/\s+/).filter(Boolean).join(' ');
+/**
+ * A prompt's words alone, one space between each: Claude Code drops what prints as nothing, and marks a long paste. What a
+ * session took is matched by these, never by its characters: who sent it, here, and whether it heard a decision card's note (cards/).
+ */
+export const promptWords = (raw: string): string => visible(raw.replace(MARK, ' ')).split(/\s+/).filter(Boolean).join(' ');
 /** The whole prompt she took, as the node passed it on; null when only its beginning is known. */
 function all(prompt: string, whole: unknown): string | null {
   if (whole === undefined) return prompt.length < PROMPT_CAP ? prompt : null; // a node before `whole`: what followed the cut nobody knows
@@ -126,7 +129,7 @@ export class SentPrompts {
 
   /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
   private sent(s: SessionInfo, text: string, by: Actor): () => void {
-    const words = plain(text);
+    const words = promptWords(text);
     if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
     const sent: Sent = { at: Date.now(), by, text: words };
     this.guarded(() => this.change(s.id, (all) => [...all, sent]));
@@ -139,7 +142,7 @@ export class SentPrompts {
   /** She took this whole prompt: who sent it, or null when its words are not, every one of them, what somebody sent. */
   private taken(id: string, prompt: string): Actor | null {
     return this.guarded(() => {
-      const seen = plain(prompt);
+      const seen = promptWords(prompt);
       let by = null as Actor | null;
       this.change(id, (all) => {
         const took = made(seen, all);

@@ -4,16 +4,14 @@
 import { clip, oneLine } from '@fleet/harness';
 import { CARD_LIMITS, NOTE_OPENING, quotedInNote, type DecisionCard } from '@fleet/protocol';
 
-/** In the note's first line, so it is found in what the session says it took, however much was typed in front of it. */
-export const cardMark = (id: string): string => `${NOTE_OPENING}, about decision card ${id}`;
-
 /** The asker's words on one line, unable to close their own quotes, as a note quotes them. */
 const said = (text: string, max: number): string => quotedInNote(clip(oneLine(text), max).replaceAll('«', '"').replaceAll('»', '"'));
 
+/** The note. The session heard it only if it took every word of it (desk.ts): its opening and the card's id anybody can type. */
 export function endNote(c: DecisionCard): string {
   const chosen = c.options.find((o) => o.id === c.answer?.option);
   return [
-    `${cardMark(c.id)}, which the owner was shown for this session.`,
+    `${NOTE_OPENING}, about decision card ${c.id}, which the owner was shown for this session.`,
     `The question: «${said(c.what, CARD_LIMITS.what)}»`,
     chosen
       ? `The owner chose, on ${c.answer!.at}: «${said(chosen.label, CARD_LIMITS.label)}» (option ${chosen.id}). Go on with that choice, and do no more than it says. If this note comes twice, act on it once.`

@@ -6,11 +6,11 @@
 import crypto from 'node:crypto';
 import { DecisionCard, type Actor, type CardAsker, type HubToBrowser } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { noteRefusal, typeNote, type Hub } from '../fleet/index.ts';
+import { noteRefusal, promptWords, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { CARD_RULES, endedAt, forgotten, fullRefusal, readCard } from './rules.ts';
-import { cardMark, endNote } from './words.ts';
+import { endNote } from './words.ts';
 
 export const CARDS = 'cards';
 /** `typed`: how many times its end was typed, or may have been, into the session that asked. */
@@ -221,7 +221,7 @@ export class CardDesk {
     const s = this.hub.sessions.get(asker.sessionId!);
     if (!s) return this.hub.reported.has(asker.nodeId!) ? { lost: 'the session that asked was removed' } : { waits: 'its computer is away' };
     // Typed before, by this hub or one that died or timed out meanwhile: the session itself says whether it took it.
-    if (k.typed > 0 && this.hub.db.tookPrompt(s.id, cardMark(id))) return 'told';
+    if (k.typed > 0 && this.heard(s.id, k.card)) return 'told';
     const waits = noteRefusal(this.hub, s);
     if (waits !== null) return { waits };
     if (k.typed >= CARD_RULES.typings) return { lost: `typed ${k.typed} times, and never taken` };
@@ -229,6 +229,15 @@ export class CardDesk {
     const r = await typeNote(this.hub, s, endNote(k.card), 'decision card');
     if (r.how === 'taken') return 'told';
     return r.how === 'no' ? { waits: r.error ?? 'it was not typed', refused: true } : { failed: r.error ?? 'typed, but it was not taken' };
+  }
+
+  /**
+   * Whether the session took a prompt that holds every word of this card's note, in its order, however long ago. Its
+   * opening and the card's id prove nothing: whoever can type into the session can type them, with another option behind.
+   */
+  private heard(sessionId: string, card: DecisionCard): boolean {
+    const note = promptWords(endNote(card));
+    return this.hub.db.promptsHolding(sessionId, card.id).some((p) => promptWords(p).includes(note));
   }
 
   /** Counted before it is typed: a hub that dies meanwhile leaves the count behind. */

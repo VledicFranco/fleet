@@ -606,7 +606,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it was taken back. Her page shows it as a note («A note from Fleet»): a prompt that begins with `[Fleet] `, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it as it went in (`fleetNote`, @fleet/protocol); her charter says the same. So does every session's panel for its last prompt, whatever the note is about; any other prompt it shows as the last prompt, never as the owner's words, since the owner, Lysica, a task or a rotation may have sent it. The owner's own words that only name `[Fleet]` stay theirs on the page, though the hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
+  Changes) or why it was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. A prompt that holds `[Fleet] ` and that the owner did not send through Fleet is nobody's there, shown word for word («A prompt that names Fleet; who sent it is not known»); the owner's own words that name it stay theirs. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it. A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is
@@ -897,10 +897,11 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
-  shows it as a note of Fleet's («A note from Fleet»), never as the owner's words. It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
-  gone in counts as heard once the session's log shows that prompt, however long ago; else it is typed again, three times at most, a
+  gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that
+  print as nothing and the lines around a long paste aside, as in «Who sent a prompt»): its opening and the card's id, which anyone can type with another option behind, do not count; else it is typed again, three times at most, a
   minute and then two apart. Until it is heard the card says why not (`told: waiting`, `untold`: `it is not idle (busy)`,
   `words stand in its prompt box`, `its computer runs an older Fleet, …`); after it, `told`; after a week, or three typings never taken,
   `lost`. While a note goes into a session, every other prompt for it waits and is judged after it (a route's, an accepted suggestion,
@@ -1163,7 +1164,7 @@ go elsewhere refuses it too, with a caret or none: the agent view (`describe a t
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
 its paste and its Enter (a fraction of a second; longer where its Enter waits for a question or is pressed again) go in with it, and the prompt
 then is nobody's message: it holds `[Fleet]`, at its start or behind keys typed in front of it (Home, then a letter), and a prompt that
-holds `[Fleet]` anywhere counts as Fleet's note (`untrusted`), never as the owner's words; the owner sees it in the terminal. Keys that take
+holds `[Fleet]` anywhere is `untrusted`; her page shows this one as nobody's, never as the owner's words; the owner sees it in the terminal. Keys that take
 the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
 as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
 

@@ -30,8 +30,8 @@ when someone answers in the terminal. The page draws both alike.
 
 ## Ports
 The hub (`fleet/`: its sessions, events, audit, the pages, and `noteRefusal` / `typeNote` of `note.ts`, the one way a note of
-Fleet's goes into a session), its file through `db.state('cards', …)` (ADR-016), whether a session took a prompt
-(`Db.tookPrompt`, its log) and the clock.
+Fleet's goes into a session, and `promptWords` of `prompts.ts`, a prompt's words as a session took them), its file through
+`db.state('cards', …)` (ADR-016), the prompts a session took that name a card (`Db.promptsHolding`, its log) and the clock.
 
 ## Domain
 - **A card says everything or is refused** with all that is missing: the question, why now, two to four options that each
@@ -55,14 +55,15 @@ Fleet's goes into a session), its file through `db.state('cards', …)` (ADR-016
   costs none of its three typings. Two prompts in the box at once go in as one, so every other prompt, and the supervisor's
   keys, wait for a note on its way in, and it is decided after it whether they may (`Hub.telling`); the owner's own keys
   are never held up. A note that may have gone in (a timeout, a hub that died) counts as heard when the session's own log
-  shows it, however long ago; else it is typed again, three times at most: an asker left waiting for ever is worse than a
+  shows a prompt that holds every word of it, in its order, however long ago (as words, `fleet/prompts.ts` `promptWords`):
+  its opening and the card's id anybody can type, with another option behind; else it is typed again, three times at most: an asker left waiting for ever is worse than a
   note that comes twice and says so. After a week it is `lost`.
 - **Until its asker knows, the card says why not** (`untold`): the owner answered, and would believe it arrived. The reason is
   kept and sent when it changes, so a session that works for hours is one line, not one every five seconds.
 - **A note quotes the question and the chosen option**, never what somebody outside wrote, which would reach the session
-  as a prompt. It opens as every note of Fleet's does (`NOTE_OPENING`), so it is sent and counted as the hub's (`system`),
-  never as the owner's words, and the prompt it is in stays untrusted (`rules/supervisor-gate.ts`). That is no proof of who
-  speaks: whoever can type into the session can type those words too.
+  as a prompt. It opens as every note of Fleet's does (`NOTE_OPENING`) and is sent as the hub's (`system`), and the prompt it
+  is in stays untrusted (`rules/supervisor-gate.ts`). Its words are no proof of who speaks: whoever can type into the session
+  can type them too, so the page names a sender only by the hub's record, and the desk counts only the whole note as heard.
 
 ## Inside
 `desk.ts` (asking, answering, ending, telling), `rules.ts` (what a card must be, the numbers; pure), `words.ts` (the note

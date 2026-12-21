@@ -1,9 +1,9 @@
-// Lysica's conversation, from her session's events: what the owner said (UserPromptSubmit), what she did (PreToolUse:
-// orders to workers, studio work) and what she answered (Stop). Fleet never parses transcripts; the hooks already say
-// all of it. Also the text helpers the thread, the dock and her voice need: safe markdown blocks, a reply as plain lines,
-// what goes with words that were said, speech text, speech chunks. Pure.
+// Lysica's conversation, from her session's events: what the owner said and what Fleet told her (UserPromptSubmit, by the
+// hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop).
+// Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
+// need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { fleetNote } from '@fleet/protocol/browser';
+import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -21,8 +21,10 @@ export type ThreadItem =
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
-  /** What Fleet itself told her (a release, how the owner answered a decision card of hers), never the owner's words. */
+  /** What Fleet itself told her, by the hub's record (a release, how the owner answered a card of hers, a rotation's resume prompt). */
   | { kind: 'note'; id: number; at: string; text: string; cut?: boolean }
+  /** Words that hold Fleet's mark and that neither Fleet nor the owner is recorded to have sent: nobody's, word for word. */
+  | { kind: 'unsigned'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'error'; id: number; at: string; text: string };
 export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
 
@@ -69,6 +71,19 @@ export function actOf(tool: string): { label: string; icon: ActIcon } {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/**
+ * A prompt she took, by whom the hub's record says sent it (its event's `sentBy`, hub fleet/prompts.ts), never by what its words
+ * claim. Fleet's own (`system`) is a note. Words that hold Fleet's mark and that the owner did not send are nobody's: anyone may
+ * quote the mark (a background agent's report, a page she read), and keys typed in front of a note as it went in leave it
+ * unrecorded. Any other is the owner's.
+ */
+function promptItem(e: FleetEvent, prompt: string, sentBy: unknown): ThreadItem {
+  const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
+  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt };
+  if (sentBy !== 'human' && prompt.includes(NOTE_FROM_FLEET)) return { kind: 'unsigned', ...at, text: prompt };
+  return { kind: 'you', id: e.id, at: e.at, text: prompt };
+}
+
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {
   const seen = new Set<number>();
@@ -77,9 +92,7 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
     const d = e.data ?? {};
-    const note = e.kind === 'hook.UserPromptSubmit' ? fleetNote(str(d.prompt)) : null;
-    if (note !== null) out.push({ kind: 'note', id: e.id, at: e.at, text: note, ...(str(d.prompt).length >= PROMPT_CAP ? { cut: true } : {}) });
-    else if (e.kind === 'hook.UserPromptSubmit' && str(d.prompt).trim()) out.push({ kind: 'you', id: e.id, at: e.at, text: str(d.prompt) });
+    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
