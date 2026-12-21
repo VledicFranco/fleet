@@ -106,9 +106,11 @@ export class NoteGuard {
    * Whether a prompt it took after the `submits` count `since` holds these words: another that came first (a background agent's
    * report, what waited in its queue) takes nothing of them.
    */
-  tookSince(since: number, text: string): boolean {
-    const want = promptWords(text);
-    return this.took16.some((x) => x.n > since && x.words.includes(want));
+  tookSince(since: number, text: string, at: number): boolean {
+    // Its whole words: a short one ("no", "1") is in many another ("notification"), unless keys typed into its box since
+    // `at` joined its first or last word.
+    const want = promptWords(text), glued = this.inputAt >= at;
+    return this.took16.some((x) => x.n > since && (glued ? x.words.includes(want) : ` ${x.words} `.includes(` ${want} `)));
   }
 
   /** A note of Fleet's is pasted, in this very step: until it ends, no other prompt goes in (`noteOut`). */
