@@ -5,7 +5,7 @@
 // panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words (a memo of the cards
 // depends on it): the view runs the answers.
 import type { AccountInfo, CardAction, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { commanderName, type Press } from '../data/index.ts';
+import { named, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, sessionPath, shortPath, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
@@ -96,8 +96,9 @@ export function decisions({ online, sessions, suggestions, tasks, accounts = [],
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
     const since = (why.kind === 'permission' ? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
     out.push({
-      // Her session keeps the name Lysica whatever persona commands (ADR-023): the card says who asks by the name she goes by.
-      key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: s.role === 'supervisor' ? commanderName() : s.name, what: why.text, at: since,
+      // Her session keeps the name Lysica whatever persona commands (ADR-023): the card says who asks by the name she goes by;
+      // another supervisor session (one left by an older release) keeps its own.
+      key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: s.role === 'supervisor' ? named(s.name) : s.name, what: why.text, at: since,
       effect: answerable ? EFFECT[answerable] : null,
       options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))] : [{ ...open(sessionPath(s.id)), primary: true }],
       sessionId: s.id, testId: `need-${s.name}`, ...(answerable === 'permission' ? { asked: s.pendingPermission } : {}),
