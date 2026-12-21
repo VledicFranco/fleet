@@ -241,7 +241,7 @@ test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a
 
 test('a name with no space wraps in a session\'s panel on a phone: the domain\'s and the account\'s, never pushing the panel sideways', async ({ page }) => {
   // A domain's name may be 60 characters (protocol domains.ts), an account's 64; on a 360 px screen neither may widen the panel.
-  const NAME = 'TheBakeryOnTheCornerOfTheSquareAndItsStorefrontAndItsVanToo';
+  const NAME = 'TheBakeryOnTheCornerOfTheSquareAndItsStorefrontAndItsVansToo';
   expect(NAME.length).toBe(60);
   await restartWith([{ id: 'bakery', name: NAME, folders: [{ path: folder('bakery') }] }]);
   await fleet.readyWorker('alpha', 'corner', { accountId: long.id, cwd: folder('bakery') });
