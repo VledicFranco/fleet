@@ -238,7 +238,7 @@ test('a retry its computer refused with nothing typed (`wait: false`, behind ano
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'check_failed'], 'the retry that went in was its last');
 });
 
-test('a retry is said sent back only while its task is still on it, and a submit lost on its way counts as sent: its attempt is kept', async () => {
+test('a retry is said sent back only while its task has not ended, and a submit lost on its way counts as sent: its attempt is kept', async () => {
   // Lost mid-call (a timeout, a link gone): the computer may have typed it.
   const lost = world({ check: () => missing, unprompted: () => new HttpError(504, 'session.submit timed out', false) });
   const a = (await lost.runner.create(brief, 'owner')).task;
@@ -260,6 +260,19 @@ test('a retry is said sent back only while its task is still on it, and a submit
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(slow.kinds().slice(slow.kinds().indexOf('task.canceled')), ['task.canceled'], lose ? 'lost: nothing after its end' : 'nothing after its end');
   }
+  // Sent back twice while the computer answers the first: each is said, with its own attempt.
+  const answers: Array<() => void> = [];
+  const twice = world({ check: () => missing, slowSubmit: () => new Promise<void>((r) => { answers.push(r); }) });
+  const c = (await twice.runner.create({ ...brief, maxAttempts: 3 }, 'owner')).task;
+  await twice.runner.tick();
+  await twice.stop('w1');
+  await settled(() => answers.length === 1);
+  await twice.stop('w1');
+  await settled(() => answers.length === 2);
+  for (const answer of answers) answer();
+  await settled(() => twice.kinds().filter((k) => k === 'task.retried').length === 2);
+  const retried = twice.events.filter((e) => e.kind === 'task.retried').map((e) => (e.data as { attempts: number }).attempts);
+  assert.deepEqual([retried, twice.store.get(c.id)!.attempts], [[2, 3], 3]);
 });
 
 test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
