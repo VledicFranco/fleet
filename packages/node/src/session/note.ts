@@ -62,7 +62,8 @@ export class NoteGuard {
    * `session.input`, the owner's or the supervisor's, but what xterm sends by itself, the mouse or focus, which writes nothing in its box).
    */
   private keysAt = 0;
-  /** When the owner last typed a key into its terminal (`keys(true)`): what xterm sends by itself is none. */
+  /** When a key was last typed into its terminal (`keys(true)`: through `session.input`, the owner's or the supervisor's, which the
+   * node cannot tell apart); what xterm sends by itself is none. */
   inputAt = 0;
   /** The words of the note last pasted, until it is seen in a prompt taken or seen nowhere any more (`noteOut`); null when none is out. */
   private out: string | null = null;
