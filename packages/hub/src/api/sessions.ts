@@ -170,8 +170,11 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
       // Refused with nothing typed, its computer's word or the hub's, maybe after a wait for its turn (node session/note.ts): written down,
       // as the page that sent it may be gone by then, and its toast was all that said so. With how long its sender waited for the
       // refusal (`waitedMs`, from its request on): the events then say how often a message of the owner's had to be sent again, and what that cost.
-      if (e instanceof HttpError && e.unsent) hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message, waitedMs: Date.now() - asked });
-      throw e;
+      // The answer names that record (`refusedEvent`): the page that sent it says it in its toast, and so leaves that one out of her thread.
+      if (!(e instanceof HttpError && e.unsent)) throw e;
+      const written = hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message, waitedMs: Date.now() - asked });
+      c.res.statusCode = e.status;
+      return { error: e.message, refusedEvent: written.id };
     }
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {

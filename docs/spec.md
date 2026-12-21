@@ -138,7 +138,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them, so the answer can come those 10 s later (the supervisor's waits for none: at once, and sent again it is judged again, a suggestion once the owner took her grant back), and when keys came into its terminal while it waited («Submitting a prompt»). The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt». One refused with nothing typed after those checks (its computer refused it or never got it, or a note of Fleet's went in first) is audited too, with `refused` its reason in the place of the answer and `waitedMs` how long its sender waited, from its request on: the page that sent it may be gone by then)
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them, so the answer can come those 10 s later (the supervisor's waits for none: at once, and sent again it is judged again, a suggestion once the owner took her grant back), and when keys came into its terminal while it waited («Submitting a prompt»). The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt». One refused with nothing typed after those checks (its computer refused it or never got it, or a note of Fleet's went in first) is audited too, with `refused` its reason in the place of the answer and `waitedMs` how long its sender waited, from its request on: the page that sent it may be gone by then; its 409 is then `{error, refusedEvent}`, the id of that record)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
@@ -390,7 +390,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 
 ### Arbitration
 
-- If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
+- If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`. What xterm sends by itself over
+  its terminal (focus, the mouse, its answers to the program's questions) is no typing, here and wherever the owner's typing holds something back.
 - Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
 - Supervisors cannot touch `login` or `probe` sessions.
 - **Lysica drives every worker** (`POST /api/lysica/drive`, owner only, stored in the hub's `settings` table as
@@ -637,7 +638,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
   owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
-  been gone by then, and its toast was all that said so; on her page that sent it, its toast says it, and the conversation not again. Her replies are
+  been gone by then, and its toast was all that said so; on her page that sent it, its toast says it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
@@ -737,7 +738,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   computer's clock, and a file not changed since then fails). Pass → `solved`, `verified:
   true`. Fail → the same worker is told why and sent back while attempts remain, else `residual`; the retry is
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
-  typing makes it wait). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
+  typing makes it wait, and so does its computer refusing it with nothing typed, as it never waits there behind another prompt of Fleet's:
+  its attempt is given back, and the next failed check sends it again). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
   check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
   suggestion (`suggestionId`, pending or sending), any check, after a re-check or a stop, only reads the file (a pass
   solves the task; a failure spends nothing and adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends

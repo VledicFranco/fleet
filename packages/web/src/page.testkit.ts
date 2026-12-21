@@ -111,12 +111,12 @@ export function microphone(): void {
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
-/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words. */
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides. */
 export const hub = new Map<string, (body: Record<string, unknown>) => unknown>();
 put('fetch', async (url: string, init?: { body?: string }) => {
   const path = url.split('?')[0], body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ error: (e as Error).message }), { status: 409 }); }
+  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
 });
 
 /** A new page at time 0, with nothing kept and nothing asked. */

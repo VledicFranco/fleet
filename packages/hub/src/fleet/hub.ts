@@ -3,7 +3,7 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub, DigestAsk } from '@fleet/protocol';
+import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type NodeToHub, type DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
@@ -183,8 +183,8 @@ export class Hub {
     return ev;
   }
 
-  audit(actor: Actor, action: string, refs: { sessionId?: string | null; accountId?: string | null; nodeId?: string | null }, data: Record<string, unknown> = {}): void {
-    this.event({ kind: `audit.${action}`, actor, sessionId: refs.sessionId ?? null, accountId: refs.accountId ?? null, nodeId: refs.nodeId ?? null, data });
+  audit(actor: Actor, action: string, refs: { sessionId?: string | null; accountId?: string | null; nodeId?: string | null }, data: Record<string, unknown> = {}): FleetEvent {
+    return this.event({ kind: `audit.${action}`, actor, sessionId: refs.sessionId ?? null, accountId: refs.accountId ?? null, nodeId: refs.nodeId ?? null, data });
   }
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
@@ -195,12 +195,17 @@ export class Hub {
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
 
-  /** The owner's keys for a session's terminal. */
+  /**
+   * The owner's keys for a session's terminal. What xterm sends by itself (focus, the mouse, its answers: typedKeys) goes in too, and is
+   * no typing: the owner is not taken to be writing there for it (arbitration, a card's answer, a task's retry, a release), here alone.
+   */
   type(s: SessionInfo, data: string): Promise<unknown> {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
-    this.markHuman(s.id);
-    this.terminalTyped.set(s.id, Date.now());
-    this.olderHub.typed(s.id, data);
+    if (typedKeys(data)) {
+      this.markHuman(s.id);
+      this.terminalTyped.set(s.id, Date.now());
+      this.olderHub.typed(s.id);
+    }
     return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */

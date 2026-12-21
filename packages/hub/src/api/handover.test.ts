@@ -354,7 +354,8 @@ test('a rotation\'s resume prompt waits for a note of Fleet\'s on its way in, st
     w.hub.telling.delete('s-n1');
     n1.session('idle');
     assert.equal(await sending, true);
-    assert.deepEqual([n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text), onFile()], [['continue'], []]);
+    // Without `wait: false`: refused at once there, it would be lost, as it is off the file before it is sent and nothing sends it again.
+    assert.deepEqual([n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params), onFile()], [[{ sessionId: 's-n1', text: 'continue' }], []], 'it waits at its computer for its turn');
     n1.close();
   } finally { await w.done(); }
 });

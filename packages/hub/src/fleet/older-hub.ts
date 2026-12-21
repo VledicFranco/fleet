@@ -5,7 +5,6 @@
 // sends by itself, as focus comes and goes, is no key, as that hub read it too). That hub then
 // holds its notes back until Claude Code starts anew there, a prompt goes in that it typed, or a day has passed: late, never glued to
 // the owner's words. Removed by the release after the next one, which no rollback can take back to a hub that reads it.
-import { typedKeys } from '@fleet/protocol';
 import type { FeatureState } from '../store/index.ts';
 
 export const DRAFTS = 'terminal.drafts';
@@ -24,10 +23,10 @@ export class OlderHubDrafts {
 
   constructor(private readonly state: Pick<FeatureState<Draft>, 'set'>) {}
 
-  /** What the owner's terminal sent this session's, keys or what xterm reports by itself. Never throws: a key is not lost for it. */
-  typed(sessionId: string, data: string): void {
+  /** The owner typed keys into this session's terminal (Hub.type: what xterm sends by itself is none). Never throws: a key is not lost for it. */
+  typed(sessionId: string): void {
     const now = Date.now();
-    if (!typedKeys(data) || now -(this.written.get(sessionId) ?? 0) < AGAIN_MS) return;
+    if (now - (this.written.get(sessionId) ?? 0) < AGAIN_MS) return;
     try {
       this.state.set(sessionId, { at: now, sends: 0 });
       this.written.set(sessionId, now);

@@ -10,8 +10,8 @@ import { TaskRunner } from './index.ts';
 
 type Call = { method: string; params: Record<string, unknown> };
 
-/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives. */
-export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
+/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives, `unprompted` its refusal of a prompt. */
+export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; unprompted?: () => string | null; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -62,6 +62,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
       }
       if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
       if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
+      if (method === 'session.submit') { const refused = o.unprompted?.(); if (refused) throw nodeError(refused); }
       return { accepted: true };
     },
   } as unknown as Hub;

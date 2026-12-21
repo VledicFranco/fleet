@@ -387,8 +387,11 @@ export class TaskRunner {
       return;
     }
     // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false })
-      .catch((e: unknown) => this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`));
+    // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).catch((e: unknown) => {
+      this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
+      if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
+    });
   }
 
   /** Whether the task's retry still waits with the owner as a pending suggestion. */

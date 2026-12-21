@@ -108,6 +108,16 @@ test('no Enter is pressed again for words that went into her queue: one would se
   assert.deepEqual(c.written.slice(-1), ['stop, use the other bran'], 'the owner\'s draft stands alone in the box: no Enter after it');
 });
 
+test('a question that opens while a prompt into a working session waits for its words to show holds its Enter: Fleet\'s Enter never answers a dialog the owner did not see', async (t) => {
+  // The screen is looked at for a question after that wait, not before it: the dialog opens 700 ms after the paste, its words due at 1500 ms.
+  const c = claude(t, { queue: true, echoMs: 1500 });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  c.whenPasted(() => { setTimeout(() => c.asks(RM), 700); });
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
+  assert.deepEqual(c.events.filter((e) => e.kind === 'hook.PostToolUse'), [], 'the dialog is still open: nothing answered it');
+});
+
 test('a prompt whose Enter waits for a question is being typed until it goes in: one sent as the question is answered goes in after it, alone', async (t) => {
   const c = claude(t);
   await c.idle();

@@ -271,7 +271,7 @@ test('a message refused with nothing typed is said once on her panel that sent i
   remembers(10, 'All green.');
   hub.set('/api/sessions/l/events', () => ({ events: [] }));
   const why = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
-  hub.set('/api/sessions/l/prompt', () => { throw new Error(why); });
+  hub.set('/api/sessions/l/prompt', () => { throw Object.assign(new Error(why), { body: { refusedEvent: 12 } }); }); // the hub names its record of it
   await (await open()).close();
   const p = await draw(createElement(LysicaView));
   await wait(50);
@@ -282,6 +282,14 @@ test('a message refused with nothing typed is said once on her panel that sent i
   await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
   assert.equal(ui.get().toasts.filter((x) => x.title === why).length, 1, 'said in its toast');
   assert.doesNotMatch(p.text('lys-thread') ?? '', /was not sent/, 'and not again in her conversation');
+  // Refused again by the hub before it wrote any record (the answer names none); the same words refused from the phone, written down, still show.
+  hub.set('/api/sessions/l/prompt', () => { throw new Error(why); });
+  await p.fire('lys-input', 'onChange', { target: { value: 'and the docs' } });
+  await p.tap('lys-send');
+  await wait(50);
+  await says({ t: 'event', event: { id: 13, at: '2026-01-01T00:00:01Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
+  assert.equal(calls.filter((c) => c.path === '/api/sessions/l/prompt').length, 2, 'sent, and refused');
+  assert.equal(p.text('lys-thread')?.match(/was not sent/g)?.length, 1, 'the phone\'s, which this page did not say');
   await p.close();
   const q = await draw(createElement(LysicaView));
   await wait(50);

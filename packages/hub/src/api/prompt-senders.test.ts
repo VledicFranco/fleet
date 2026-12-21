@@ -200,9 +200,24 @@ test('a prompt that her computer refused, nothing typed, is written down with wh
     assert.equal(sent.status, 409);
     const written = w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt');
     assert.deepEqual(written.map((e) => [e.actor, { ...e.data, waitedMs: undefined }]), [['human', { text: 'Book the window seats', refused: why, waitedMs: undefined }]]);
+    // The answer names that record: the page that sent it says it in its toast, and leaves that one, no other, out of her thread.
+    assert.deepEqual(await sent.json(), { error: why, refusedEvent: written[0]?.id });
     // How long the owner waited for that no, at least the time her computer held it: what a message sent again cost.
     const waited = written[0]?.data?.waitedMs;
     assert.ok(typeof waited === 'number' && waited >= 300, `waited ${waited} ms`);
+  } finally { await w.done(); }
+});
+
+test('a prompt the hub refuses before it is sent (a permission asked) is written down nowhere, and its answer names no record: the page that sent it hides none of her thread for it', async () => {
+  // Her computer refuses with the same words where a permission opened after the hub looked, and that refusal is written down: hidden by its
+  // words, it would be hidden too.
+  const w = await world();
+  try {
+    await w.node('awaiting-permission');
+    const { base, cookie } = await owner(w);
+    const r = await prompt(base, { cookie, origin: `http://${base}` }, 'yes');
+    assert.deepEqual([r.status, await r.json()], [409, { error: 'It asks for a permission: answer that first' }]);
+    assert.deepEqual(w.db.sessionEvents('s-n1').filter((e) => e.kind === 'audit.prompt'), []);
   } finally { await w.done(); }
 });
 
@@ -211,10 +226,19 @@ test('the time a refused message waited counts from its request: the hub\'s wait
   try {
     await w.node('idle', { refuse: { 'session.submit': ON_ITS_WAY } });
     const { base, cookie } = await owner(w);
-    w.hub.telling.set('s-n1', sleep(300).then(() => { w.hub.telling.delete('s-n1'); })); // a note on its way in, answered 300 ms later
+    // A note on its way in as the message comes, answered 300 ms after the hub began to wait for it: that wait, as long as it was, is in its sender's.
+    // (Timed from where the hub waits, never from before the request: a timer of 300 ms may end a moment before 300 ms by the clock.)
+    const note = { began: 0, ended: 0 };
+    const get = w.hub.telling.get.bind(w.hub.telling);
+    w.hub.telling.get = (id: string) => {
+      if (id !== 's-n1' || note.began) return get(id);
+      note.began = Date.now();
+      return sleep(300).then(() => { note.ended = Date.now(); });
+    };
     assert.equal((await prompt(base, { cookie, origin: `http://${base}` }, 'Book the window seats')).status, 409);
     const waited = w.db.sessionEvents('s-n1').find((e) => e.kind === 'audit.prompt')?.data?.waitedMs;
-    assert.ok(typeof waited === 'number' && waited >= 300, `waited ${waited} ms`);
+    const hubs = note.ended - note.began;
+    assert.ok(note.began > 0 && typeof waited === 'number' && waited >= hubs, `waited ${waited} ms, the hub's wait for the note ${hubs} ms`);
   } finally { await w.done(); }
 });
 
@@ -268,5 +292,23 @@ test('the supervisor\'s prompt never waits at its computer for its turn (`wait: 
     const again = await prompt(base, her, 'Also update the changelog.');
     assert.equal(again.status, 202, 'sent again, judged again: a suggestion for the owner');
     assert.equal(submits().length, 2, 'nothing more reached its computer');
+  } finally { await w.done(); }
+});
+
+test('what xterm sends by itself over a terminal (focus gone, the mouse moved) is no typing: Lysica\'s prompt is not refused for it; a key of the owner\'s is', async () => {
+  // Claude Code asks for these reports: they come whenever the owner switches tabs or moves the mouse over its terminal.
+  const w = await world(undefined, null, undefined, { humanActiveMs: 60_000 });
+  try {
+    await w.node('idle');
+    const { base, cookie } = await owner(w);
+    const theirs = { cookie, origin: `http://${base}` };
+    const her = { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+    w.db.setSetting(DRIVE_ALL, 'true');
+    const keys = (data: string) => fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { 'content-type': 'application/json', ...theirs }, body: JSON.stringify({ data }) });
+    for (const report of ['\u001b[O', '\u001b[<35;12;7M']) assert.equal((await keys(report)).status, 200);
+    assert.equal((await prompt(base, her, 'Also update the changelog.')).status, 200);
+    assert.equal((await keys('and the')).status, 200);
+    const r = await prompt(base, her, 'Also update the docs.');
+    assert.deepEqual([r.status, await r.json()], [409, { error: 'human is typing in this session' }]);
   } finally { await w.done(); }
 });

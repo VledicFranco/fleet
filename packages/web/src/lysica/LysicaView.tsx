@@ -5,10 +5,10 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
-import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, refusedText, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending, type Toasted } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -27,7 +27,7 @@ export function LysicaView() {
   const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
-  const [toasted, setToasted] = useState<readonly Toasted[]>([]); // refusals said in a toast, which the thread says no more
+  const [toasted, setToasted] = useState<readonly number[]>([]); // the hub's records of refusals said in a toast, which the thread says no more
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
   const [lastTouch, setLastTouch] = useState(Date.now());
@@ -80,7 +80,7 @@ export function LysicaView() {
   });
 
   // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
-  // takes back only itself (withUnsent), and is said once, in its toast: its entry in the thread is not shown here (withoutToasted).
+  // takes back only itself (withUnsent), and is said once, in its toast: the hub's record of it that its answer names is not shown here (withoutToasted).
   const say = async (text: string) => {
     const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)) };
     const drop = () => setPending((p) => withUnsent(p, mine.id));
@@ -88,7 +88,8 @@ export function LysicaView() {
     setPending((p) => withSent(p, mine));
     try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) {
       drop();
-      setToasted((x) => [...x, { after: mine.after, text: refusedText(text, errorText(e)) }]); // every caller toasts what it throws
+      const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
+      if (record !== null) setToasted((x) => [...x, record]);
       throw e;
     }
   };

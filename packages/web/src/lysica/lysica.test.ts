@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedText, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
@@ -213,16 +213,17 @@ test('she takes an order only where words reach her: typed into a question they 
   assert.deepEqual([takes('gate'), takes('awaiting-permission'), takes('limited'), takes('spawning'), takes('exited')], [false, false, false, false, false]);
 });
 
-test('a refusal the page toasted is not said again in its thread: one toast takes the first entry after its send that says the same, no other', () => {
+test('a refusal the page toasted is not said again in its thread: the hub\'s record that its answer named, no other, though another says the same', () => {
   const why = 'another prompt of Fleet\'s is already under way into it';
   const refused = (id: number, text: string) => ({ ...ev(id, 'audit.prompt', { text, refused: why }), actor: 'human' }) as FleetEvent;
   const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: 'fix the build' }), refused(4, 'and the docs'), refused(6, 'and the docs'), refused(7, 'and the tests')]);
   const ids = (items: ThreadItem[]) => items.map((i) => i.id);
-  assert.deepEqual(ids(withoutToasted(t, [{ after: 3, text: refusedText('and the docs', why) }])), [1, 6, 7]);
-  assert.deepEqual(ids(withoutToasted(t, [{ after: 4, text: refusedText('and the docs', why) }])), [1, 4, 7], 'only after its send');
-  assert.deepEqual(ids(withoutToasted(t, [{ after: 3, text: refusedText('and the docs', 'another reason') }])), [1, 4, 6, 7], 'only the same words and reason');
+  assert.deepEqual(ids(withoutToasted(t, [4])), [1, 6, 7]);
+  assert.deepEqual(ids(withoutToasted(t, [6])), [1, 4, 7], 'the same words, the same reason, sent from another page: shown');
+  assert.deepEqual(ids(withoutToasted(t, [1])), [1, 4, 6, 7], 'only a refusal is left out');
   assert.equal(withoutToasted(t, []), t, 'another page toasted nothing');
-  assert.equal(refusedText('x'.repeat(PROMPT_CAP + 5), why), refusedText('x'.repeat(PROMPT_CAP), why), 'its words as far as the hub keeps them');
+  // The hub names the record it wrote; one it refused before writing any (a permission asked), or a hub that names none, hides nothing.
+  assert.deepEqual([refusedEvent({ error: why, refusedEvent: 4 }), refusedEvent({ error: 'It asks for a permission: answer that first' }), refusedEvent('502 Bad Gateway'), refusedEvent(null)], [4, null, null, null]);
 });
 
 test('the thread: prompts, her acts and replies, and a message of the owner\'s refused with nothing typed, in event order, once each', () => {
