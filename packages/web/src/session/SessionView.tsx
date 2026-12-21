@@ -122,12 +122,12 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
             {s.previousAccounts?.length ? <span title="Accounts this session ran on before">moved {s.previousAccounts.length}×</span> : null}
             {browserLabel(s.browser) !== null && (
               <span title={s.browser?.profile ? `A browser with the profile ${s.browser.profile}: it keeps its logins on ${nodeName}` : 'A browser that keeps nothing when the session ends'} data-testid="session-browser" data-profile={s.browser?.profile ?? ''}>
-                <Icon name="globe" size={13} /><span className="chip">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
+                <Icon name="globe" size={13} /><span className="chip name">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
               </span>
             )}
             {s.secrets?.length ? (
               <span title="Vault secrets this session may read" data-testid="session-secrets">
-                <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono" data-testid="session-secret">{n}</span>)}
+                <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>)}
               </span>
             ) : null}
           </div>
