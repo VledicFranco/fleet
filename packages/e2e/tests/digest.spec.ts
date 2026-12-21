@@ -15,12 +15,24 @@ let worker: SessionInfo;
 const HEAD = 'Fleet\'s digest, built ';
 
 const events = async (s: SessionInfo, kind: string) => (await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${s.id}/events?limit=500`)).events.filter((e) => e.kind === kind);
-/** The owner says something to a session; its answer. */
+/** How much of an answer its Stop event carries (node session/signals.ts); the session has all of it. */
+const STOP_CUT = 4000;
+/**
+ * The owner says something to a session; its answer, whole: read from the session once the session has the answer the
+ * turn's Stop event carried. The node sends an event at once and a session's change in its next batch (daemon.ts), so
+ * the hub has the Stop a moment before the answer. Read as soon as the Stop showed, the session gave now and then, under
+ * load, the answer before this one («Expected: 1, Received: 0» after a /clear, local CI on 1352ffca), and every time with
+ * that batch held back a second.
+ */
 async function says(s: SessionInfo, text: string): Promise<string> {
+  let stops: FleetEvent[] = [];
   const before = (await events(s, 'hook.Stop')).length;
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text });
-  await expect.poll(async () => (await events(s, 'hook.Stop')).length, { timeout: 20_000 }).toBe(before + 1);
-  return (await fleet.state()).sessions.find((x) => x.id === s.id)!.lastMessage ?? '';
+  await expect.poll(async () => (stops = await events(s, 'hook.Stop')).length, { timeout: 20_000 }).toBe(before + 1);
+  const said = String(stops.at(-1)!.data.lastMessage ?? '');
+  let answer = '';
+  await expect.poll(async () => (answer = (await fleet.state()).sessions.find((x) => x.id === s.id)?.lastMessage ?? '').slice(0, STOP_CUT), { timeout: 20_000, message: 'the session has the answer its Stop carried' }).toBe(said);
+  return answer;
 }
 /** The owner types a command in a session's terminal; resolves once Claude Code has started the conversation it leaves. */
 async function types(s: SessionInfo, command: string, source: string): Promise<void> {
