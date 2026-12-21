@@ -58,7 +58,8 @@ in plain words (`kit/events.ts`, releases and updates included), all that waits 
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
 something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
 rollout (`computers/Computers.tsx`, ADR-006), Lysica's conversation built from her session's hook events (who sent a prompt by the hub's record, `sentBy`, never by its
-words: a note of Fleet's is `system`, and words holding `[Fleet]` that the owner did not send are nobody's) and her code-picked
+words: the owner's bubble only for `human` (or an older hub's event without `sentBy` and without `[Fleet] `), a note of Fleet's for `system`,
+hers for `supervisor`, nobody's for any other; a message waits as «sending…» until her session took those words, whoever is recorded) and her code-picked
 mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each moving picture shows under reduced motion
 (`lysica/still.ts`), and the design rules in [`UX.md`](UX.md).
 

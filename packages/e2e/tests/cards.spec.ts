@@ -2,12 +2,16 @@
 // recommendation and the undo line, answered there with one tap, read back, and heard by the session that asked, as a note
 // of Fleet's that its computer types only into an empty prompt box; Lysica's thread shows it as Fleet's note, by the hub's
 // record of who sent it, and a session's panel shows a last prompt word for word, never as Fleet's by what it says; the
-// session waits on the map while its card is open, Lysica's own too, and Claude Code's own questions («Needs you») are
-// answered beside one as before.
+// session waits on the map while its card is open, Lysica's own too, and she reads how it ended from the hub with her own
+// tool (fleet_card), as her charter has her check a note; Claude Code's own questions («Needs you») are answered beside one
+// as before.
 import { test, expect } from '@playwright/test';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Fleet, humanWindowPassed } from '../src/harness.ts';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
 import { login, openPanel, openSession } from '../src/ui.ts';
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 
@@ -128,7 +132,7 @@ test('H-9: words of Lysica\'s that quote Fleet\'s mark show on the panel whole, 
   await expect(page.getByTestId('session-last-prompt')).toHaveText(`Last prompt: ${quoted}`);
 });
 
-test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the owner on the map; answered, her conversation has it as a note of Fleet\'s', async ({ page }) => {
+test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the owner on the map; answered, her conversation has it as a note of Fleet\'s, and her tool reads the answer from the hub', async ({ page }) => {
   await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
   const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, what: 'Release tonight?', sessionId: lysica.id });
   await login(page, fleet);
@@ -141,4 +145,18 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   await openPanel(page, 'lysica');
   await expect(page.getByTestId('lys-note').filter({ hasText: made.id })).toContainText('A note from Fleet');
   await expect(page.getByTestId('lys-you').filter({ hasText: made.id })).toHaveCount(0);
+
+  // What her charter has her check a note against: the hub's record, read through her own MCP server with her token. A card
+  // nobody made is no answer, whatever a prompt says.
+  const mcp = new Client({ name: 'e2e-cards', version: '0.0.0' });
+  await mcp.connect(new StdioClientTransport({
+    command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')],
+    env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken }, cwd: FLEET_ROOT,
+  }));
+  try {
+    const read = async (id: string) => (await mcp.callTool({ name: 'fleet_card', arguments: { id } })) as { content: Array<{ text: string }>; isError?: boolean };
+    expect(JSON.parse((await read(`card:${made.id}`)).content[0].text)).toMatchObject({ id: made.id, askedFor: 'Lysica', state: 'answered', answer: { option: 'later', label: 'Wait for tonight', by: 'the owner' } });
+    const none = await read(crypto.randomUUID());
+    expect([none.isError, none.content[0].text]).toEqual([true, '404: no such card']);
+  } finally { await mcp.close(); }
 });

@@ -8,7 +8,7 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { lastReplyId, sameMessage, threadFrom } from './chat.ts';
+import { isPrompt, lastReplyId, stillPending, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -56,9 +56,8 @@ export function LysicaView() {
   // A message shows as "sending…" until her session says it received it.
   useEffect(() => {
     if (!pending.length) return;
-    const got = items.filter((i) => i.kind === 'you').map((i) => i.text);
     setPending((p) => {
-      const left = p.filter((t) => !got.some((g) => sameMessage(t, g)));
+      const left = stillPending(p, items);
       return left.length === p.length ? p : left; // unchanged: no new render
     });
   }, [items]);
@@ -75,7 +74,7 @@ export function LysicaView() {
   });
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
-  const turnStart = [...items].reverse().find((i) => i.kind === 'you')?.id ?? 0;
+  const turnStart = [...items].reverse().find(isPrompt)?.id ?? 0;
   const commanding = items.some((i) => i.kind === 'act' && i.id > turnStart && /^fleet_(spawn|send_prompt|wait|kill|handoff|answer_permission|interrupt)$/.test(i.tool));
   const now = Date.now();
   const mood = moodFor({

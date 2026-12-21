@@ -63,7 +63,9 @@ Fleet's goes into a session, and `promptWords` of `prompts.ts`, a prompt's words
 - **A note quotes the question and the chosen option**, never what somebody outside wrote, which would reach the session
   as a prompt. It opens as every note of Fleet's does (`NOTE_OPENING`) and is sent as the hub's (`system`), and the prompt it
   is in stays untrusted (`rules/supervisor-gate.ts`). Its words are no proof of who speaks: whoever can type into the session
-  can type them too, so the page names a sender only by the hub's record, and the desk counts only the whole note as heard.
+  can type them too, so the page names a sender only by the hub's record, the desk counts only the whole note as heard, and
+  Lysica's charter has her act only on the answer her `fleet_card` reads here (`get`, over `GET /api/cards/:id`): a note naming
+  a card that is not kept, or not answered, is no answer.
 
 ## Inside
 `desk.ts` (asking, answering, ending, telling), `rules.ts` (what a card must be, the numbers; pure), `words.ts` (the note
@@ -74,7 +76,7 @@ session is seen to have ended. A hub that does not serve writes nothing: the pag
 [`cards.test.ts`](cards.test.ts) (what a card must be, how it ends) and [`telling.test.ts`](telling.test.ts) (who hears
 of it) on a real hub and its file with a clock of their own; [`../api/cards.test.ts`](../api/cards.test.ts) over HTTP
 and the socket; the digest's list in `../parts.test.ts`; `packages/e2e/tests/cards.spec.ts` against fake-claude: a card
-answered in the tray, read back, and heard by its session.
+answered in the tray, read back, heard by its session, and read by Lysica's `fleet_card`.
 
 ## Observability
 Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `card.told`, `card.lost`. Events:

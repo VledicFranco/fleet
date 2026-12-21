@@ -8,9 +8,12 @@ import type { SessionInfo } from '@fleet/protocol';
 import type { LysicaManifest } from '../data/index.ts';
 import { AnswerButton, clockTime, Host, saysHost, useQuestion } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
-import { blocks, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
+import { blocks, isPrompt, type ActIcon, type Inline, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
+
+/** Who sent a prompt that is not the owner's, by the hub's record (chat.ts). */
+const SENT_BY = { note: 'A note from Fleet', hers: 'She sent this herself', unsigned: 'Not from your message box; who sent it is not known' } as const;
 
 const ACT_GLYPH: Record<ActIcon, string> = { fleet: '☾', spawn: '⚔', order: '➤', wait: '⧗', read: '◉', stop: '■', swap: '⇄', paint: '✎', look: '◎', search: '⌕', tool: '✦' };
 
@@ -85,8 +88,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
     let prompt = '';
     let since = 99;
     for (const it of items) {
-      if (it.kind === 'you') prompt = it.text;
-      if (it.kind === 'note' || it.kind === 'unsigned') prompt = '';
+      if (isPrompt(it)) prompt = it.kind === 'you' ? it.text : '';
       if (it.kind !== 'her') continue;
       const s = stickerFor({ prompt, reply: it.text, sinceLast: since, hour: new Date(it.at).getHours(), available });
       if (s) { out.set(it.id, s); since = 0; } else since++;
@@ -135,9 +137,9 @@ export function Thread({ items, pending, session, history, manifest, onRetry }: 
             </div>
           </div>
         );
-        if (r.kind === 'note' || r.kind === 'unsigned') return (
+        if (r.kind === 'note' || r.kind === 'hers' || r.kind === 'unsigned') return (
           <details key={r.id} className="lys-note" data-testid={`lys-${r.kind}`}>
-            <summary>{r.kind === 'note' ? 'A note from Fleet' : 'A prompt that names Fleet; who sent it is not known'}</summary>
+            <summary>{SENT_BY[r.kind]}</summary>
             <p className="lys-told">{r.text}</p>
             {r.cut && <p className="muted small">… the rest is in <a href={`#/session/${encodeURIComponent(session.id)}`}>her terminal</a>.</p>}
           </details>

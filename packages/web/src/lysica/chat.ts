@@ -21,9 +21,11 @@ export type ThreadItem =
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
-  /** What Fleet itself told her, by the hub's record (a release, how the owner answered a card of hers, a rotation's resume prompt). */
+  /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, a rotation's resume prompt). */
   | { kind: 'note'; id: number; at: string; text: string; cut?: boolean }
-  /** Words that hold Fleet's mark and that neither Fleet nor the owner is recorded to have sent: nobody's, word for word. */
+  /** What she sent into her own session with her own credential, by the hub's record. */
+  | { kind: 'hers'; id: number; at: string; text: string; cut?: boolean }
+  /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
   | { kind: 'unsigned'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'error'; id: number; at: string; text: string };
 export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
@@ -43,6 +45,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
+  fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
@@ -73,16 +76,29 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /**
  * A prompt she took, by whom the hub's record says sent it (its event's `sentBy`, hub fleet/prompts.ts), never by what its words
- * claim. Fleet's own (`system`) is a note. Words that hold Fleet's mark and that the owner did not send are nobody's: anyone may
- * quote the mark (a background agent's report, a page she read), and keys typed in front of a note as it went in leave it
- * unrecorded. Any other is the owner's.
+ * claim: the owner's credential (`human`), Fleet itself (`system`, a note), hers (`supervisor`), or nobody through Fleet (`null`,
+ * or a sender this page does not know). An event an older hub recorded has no `sentBy`: the owner's, as it always showed, unless
+ * it holds Fleet's mark, which anyone may type or quote.
  */
 function promptItem(e: FleetEvent, prompt: string, sentBy: unknown): ThreadItem {
   const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
   if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt };
-  if (sentBy !== 'human' && prompt.includes(NOTE_FROM_FLEET)) return { kind: 'unsigned', ...at, text: prompt };
-  return { kind: 'you', id: e.id, at: e.at, text: prompt };
+  if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', id: e.id, at: e.at, text: prompt };
+  return { kind: sentBy === 'supervisor' ? 'hers' : 'unsigned', ...at, text: prompt };
 }
+
+/** A prompt she took, whoever sent it. */
+export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' | 'note' | 'hers' | 'unsigned' }> =>
+  i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
+
+/**
+ * What the owner sent that her session has not taken yet. Taken is taken whoever the hub records as its sender: one whose
+ * sender it could not keep is nobody's (`unsigned`), and still arrived. Fleet's own notes are never the owner's message.
+ */
+export const stillPending = (pending: readonly string[], items: readonly ThreadItem[]): string[] => {
+  const got = items.flatMap((i) => (isPrompt(i) && i.kind !== 'note' ? [i.text] : []));
+  return pending.filter((t) => !got.some((g) => sameMessage(t, g)));
+};
 
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {
