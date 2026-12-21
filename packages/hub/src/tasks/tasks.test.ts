@@ -222,9 +222,13 @@ test('a retry its computer refused with nothing typed (`wait: false`, behind ano
   const submits = () => w.calls.filter((c) => c.method === 'session.submit');
   assert.deepEqual(submits().map((c) => c.params.wait), [false]);
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts, w.store.get(t.id)!.reason], ['working', 1, `retry waits: ${onItsWay}`]);
+  const sentBack = () => w.kinds().filter((k) => k === 'task.retried').length;
+  await w.stop('w1');
+  assert.equal(sentBack(), 0, 'a retry never typed is never said sent back, however often it is refused');
   refuses = false;
   await w.stop('w1');
-  assert.equal(submits().length, 2, 'sent again');
+  assert.equal(submits().length, 3, 'sent again');
+  assert.equal(sentBack(), 1, 'said sent back once it went in');
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts], ['working', 2]);
   await w.stop('w1');
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'check_failed'], 'the retry that went in was its last');
