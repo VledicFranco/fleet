@@ -429,7 +429,7 @@ export class TaskRunner {
     // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
     // So it is said sent back only once its computer took it, or might have (any other failure), and only while the task has
     // not ended (the owner may cancel it, its deadline end it, while the computer answers): a later retry is said on its own.
-    const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce(now, 'task.retried'); };
+    const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce({ ...now, attempts: again.attempts }, 'task.retried'); };
     void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).then(said, (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
       if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
