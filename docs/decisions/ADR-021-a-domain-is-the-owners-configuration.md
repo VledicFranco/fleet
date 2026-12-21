@@ -97,7 +97,7 @@
 
 16. `GET /api/fleet` and `/ws` carry each session's `domain` and `domains: {id, name}[]`; `fleet_list_sessions` and
     `fleet_status` show both to Lysica. `GET /api/domains` (owner only: it names secrets she may not know of) has the whole
-    of it with the file's path and the warnings. The page does not show a session's domain yet (Consequences).
+    of it with the file's path and the warnings. The page says it on a session's card, row and panel; not yet the warnings (Consequences).
 
 ## What the next tasks take from it
 | Task | It reads | It adds, as optional keys or fields |

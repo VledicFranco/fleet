@@ -283,6 +283,9 @@ test('a session\'s own names wrap on a phone, in its panel and in the list: its 
   const row = page.getByTestId(`session-row-${NAME}`);
   await expect(row.locator('.session-title')).toHaveText(NAME);
   await expect(row.getByTestId('session-domain')).toHaveText(DOMAIN);
+  // The row's folder and account, whole: the first two parts of its line (SessionRow.tsx).
+  await expect(row.locator('.meta > span').nth(0)).toHaveText(FOLDER);
+  await expect(row.locator('.meta > span').nth(1)).toHaveText(ACCOUNT);
   const part = (text: string) => row.locator('.meta > span').filter({ hasText: text });
   await wrap('the list', [row.locator('.session-title'), part(FOLDER), part(ACCOUNT), row.getByTestId('session-domain')]);
 });
