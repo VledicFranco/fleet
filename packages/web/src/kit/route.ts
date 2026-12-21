@@ -128,12 +128,13 @@ export function useBackCloses(open: boolean, close: () => void): void {
 /** `instead`: in the place of the page on show, which «back» then does not return to. */
 export function navigate(path: string, instead = false): void {
   if (inTurn(() => navigate(path, instead))) return;
-  if (instead || entry().dialog) { location.replace(`#${path}`); return; }
+  if (entry().dialog) { location.replace(`#${path}`); return; }
   // Marked as it is made, from where it was made: what comes before its hashchange (an Escape in turn) reads it. The
-  // address on show makes no entry and keeps its mark (opened from the canvas or not).
-  const from = parseRoute(location.hash).name;
-  location.hash = `#${path}`;
-  if (history.state === null) history.replaceState({ overCanvas: from === 'fleet' }, '');
+  // address on show makes no entry and keeps its mark (opened from the canvas or not); a page put in the place of the one
+  // on show stands where that one stood, over the canvas if it was (a connection's card in its form's place).
+  const over = instead ? !!entry().overCanvas : parseRoute(location.hash).name === 'fleet';
+  if (instead) location.replace(`#${path}`); else location.hash = `#${path}`;
+  if (history.state === null) history.replaceState({ overCanvas: over }, '');
 }
 
 /** Closes the panel on show: a step back when it was opened from the canvas, else its address becomes the canvas's. */

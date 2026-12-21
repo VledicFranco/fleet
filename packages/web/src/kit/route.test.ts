@@ -313,10 +313,12 @@ test('every link to a page of Fleet in the source is a PageLink: a plain one is 
   const plain = (fs.readdirSync(src, { recursive: true }) as string[])
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.|testkit/.test(f))
     .flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').split('\n').map((line, i) => ({ f, at: `${f}:${i + 1}`, line })))
-    .filter(({ f, line }) => /href=\{?\s*['"`]#/.test(line) && !(path.basename(f) === 'widgets.tsx' && line.includes('href={`#${to}`}')))
+    .filter(({ f, line }) => /href\s*=\s*\{?\s*['"`]\/?#/.test(line) && !(path.basename(f) === 'widgets.tsx' && line.includes('href={`#${to}`}')))
     .map(({ at }) => at);
   assert.deepEqual(plain, []);
-  for (const plainLink of ['href="#/vault"', "href={'#/vault'}", 'href={"#/vault"}', 'href={ `#/session/${id}` }']) assert.match(plainLink, /href=\{?\s*['"`]#/);
+  for (const plainLink of ['href="#/vault"', "href={'#/vault'}", 'href={"#/vault"}', 'href={ `#/session/${id}` }', 'href="/#/vault"', 'href = "#/vault"', "location.href = '#/vault'"]) {
+    assert.match(plainLink, /href\s*=\s*\{?\s*['"`]\/?#/);
+  }
 });
 
 test('a link whose own handler took the press is left to it: no page, and nothing done first', async () => {
@@ -329,4 +331,51 @@ test('a link whose own handler took the press is left to it: no page, and nothin
   assert.equal(went, 0);
   await link.close();
   await settled('fleet', 0);
+});
+
+test('a page put in the place of a panel opened from the canvas is over the canvas too: Escape steps back to it', async () => {
+  await vault();
+  navigate('/list', true); // a connection's card in the place of its form
+  await tell();
+  closePanel();
+  await land();
+  await settled('fleet', 0);
+});
+
+test('a panel asked to close under a dialog that is gone when its turn comes closes then, not after some later dialog', async () => {
+  await vault();
+  await dialog(true);
+  await dialog(false);
+  await wait(10); // its step off its entry is on its way
+  await dialog(true); // another dialog: its entry waits for the step
+  closePanel(); // a login finished under it
+  await dialog(false); // and it is cancelled, all before the step lands
+  await wait(10);
+  await land();
+  await land(); // out of the vault
+  await settled('fleet', 0);
+});
+
+test('Escape on a just-closed dialog\'s entry, then N before the step lands: the panel closes, the dialog opens over the canvas', async () => {
+  await vault();
+  await dialog(true);
+  await dialog(false); // its timer has not fired
+  closePanel(); // Escape: off the closed dialog's entry first
+  await dialog(true); // N
+  await land();
+  await land(); // out of the vault
+  assert.equal(page.text('route'), 'fleet');
+  assert.equal((history.state as { dialog?: boolean }).dialog, true);
+  await dialog(false);
+  await wait(10);
+  await land();
+  await settled('fleet', 0);
+});
+
+test('from one panel to the next, Escape puts the canvas in the second\'s place, and does not step back to the first', async () => {
+  await vault();
+  navigate('/list'); // its key, from the vault
+  await tell();
+  closePanel();
+  await settled('fleet', 2);
 });
