@@ -20,11 +20,12 @@ const MINE = long('WorkAccountForTheShop'), OTHER = long('SecondAccountForTheSho
 const PROFILE = long('BrowserProfileForTheShop'), SECRETS = [long('SHOP_KEY_FOR_THE_TILL'), long('TILL_KEY_FOR_THE_SHOP')];
 const SHORT = ['GITHUB_TOKEN', 'NPM_TOKEN', 'STRIPE_KEY'];
 const NAME = 'TheCornerShopOfTheSquareAndItsStorefrontWorktree', FOLDER = 'TheCornerShopWorktreeForTheStorefrontAndTheVans';
-const TRUST = 'TheBakeryOnTheCornerOfTheSquareAndItsNewStorefront';
+const TRUST = 'TheBakeryOnTheCornerOfTheSquareAndItsNewStorefrontWhereTheVansWaitEveryDay';
 const SAID = 'RemembertheordersofthecornershopfromMondaytoSundayandeveryvanthatcarriesthem';
 
 test('a session\'s panel and the list keep what somebody named on a phone\'s screen, whole', async ({ page }) => {
   expect([MINE, OTHER, WAITS, PROFILE, ...SECRETS].map((n) => n.length)).toEqual([64, 64, 64, 64, 64, 64]);
+  expect(TRUST.length, 'a folder longer than any name').toBeGreaterThan(64);
   const mine = await fleet.loggedInAccount('alpha', MINE);
   await fleet.loggedInAccount('alpha', OTHER);
   // A login left open: the list offers to continue it.
@@ -59,11 +60,20 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   // A long secret wraps; a short one moves to the next line whole, never broken into a narrow column.
   await expect(panel.getByTestId('session-secret')).toHaveText([...SECRETS, ...SHORT]);
   for (const [i, name] of [...SECRETS, ...SHORT].entries()) await whole(`the secret ${name}`, panel.getByTestId('session-secret').nth(i), SHORT.includes(name) ? 'one' : 'wraps');
+  // Their key stays beside the first, never alone on a line above it.
+  const key = (await panel.getByTestId('session-secrets').locator('svg').first().boundingBox())!, first = (await panel.getByTestId('session-secret').first().boundingBox())!;
+  expect([key.y >= first.y - 1, key.y + key.height <= first.y + first.height + 1], `the key ${JSON.stringify(key)} beside its first secret ${JSON.stringify(first)}`).toEqual([true, true]);
   // The terminal's title has a line of its own: beside its lights, its size and «attaching…» it was squeezed a few letters wide.
   const title = panel.locator('.term-title');
   await expect(title).toHaveText(`${FOLDER} — ${NAME}`);
   await whole('the terminal\'s title', title, 'any');
   expect(await title.evaluate((e) => e.getBoundingClientRect().width), 'the terminal title\'s width').toBeGreaterThanOrEqual(200);
+  // Its button stays at the right, «attaching…» or not.
+  const atRight = () => panel.getByTestId('fit-terminal').evaluate((b) => {
+    const bar = b.parentElement!, st = getComputedStyle(bar);
+    return Math.round(bar.getBoundingClientRect().right - bar.clientLeft - parseFloat(st.paddingRight) - b.getBoundingClientRect().right);
+  });
+  expect(Math.abs(await atRight()), 'how far «Fit to window» stands from the toolbar\'s right').toBeLessThanOrEqual(1);
   // The prompt is said by more than one event (it was sent, it was received): any one of them, as it is.
   const said = panel.getByTestId('session-events').locator('.ev-detail').filter({ hasText: new RegExp(`^${SAID}$`) }).first();
   await expect(said).toHaveText(SAID);
@@ -99,5 +109,16 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   await openSession(page, fleet, s.id);
   await expect(panel.getByTestId('limit-banner')).toContainText(MINE);
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the usage limit' }).toBeLessThanOrEqual(1);
-  await whole('the account out of usage', panel.getByTestId('limit-banner').locator('.name'));
+  // Its sentence is one: the account and what follows it stay together, wrapped inside the banner.
+  await whole('the account out of usage', panel.getByTestId('limit-banner').locator('div').first());
+  const next = await panel.getByTestId('limit-banner').locator('div').first().evaluate((d, name) => {
+    const texts: Text[] = [], walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) texts.push(t as Text);
+    const at = texts.findIndex((t) => t.data.includes(name)), end = texts[at].data.indexOf(name) + name.length;
+    const [node, i] = end < texts[at].data.length ? [texts[at], end] : [texts[at + 1], 0];
+    const box = (t: Text, k: number) => { const r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + 1); return r.getBoundingClientRect(); };
+    const last = box(texts[at], end - 1), then = box(node, i);
+    return { char: node.data[i], line: Math.round(then.top - last.top), gap: Math.round(then.left - last.right) };
+  }, MINE);
+  expect([next.line, Math.abs(next.gap) <= 1], `«${next.char}» right after the account, on its line (${next.gap} px)`).toEqual([0, true]);
 });
