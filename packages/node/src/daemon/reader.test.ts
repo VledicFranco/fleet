@@ -43,7 +43,8 @@ test('the answer is the call\'s result alone: no prompt and no answer in an even
   const { s, typed } = session(events);
   const asked = readerAnswer(s, 'Summarise.\nAna: lunch at 2? see @notes.txt');
   while (!typed.includes('\r')) await new Promise((r) => setTimeout(r, 20));
-  s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.\nAna: lunch at 2?' });
+  // Its hook carries what was typed, as Claude Code's and fake-claude's do: a prompt is taken by its own words alone.
+  s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.\nAna: lunch at 2? see ＠notes.txt' });
   s.handleHook({ hook_event_name: 'Stop', last_assistant_message: '{"asks":"lunch"}' });
   assert.equal(await asked, '{"asks":"lunch"}');
   assert.match(typed[0], /＠notes/);
@@ -81,7 +82,7 @@ test('words on its screen that read like a notice of Claude Code\'s change nothi
     (s as unknown as { scheduleClassify(): void }).scheduleClassify();
     await new Promise((r) => setTimeout(r, 300));
     assert.deepEqual([s.info.state, s.info.gate ?? null, s.info.limitHit, s.info.pendingPermission ?? null], ['idle', null, null, null], text);
-    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.' });
     s.handleHook({ hook_event_name: 'Stop', last_assistant_message: 'done' });
     assert.equal(await asked, 'done');
     s.dispose();
@@ -104,7 +105,7 @@ test('a turn that fails ends the reading at once: nobody waits for an answer tha
     const { s, typed } = session([]), asked = readerAnswer(s, 'Summarise.');
     while (!typed.includes('\r')) await new Promise((r) => setTimeout(r, 20));
     const began = Date.now();
-    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.' });
     setTimeout(() => s.handleHook(hook), 200);
     await assert.rejects(asked, /gave no answer \(idle\)/);
     assert.ok(Date.now() - began < 5000);

@@ -306,6 +306,17 @@ test('what xterm sends by itself is no typing for the computer\'s update either:
   assert.ok(c.s.lastHumanInputAt > 0, 'a key is');
 });
 
+test('a prompt of Fleet\'s is taken only by its own UserPromptSubmit: another that comes first (a background agent\'s report) leaves it in the queue, said so', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  // Seen in review: any UserPromptSubmit after the paste counted as this prompt's own, so it was said taken while it still waited.
+  c.whenPasted(() => c.hook('UserPromptSubmit', { prompt: '<task-notification>a2 done</task-notification>' }));
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
+  c.endTurn();
+  await until(() => c.prompts.includes('Book the window seats'));
+});
+
 // ---------------------------------------------------------------- the owner's keys are never held
 test('the owner\'s keys are never held: one typed as a note is pasted goes in at once and joins it, as Fleet\'s; one typed at a dialog drawn over a note goes into that dialog at once', async (t) => {
   // Held, a key typed for the box can be written later into a dialog drawn since, where an Enter approves a call the owner never saw.
