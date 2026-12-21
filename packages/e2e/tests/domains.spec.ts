@@ -238,3 +238,34 @@ test('A-14 AC-3: a card\'s line gives way from its end, and keeps a letter and a
     shop: ['storefront: whole', `${LONG}: cut with …`, 'Bakery: cut with …'],
   });
 });
+
+test('a name with no space wraps on a phone, in a session\'s panel and in the list: its own, its domain\'s and its account\'s', async ({ page }) => {
+  // The longest names the protocol takes, with no space or hyphen to break at: a domain's is 60 letters (protocol domains.ts), an
+  // account's 64 (messages.ts); a session's has no limit. On a 360 px screen none may widen a panel or end past its edge.
+  const DOMAIN = 'TheBakeryOnTheCornerOfTheSquareAndItsStorefrontAndItsVansToo';
+  const ACCOUNT = 'WorkAccountForTheCompanyAndItsClientsAndTheirProjectsIn2026Q4xyz';
+  const NAME = 'TheCornerShopOfTheSquareAndItsStorefrontWorktree';
+  expect([DOMAIN.length, ACCOUNT.length]).toEqual([60, 64]);
+  await restartWith([{ id: 'bakery', name: DOMAIN, folders: [{ path: folder('bakery') }] }]);
+  const account = await fleet.loggedInAccount('alpha', ACCOUNT);
+  await fleet.readyWorker('alpha', NAME, { accountId: account.id, cwd: folder('bakery') });
+  await page.setViewportSize({ width: 360, height: 740 });
+  const body = page.getByTestId('panel').locator('.panel-body');
+  // The body scrolls nowhere sideways, and no name ends past its edge (a name cut by a hidden overflow would).
+  const fits = async (where: string, names: Locator[]) => {
+    await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth), { message: `how far ${where} scrolls sideways` }).toBeLessThanOrEqual(1);
+    const edge = await body.evaluate((e) => e.getBoundingClientRect().left + e.clientLeft + e.clientWidth);
+    for (const n of names) expect(await n.evaluate((e) => e.getBoundingClientRect().right), `${where}: «${await n.textContent()}» ends inside it`).toBeLessThanOrEqual(edge + 1);
+  };
+  await openSession(page, fleet, (await fleet.session(NAME)).id);
+  const panel = page.getByTestId('panel');
+  await expect(panel.getByTestId('session-name')).toHaveText(NAME);
+  await expect(panel.getByTestId('session-domain')).toHaveText(DOMAIN);
+  await expect(panel.getByTestId('session-account')).toHaveText(ACCOUNT);
+  await fits('the session\'s panel', [panel.getByTestId('session-name'), panel.getByTestId('session-domain'), panel.getByTestId('session-account')]);
+  // A phone's bar keeps no button for the list (TopBar.tsx): it is opened by its route.
+  await page.goto(`${fleet.url}/#/list`);
+  const row = page.getByTestId(`session-row-${NAME}`);
+  await expect(row.getByTestId('session-domain')).toHaveText(DOMAIN);
+  await fits('the list', [row.locator('.session-title'), row.getByTestId('session-domain'), row.locator('.meta > span').filter({ hasText: ACCOUNT })]);
+});

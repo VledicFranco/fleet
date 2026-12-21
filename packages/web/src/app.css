@@ -259,10 +259,9 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .session-title { font-size: 15px; letter-spacing: -.01em; }
 .session-title .icon { vertical-align: -2px; margin-right: 7px; }
 @keyframes glow { 50% { box-shadow: 0 0 0 1px rgba(242, 184, 75, .35), 0 0 34px -6px rgba(242, 184, 75, .55); } }
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; font-size: 12px; color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .meta b, .meta code { color: var(--text); }
-.meta code { overflow-wrap: anywhere; }
 .last-message { font-size: 13px; white-space: pre-wrap; max-height: 4.4em; overflow: hidden; color: #cfd4e2; }
 .preview { margin: 0; padding: 9px 10px; background: rgba(0, 0, 0, .45); border: 1px solid rgba(255, 255, 255, .06); border-radius: 9px; color: #9aa3b8; font-size: 9.5px; line-height: 1.3; max-height: 118px; overflow: hidden; white-space: pre; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .finished { margin-top: 20px; }
@@ -315,7 +314,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .session-set > summary { width: max-content; list-style: none; }
 .session-set > summary::-webkit-details-marker { display: none; }
 .session-set[open] > summary { margin-bottom: 10px; }
-.session-header h2 { font-size: 19px; margin-bottom: 8px; letter-spacing: -.02em; }
+.session-header h2 { font-size: 19px; margin-bottom: 8px; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .control { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; padding: 5px 6px 5px 11px; border-radius: 11px; border: 1px solid var(--line); background: var(--glass); font-size: 12px; color: var(--muted); }
 .control > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
