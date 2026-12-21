@@ -297,7 +297,7 @@ test('what xterm sends by itself over its terminal while a prompt waits for its 
   assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE, 'Book the window seats']);
 });
 
-test('what xterm sends by itself is no typing for the computer\'s update either: only a key the owner typed counts', async (t) => {
+test('what xterm sends by itself is no typing for the computer\'s update either: only a key typed through session.input counts', async (t) => {
   const c = claude(t);
   await c.idle();
   for (const report of ['\x1b[<35;40;12M', '\x1b[O', '\x1b[I']) c.s.write(report, { human: true });

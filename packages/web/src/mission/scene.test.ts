@@ -79,7 +79,7 @@ test('Lysica moved to another computer: what she asks now waits for the owner, t
   const old = hers('old', 'laptop', asks, '2026-01-01T00:00:00Z'), now = hers('now', 'desk', asks, '2026-01-02T00:00:00Z');
   const ask = (laptop: boolean, sessions = [old, now]) => {
     const nodes = [node('laptop', laptop), node('desk')], live = liveOf(sessions, nodes);
-    return [live.her?.id, live.work.length, decisions({ online: new Set(nodes.filter((n) => n.online).map((n) => n.id)), sessions: [...live.hers, ...live.work], suggestions: new Map(), tasks: [] }).map((d) => d.sessionId)];
+    return [live.her?.id, live.work.length, decisions({ online: new Set(nodes.filter((n) => n.online).map((n) => n.id)), sessions: [...live.hers, ...live.work], everyone: sessions, suggestions: new Map(), tasks: [] }).map((d) => d.sessionId)];
   };
   assert.deepEqual(ask(false), ['now', 0, ['now']], 'the laptop is closed');
   assert.deepEqual(ask(true), ['now', 0, ['old', 'now']], 'an older one that can be answered asks too');
