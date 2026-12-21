@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS, NOTE_FROM_FLEET } from '@fleet/protocol';
 import { IN_ITS_BOX, KEYS_MEANWHILE, ON_ITS_WAY, TURN_MS, type NoteGuard } from './note.ts';
 import { claude, NOTE } from './box.testkit.ts';
-import { RM, until } from './typed.testkit.ts';
+import { ASKS, RM, until } from './typed.testkit.ts';
 
 // ---------------------------------------------------------------- a prompt sent through Fleet never goes in with a note
 test('a prompt sent between a note\'s paste and its Enter waits for the note to be taken, and goes in alone after it: never one prompt with it', async (t) => {
@@ -336,6 +336,31 @@ test('a short prompt is taken by its own words, whole: "no" is not in a report\'
     c.endTurn();
     await until(() => c.prompts.includes(text));
   }
+});
+
+test('a report took the turn, and Fleet\'s Enter went into a dialog drawn after its last look: its words stand in the box, so it is not said queued', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a2 done</task-notification>'));
+  const p = c.s.pty!, write = p.write.bind(p);
+  let armed = true;
+  p.write = (d: string) => { write(d); if (d === '\r' && armed) { armed = false; c.asks(RM); c.asks(ASKS); } };
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false });
+  assert.deepEqual(c.queued(), [], 'nothing of it in the queue');
+});
+
+test('a key the owner types after a short prompt\'s Enter joins nothing of it: "no" stays queued beside a report\'s "notification"', async (t) => {
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  const sent = c.s.submit('no');
+  await until(() => c.written.includes('\r'));
+  await new Promise((r) => setTimeout(r, 100));
+  c.s.write('\x1b[B', { human: true });
+  c.hook('UserPromptSubmit', { prompt: '<task-notification>a2 done</task-notification>' });
+  assert.deepEqual(await sent, { accepted: false, queued: true });
+  c.endTurn();
+  await until(() => c.prompts.includes('no'));
 });
 
 test('a key the owner types as a prompt of Fleet\'s is pasted joins its last word, and the prompt is still taken', async (t) => {
