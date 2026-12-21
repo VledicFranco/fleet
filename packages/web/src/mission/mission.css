@@ -96,10 +96,12 @@
 
 .mc-age { flex: none; font-size: 11px; color: var(--muted); }
 .mc-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A session's folder, account and domain: each an icon and a name, cut with «…» where the card has no room. The domain
-   takes only the room the other two leave (from nothing, up to its name), so they are never cut for it (UX.md, «Whose a
-   session is»). A share of the cut would not do: the least fraction of a pixel draws a «…». */
-.mc-part { display: inline-flex; align-items: center; gap: 4px; overflow: hidden; }
+/* A session's folder, account and domain: each an icon and a name, cut with «…» where the card has no room, and never to
+   less than its icon, a letter or two and a whole «…» (a shorter name stays whole). That floor is the `width`: a flex item
+   that does not clip shrinks to no less than the smaller of its width and its content, and `flex-basis: content` still
+   sizes it by its content (16px: the icon and its gap). The domain comes last and takes the room the other two leave, and
+   they give it its floor (UX.md, «Whose a session is»). */
+.mc-part { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 content; width: calc(16px + 2.4em); }
 .mc-part + .mc-part { margin-left: 7px; }
 .mc-part > span { overflow: hidden; text-overflow: ellipsis; }
 .mc-domain { flex: 1 1 0; max-width: max-content; }

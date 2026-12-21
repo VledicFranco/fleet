@@ -100,7 +100,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `domains.spec.ts`: a session's domain on its card, row and panel; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `domains.spec.ts`: a session's domain on its card, row and panel, and a letter and a whole «…» of each name a card cuts; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

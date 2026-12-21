@@ -43,9 +43,10 @@ async function cardsNear(page: Page, shot?: string): Promise<void> {
 /** A domain's name a card has no room for (the file allows up to 60 characters). */
 const BAND = 'The band, its gigs, the van and everything around them';
 /**
- * How a card shows one name of its meta line: «whole», «cut with …» (its box ends in a «…» the owner sees), or «clipped»
- * (cut off with none, by its own box, its part's or the line's). The text's own width against what is seen of it, to the
- * fraction of a pixel, where a «…» is already drawn.
+ * How a card shows one name of its meta line: «whole», «cut with …» (its box ends in a «…» the owner sees, after at least
+ * its first letter), or «clipped» (cut off with none, by its own box, its part's or the line's, or left too narrow for a
+ * letter and a whole «…»). The text's own width against what is seen of it, to the fraction of a pixel, where a «…» is
+ * already drawn.
  */
 const shows = (name: Locator) => name.evaluate((el) => {
   const range = document.createRange();
@@ -56,7 +57,11 @@ const shows = (name: Locator) => name.evaluate((el) => {
   if (seen <= 0) return 'not seen';
   if (text <= seen + 0.01) return 'whole';
   const css = getComputedStyle(el);
-  return seen >= box.width - 0.01 && css.textOverflow === 'ellipsis' && css.display === 'block' ? 'cut with …' : 'clipped';
+  // A letter and a whole «…» in its font, at the camera's scale: the text as drawn against the same text measured flat.
+  const pen = document.createElement('canvas').getContext('2d')!;
+  pen.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+  const least = (pen.measureText(`${[...el.textContent!][0]}…`).width * text) / pen.measureText(el.textContent!).width;
+  return seen >= box.width - 0.01 && seen >= least && css.textOverflow === 'ellipsis' && css.display === 'block' ? 'cut with …' : 'clipped';
 });
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
@@ -170,4 +175,27 @@ test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub n
   await fleet.startHub();
   await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
   expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default' });
+});
+
+test('A-14 AC-3: a card keeps a letter and a whole «…» of every name, its domain beside a long folder, a short folder beside a long account', async ({ page }) => {
+  await restartWith([{ id: 'bakery', name: 'The bakery', folders: [{ path: folder('bakery') }] }]);
+  // An agent's worktree in the bakery's folder, whose name alone fills the line; a short folder on an account of a long name.
+  const tree = path.join(folder('bakery'), 'storefront-site-v2-worktree');
+  const api = path.join(folder('bakery'), 'api');
+  for (const f of [tree, api]) fs.mkdirSync(f, { recursive: true });
+  const long = await fleet.loggedInAccount('alpha', 'work-account-for-the-company-2026-q4');
+  await fleet.readyWorker('alpha', 'tree', { accountId: mine.id, cwd: tree });
+  await fleet.readyWorker('alpha', 'api', { accountId: long.id, cwd: api });
+  expect([(await fleet.session('tree')).domain, (await fleet.session('api')).domain]).toEqual(['bakery', 'bakery']);
+
+  await cardsNear(page);
+  const tell = async (card: string) => {
+    const meta = page.getByTestId(`session-card-${card}`).locator('.mc-meta');
+    await expect(meta.getByTestId('session-domain')).toHaveText('The bakery');
+    return Promise.all((await meta.locator('.mc-part > span').all()).map(async (name) => `${await name.textContent()}: ${await shows(name)}`));
+  };
+  // The folder gives the domain room for its first letters: both are cut, the short account stays whole.
+  expect(await tell('tree')).toEqual(['storefront-site-v2-worktree: cut with …', 'mine: whole', 'The bakery: cut with …']);
+  // A short folder stays whole beside a long account: the account is cut, for the domain's first letters too.
+  expect(await tell('api')).toEqual(['api: whole', 'work-account-for-the-company-2026-q4: cut with …', 'The bakery: cut with …']);
 });
