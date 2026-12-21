@@ -156,6 +156,11 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
   await openSession(page, fleet, band.id);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText(BAND);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toBeVisible();
+  // The panel's domain says what it is to the pointer, and reads as strongly as the account beside it.
+  const tag = page.getByTestId('panel').getByTestId('session-domain');
+  await expect(tag).toHaveAttribute('title', `In your domain ${BAND}`);
+  const looks = (l: typeof tag) => l.evaluate((e) => { const n = e.querySelector('b') ?? e; const c = getComputedStyle(n); return [c.color, c.fontWeight]; });
+  expect(await looks(tag), 'the domain as bold and bright as the account').toEqual(await looks(page.getByTestId('panel').getByTestId('session-account')));
   await page.screenshot({ path: test.info().outputPath('domains-session.png'), animations: 'disabled' });
 });
 
