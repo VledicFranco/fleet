@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fakeClaudeBin } from './index.ts';
-import { hooksFor, seed, settingsFor, sleep, start, tmp, waitHook } from './pty.testkit.ts';
+import { hooksFor, MAIN, seed, settingsFor, sleep, start, tmp, waitHook } from './pty.testkit.ts';
 
 // ---- tests ---------------------------------------------------------------------------------
 test('--version and auth status exit codes', () => {
@@ -40,11 +40,13 @@ test('fresh config: onboarding → login → trust → main, hooks + statusline 
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
   const s = start({ cwd: flow.cwd, configDir: flow.configDir, args: ['--session-id', flow.sessionId, '-n', 'flow', '--settings', settingsFile, '--model', 'haiku'] });
   try {
-    await s.waitFor(/Let's get started\./);
+    await s.waitFor(/Light mode \(colorblind-friendly\)/);
+    assert.match(s.screen(), /Let's get started\./);
     assert.match(s.screen(), /Choose the text style that looks best with your terminal/);
     assert.match(s.raw(), /\x1b\[\?1049h/);
     await s.type('\r');
-    await s.waitFor(/Select login method:/);
+    await s.waitFor(/3\. 3rd-party platform/);
+    assert.match(s.screen(), /Select login method:/);
     assert.match(s.screen(), /❯ 1\. Claude account with subscription · Individual, Team, or Enterprise/);
     await s.type('\r');
     await s.waitFor(/Browse to the following URL to sign in:/);
@@ -54,13 +56,14 @@ test('fresh config: onboarding → login → trust → main, hooks + statusline 
     await s.type('\r');
     await s.waitFor(/Login successful\. Press Enter to continue…/);
     await s.type('\r');
-    await s.waitFor(/Quick safety check: Is this a project you created or one you trust\?/);
+    await s.waitFor(/enter to confirm · esc to cancel/);
+    assert.match(s.screen(), /Quick safety check: Is this a project you created or one you trust\?/);
     assert.match(s.screen(), /❯ No, exit/);
-    assert.match(s.screen(), /enter to confirm · esc to cancel/);
     await s.type('\x1b[B');
     await s.waitFor(/❯ Yes, I trust this folder/);
     await s.type('\r');
-    await s.waitFor(/Claude Code v2\.1\.999/);
+    await s.waitFor(MAIN);
+    assert.match(s.screen(), /Claude Code v2\.1\.999/);
     assert.match(s.screen(), /Haiku 5\.5 · Claude Max/);
     assert.ok(s.screen().includes(flow.cwd));
     const start0 = await waitHook('flow', 'SessionStart');
@@ -123,7 +126,7 @@ test('--resume renders history; missing session exits 1', async () => {
   const missing = start({ cwd: flow.cwd, configDir: flow.configDir, args: ['--resume', '00000000-0000-4000-8000-00000000dead'] });
   const ex = await missing.waitExit();
   assert.equal(ex?.exitCode, 1);
-  assert.match(missing.screen(), /No conversation found with session ID: 00000000-0000-4000-8000-00000000dead/);
+  await missing.waitFor(/No conversation found with session ID: 00000000-0000-4000-8000-00000000dead/);
 });
 
 test('permission dialog: approve creates the file', async () => {
@@ -132,10 +135,10 @@ test('permission dialog: approve creates the file', async () => {
   seed(configDir, cwd);
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('perm'))] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('create a file named out/perm.txt');
     await s.type('\r');
-    await s.waitFor(/Do you want to create out\/perm\.txt\?/);
+    await s.waitFor(/Do you want to create out\/perm\.txt\?[\s\S]*esc to cancel/);
     assert.match(s.screen(), /❯ 1\. Yes/);
     assert.match(s.screen(), /2\. Yes, and switch to accept edits/);
     assert.match(s.screen(), /3\. No/);
@@ -163,7 +166,7 @@ test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on 
   seed(configDir, cwd);
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('plan'))] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('plan fill the table');
     await s.type('\r');
     await s.waitFor(/Would you like to proceed\?/);
@@ -173,7 +176,7 @@ test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on 
     assert.deepEqual((await waitHook('plan', 'PermissionRequest'))[0].body.tool_input, { plan: 'fill the table' });
     await s.type('3');
     await s.waitFor(/User rejected Claude's plan/);
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await sleep(200);
     assert.equal(hooksFor('plan', 'Stop').length + hooksFor('plan', 'PostToolUse').length, 0);
     await s.type('plan fill it twice');
@@ -192,7 +195,7 @@ test('«use ToolSearch» calls that tool as Claude Code does: its two hooks with
   seed(configDir, cwd);
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('use'))] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('use ToolSearch');
     await s.type('\r');
     assert.equal((await waitHook('use', 'Stop'))[0].body.last_assistant_message, 'Used ToolSearch');
@@ -206,7 +209,7 @@ test('limit reached: limit text + StopFailure, no Stop', async () => {
   seed(configDir, cwd, { weekPct: 100, sessionPct: 40 });
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('limit'))] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('do some work');
     await s.type('\r');
     await s.waitFor(/You've hit your weekly limit · resets Dec 16 at 10pm/);
@@ -224,7 +227,7 @@ test('/usage panel shows percentages; esc closes', async () => {
   seed(configDir, cwd, { weekPct: 42, sessionPct: 7 });
   const s = start({ cwd, configDir });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('/usage');
     await s.type('\r');
     await s.waitFor(/Settings {2}Status {3}Config {3}Usage {3}Stats/);
@@ -239,7 +242,7 @@ test('/usage panel shows percentages; esc closes', async () => {
     assert.match(scr, /Resets Dec 16 at 10pm \(Etc\/UTC\)/);
     assert.match(scr, /←\/→ to switch · esc to close/);
     await s.type('\x1b');
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     assert.doesNotMatch(s.screen(), /Current week/);
   } finally { await s.kill(); }
 });
@@ -251,7 +254,8 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   const mcp = JSON.stringify({ mcpServers: { fleet: { command: 'node', args: ['x.js'] } } });
   const s = start({ cwd, configDir, args: ['--mcp-config', mcp, '--append-system-prompt', 'You are the supervisor.', '--settings', JSON.stringify(settingsFor('mcp'))] });
   try {
-    await s.waitFor(/MCP servers: fleet/);
+    await s.waitFor(MAIN);
+    assert.match(s.screen(), /MCP servers: fleet/);
     assert.match(s.screen(), /System prompt appended \(23 chars\)/);
     await s.type('sleep 5000');
     await s.type('\r');
@@ -277,28 +281,30 @@ test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an invers
   };
   const cursorHidden = () => s.raw().lastIndexOf('\x1b[?25l') > s.raw().lastIndexOf('\x1b[?25h');
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     assert.equal(boxLine(4), '❯| | i| ', 'nothing but the caret');
     assert.ok(cursorHidden());
     await s.type('hi');
-    await s.waitFor(/❯ hi/);
+    await s.waitFor(/^❯ hi *\n─{10,}\n {2}\? for shortcuts$/m);
     assert.equal(boxLine(6), '❯| |h|i| i| ', 'typed words are drawn as they are, the caret behind them');
     await s.type('\r');
     await s.waitFor(/⏺ Echo: hi/);
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     // After a turn the fake draws no suggestion either: an assumption, for the recorded run had no turn (its README, «Not seen»).
     assert.equal(boxLine(4), '❯| | i| ', 'after a turn: no suggestion, as assumed');
     await s.type('\x1b[D');
-    await s.waitFor(/describe a task for a new session/);
+    await s.waitFor(/^❯ describe a task for a new session\n─{10,}\n {2}enter to return · space to reply · ctrl\+x to remove · \? for shortcuts$/m);
     assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
     assert.match(s.screen(), /Your session moved to the background · enter to open · esc to return/);
+    // Keys are handled in order, so a screen drawn for the x would come before Esc's: once Esc's is drawn, it is the only one.
+    const mark = s.raw().length;
     await s.type('x');
-    assert.match(s.screen(), /describe a task for a new session/, 'nothing typed there');
     await s.type('\x1b');
-    await s.waitFor(/\? for shortcuts/);
-    assert.equal(boxLine(4), '❯| | i| ');
+    await s.waitFor(MAIN);
+    assert.equal(s.raw().slice(mark).split('\x1b[2J').length - 1, 1, 'nothing typed there: only Esc drew a screen');
+    assert.equal(boxLine(4), '❯| | i| ', 'nor in the main box');
     await s.type('!');
-    await s.waitFor(/^! \s*$/m);
+    await s.waitFor(/^! *\n─{10,}\n {2}\? for shortcuts$/m);
     assert.equal(boxLine(4), '!| | i| ', 'the box holds «!» where the mark was, and the caret');
     assert.ok(cursorHidden());
   } finally { await s.kill(); }
@@ -312,7 +318,7 @@ test('Esc pressed as soon as the screen offers it interrupts the turn, even whil
   settings.hooks.UserPromptSubmit.push({ hooks: [{ type: 'command', command: 'cat >/dev/null; sleep 2' }] });
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settings)] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('hello');
     await s.type('\r');
     await s.waitFor(/✻ Thinking… \(esc to interrupt\)/);

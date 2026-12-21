@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hooksFor, seed, settingsFor, start, tmp, waitHook } from './pty.testkit.ts';
+import { hooksFor, MAIN, seed, settingsFor, start, tmp, waitHook } from './pty.testkit.ts';
 
 /** A SessionStart command hook that answers with `told: <source>` as Claude Code's hooks do, once `gate` (a file) is gone. */
 function contextHook(dir: string, gate = path.join(dir, 'no-gate')): string {
@@ -51,6 +51,8 @@ test('what a SessionStart hook adds is known to the conversation, is gone with a
     assert.notEqual(second.session_id, id, 'a conversation of its own');
     assert.notEqual(second.transcript_path, first.transcript_path);
     assert.ok(fs.existsSync(first.transcript_path), 'the old one can still be resumed');
+    // The Stop came by HTTP; the screen comes through the terminal, and may not be there yet.
+    await s.waitFor(/⏺ told: clear[\s\S]*^ {2}\? for shortcuts$/m);
     assert.doesNotMatch(s.screen(), /told: startup/);
 
     await s.type('/compact');
@@ -78,7 +80,7 @@ test('a hook\'s text of 10,000 characters arrives whole; a longer one as a file 
   settings.hooks.SessionStart.push(prints('a', 10_000), prints('b', 10_001), prints('c', 5, 1));
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settings)] });
   try {
-    await s.waitFor(/\? for shortcuts/);
+    await s.waitFor(MAIN);
     await s.type('context');
     await s.type('\r');
     const told = (await waitHook('big', 'Stop'))[0].body.last_assistant_message as string;

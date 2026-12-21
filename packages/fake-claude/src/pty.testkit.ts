@@ -54,6 +54,13 @@ export function seed(configDir: string, cwd: string, usage?: { weekPct: number; 
 // ---- PTY driver ----------------------------------------------------------------------------
 /** A wait of `ms` in looks 10 ms apart, not by the clock: a busy computer holds the looks up as it holds fake-claude up. */
 const looks = (ms: number) => ms / 10;
+/**
+ * The main view's last line in the default mode (in another mode its line stands in the footer's place, render.mjs:115):
+ * its footer alone on its line (the agent view's ends in the same words). fake-claude clears the screen and draws it whole
+ * each time, but the terminal may get a draw late or in parts: a test waits for the last line of the screen it reads, never
+ * for a line above what it reads next, nor only for a hook or an exit, which come another way.
+ */
+export const MAIN = /^ {2}\? for shortcuts$/m;
 export function start(opts: { args?: string[]; cwd: string; configDir: string; env?: Record<string, string> }) {
   const cols = 110, rows = 32;
   const term = new Terminal({ cols, rows, allowProposedApi: true });
