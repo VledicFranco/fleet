@@ -278,7 +278,7 @@ test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, 
   // Her page shows Fleet's words as a note, never in the owner's bubble.
   await login(page, fleet);
   await page.getByTestId('nav-lysica').click();
-  await expect(page.getByTestId('lys-note').last()).toContainText('Fleet told her about a release');
+  await expect(page.getByTestId('lys-note').last()).toContainText('A note from Fleet');
   await expect(page.getByTestId('lys-you').filter({ hasText: 'is live' })).toHaveCount(0);
   await humanWindowPassed();
   await sleep(6000); // a keeper step and more

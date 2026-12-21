@@ -3,19 +3,19 @@ import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui } from '../data/index.ts';
 import { attention, DomainTag, forgetSession, Icon, navigate, relTime, removeTitle, sessionAbout, sessionFolder, sessionPath, StateBadge, type DomainShown } from '../kit/index.ts';
 
-export function SessionRow({ s, online, node, account, domain, suggestions }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number }) {
+export function SessionRow({ s, online, node, account, domain, suggestions, asks = null }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number; /** What it asks by a decision card (H-9). */ asks?: string | null }) {
   const open = () => navigate(sessionPath(s.id));
   const forget = async () => {
     try { await forgetSession(s.id); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
   };
   return (
-    <article className={`card session-row st-${s.state}${attention(s, suggestions, online) ? ' wants' : ''}`} data-testid={`session-row-${s.name}`}>
+    <article className={`card session-row st-${s.state}${attention(s, suggestions, online, asks) ? ' wants' : ''}`} data-testid={`session-row-${s.name}`}>
       <button className="row-open" onClick={open} aria-label={`Open ${s.name}`} title={sessionAbout(s, account, domain)} />
       <div className="row between gap top">
         <b className="name session-title">{s.role === 'supervisor' && <Icon name="bot" />}{s.name}</b>
         <span className="row gap">
           {suggestions > 0 && <span className="badge badge-warn">{suggestions}<span className="sr">{named(' suggestions from Lysica')}</span></span>}
-          <StateBadge s={s} suggestions={suggestions} online={online} />
+          <StateBadge s={s} suggestions={suggestions} online={online} asks={asks} />
         </span>
       </div>
       <div className="meta">

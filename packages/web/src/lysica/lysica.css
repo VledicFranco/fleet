@@ -159,6 +159,10 @@
 .lys-bubble :not(pre) > code { background: rgba(6, 5, 20, .45); padding: 1px 5px; border-radius: 5px; }
 .lys-msg.you .lys-bubble { color: #f6f4ff; background: linear-gradient(135deg, #4a37a8, #6a46c4 60%, #7d4fd0); border-bottom-right-radius: 6px; box-shadow: 0 10px 26px -14px rgba(139, 108, 255, .9); }
 .lys-msg.you.pending { opacity: .6; }
+/* Read inside a note of Fleet's: the words dim, what she made of them and «Send as yours» in full. */
+.lys-msg.you.pending.fleets { opacity: 1; }
+.lys-msg.you.pending.fleets .lys-bubble { opacity: .6; }
+.lys-unread { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0; color: var(--lys-silver); }
 .lys-msg.her .lys-bubble {
   position: relative; color: var(--text); background: linear-gradient(180deg, rgba(223, 230, 255, .085), rgba(185, 163, 227, .05));
   border: 1px solid rgba(185, 163, 227, .22); border-bottom-left-radius: 6px; box-shadow: inset 0 1px 0 rgba(223, 230, 255, .06);

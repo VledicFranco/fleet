@@ -71,7 +71,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.forget': { const r = d.forget(p.sessionId); return r.worktree ? { ok: true, worktree: await r.worktree } : { ok: true }; }
     case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
     case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
-    case 'session.submit': return d.session(p.sessionId).submit(String(p.text));
+    case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false });
     case 'session.note': return d.session(p.sessionId).submit(String(p.text), { emptyBox: true });
     case 'session.interrupt': d.session(p.sessionId).write(KEYS.esc); return { ok: true };
     case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };

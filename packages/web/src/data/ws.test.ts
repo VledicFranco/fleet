@@ -103,3 +103,29 @@ test('the page holds each session\'s domain and the domains\' names as the hub h
   s.say(FLEET);
   assert.equal(p.wsManager.getState().domains, undefined);
 });
+
+test('H-9: the page holds the decision cards a hub greets it with after the fleet and each as it changes, drops one neither open nor waiting to be heard, and drops them all when a hub greets without them', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  const card = (id: string, over: object = {}) => ({ id, what: id, state: 'open', ...over });
+  const shown = () => p.wsManager.getState().cards.map((c) => [c.id, c.state, c.told]);
+  s.say({ t: 'cards', cards: [card('a'), card('b', { state: 'answered', told: 'told' }), card('c', { state: 'answered', told: 'waiting' })] });
+  assert.deepEqual(shown(), [['a', 'open', undefined], ['c', 'answered', 'waiting']]);
+  s.say({ t: 'card', card: card('d') });
+  s.say({ t: 'card', card: card('a', { state: 'answered', told: 'waiting' }) });
+  assert.deepEqual(shown(), [['a', 'answered', 'waiting'], ['c', 'answered', 'waiting'], ['d', 'open', undefined]], 'in its place');
+  s.say({ t: 'card', card: card('a', { state: 'answered', told: 'told' }) });
+  s.say({ t: 'card', card: card('c', { state: 'answered', told: 'lost' }) });
+  assert.deepEqual(shown(), [['d', 'open', undefined]], 'heard, or never to be: it goes');
+  // The hub answers again, with the fleet first: its cards follow in their own message.
+  s.say(FLEET);
+  await p.wait(2500);
+  assert.deepEqual(shown(), [['d', 'open', undefined]], 'they may still come');
+  s.say({ t: 'cards', cards: [card('d'), card('e')] });
+  await p.wait(1000);
+  assert.deepEqual(shown().map(([id]) => id), ['d', 'e'], 'they came: nothing goes');
+  // An older release, or a hub with them switched off, greets with the fleet alone.
+  s.say(FLEET);
+  await p.wait(3000);
+  assert.deepEqual(p.wsManager.getState().cards, []);
+});

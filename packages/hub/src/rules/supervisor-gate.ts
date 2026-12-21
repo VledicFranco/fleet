@@ -20,6 +20,7 @@ const ACTS_ONLY = new Set([
   'fleet_probe_usage', 'fleet_kill', 'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel', 'board_pin', 'board_unpin',
   'fleet_event_triage', // never `fleet_events`: what it shows was written by anyone (ADR-020)
+  // nor `fleet_card`: it shows a decision card's question and labels, which whoever made the card wrote (H-9)
 ]);
 /**
  * Claude Code's own tools that read nothing from outside (https://code.claude.com/docs/en/tools-reference, read 2026-12-20):

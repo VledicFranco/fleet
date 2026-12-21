@@ -5,7 +5,7 @@
 // follow the imports, not the runtime: the hub serves the web UI's built files, so `web` sits below `hub`.
 //   0  protocol                        the contract: schemas, frames, keys; imports no other package
 //   1  terminal, claude, mcp,          adapters and libraries, each on the contract only (gemini and
-//      fake-claude, fake-providers,     harness on nothing at all; memory on node:sqlite alone; embed on
+//      fake-claude, fake-providers,     harness on nothing at all; memory on the contract and node:sqlite; embed on
 //      gemini, harness, memory, embed,  transformers.js alone; vault on the contract, node:sqlite and the OS keychain;
 //      keeper, vault, datastores,       datastores on the mongodb, pg and pgvector drivers alone);
 //      plugin-kit                       keeper runs the hub and the node by path (ADR-006), so it imports neither;
