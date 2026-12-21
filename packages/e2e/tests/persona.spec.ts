@@ -236,10 +236,15 @@ test('a yes shows what it allows as it is: with Aurora commanding, a session\'s 
 });
 
 test('with Aurora commanding, her own session\'s page says her name; the session keeps the name the keeper finds', async ({ page }) => {
+  await idle();
+  const id = (await her()).session!.id;
   await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
-  await expect.poll(async () => (await her()).session?.name, { timeout: 30_000 }).toBe('Lysica');
+  // She takes Aurora between turns, as the same session: once her charter says so and she is idle, nothing moves her.
+  await expect.poll(() => charter(id), { timeout: 40_000 }).toMatch(/You are Aurora,/);
+  await idle();
+  expect((await her()).session).toMatchObject({ id, name: 'Lysica' });
   await login(page, fleet);
-  await openSession(page, fleet, (await her()).session!.id);
+  await openSession(page, fleet, id);
   await expect(page.getByTestId('session-name')).toHaveText('Aurora');
   await expect(page.locator('.term-title')).toHaveText(/ — Aurora$/);
 });

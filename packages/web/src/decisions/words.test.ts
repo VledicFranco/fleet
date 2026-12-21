@@ -37,8 +37,9 @@ test('with another commander, a session\'s question, a task\'s objective and a p
 test('her own question waits in the tray in the name she goes by; what she asks keeps its words', async () => {
   const hers = { ...asks, id: 'her', name: 'Lysica', role: 'supervisor' } as SessionInfo;
   const ops = { ...asks, id: 'ops', name: 'ops', role: 'supervisor' } as SessionInfo;
-  const items = decisions({ online: new Set(['n']), sessions: [hers, ops], suggestions: new Map(), tasks: [] });
-  assert.deepEqual(items.map((d) => [d.who, d.what]), [['Aurora', `Wants to use Bash: ${COMMAND}`], ['ops', `Wants to use Bash: ${COMMAND}`]]);
+  const old = { ...asks, id: 'old', name: 'Lysica-old', role: 'supervisor' } as SessionInfo;
+  const items = decisions({ online: new Set(['n']), sessions: [hers, ops, old], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(items.map((d) => [d.who, d.what]), [['Aurora', `Wants to use Bash: ${COMMAND}`], ['ops', `Wants to use Bash: ${COMMAND}`], ['Lysica-old', `Wants to use Bash: ${COMMAND}`]]);
   const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
   assert.match(p.text('needs-you') ?? '', /Aurora Wants to use Bash: git commit -m "Lysica keeps her memory"/);
   await p.close();

@@ -3,7 +3,7 @@
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, wsManager, ui, useCommander, useUi } from '../data/index.ts';
-import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, rotationToastDetail, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
@@ -102,14 +102,12 @@ function useFleetMoments(): void {
       for (const a of fleet.accounts) status.current.set(a.id, a.status);
       return;
     }
-    const sessionName = (id?: string | null) => fleet.sessions.find((s) => s.id === id)?.name ?? 'A session';
-    const accountName = (id?: string | null) => fleet.accounts.find((a) => a.id === id)?.name ?? 'An account';
     for (const e of fleet.events) {
       if (e.id <= lastEvent.current) continue;
-      if (e.kind === 'rotation.complete') { burst(); ui.toast('ok', `${sessionName(e.sessionId)} switched accounts and kept going`, typeof e.data.to === 'string' ? `Now on ${accountName(e.data.to)}` : undefined); }
-      else if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') ui.toast('warn', `${sessionName(e.sessionId)} is out of usage`, rotationToastDetail(e));
-      else if (e.kind === 'account.depleted') ui.toast('warn', `${accountName(e.accountId)} ran out of usage`);
-      else if (e.kind === 'node.disconnected' && e.data.update !== true) ui.toast('warn', `${String(e.data.name ?? 'A computer')} went offline`);
+      const told = momentToast(e, fleet.sessions, fleet.accounts);
+      if (!told) continue;
+      if (e.kind === 'rotation.complete') burst();
+      ui.toast(told.tone, told.title, told.body);
     }
     lastEvent.current = Math.max(lastEvent.current, maxId);
     for (const a of fleet.accounts) {

@@ -1,6 +1,8 @@
 // Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
-// showing. Pure; EventList (widgets.tsx) draws them.
-import type { FleetEvent } from '@fleet/protocol';
+// showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
+// (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
+import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
+import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 
 const EVENT_TEXT: Record<string, string> = {
@@ -149,6 +151,18 @@ export function rotationToastDetail(e: FleetEvent): string {
   return typeof e.data?.cap === 'number'
     ? 'Every other account with headroom is at its session cap; it switches when a place frees up.'
     : 'No other account on that computer has headroom.';
+}
+
+/** What the page says in a toast when an event comes: a session that switched accounts or ran out of usage, an account out
+ *  of usage, a computer gone (not for an update); nothing for any other. Her session by the name she goes by. */
+export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], accounts: readonly AccountInfo[]): { tone: 'ok' | 'warn'; title: string; body?: string } | null {
+  const session = () => { const s = sessions.find((x) => x.id === e.sessionId); return s ? sessionName(s) : 'A session'; };
+  const account = (id: unknown) => accounts.find((a) => a.id === id)?.name ?? 'An account';
+  if (e.kind === 'rotation.complete') return { tone: 'ok', title: `${session()} switched accounts and kept going`, body: typeof e.data.to === 'string' ? `Now on ${account(e.data.to)}` : undefined };
+  if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') return { tone: 'warn', title: `${session()} is out of usage`, body: rotationToastDetail(e) };
+  if (e.kind === 'account.depleted') return { tone: 'warn', title: `${account(e.accountId)} ran out of usage` };
+  if (e.kind === 'node.disconnected' && e.data.update !== true) return { tone: 'warn', title: `${String(e.data.name ?? 'A computer')} went offline` };
+  return null;
 }
 
 /** What the owner did to who commands (V-10): the record names the persona. */

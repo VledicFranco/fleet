@@ -2,11 +2,12 @@
 // Fleet does not know, keeps its words, the word "Lysica" in them too (UX.md: a yes shows what it allows as it is).
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 import { attention } from './attention.ts';
+import { momentToast } from './events.ts';
 import { taskReasonText } from './tasks.ts';
 import { profileSwitchText } from './vault.ts';
 
@@ -36,4 +37,17 @@ test('a browser profile\'s switch: Fleet\'s own words say her name, the profile\
 test('a session\'s name as the page shows it: hers by the name she goes by, any other as it is', () => {
   const s = (name: string, role: string) => ({ name, role });
   assert.deepEqual([s('Lysica', 'supervisor'), s('ops', 'supervisor'), s('Lysica-old', 'supervisor'), s('Lysica', 'worker')].map(sessionName), ['Aurora', 'ops', 'Lysica-old', 'Lysica']);
+});
+
+test('a toast says her session by the name she goes by, another session and an account by theirs', () => {
+  const sessions = [session({ id: 'her', name: 'Lysica', role: 'supervisor' }), session({ id: 'notes', name: 'Lysica-notes' })];
+  const accounts = [{ id: 'a2', name: 'second' }] as unknown as AccountInfo[];
+  const ev = (kind: string, more: object = {}) => ({ id: 1, at: '2026-01-01T00:00:00Z', kind, actor: 'system', data: {}, ...more }) as unknown as FleetEvent;
+  assert.deepEqual(momentToast(ev('rotation.complete', { sessionId: 'her', data: { to: 'a2' } }), sessions, accounts), { tone: 'ok', title: 'Aurora switched accounts and kept going', body: 'Now on second' });
+  assert.equal(momentToast(ev('rotation.unavailable', { sessionId: 'notes' }), sessions, accounts)?.title, 'Lysica-notes is out of usage');
+  assert.equal(momentToast(ev('rotation.failed', { sessionId: 'gone' }), sessions, accounts)?.title, 'A session is out of usage');
+  assert.deepEqual(momentToast(ev('account.depleted', { accountId: 'a2' }), sessions, accounts), { tone: 'warn', title: 'second ran out of usage' });
+  assert.equal(momentToast(ev('node.disconnected', { data: { name: 'beta' } }), sessions, accounts)?.title, 'beta went offline');
+  assert.equal(momentToast(ev('node.disconnected', { data: { name: 'beta', update: true } }), sessions, accounts), null);
+  assert.equal(momentToast(ev('session.state'), sessions, accounts), null);
 });

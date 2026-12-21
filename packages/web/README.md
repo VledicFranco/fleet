@@ -47,7 +47,9 @@ has gone quiet is checked, and while the hub is away `asOf` says when the state 
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
 ADR-010), `saved.ts` (what the page keeps on the hub for every device, the places of the zones among it; ADR-016),
-`store.ts` (UI-only state, and the one draft of each prompt box) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
+`store.ts` (UI-only state, and the one draft of each prompt box), `persona.ts` (who commands, from the hub), `name.ts`
+(the name she goes by: `named` for Fleet's own sentences, `sessionName` and `isHerSession` for her session, which keeps the
+name Lysica) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
 call `fetch` or open a socket. The browser's microphone and Web Audio are
 Lysica's own ports (`lysica/voice.ts`).
 
@@ -65,8 +67,8 @@ mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each movi
 
 ## Inside
 Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← `lysica`, `decisions`,
-`plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session` ← `session`, `list` (both ask `lysica` which session is
-hers) ← `mission` ← `app` ← `main.tsx`.
+`plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session` ← `session`, `list` (which session is hers is `data`'s
+`isHerSession`, that `lysica` calls `isLysica`) ← `mission` ← `app` ← `main.tsx`.
 - `kit`: the shared pieces (format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
