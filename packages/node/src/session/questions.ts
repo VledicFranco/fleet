@@ -3,8 +3,21 @@
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
 import { promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
-import { asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
+import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
+
+/** Why an answer is not typed into a dialog whose options hold none that does what was asked: someone answers in its terminal. */
+const NO_SUCH_YES = {
+  1: 'It asks to choose, and no option there is a yes to this alone: answer in its terminal',
+  2: 'It asks to choose, and no option there says not to ask again: answer in its terminal',
+};
+
+/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. */
+export function answerKeys(choice: number, options: readonly string[]): string {
+  const key = answerKey(choice, options);
+  if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
+  return key;
+}
 
 /** A dialog is gone after this long without one: longer than it takes to draw the screen anew. */
 export const DIALOG_GONE_MS = 700;
