@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextLine, digest, fold, fragments, ftsQuery, redact, visible, words, wordsHeld } from './text.ts';
+import { contextLine, digest, fold, fragments, ftsQuery, redact, words, wordsHeld } from './text.ts';
 import { cosine, fromBlob, rrf, toBlob, top } from './rank.ts';
 
 test('words: folded, stop and framing words dropped, unique, at most 12', () => {
@@ -65,13 +65,10 @@ test('redact: text made to be slow takes no longer than any other', () => {
   assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`);
 });
 
-test('helpers: context line, digest, invisible characters', () => {
+test('helpers: context line, digest', () => {
   assert.equal(contextLine('build', 'laptop · ~/x', '2026-12-14T10:00:00Z'), 'build · laptop · ~/x · 2026-12-14');
   assert.equal(digest('a', 'b'), digest('a', 'b'));
   assert.notEqual(digest('a', 'b'), digest('ab', ''));
-  assert.equal(visible('a​b‮c'), 'abc');
-  const tagged = [...'go'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
-  assert.equal(visible(`a\u00ad\u2066b\u2069${tagged}😀`), 'ab😀', 'soft hyphens, bidi isolates and the tag characters that spell unseen words');
 });
 
 test('rank: RRF fuses by rank, cosine, blobs round-trip, top keeps the best', () => {

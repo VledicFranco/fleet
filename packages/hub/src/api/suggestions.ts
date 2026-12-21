@@ -9,6 +9,8 @@ import type { Router } from './router.ts';
 export function suggestionRoutes(r: Router, hub: Hub): void {
   r.route('GET', '/api/suggestions', () => ({ suggestions: hub.db.pendingSuggestions() }));
   r.route('POST', '/api/suggestions/:id/accept', async (c) => {
+    // A note of Fleet's on its way in goes first, before anything is decided, as for any prompt (fleet/hub.ts `telling`).
+    await hub.telling.get(hub.db.suggestion(Number(c.params[0]))?.sessionId ?? '');
     const sug = hub.db.suggestion(Number(c.params[0]));
     if (!sug || sug.status !== 'pending') throw new HttpError(404, 'no pending suggestion');
     const s = mustSession(hub, sug.sessionId);

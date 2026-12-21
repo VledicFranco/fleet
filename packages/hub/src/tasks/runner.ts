@@ -363,14 +363,16 @@ export class TaskRunner {
   /**
    * Sends the worker back after a failed check, under the same arbitration as any prompt: the owner typing in that
    * session wins (the retry waits for a later check), and a worker Lysica only observes gets a suggestion, not a prompt.
+   * So does a note of Fleet's on its way in, whose turn ends in that check.
    */
   private sendBack(t: TaskInfo, why: string): void {
     const s = t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined;
     if (!s) return;
     const actor = t.createdBy === 'supervisor' ? 'supervisor' : 'human';
     const a = arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true');
-    if (a.verdict === 'refuse') {
-      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${a.reason}`, checkedAt: this.iso() }, this.iso());
+    const waits = a.verdict === 'refuse' ? a.reason : this.hub.telling.has(s.id) ? 'a note of Fleet\'s goes first' : null;
+    if (waits !== null) {
+      this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${waits}`, checkedAt: this.iso() }, this.iso());
       return;
     }
     const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
@@ -384,8 +386,12 @@ export class TaskRunner {
       this.store.update(t.id, { attempts: again.attempts, from: RUNNING }, { suggestionId: sug.id }, this.iso());
       return;
     }
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt })
-      .catch((e: unknown) => this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`));
+    // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
+    // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).catch((e: unknown) => {
+      this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
+      if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
+    });
   }
 
   /** Whether the task's retry still waits with the owner as a pending suggestion. */

@@ -76,13 +76,16 @@
      own, and the key as its SHA-256, as the door keeps one it has to clean: a mail's Message-ID is text its sender chose.
    - To settle then: what a connection read is sealed and deleted with it, while an event lies in clear and outlives it.
 4. **Five outcomes** beside `waiting`: `ignored`, `noted`, `attached`, `started`, `carded`. The last three must say where:
-   `workstream:3`, `task:12`, `session:<id>`, `board:<id>`. A workstream must be there (404). `attached` goes to a workstream
-   and nothing else (400), and to one that is open (409): nobody looks again at one that ended. **The others are not checked.**
-   Until decision cards exist, a board card that asks the owner (`board_pin`, a line with `needsOwner`) is written as
-   `board:<id>`, and `card:` is kept for decision cards. Till then `card:` is refused (400) in those same words
-   (`CARDED_FOR_NOW`), which whoever builds them (B-1) takes out. Who decided comes from the credential. A decision can be
-   changed, each change is in the log, and what the owner decided Lysica cannot change (409), as a human typing wins. None
-   goes back to `waiting`. The same decision sent again changes nothing and is not checked again.
+   `workstream:3`, `task:12`, `session:<id>`, `card:<id>`, `board:<id>`. A workstream must be there (404), and so must a decision
+   card. `attached` goes to a workstream and nothing else (400), and to one that is open (409): nobody looks again at one that
+   ended. **The others are not checked.** `card:<id>` names a decision card (H-9) and `board:<id>` a board card that asks the owner
+   (`board_pin`, a line with `needsOwner`), which is how Lysica asks the owner herself until she may make a decision card (V-8); her
+   charter and `fleet_event_triage` say so in the same words (`CARDED_WHERE`). *Amended 2026-12-20 for H-9:* until decision cards
+   existed, `card:` was refused (400, `CARDED_FOR_NOW`); they exist, and as the hub keeps them it checks that one is there (404),
+   as it does a workstream, and that it still waits for the owner (409): an event carded to a card nobody made, or to one that
+   was answered, ended or taken back (a card never changes), would leave the queue with the owner never asked. Who decided comes
+   from the credential. A decision can be changed, each change is in the log, and what the owner decided Lysica cannot change
+   (409), as a human typing wins. None goes back to `waiting`. The same decision sent again changes nothing and is not checked again.
 5. **Kept how long:** a table of its own in `fleet.db`, unique on source and key, so two hubs or two deliveries keep one. A
    waiting event is never removed. A decided one goes after 90 days, or when 5,000 newer ones were decided. Its key is
    forgotten with it.

@@ -4,7 +4,7 @@
 // `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
 // (ADR-006), so its sources are stopped and it writes nothing.
 import crypto from 'node:crypto';
-import { CARDED_FOR_NOW, EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
+import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type CardState, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Workstreams } from '../workstreams/index.ts';
@@ -14,11 +14,19 @@ import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 const DAY_MS = 86_400_000;
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+export interface EventDeskOptions {
+  now?: () => Date;
+  /** How the decision card by this id stands, null when the hub keeps none (cards/, wired in parts.ts). Without it there is none to be carded to. */
+  cardState?: (id: string) => CardState | null;
+}
+
 export class EventDesk {
   /** Forgets what is old once a day; null while another hub has the port. */
   private timer: NodeJS.Timeout | null = null;
+  private readonly now: () => Date;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly o: EventDeskOptions = {}) {
+    this.now = o.now ?? (() => new Date());
     for (const s of sources) if (!EventSourceName.safeParse(s.name).success) throw new Error(`an event source cannot be named ${JSON.stringify(s.name)}`);
     if (new Set(sources.map((s) => s.name)).size !== sources.length) throw new Error('two event sources have the same name');
   }
@@ -123,10 +131,19 @@ export class EventDesk {
     return TriagedEvent.parse(this.get(id));
   }
 
-  /** Refuses a place that cannot take the event. Tasks, sessions and board cards are taken as they are said (ADR-020 §4). */
+  /**
+   * Refuses a place that cannot take the event. A workstream and a decision card are the hub's own, so one must be there:
+   * an event carded to a card nobody made, or to one that waits for the owner no more, would leave the queue with the owner
+   * never asked. Tasks, sessions and board cards are taken as they are said (ADR-020 §4).
+   */
   private checkRef({ outcome, ref = '' }: EventTriage): void {
-    if (ref.startsWith('card:')) throw new HttpError(400, CARDED_FOR_NOW);
     const attached = outcome === 'attached';
+    const card = attached ? undefined : /^card:(.+)$/.exec(ref)?.[1];
+    if (card !== undefined) {
+      const stands = this.o.cardState?.(card) ?? null;
+      if (stands === null) throw new HttpError(404, `there is no decision card ${card}`);
+      if (stands !== 'open') throw new HttpError(409, `decision card ${card} waits for the owner no more (${stands}): carded to it, the owner would never be asked`);
+    }
     if (!attached && !ref.startsWith('workstream:')) return;
     const id = /^workstream:([1-9]\d*)$/.exec(ref)?.[1];
     if (!id) throw new HttpError(400, 'a workstream is written with its number, such as workstream:3');

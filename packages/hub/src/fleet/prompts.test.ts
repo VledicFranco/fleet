@@ -88,7 +88,9 @@ test('A-17 AC-2 with Fleet\'s notes: a note is typed by session.note as the hub\
   assert.equal(t.took(note), 'system');
   assert.equal(t.took('Book the window seats'), 'human');
   assert.equal(t.kept.size, 0);
-  // The owner's message from the page waits for the note on its way (Hub.telling); both may then go in as one, one per line.
+  // A message sent through a route never goes in with a note: the hub refuses one while it types the note (Hub.telling), and her node
+  // types none while a note of Fleet's is on its way into her box or her queue (node session/note.ts). Keys typed in her terminal still can,
+  // and a node before that could: then both go in as one, one per line, and the prompt is still never the owner's.
   await t.note(note);
   await t.send('Book the window seats');
   assert.equal(t.took(`${note}\nBook the window seats`), 'system', 'the least trusted of the two: never the owner\'s');

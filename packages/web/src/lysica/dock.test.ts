@@ -1,10 +1,12 @@
-// The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read.
+// The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read. Also what her dock
+// and her panel do as she is started again or asks, and the owner's messages on their way in her panel.
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import { saved, wsManager } from '../data/index.ts';
+import { saved, ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
+import { LysicaFace } from './Face.tsx';
 import { LysicaView } from './LysicaView.tsx';
 import { recorder, speaker } from './talk.ts';
 
@@ -198,6 +200,25 @@ test('words sent while the page has no connection are back in the line at once, 
   await p.close();
 });
 
+test('H-9 AC-4: a decision card she asked shows her waiting for the owner on her face and her dock, and why the answer has not reached her yet', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  const dock = await open();
+  const face = await draw(createElement(LysicaFace));
+  const panel = await draw(createElement(LysicaView));
+  const lines = () => [dock.text('lys-dock-status'), face.text('lys-face-status'), panel.text('lys-status')];
+  const card = { id: 'c1', what: 'Release tonight?', why: 'It is ready.', options: [], recommend: 'now', undo: 'Roll back.', asker: { kind: 'session', name: 'Lysica', sessionId: 'l', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' };
+  const idle = lines();
+  assert.ok(!idle.some((l) => l?.startsWith('Asks you')), String(idle));
+  await says({ t: 'cards', cards: [card] });
+  assert.deepEqual([...lines(), dock.props('lys-dock').className, face.props('lys-face').className], [...Array(3).fill('Asks you: Release tonight?'), 'lys lys-dock tone-warn', 'lys-face tone-warn']);
+  await says({ t: 'card', card: { ...card, state: 'answered', told: 'waiting', untold: 'words stand in its prompt box' } });
+  assert.deepEqual(lines(), Array(3).fill('Your answer waits: words stand in its prompt box'));
+  await says({ t: 'card', card: { ...card, state: 'answered', told: 'told' } });
+  assert.deepEqual(lines(), idle, 'heard: she is as she was');
+  for (const p of [dock, face, panel]) await p.close();
+});
+
 for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {
   test(`she comes to ask for her base camp: «Let her in» of her ${where} takes no tap until it stood there a moment`, async () => {
     remembers(80, 'All green.');
@@ -216,3 +237,62 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     await p.close();
   });
 }
+
+test('her panel keeps each message of the owner\'s as its own: one failed takes back only itself, none is taken by a prompt from before it, and one she read inside a note of Fleet\'s says so, «Send as yours» sending it again', async () => {
+  remembers(10, 'All green.');
+  let history = (_: unknown) => undefined as void;
+  hub.set('/api/sessions/l/events', () => new Promise((r) => { history = r; })); // her history is on its way
+  let posts = 0;
+  hub.set('/api/sessions/l/prompt', () => { if (++posts === 2) throw new Error('she is restarting'); return { accepted: true }; });
+  await (await open()).close();
+  await fleet([{ id: 9, at: '2026-01-01T00:00:00Z', kind: 'session.state', sessionId: 'w', data: {} }]); // the hub's newest event, a worker's
+  const p = await draw(createElement(LysicaView));
+  const send = async (text: string) => { await p.fire('lys-input', 'onChange', { target: { value: text } }); await p.tap('lys-send'); await wait(50); };
+  const sending = () => (p.text('lys-thread') ?? '').split('sending…').length - 1;
+  const told = () => calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.text);
+  await wait(50);
+  await send('yes');
+  await send('yes');
+  assert.deepEqual([told(), sending()], [['yes', 'yes'], 1], 'the second failed: the first still waits');
+  // Her history comes: a «yes» of hers from before this one was sent.
+  history({ events: [{ id: 4, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'yes', sentBy: 'human' } }] });
+  await wait(50);
+  assert.equal(sending(), 1, 'a prompt from before it was sent is not it');
+  await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: '[Fleet] Your card ended.\nyes', sentBy: 'system' } } });
+  assert.deepEqual([sending(), p.text('lys-read-as-fleets') !== null], [0, true], 'read inside a note of Fleet\'s, and said so');
+  await wait(1000);
+  await p.tap('lys-send-as-yours');
+  await wait(50);
+  assert.deepEqual([told(), sending(), p.text('lys-read-as-fleets')], [['yes', 'yes', 'yes'], 1, null], 'sent again, in its place');
+  await p.close();
+});
+
+test('a message refused with nothing typed is said once on her panel that sent it, in its toast; another page, or this one opened anew, says it in her conversation', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  const why = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
+  hub.set('/api/sessions/l/prompt', () => { throw Object.assign(new Error(why), { body: { refusedEvent: 12 } }); }); // the hub names its record of it
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  await wait(50);
+  await p.fire('lys-input', 'onChange', { target: { value: 'and the docs' } });
+  await p.tap('lys-send');
+  await wait(50);
+  // The hub's record of it, which reaches every page, this one too.
+  await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
+  assert.equal(ui.get().toasts.filter((x) => x.title === why).length, 1, 'said in its toast');
+  assert.doesNotMatch(p.text('lys-thread') ?? '', /was not sent/, 'and not again in her conversation');
+  // Refused again by the hub before it wrote any record (the answer names none); the same words refused from the phone, written down, still show.
+  hub.set('/api/sessions/l/prompt', () => { throw new Error(why); });
+  await p.fire('lys-input', 'onChange', { target: { value: 'and the docs' } });
+  await p.tap('lys-send');
+  await wait(50);
+  await says({ t: 'event', event: { id: 13, at: '2026-01-01T00:00:01Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
+  assert.equal(calls.filter((c) => c.path === '/api/sessions/l/prompt').length, 2, 'sent, and refused');
+  assert.equal(p.text('lys-thread')?.match(/was not sent/g)?.length, 1, 'the phone\'s, which this page did not say');
+  await p.close();
+  const q = await draw(createElement(LysicaView));
+  await wait(50);
+  assert.match(q.text('lys-thread') ?? '', /Your message «and the docs» was not sent: another prompt of Fleet's is already under way/);
+  await q.close();
+});

@@ -95,6 +95,11 @@ export class Db {
     return r ? { id: Number(r.id), at: String(r.at), text: String(r.text) } : null;
   }
 
+  /** The prompts Claude Code took in this session that hold `words`, however much it did since (a decision card's note, cards/). */
+  promptsHolding(sessionId: string, words: string): string[] {
+    return (this.db.prepare("SELECT json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ? AND kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0").all(sessionId, words) as Row[]).map((r) => String(r.prompt));
+  }
+
   auditEvents(limit = 200): FleetEvent[] {
     return (this.db.prepare("SELECT * FROM events WHERE kind LIKE 'audit.%' ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => this.toEvent(r));
   }

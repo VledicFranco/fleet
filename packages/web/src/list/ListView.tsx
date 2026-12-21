@@ -2,7 +2,7 @@
 // open, the tasks, the cards of the owner's life, the finished sessions and the last events. The same states, in words.
 import { useMemo } from 'react';
 import { sessionName } from '../data/index.ts';
-import { cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, silent, ToneIcon, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
+import { askedBy, cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, silent, ToneIcon, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
 import { isLysica } from '../lysica/index.ts';
 import { SessionRow } from './SessionRow.tsx';
 import { TasksPanel } from './Tasks.tsx';
@@ -27,6 +27,7 @@ export function ListView() {
   const online = new Set(fleet.nodes.filter((n) => n.online).map((n) => n.id));
   const node = (id: string) => (fleet.nodes.length > 1 ? nodeName.get(id) ?? id : null);
   const waiting = (id: string) => fleet.suggestions.filter((x) => x.sessionId === id).length;
+  const asked = askedBy(fleet.cards);
   const logins = fleet.sessions.filter(isLoginOpen);
   const life = fleet.plugins.flatMap((p) => [
     ...p.cards.map((c) => ({ key: cardKey(p.id, c), tone: cardTone(p, c), icon: c.icon ?? p.info?.icon, title: c.title, says: c.headline ?? '', to: cardPath(p.id, c.instance, c.id) })),
@@ -36,7 +37,7 @@ export function ListView() {
     <div className="list-view" data-testid="list-view">
       <section>
         <h2><Icon name="terminal" /> Sessions <span className="count">{live.length}</span></h2>
-        {live.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} domain={domainShown(s, fleet.domains)} suggestions={waiting(s.id)} />)}
+        {live.map((s) => <SessionRow key={s.id} s={s} online={online.has(s.nodeId)} node={node(s.nodeId)} account={account.get(s.accountId) ?? s.accountId} domain={domainShown(s, fleet.domains)} suggestions={waiting(s.id)} asks={asked.get(s.id) ?? null} />)}
         {!live.length && <p className="muted">None running.</p>}
         {logins.map((s) => <button key={s.id} className="btn btn-small" onClick={() => navigate(sessionPath(s.id))}><Icon name="login" size={14} /> Continue login: {account.get(s.accountId) ?? s.name}</button>)}
       </section>
