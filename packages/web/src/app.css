@@ -333,7 +333,7 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 .banner { position: relative; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; border: 1px dashed var(--line-2); background: var(--glass); backdrop-filter: blur(14px); animation: rise .3s var(--ease) both; }
 .banner > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* What a banner says breaks inside a name that has no break of its own (a folder, an account, a tool, a computer), so it
-   never pushes the panel sideways; a button keeps its words on one line (UX.md, cut text). */
+   never pushes the panel sideways; a button keeps its words on one line (`.btn`, nowrap). */
 .banner { overflow-wrap: anywhere; }
 /* What a yes allows: all of it, its lines as they are. */
 .asked-for { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
