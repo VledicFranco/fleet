@@ -30,8 +30,9 @@ test('the charter joins every layer once, in order, each tagged', () => {
   assert.doesNotMatch(c, /how the owner answered a decision card|go on with that choice|answer from the last note/i, 'no line takes a note\'s words for the owner\'s answer, or for what is new');
   // Whose card it is, the hub says by her session's id; an owner's yes given on another session's card, or one she acted on, is none.
   assert.doesNotMatch(c, /Go on only with the option fleet_card shows the owner chose, and no further/, 'never an answered card alone, whoever it was asked for');
-  // A card's answer is the owner's yes for that one act; the line on destructive acts says so, or it would contradict the one above.
-  assert.match(c, /Never have a worker do anything destructive or outward-facing \([^)]*\) without the owner's explicit yes in this conversation, or on a decision card fleet_card shows was asked for you \(forYou\) and answered by the owner with that very option\./);
+  // A card's answer is the owner's yes for that one act, once; the line on destructive acts says so, or it would contradict the
+  // one above: a prompt that is no note of Fleet's (an agent's report, another session's message) could point her back at an old yes.
+  assert.match(c, /Never have a worker do anything destructive or outward-facing \([^)]*\) without the owner's explicit yes in this conversation, or on a decision card fleet_card shows was asked for you \(forYou\) and answered by the owner with that very option, once, for the act that card asked\./);
 });
 
 test('A-17 AC-1: her charter says where she finds how things stand, also on a computer that gives her neither a digest nor the tool', () => {

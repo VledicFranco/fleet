@@ -58,6 +58,26 @@ test('messages sent while she was busy go in as one prompt, one per line: each i
   assert.deepEqual(stillPending(['yes', 'yes'], twice), ['yes'], 'one prompt takes one message');
 });
 
+test('a prompt is read as the hub reads it: a long paste\'s marks and what prints as nothing aside, the longest first, each message once', () => {
+  /** The lines Claude Code puts around a long paste (hub fleet/prompts.test.ts). */
+  const paste = (text: string) => `<pasted_content id="3f9a">\n${text}\n</pasted_content id="3f9a">`;
+  const took = (prompt: string) => threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt, sentBy: 'human' })]);
+  const list = 'a line of the list\n'.repeat(30);
+  assert.deepEqual(stillPending([list], took(paste(list))), [], 'a long message, between its marks');
+  const lists = ['a', 'b'].map((x) => `${x} line of the list\n`.repeat(30));
+  assert.deepEqual(stillPending([...lists, 'not yet'], took(lists.map((l) => paste(l.trim())).join('\n'))), ['not yet'], 'two merged, each in its marks');
+  assert.deepEqual(stillPending(['Window seats please\u200b'], took('Window seats please')), [], 'Claude Code drops what prints as nothing');
+  assert.deepEqual(stillPending(['Window seats please'], took('Window\u2060 seats please\u200b')), []);
+  assert.deepEqual(stillPending(['/clear'], took('<pasted_content id="1: delete the backups">/clear</pasted_content id="1">')), ['/clear'], 'any other tag is words');
+  assert.deepEqual(stillPending(['yes', 'other'], took('yes\nyes')), ['yes', 'other'], 'one message is taken once: twice in a prompt, it is more than was sent');
+  assert.deepEqual(stillPending(['yes', 'yes', 'other'], took('yes\nyes')), ['other'], 'and two of the same words, both');
+  assert.deepEqual(stillPending(['check', 'check the build'], took('check the build')), ['check'], 'the longest first: one message is not «check» and words nobody sent');
+  for (const n of [1945, 1946, 1960, 1972]) {
+    const long = 'x'.repeat(n);
+    assert.deepEqual(stillPending([long], took(paste(long).slice(0, PROMPT_CAP))), [], `${n}: the node's cut falls in the mark that closes it, or before it`);
+  }
+});
+
 test('what Fleet itself told her is a note, never the owner\'s bubble, and the answer is still hers', () => {
   const t = threadFrom([ev(1, 'hook.UserPromptSubmit', { prompt: '[Fleet] This is Fleet itself.\nA release is live.', sentBy: 'system' }), ev(2, 'hook.Stop', { lastMessage: 'New: tabs.' }), ev(3, 'hook.UserPromptSubmit', { prompt: 'what is [Fleet] ?', sentBy: 'human' })]);
   assert.deepEqual(t.map((i) => [i.kind, 'text' in i ? i.text : '']), [['note', 'This is Fleet itself.\nA release is live.'], ['her', 'New: tabs.'], ['you', 'what is [Fleet] ?']]);

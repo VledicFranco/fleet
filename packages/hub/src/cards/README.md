@@ -31,7 +31,7 @@ when someone answers in the terminal. The page draws both alike.
 
 ## Ports
 The hub (`fleet/`: its sessions, events, audit, the pages, and `noteRefusal` / `typeNote` of `note.ts`, the one way a note of
-Fleet's goes into a session, and `promptWords` of `prompts.ts`, a prompt's words as a session took them), its file through
+Fleet's goes into a session), its file through
 `db.state('cards', …)` (ADR-016), the prompts a session took that name a card (`Db.promptsHolding`, its log) and the clock.
 
 ## Domain
@@ -56,7 +56,7 @@ Fleet's goes into a session, and `promptWords` of `prompts.ts`, a prompt's words
   costs none of its three typings. Two prompts in the box at once go in as one, so every other prompt, and the supervisor's
   keys, wait for a note on its way in, and it is decided after it whether they may (`Hub.telling`); the owner's own keys
   are never held up. A note that may have gone in (a timeout, a hub that died) counts as heard when the session's own log
-  shows a prompt that holds every word of it, in its order, however long ago (as words, `fleet/prompts.ts` `promptWords`):
+  shows a prompt that holds every word of it, in its order, however long ago (as words, `promptWords` of `@fleet/protocol`):
   its opening and the card's id anybody can type, with another option behind; else it is typed again, three times at most: an asker left waiting for ever is worse than a
   note that comes twice and says so. After a week it is `lost`.
 - **Until its asker knows, the card says why not** (`untold`): the owner answered, and would believe it arrived. The reason is

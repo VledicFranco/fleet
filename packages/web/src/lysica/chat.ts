@@ -3,36 +3,11 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { NOTE_FROM_FLEET } from '@fleet/protocol/browser';
+import { NOTE_FROM_FLEET, promptMadeOf, promptWords } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
 export const REPLY_CAP = 4000;
-
-/** A text's words, one space between each: what is matched of a prompt, as the hub matches it (hub fleet/prompts.ts). */
-const words = (t: string): string => t.split(/\s+/).filter(Boolean).join(' ');
-
-/**
- * Which of the owner's messages `left` her session's record of a prompt (`got`) is, one after another, each once: messages
- * that waited for her turn go in as one, one per line, and the hub reads them so too (hub fleet/prompts.ts `made`). A
- * record the node cut at PROMPT_CAP ends with the beginning of one. Null when it is not made of them.
- */
-function madeOf(got: string, left: readonly string[]): string[] | null {
-  const seen = words(got);
-  const cut = got.length >= PROMPT_CAP;
-  // The longest first, so that one message is not taken for two shorter ones.
-  const rest = [...left].sort((a, b) => words(b).length - words(a).length);
-  const took: string[] = [];
-  for (let o = 0; o < seen.length;) {
-    const tail = seen.slice(o);
-    const t = rest.find((x) => `${tail} `.startsWith(`${words(x)} `) || (cut && words(x).startsWith(tail)));
-    if (t === undefined) return null;
-    rest.splice(rest.indexOf(t), 1);
-    took.push(t);
-    o += words(t).length + 1;
-  }
-  return took.length ? took : null;
-}
 
 export type ThreadItem =
   | { kind: 'you'; id: number; at: string; text: string }
@@ -110,13 +85,18 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
   i.kind === 'you' || i.kind === 'note' || i.kind === 'hers' || i.kind === 'unsigned';
 
 /**
- * What the owner sent that her session has not taken yet, each prompt taking the messages it is made of. Taken is taken
- * whoever the hub records as its sender: one whose sender it could not keep is nobody's (`unsigned`), and still arrived.
- * Fleet's own notes are never the owner's message.
+ * What the owner sent that her session has not taken yet, each prompt taking the messages it is made of, by the rule the hub
+ * tells who sent it by (@fleet/protocol `promptMadeOf`): as words, a long paste's marks and what prints as nothing aside;
+ * messages that waited for her turn go in as one, one per line, the longest first, each once. A record the node cut at
+ * PROMPT_CAP ends with the beginning of one. Taken is taken whoever the hub records as its sender: one whose sender it could
+ * not keep is nobody's (`unsigned`), and still arrived. Fleet's own notes are never the owner's message.
  */
 export function stillPending(pending: readonly string[], items: readonly ThreadItem[]): string[] {
   const left = [...pending];
-  for (const i of items) if (isPrompt(i) && i.kind !== 'note') for (const t of madeOf(i.text, left) ?? []) left.splice(left.indexOf(t), 1);
+  for (const i of items) {
+    if (!isPrompt(i) || i.kind === 'note') continue;
+    for (const t of promptMadeOf(i.text, left, promptWords, { cut: i.text.length >= PROMPT_CAP }) ?? []) left.splice(left.indexOf(t), 1);
+  }
   return left;
 }
 

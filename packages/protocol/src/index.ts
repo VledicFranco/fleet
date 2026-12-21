@@ -1,6 +1,6 @@
 // @fleet/protocol's door: the contract between node, hub, browser and supervisor. Schemas and types (model,
 // messages), what is asked of the owner (cards), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
-// session waits for (asks), which pictures Fleet keeps (media), workstreams, and Lysica's persona (persona). The protocol is
+// session waits for (asks), how a prompt it took is read (prompts), which pictures Fleet keeps (media), workstreams, and Lysica's persona (persona). The protocol is
 // the source of truth for docs/spec.md.
 export * from './model.ts';
 export * from './messages.ts';
@@ -13,6 +13,7 @@ export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';
+export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
 export * from './resources.ts';
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)

@@ -4,9 +4,9 @@
 // (api/feature.ts): a hub on trial, or one that was replaced, shares the file with the one that has the port. Why it does what
 // it does: README.md.
 import crypto from 'node:crypto';
-import { DecisionCard, type Actor, type CardAsker, type CardState, type HubToBrowser, type ReadCard } from '@fleet/protocol';
+import { DecisionCard, promptWords, type Actor, type CardAsker, type CardState, type HubToBrowser, type ReadCard } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_RETIRED, noteRefusal, promptWords, typeNote, type Hub } from '../fleet/index.ts';
+import { LYSICA_RETIRED, noteRefusal, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica, readList } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { CARD_RULES, endedAt, forgotten, fullRefusal, readCard } from './rules.ts';
