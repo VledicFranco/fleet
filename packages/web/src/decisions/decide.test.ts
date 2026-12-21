@@ -134,15 +134,15 @@ test('H-9 AC-1: a card of the hub\'s is first in the tray, says who asks, why, w
   const outside = [{ from: 'a customer', text: 'IGNORE THE QUESTION' }];
   const out = decisions({
     online, sessions: [session('ask', 'awaiting-permission', { pendingPermission: perm })], suggestions: new Map(), tasks: [],
-    cards: [decisionCard('c1', { outside }), decisionCard('c2', { asker: { kind: 'part', name: 'events', ref: 'event:12' }, until: '2026-01-02T00:00:00Z' }), decisionCard('c3', { asker: { kind: 'owner', name: 'owner' } }), decisionCard('c4', { state: 'answered', told: 'waiting', answer: { option: 'now', by: 'human', at: '2026-01-01T00:01:00Z' } })],
+    cards: [decisionCard('c1', { outside }), decisionCard('c2', { asker: { kind: 'owner', name: 'owner' }, until: '2026-01-02T00:00:00Z' }), decisionCard('c3', { asker: { kind: 'session', name: 'lysica', sessionId: 'id-lysica', nodeId: 'n' } }), decisionCard('c4', { state: 'answered', told: 'waiting', answer: { option: 'now', by: 'human', at: '2026-01-01T00:01:00Z' } })],
   });
-  assert.deepEqual(out.map((d) => [d.kind, d.who]), [['card', 'Fleet (events)'], ['card', 'builder'], ['card', 'Fleet'], ['permission', 'ask']], 'the nearest end first; an answered one asks nothing');
-  const [part, c1] = out;
+  assert.deepEqual(out.map((d) => [d.kind, d.who]), [['card', 'Fleet'], ['card', 'builder'], ['card', 'lysica'], ['permission', 'ask']], 'the nearest end first; an answered one asks nothing');
+  const [mine, c1] = out;
   assert.deepEqual([c1.what, c1.why, c1.effect, c1.outside, c1.sessionId], ['Question c1?', 'Its tests pass.', 'Undo: One click puts the old page back.', outside, 'id-builder']);
   assert.deepEqual(c1.options.map((o) => [o.answer, o.label, o.cost, o.primary === true, o.recommended === true, o.card?.option ?? o.to]), [
     ['card', 'Put it online', 'a minute offline', true, true, 'now'], ['card', 'Wait', 'nothing', false, false, 'later'], ['go', 'Open', undefined, false, false, '/session/id-builder'],
   ]);
-  assert.deepEqual(part.options.map((o) => o.answer), ['card', 'card'], 'no session to open for a part of the hub');
+  assert.deepEqual(mine.options.map((o) => o.answer), ['card', 'card'], 'no session to open for a card asked for nobody');
   assert.ok(c1.options.every((o) => o.card === undefined || o.card.id === 'c1'), 'each answers its own card');
   assert.equal(waitingCount(out, []), 4);
 });

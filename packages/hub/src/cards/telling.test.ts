@@ -3,7 +3,6 @@
 // What a card must be and how it ends: cards.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DecisionCard } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { asked, boxHolds, DAY, desk, MIN } from './desk.testkit.ts';
 import { CARD_RULES } from './index.ts';
@@ -166,10 +165,11 @@ test('a note that may have gone in is not typed again once the session shows it 
     assert.equal(w.cards.get(id).told, 'waiting');
     assert.equal(w.events('card.untold').length, 1);
     w.reports('hook.UserPromptSubmit', { prompt: `a prompt of somebody's about decision card ${id}` });
+    w.reports('audit.lysica.image', { prompt: `[Fleet] This is Fleet itself, about decision card ${id}` });
     w = w.restart();
     w.note = async () => { throw new HttpError(504, 'the node did not answer in time'); };
     await w.cards.tick();
-    assert.equal(w.typed.length, 1, 'only a note of Fleet\'s own counts: typed again');
+    assert.equal(w.typed.length, 1, 'only a note of Fleet\'s own that Claude Code says it took counts, never its words in another record: typed again');
     w.reports('hook.UserPromptSubmit', { prompt: w.typed[0] });
     w = w.restart();
     await w.cards.tick();
@@ -254,34 +254,5 @@ test('H-9 AC-2: a computer of a release before session.note never gets the answe
     await w.cards.tick();
     assert.deepEqual([w.typed, w.cards.get(id).told], [[], 'waiting']);
     assert.match(w.cards.get(id).untold ?? '', /older Fleet.*waits for its update/);
-  } finally { w.done(); }
-});
-
-test('a part of the hub asks once for one thing, and hears the answer after a restart, again until it took it', async () => {
-  let w = desk();
-  try {
-    const before: DecisionCard[] = [];
-    const events = w.cards.part('events', (c) => { before.push(c); });
-    const card = events.ask(asked, 'event:12');
-    assert.deepEqual([card.by, card.asker], ['system', { kind: 'part', name: 'events', ref: 'event:12' }]);
-    assert.equal(events.ask(asked, 'event:12').id, card.id, 'the same question, still open: the same card');
-    assert.notEqual(events.ask(asked, 'event:13').id, card.id);
-    assert.throws(() => w.cards.part('events', () => {}), /two parts/);
-    w.close();
-
-    w = desk(w.dir, w.clock);
-    w.cards.answer(card.id, 'now', 'human'); // the part is not there yet
-    await w.cards.tick();
-    assert.equal(w.cards.get(card.id).told, 'waiting');
-    const heard: string[] = [];
-    let fails = true;
-    w.cards.part('events', (c) => { if (fails) throw new Error('busy'); heard.push(`${c.asker.ref} ${c.state} ${c.answer?.option}`); });
-    await w.cards.tick();
-    assert.deepEqual([heard, w.events('card.untold').at(-1)?.data.error], [[], 'busy']);
-    fails = false;
-    w.clock.t += MIN;
-    await w.cards.tick();
-    await w.cards.tick();
-    assert.deepEqual([heard, w.cards.get(card.id).told, before], [['event:12 answered now'], 'told', []]);
   } finally { w.done(); }
 });

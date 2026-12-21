@@ -111,7 +111,7 @@ on a hub already replaced. Its routes are `api/workstreams.ts`.
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
-decided; its records are `store/outside.ts`. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
+decided, an event carded to a decision card only to one `cards/` keeps (`isCard`, wired in `parts.ts`); its records are `store/outside.ts`. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`.
 
 `plugins/`, in one direction: `rules.ts` and `store.ts` (the connections: their settings in the clear, what they read and

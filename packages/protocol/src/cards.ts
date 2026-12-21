@@ -56,21 +56,17 @@ export type NewDecisionCard = z.infer<typeof NewDecisionCard>;
 export const DecisionOption = z.object({ id: z.string(), label: z.string(), cost: z.string() });
 export type DecisionOption = z.infer<typeof DecisionOption>;
 
-/**
- * Who waits for the answer, and is told it. `session`: Fleet types it a note. `part`: a part of the hub, by its name, with
- * its own word for what the card is about (`ref`, such as `event:12`). `owner`: nobody, the answer is read back.
- */
+/** Who waits for the answer, and is told it. `session`: Fleet types it a note. `owner`: nobody, the answer is read back. */
 export const CardAsker = z.object({
-  kind: z.enum(['session', 'part', 'owner']),
-  /** The session's name as it was asked, or the part's. */
+  kind: z.enum(['session', 'owner']),
+  /** The session's name as it was asked. */
   name: z.string(),
   sessionId: z.string().optional(),
   nodeId: z.string().optional(),
-  ref: z.string().optional(),
 });
 export type CardAsker = z.infer<typeof CardAsker>;
 
-/** `open` waits for the owner. The others are the end of it: answered, not answered in time, or taken back by its asker. */
+/** `open` waits for the owner. The others are the end of it: answered, not answered in time, or taken back, as nobody is left to hear it. */
 export const CardState = z.enum(['open', 'answered', 'expired', 'withdrawn']);
 export type CardState = z.infer<typeof CardState>;
 
@@ -83,14 +79,14 @@ export const DecisionCard = z.object({
   undo: z.string(),
   outside: z.array(OutsideWords).optional(),
   asker: CardAsker,
-  /** Whose credential made it: the owner's (`human`), Lysica's (V-8), or the hub itself (`system`). */
+  /** Whose credential made it: the owner's (`human`) until V-8 says who else may. */
   by: Actor,
   createdAt: z.string(),
   until: z.string(),
   state: CardState,
   answer: z.object({ option: z.string(), by: Actor, at: z.string() }).optional(),
   withdrawn: z.object({ why: z.string(), at: z.string() }).optional(),
-  /** Whether the asker knows how it ended. `waiting`: it is told as soon as it can hear. `lost`: it never will. Absent: nobody to tell, or not ended. */
+  /** Whether the asker knows how it ended. `waiting`: it is told as soon as it can hear. `lost`: it never will. Absent: nobody to tell (the owner's own, or one taken back because its session is gone), or not ended. */
   told: z.enum(['waiting', 'told', 'lost']).optional(),
   /** Why the asker does not know yet (`waiting`), or never will (`lost`), in words for the owner. It changes while it waits. */
   untold: z.string().optional(),

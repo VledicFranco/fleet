@@ -32,11 +32,13 @@ function bench(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-events-'))) {
     audit: (actor: 'human', action: string, _refs: object, data: Record<string, unknown>) => { log.push({ kind: `audit.${action}`, actor, data }); },
   };
   const sensor = new Sensor('sensor', [{ id: 'door', domain: 'household' }, { id: 'roof' }]);
-  const desk = (sources: EventSource[] = [sensor]) => new EventDesk(hub as unknown as Hub, sources, () => new Date(clock.now));
+  /** The decision cards the hub keeps, by id. */
+  const cards = new Set<string>();
+  const desk = (sources: EventSource[] = [sensor]) => new EventDesk(hub as unknown as Hub, sources, { now: () => new Date(clock.now), isCard: (id) => cards.has(id) });
   const one = desk();
   one.serve();
   const close = (keep = false) => { one.standby(); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, db, hub, log, clock, sensor, desk, one, close };
+  return { dir, db, hub, log, clock, sensor, cards, desk, one, close };
 }
 const opened = (key: string, more: Partial<NewOutsideEvent> = {}): NewOutsideEvent => ({ kind: 'door.opened', key, summary: 'PLANTED the door opened', payload: { by: 'PLANTED' }, ...more });
 const status = (s: number) => (e: unknown) => e instanceof HttpError && e.status === s;
@@ -204,12 +206,16 @@ test('an event goes only to a workstream that is there and open, and one refused
   } finally { b.close(); }
 });
 
-test('H-9: an event is carded to a decision card as card:<id>, and to a card of the board as board:<id>, as before', () => {
+test('H-9: an event is carded to a decision card the hub keeps as card:<id>, never to one nobody made; to a card of the board as board:<id>, as before', () => {
   const b = bench();
   try {
     b.sensor.door!.offer('door', opened('k1'));
     b.sensor.door!.offer('door', opened('k2'));
     const card = '0b9f6c1e-0000-4000-8000-000000000000';
+    assert.throws(() => b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor'), (e) => status(404)(e) && (e as Error).message === `there is no decision card ${card}`);
+    assert.equal(b.one.get(1).state, 'waiting', 'the owner was never asked: it waits for her still');
+    assert.throws(() => new EventDesk(b.hub as unknown as Hub, []).triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor'), status(404), 'a hub without decision cards keeps none');
+    b.cards.add(card);
     assert.deepEqual(b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor').decided?.ref, `card:${card}`);
     assert.deepEqual(b.one.triage(2, { outcome: 'carded', ref: 'board:trip' }, 'supervisor').decided?.ref, 'board:trip');
     assert.deepEqual([b.one.get(1).state, b.one.get(2).state], ['carded', 'carded']);

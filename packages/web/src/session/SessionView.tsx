@@ -2,9 +2,9 @@
 // and account controls, its browser and granted secrets, and the session's events.
 import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
-import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
+import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, post, useDraft, wsManager } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, closePanel, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, closePanel, EventList, Icon, Kbd, promptLine, shortPath, StateBadge, ToneIcon, useFleet, useMedia } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -67,7 +67,7 @@ export function SessionView({ id }: { id: string }) {
             <h3>Last answer</h3>
             <pre className="last-message-full" data-testid="session-last-message">{s.lastMessage ?? ''}</pre>
             {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
-            {s.lastPrompt && <div className="muted small last-prompt">{s.role === 'supervisor' && fleetNoteAt(s.lastPrompt) >= 0 ? 'Fleet told her about a release' : `You asked: ${s.lastPrompt}`}</div>}
+            {s.lastPrompt && <div className="muted small last-prompt" data-testid="session-last-prompt">{promptLine(s.lastPrompt)}</div>}
           </div>
           <div className="card">
             <h3>Timeline</h3>

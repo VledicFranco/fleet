@@ -2,7 +2,7 @@
 // or her art), what she says aloud and in what pieces, her mood and her stickers (code picks them, never the model).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, plainText, safeImage, sameMessage, speechChunks, speechText, threadFrom, withSaid } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
@@ -50,15 +50,31 @@ test('which session is Lysica: the newest live one on an online computer', () =>
 
 test('her status line: what she does, or what the keeper does while she is not running', () => {
   const s = { state: 'idle' } as SessionInfo;
-  assert.deepEqual(herStatus(s, { hour: 12 }), { text: 'Ready for orders', tone: 'ok' });
-  assert.equal(herStatus(s, { hour: 23 }).text, 'Keeping watch under the moon');
-  assert.equal(herStatus({ state: 'busy' } as SessionInfo, { hour: 12, commanding: true }).text, 'Commanding the fleet');
-  assert.equal(herStatus({ state: 'gate', gate: 'trust' } as SessionInfo, { hour: 12 }).tone, 'warn');
-  assert.deepEqual(herStatus(null, { hour: 12 }), { text: 'Waking up', tone: 'busy' });
+  const noon = { hour: 12, cards: [] };
+  assert.deepEqual(herStatus(s, noon), { text: 'Ready for orders', tone: 'ok' });
+  assert.equal(herStatus(s, { ...noon, hour: 23 }).text, 'Keeping watch under the moon');
+  assert.equal(herStatus({ state: 'busy' } as SessionInfo, { ...noon, commanding: true }).text, 'Commanding the fleet');
+  assert.equal(herStatus({ state: 'gate', gate: 'trust' } as SessionInfo, noon).tone, 'warn');
+  assert.deepEqual(herStatus(null, noon), { text: 'Waking up', tone: 'busy' });
   const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
-  assert.deepEqual(herStatus(null, { hour: 12, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });
-  assert.equal(herStatus(null, { hour: 12, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
-  assert.deepEqual(herStatus(null, { hour: 12, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
+  assert.deepEqual(herStatus(null, { ...noon, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });
+  assert.equal(herStatus(null, { ...noon, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
+  assert.deepEqual(herStatus(null, { ...noon, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
+});
+
+test('H-9 AC-4: a decision card she asked shows her waiting for the owner, after what stops her; an answer that has not reached her says why', () => {
+  const card = (state: DecisionCard['state'], sessionId: string, over: Partial<DecisionCard> = {}) =>
+    ({ id: `c-${sessionId}-${state}`, what: 'Release tonight?', state, createdAt: '2026-01-01T00:00:00Z', asker: { kind: 'session', name: 'Lysica', sessionId, nodeId: 'n' }, ...over }) as DecisionCard;
+  const her = (state: SessionInfo['state'], extra: Partial<SessionInfo> = {}) => ({ id: 'l', state, ...extra }) as SessionInfo;
+  const at = (s: SessionInfo, cards: DecisionCard[]) => herStatus(s, { hour: 12, cards });
+  const asks = [card('open', 'l')];
+  for (const state of ['idle', 'busy'] as const) assert.deepEqual(at(her(state), asks), { text: 'Asks you: Release tonight?', tone: 'warn' }, state);
+  assert.deepEqual([at(her('awaiting-permission'), asks).text, at(her('spawning'), asks).text, at(her('exited'), asks).text], ['Waiting for your permission', 'Waking up', 'Waking up'], 'why she cannot take an order comes first');
+  assert.deepEqual(at(her('idle'), [card('open', 'w')]), { text: 'Ready for orders', tone: 'ok' }, 'a worker\'s card is not hers');
+  const waits = [card('answered', 'l', { told: 'waiting', untold: 'words stand in its prompt box' })];
+  assert.deepEqual(at(her('idle'), waits), { text: 'Your answer waits: words stand in its prompt box', tone: 'ok' });
+  assert.equal(at(her('busy'), waits).text, 'Thinking', 'she hears it once her turn ends');
+  assert.equal(at(her('idle'), [card('answered', 'l', { told: 'told' })]).text, 'Ready for orders');
 });
 
 test('she takes an order only where words reach her: typed into a question they would answer it', () => {

@@ -254,17 +254,16 @@ test('a hub its keeper has just started ends no card while another still serves:
     const { call, page } = await sides(serves);
     const p = await page();
     const { body: card } = await call<DecisionCard>('POST', '/api/cards', { ...asked, until: new Date(clock.t + 60_000).toISOString() });
-    const part = next.cards!.part('events', () => {});
     clock.t += 60_001;
     await next.cards!.tick();
     assert.equal(serves.cards!.get(card.id).state, 'open');
-    assert.throws(() => part.ask(asked), (e) => e instanceof HttpError && e.status === 503, 'nor does it ask anything there');
+    assert.throws(() => next.cards!.ask(asked, 'human'), (e) => e instanceof HttpError && e.status === 503, 'nor does it take a card there');
     await serves.cards!.tick();
     await until('the page to hear of it', () => p.cards().at(-1)?.state === 'expired');
     serves.cards!.standby();
     serves.hub.standby();
     proc.emit('message', { t: 'active' });
-    assert.equal(part.ask(asked).state, 'open', 'it serves now');
+    assert.equal(next.cards!.ask(asked, 'human').state, 'open', 'it serves now');
     p.close();
   } finally { await serves.done(true); await next.done(); }
 });

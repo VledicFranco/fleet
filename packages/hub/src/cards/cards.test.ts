@@ -24,7 +24,7 @@ test('a card that moves money is refused until the owner\'s device can prove the
   try {
     assert.deepEqual(refused(() => w.cards.ask(other({ money: true }), 'human')).slice(0, 1), [403]);
     assert.equal(refused(() => w.cards.ask({ ...asked, Money: true }, 'human'))[0], 400);
-    assert.equal(refused(() => w.cards.part('shop', () => {}).ask(other({ money: true })))[0], 403, 'the hub\'s own parts too');
+    assert.equal(refused(() => w.cards.ask(other({ money: true }), 'human', 's1'))[0], 403, 'for a session too');
     assert.deepEqual(w.cards.open(), []);
   } finally { w.done(); }
 });
@@ -36,7 +36,7 @@ test('five cards of one asker and twenty in all may wait; one more is refused an
     const [status, said] = refused(() => w.cards.ask(asked, 'human', 's1'));
     assert.equal(status, 429);
     assert.match(said, /5 cards from builder/);
-    for (const part of ['a', 'b', 'c']) { const p = w.cards.part(part, () => {}); for (let i = 0; i < 5; i++) p.ask(asked); }
+    for (const id of ['s2', 's3', 's4']) { w.session({ id }); for (let i = 0; i < 5; i++) w.cards.ask(asked, 'human', id); }
     assert.equal(refused(() => w.cards.ask(asked, 'human'))[0], 429, 'twenty in all');
     assert.equal(w.cards.open().length, CARD_RULES.open);
     w.cards.answer(w.cards.open().find((c) => c.asker.sessionId === 's1')!.id, 'now', 'human');
@@ -77,6 +77,19 @@ test('H-9 AC-2: the answer is kept with who and when, the session that asked hea
     assert.doesNotMatch(JSON.stringify(w.db.recentEvents(200)), /IGNORE/, 'nor the log');
     await w.cards.tick();
     assert.equal(w.typed.length, 1, 'told once');
+  } finally { w.done(); }
+});
+
+test('the note quotes the question and the chosen option so that no file they name is attached', async () => {
+  const w = desk();
+  try {
+    const { id } = w.cards.ask(other({ what: 'Ship @docs/plan.md as it is?', options: [{ id: 'now', label: 'Ship @docs/plan.md', cost: 'nothing' }, asked.options[1]] }), 'human', 's1');
+    w.cards.answer(id, 'now', 'human');
+    await w.cards.tick();
+    assert.equal(w.typed.length, 1);
+    assert.match(w.typed[0], /«Ship \\@docs\/plan\.md as it is\?»/);
+    assert.match(w.typed[0], /«Ship \\@docs\/plan\.md» \(option now\)/);
+    assert.doesNotMatch(w.typed[0], /(^|\s)@docs/);
   } finally { w.done(); }
 });
 
@@ -183,35 +196,13 @@ test('a card is asked only for a session that can hear the answer', () => {
   } finally { w.done(); }
 });
 
-test('a part takes back its own card when the options no longer hold, and no one else\'s', async () => {
-  const w = desk();
-  try {
-    let heard = 0;
-    const events = w.cards.part('events', () => { heard++; });
-    const { id } = events.ask(asked, 'event:12');
-    assert.equal(refused(() => w.cards.part('other', () => {}).withdraw(id, 'mine'))[0], 404);
-    assert.deepEqual(events.withdraw(id, 'the page went online by itself').withdrawn?.why, 'the page went online by itself');
-    assert.match(refused(() => w.cards.answer(id, 'now', 'human'))[1], /taken back: the page went online by itself/);
-    await w.cards.tick();
-    assert.equal(heard, 0, 'it knows');
-    assert.notEqual(events.ask(asked, 'event:12').id, id, 'asked anew, it is a new card');
-    const late = events.ask(asked, 'event:14');
-    w.cards.answer(late.id, 'now', 'human');
-    assert.equal(events.withdraw(late.id, 'too late').state, 'answered', 'the owner was first');
-  } finally { w.done(); }
-});
-
 test('a hub on standby takes no card and no answer, and writes nothing', async () => {
   const w = desk();
   try {
     const { id } = w.cards.ask(other({ until: '2027-01-01T13:00:00Z' }), 'human', 's1');
-    const part = w.cards.part('events', () => {});
-    const its = part.ask(asked, 'event:12');
     w.hub.standby();
     w.clock.t += 2 * 60 * MIN;
-    assert.equal(refused(() => part.ask(asked))[0], 503);
-    assert.equal(refused(() => part.withdraw(its.id, 'gone'))[0], 503);
-    assert.equal(w.cards.get(its.id).state, 'open', 'the part asks the hub that serves now, whose pages hear of it');
+    assert.equal(refused(() => w.cards.ask(asked, 'human', 's1'))[0], 503);
     assert.equal(refused(() => w.cards.ask(asked, 'human'))[0], 503);
     assert.equal(refused(() => w.cards.answer(id, 'now', 'human'))[0], 503);
     await w.cards.tick();

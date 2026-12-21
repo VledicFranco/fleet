@@ -36,7 +36,7 @@ export function registerEventTools(server: McpServer, c: FleetClient): void {
   tool('fleet_event_triage', `Record what became of an outside event: ignored (worth nothing), noted (worth knowing), attached (to an open workstream), started (work began on it, by a task or a session) or carded (the owner is asked). ${CARDED_WHERE} It only records: start the work or pin the card first, then say where it went. You can change a decision of yours, never the owner's (409).`, {
     id: z.number().int().min(1),
     outcome: z.enum(EVENT_OUTCOMES),
-    ref: EventRef.optional().describe('where it went, needed for attached, started and carded: workstream:3, task:12, session:<id>, board:<id>'),
+    ref: EventRef.optional().describe('where it went, needed for attached, started and carded: workstream:3, task:12, session:<id>, card:<id>, board:<id>'),
   }, async (a) => {
     const { id, source, state, decided } = (await c.call<TriagedEvent>('POST', `/api/events/${a.id}/triage`, { outcome: a.outcome, ref: a.ref })).data;
     return { id, source, state, decided };

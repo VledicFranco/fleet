@@ -26,8 +26,8 @@ export const CARD_RULES = {
 /** The time of every card's end. */
 export const endedAt = (c: DecisionCard): string => c.answer?.at ?? c.withdrawn?.at ?? c.until;
 
-/** Whose cards count together: one session's, one part's, the owner's. */
-export const askerKey = (a: CardAsker): string => (a.kind === 'session' ? `session:${a.sessionId}` : a.kind === 'part' ? `part:${a.name}` : 'owner');
+/** Whose cards count together: one session's, the owner's. */
+export const askerKey = (a: CardAsker): string => (a.kind === 'session' ? `session:${a.sessionId}` : 'owner');
 
 /** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
 function cleaned(c: NewDecisionCard): NewDecisionCard {

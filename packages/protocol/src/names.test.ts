@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { profileKey, VAULT_NAME, NOTE_OPENING, fleetNoteAt } from './names.ts';
+import { profileKey, VAULT_NAME, NOTE_OPENING, fleetNote, quotedInNote } from './names.ts';
 import { SessionInfo, SpawnParams, VaultEntry } from './index.ts';
 
 test('a vault or profile name: a letter first, then letters, digits, _ . -, at most 64', () => {
@@ -37,9 +37,14 @@ test('a profile key: case folded and a trailing dot dropped, so a name and its f
 });
 
 test('a note starts with the mark, or holds its opening behind keys typed in front of it; words that name [Fleet] are not one', () => {
-  assert.equal(fleetNoteAt('[Fleet] anything'), 0);
-  assert.equal(fleetNoteAt(`ab${NOTE_OPENING}, not the owner`), 2);
-  assert.equal(fleetNoteAt('what is [Fleet] ?'), -1);
-  assert.equal(fleetNoteAt('see [Fleet] This is not'), -1);
-  assert.equal(fleetNoteAt(''), -1);
+  assert.equal(fleetNote('[Fleet] anything'), 'anything');
+  assert.equal(fleetNote(`ab${NOTE_OPENING}, not the owner`), 'This is Fleet itself, not the owner');
+  assert.equal(fleetNote('what is [Fleet] ?'), null);
+  assert.equal(fleetNote('see [Fleet] This is not'), null);
+  assert.equal(fleetNote(''), null);
+});
+
+test('a note quotes words so that no file they name is attached: an @ that starts a word goes as \\@, an address stays', () => {
+  assert.equal(quotedInNote('@docs/x.md and see @y, mail a@b or @ alone'), '\\@docs/x.md and see \\@y, mail a@b or @ alone');
+  assert.equal(quotedInNote('line\n@z'), 'line\n\\@z');
 });

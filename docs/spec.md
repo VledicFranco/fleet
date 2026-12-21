@@ -606,7 +606,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it was taken back. Her page shows it as a note: a prompt that begins with `[Fleet] `, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it as it went in (`fleetNoteAt`, @fleet/protocol); her charter says the same. The owner's own words that only name `[Fleet]` stay theirs on the page, though the hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
+  Changes) or why it was taken back. Her page shows it as a note («A note from Fleet»): a prompt that begins with `[Fleet] `, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it as it went in (`fleetNote`, @fleet/protocol); her charter says the same. So does every session's panel for its last prompt, whatever the note is about; any other prompt it shows as the last prompt, never as the owner's words, since the owner, Lysica, a task or a rotation may have sent it. The owner's own words that only name `[Fleet]` stay theirs on the page, though the hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is
@@ -847,8 +847,8 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
-  `session:<id>`, `card:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
-  (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
+  `session:<id>`, `card:<id>`, `board:<id>`). A workstream and a decision card must be there (404); `attached` takes a workstream and
+  nothing else (400), and only an open one (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
   card of the board that asks the owner (`board_pin`, a line with `needsOwner`), which is how Lysica asks herself until V-8. A task
   counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
   (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
@@ -885,18 +885,19 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   unique; `label` 40, `cost` 120: «nothing» is a cost too), `recommend` (one option's id), `undo` (how it is undone, or that it cannot be,
   200), and optionally `until` (when it ends unanswered: a week if not said, never past, at most 30 days away) and `outside` (up to 3
   `{from, text}`, what somebody outside wrote, kept apart and never typed into a session). A field the hub does not know is refused,
-  and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: when its options no
-  longer hold, its asker takes it back and asks anew.
-- **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`), which is told the answer, or for nobody;
-  a part of the hub (`asker.kind: part`), heard in code. The supervisor's token may read cards, never make or answer one (403):
-  who else may ask is V-8's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+  and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: another question is
+  another card.
+- **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
+  answer, or for nobody (`asker.kind: owner`). The supervisor's token may read cards, never make or answer one (403): who else may
+  ask is V-8's, and a part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
   ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer
   that is away still waits.
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
-  chosen option, never `outside`. It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
+  shows it as a note of Fleet's («A note from Fleet»), never as the owner's words. It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
   gone in counts as heard once the session's log shows that prompt, however long ago; else it is typed again, three times at most, a

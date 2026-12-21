@@ -1,7 +1,20 @@
 // Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
-// showing. Pure; EventList (widgets.tsx) draws them.
+// showing; and a prompt a session took, said without guessing who wrote it. Pure; EventList (widgets.tsx) draws them.
 import type { FleetEvent } from '@fleet/protocol';
+import { fleetNote } from '@fleet/protocol/browser';
 import { shortPath } from './format.ts';
+
+/** What a note of Fleet's is called wherever the page shows one, whatever it is about and whoever took it. */
+export const NOTE_TITLE = 'A note from Fleet';
+
+/**
+ * A session's last prompt in one line. A note of Fleet's says so; any other is only the last prompt: the owner, Lysica, a
+ * task or a rotation may have sent it, and the page cannot tell which.
+ */
+export function promptLine(prompt: string): string {
+  const note = fleetNote(prompt);
+  return note === null ? `Last prompt: ${prompt}` : `${NOTE_TITLE}: ${note}`;
+}
 
 const EVENT_TEXT: Record<string, string> = {
   'node.connected': 'Computer came online',

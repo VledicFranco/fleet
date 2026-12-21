@@ -13,19 +13,14 @@ contract is [`docs/spec.md`](../../../../docs/spec.md) «Decision cards».
 
 | Who asks | How | How it hears the end |
 |---|---|---|
-| The owner's credential, for a session | `ask(card, 'human', sessionId)` | Fleet types the session a note |
+| The owner's credential, for a worker or Lysica's session | `ask(card, 'human', sessionId)` | Fleet types the session a note |
 | The owner's credential, for nobody | `ask(card, 'human')` | it is read back: `get(id)` |
-| A part of the hub | `part(name, hears)`, at every start; then `ask(card, ref?)`, `withdraw(id, why)` | `hears(card)` is called |
 
-A part of the hub (the event door, E-1) needs three lines:
-```ts
-const cards = desk.part('events', (card) => settle(card.asker.ref!, card.answer?.option ?? null)); // null: nobody answered
-const card = cards.ask({ what, why, options, recommend, undo, outside: [{ from, text }] }, `event:${id}`);
-// later, if the choice no longer stands: cards.withdraw(card.id, 'the message was deleted')
-```
-On a hub that does not serve (replaced, or just started by fleet-keeper) both throw a 503 and write nothing: ask again, and
-the hub that serves takes it. What
-somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as the asker's own.
+No part of the hub asks yet: the one that will (the event door, E-1) adds its kind of asker then, with how it hears. On a hub
+that does not serve (replaced, or just started by fleet-keeper) `ask` and `answer` throw a 503 and write nothing: ask again,
+and the hub that serves takes it. `has(id)` says whether a card is kept, for whoever names one (an outside event `carded`
+to it, `events/`). What somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as
+the asker's own.
 
 ## Boundary
 It decides nothing for the owner, and an unanswered card changes nothing. It does not know who may ask: the routes do
@@ -42,8 +37,7 @@ Fleet's goes into a session), its file through `db.state('cards', …)` (ADR-016
 - **A card says everything or is refused** with all that is missing: the question, why now, two to four options that each
   say what they cost, a recommendation, and how it is undone. A field that is not known is refused too, so a misspelt
   `money` cannot pass. One that moves money is refused until the owner's device can prove the tap (H-11).
-- **A card never changes.** The owner answers what they read. When its options no longer hold, its asker takes it back and
-  asks anew. An unanswered card of a part, asked again with the same `ref`, is the same card.
+- **A card never changes.** The owner answers what they read; another question is another card.
 - **The first answer counts.** The same one again (a tap whose reply was lost) changes nothing; another is refused (409),
   since the asker may have acted already. So is any answer to a card that ended.
 - **Silence is never a yes.** A card ends after a week, or at its `until` (thirty days at most); its asker is told that
@@ -62,7 +56,7 @@ Fleet's goes into a session), its file through `db.state('cards', …)` (ADR-016
   keys, wait for a note on its way in, and it is decided after it whether they may (`Hub.telling`); the owner's own keys
   are never held up. A note that may have gone in (a timeout, a hub that died) counts as heard when the session's own log
   shows it, however long ago; else it is typed again, three times at most: an asker left waiting for ever is worse than a
-  note that comes twice and says so. A part's callback is repeated until it returns. After a week it is `lost`.
+  note that comes twice and says so. After a week it is `lost`.
 - **Until its asker knows, the card says why not** (`untold`): the owner answered, and would believe it arrived. The reason is
   kept and sent when it changes, so a session that works for hours is one line, not one every five seconds.
 - **A note quotes the question and the chosen option**, never what somebody outside wrote, which would reach the session

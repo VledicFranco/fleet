@@ -4,7 +4,7 @@
 // (api/feature.ts): a hub on trial, or one that was replaced, shares the file with the one that has the port. Why it does what
 // it does: README.md.
 import crypto from 'node:crypto';
-import { DecisionCard, type Actor, type CardAsker, type HubToBrowser, type NewDecisionCard } from '@fleet/protocol';
+import { DecisionCard, type Actor, type CardAsker, type HubToBrowser } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { noteRefusal, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
@@ -18,25 +18,10 @@ interface Kept { card: DecisionCard; typed: number }
 const readKept = (v: unknown): Kept => ({ card: DecisionCard.parse((v as Kept).card), typed: Number((v as Kept).typed) || 0 });
 
 /**
- * What came of telling an asker. `waits`: why it cannot hear now; `refused` when the session's computer said so (its prompt
- * box holds words, say), with surely nothing typed. `failed`: typed, or it may have been, and not taken.
+ * What came of telling a session. `waits`: why it cannot hear now; `refused` when its computer said so (its prompt box holds
+ * words, say), with surely nothing typed. `failed`: typed, or it may have been, and not taken.
  */
 type Told = 'told' | { waits: string; refused?: true } | { lost: string } | { failed: string };
-
-/**
- * How a part of the hub hears the end of one of its cards: `card.state` is `answered` (`card.answer.option`) or `expired`.
- * Returning means it heard. Throwing means it is told again later, and a hub that dies right after is followed by one that
- * tells it again: so it may hear of one card twice, and acts on it once, by `card.id` or its own `card.asker.ref`.
- */
-export type Hears = (card: DecisionCard) => void | Promise<void>;
-
-/** The desk as one part of the hub has it. */
-export interface PartCards {
-  /** Asks the owner. `ref`: the part's own word for what it is about; asked again while that card is open, it gets the same card. */
-  ask(card: NewDecisionCard, ref?: string): DecisionCard;
-  /** Takes one of its cards back (its options no longer hold). The card as it is then: the owner may have answered first. */
-  withdraw(id: string, why: string): DecisionCard;
-}
 
 export interface CardDeskOptions { tickMs?: number; now?: () => number }
 
@@ -48,7 +33,6 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class CardDesk {
   private readonly state: FeatureState<Kept>;
-  private readonly parts = new Map<string, Hears>();
   private readonly now: () => number;
   /** Every open page: what it shows of the cards. */
   private readonly pages: (m: HubToBrowser) => void;
@@ -78,22 +62,6 @@ export class CardDesk {
   }
 
   // ================================================================== asking
-  /** A part of the hub that asks, by a name of its own. It says so at every start: what ended while no hub ran is told then. */
-  part(name: string, hears: Hears): PartCards {
-    if (this.parts.has(name)) throw new Error(`two parts of the hub ask the owner as ${JSON.stringify(name)}`);
-    this.parts.set(name, hears);
-    return {
-      ask: (card, ref) => this.create(card, 'system', { kind: 'part', name, ...(ref === undefined ? {} : { ref }) }),
-      withdraw: (id, why) => {
-        this.mustServe();
-        const k = this.kept(id);
-        if (k.card.asker.kind !== 'part' || k.card.asker.name !== name) throw new HttpError(404, `${name} asked no card ${id}`);
-        if (this.settle(k).card.state === 'open') this.withdraw(k, why);
-        return k.card;
-      },
-    };
-  }
-
   /** A card by somebody's credential: for one of the sessions, which is told the answer, or for nobody, and then it is read back. */
   ask(input: unknown, by: Actor, sessionId?: string): DecisionCard {
     this.mustServe();
@@ -107,12 +75,9 @@ export class CardDesk {
   }
 
   private create(input: unknown, by: Actor, asker: CardAsker): DecisionCard {
-    this.mustServe();
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
     const open = this.all().map((k) => this.settle(k).card).filter((c) => c.state === 'open');
-    const same = asker.ref === undefined ? undefined : open.find((c) => c.asker.kind === asker.kind && c.asker.name === asker.name && c.asker.ref === asker.ref);
-    if (same) return same;
     const full = fullRefusal(open, asker);
     if (full) throw new HttpError(429, full);
     const card: DecisionCard = { id: crypto.randomUUID(), ...asked, asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
@@ -130,6 +95,9 @@ export class CardDesk {
   shown(): DecisionCard[] { return this.all().map((k) => k.card).filter((c) => c.state === 'open' || c.told === 'waiting'); }
 
   get(id: string): DecisionCard { return this.kept(id).card; }
+
+  /** Whether a card is kept by this id: an outside event names one when it is carded to it (events/). */
+  has(id: string): boolean { return this.state.get(id) !== null; }
 
   /** Every card still kept, the newest first: the open ones, and how the others ended and whether their asker knows. */
   list(): DecisionCard[] { return this.all().map((k) => k.card).reverse(); }
@@ -193,7 +161,7 @@ export class CardDesk {
     this.hub.audit('system', 'card.withdraw', refs(k.card), { card: k.card.id, why });
   }
 
-  /** Whoever took a card back knows; of any other end its asker is told. */
+  /** A card taken back has nobody to hear it; of any other end the session that asked is told. */
   private end(k: Kept, how: Pick<DecisionCard, 'state' | 'answer' | 'withdrawn'>): void {
     this.save(k, { ...how, ...(how.state !== 'withdrawn' && k.card.asker.kind !== 'owner' ? { told: 'waiting' } : {}) });
   }
@@ -218,7 +186,7 @@ export class CardDesk {
     const { id, asker } = k.card;
     try {
       const r = this.now() - Date.parse(endedAt(k.card)) > CARD_RULES.untoldMs ? { lost: 'it could not hear for too long' }
-        : asker.kind === 'session' ? await this.tellSession(k) : await this.tellPart(k);
+        : await this.tellSession(k);
       // Replaced meanwhile: the hub that serves now finds out for itself whether it was heard.
       if (!this.serving()) return;
       if (r === 'told' || 'lost' in r) {
@@ -261,12 +229,6 @@ export class CardDesk {
     const r = await typeNote(this.hub, s, endNote(k.card), 'decision card');
     if (r.how === 'taken') return 'told';
     return r.how === 'no' ? { waits: r.error ?? 'it was not typed', refused: true } : { failed: r.error ?? 'typed, but it was not taken' };
-  }
-
-  private async tellPart(k: Kept): Promise<Told> {
-    const hears = this.parts.get(k.card.asker.name);
-    if (!hears) return { waits: 'this release of Fleet does not have it' }; // it may come back with the next one
-    try { await hears(k.card); return 'told'; } catch (e) { return { failed: said(e) }; }
   }
 
   /** Counted before it is typed: a hub that dies meanwhile leaves the count behind. */

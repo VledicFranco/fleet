@@ -14,11 +14,19 @@ import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 const DAY_MS = 86_400_000;
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+export interface EventDeskOptions {
+  now?: () => Date;
+  /** Whether the hub keeps a decision card by this id (cards/, wired in parts.ts). Without it there is none to be carded to. */
+  isCard?: (id: string) => boolean;
+}
+
 export class EventDesk {
   /** Forgets what is old once a day; null while another hub has the port. */
   private timer: NodeJS.Timeout | null = null;
+  private readonly now: () => Date;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly hub: Pick<Hub, 'db' | 'event' | 'audit' | 'handingOver'>, private readonly sources: readonly EventSource[], private readonly o: EventDeskOptions = {}) {
+    this.now = o.now ?? (() => new Date());
     for (const s of sources) if (!EventSourceName.safeParse(s.name).success) throw new Error(`an event source cannot be named ${JSON.stringify(s.name)}`);
     if (new Set(sources.map((s) => s.name)).size !== sources.length) throw new Error('two event sources have the same name');
   }
@@ -123,9 +131,15 @@ export class EventDesk {
     return TriagedEvent.parse(this.get(id));
   }
 
-  /** Refuses a place that cannot take the event. Tasks, sessions, decision cards and board cards are taken as they are said (ADR-020 §4). */
+  /**
+   * Refuses a place that cannot take the event. A workstream and a decision card are the hub's own, so one must be there:
+   * an event carded to a card nobody made would leave the queue with the owner never asked. Tasks, sessions and board cards
+   * are taken as they are said (ADR-020 §4).
+   */
   private checkRef({ outcome, ref = '' }: EventTriage): void {
     const attached = outcome === 'attached';
+    const card = attached ? undefined : /^card:(.+)$/.exec(ref)?.[1];
+    if (card !== undefined && !this.o.isCard?.(card)) throw new HttpError(404, `there is no decision card ${card}`);
     if (!attached && !ref.startsWith('workstream:')) return;
     const id = /^workstream:([1-9]\d*)$/.exec(ref)?.[1];
     if (!id) throw new HttpError(400, 'a workstream is written with its number, such as workstream:3');

@@ -1,20 +1,27 @@
 // Decision cards (H-9): asked for through the API, drawn first in mission control's tray with each option's cost, the
 // recommendation and the undo line, answered there with one tap, read back, and heard by the session that asked, as a note
-// of Fleet's that its computer types only into an empty prompt box; the session waits on the map while its card is open,
-// and Claude Code's own questions («Needs you») are answered beside one as before.
+// of Fleet's that its computer types only into an empty prompt box, and shown as Fleet's note, never as the owner's words;
+// the session waits on the map while its card is open, Lysica's own too, and Claude Code's own questions («Needs you») are
+// answered beside one as before.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, openPanel, openSession } from '../src/ui.ts';
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 
 let fleet: Fleet;
 let worker: SessionInfo;
+let lysica: SessionInfo;
 
 test.beforeAll(async () => {
-  fleet = await Fleet.start({ nodes: ['alpha'] });
+  fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
   await fleet.loggedInAccount('alpha', 'main');
+  // Lysica, let in once: a card may be asked for her own session too.
+  const st = await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+  lysica = st.sessions.find((x) => x.role === 'supervisor')!;
+  await fleet.ok('POST', `/api/sessions/${lysica.id}/keys`, { keys: ['down', 'enter'] });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 20_000, 'Lysica idle');
   worker = await fleet.readyWorker('alpha', 'builder');
 });
 test.afterAll(async () => { await fleet?.stop(); });
@@ -57,6 +64,9 @@ test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answ
   expect(heard[0]).toMatch(/^\[Fleet\] This is Fleet itself, about decision card /);
   expect(heard[0]).toContain('«Wait for tonight» (option later)');
   await expect(onMap).not.toHaveAttribute('data-tone', 'needs-you', { timeout: 20_000 });
+  // Its panel shows the note as Fleet's, never as words of the owner's.
+  await openSession(page, fleet, worker.id);
+  await expect(page.getByTestId('session-last-prompt')).toContainText(`A note from Fleet: This is Fleet itself, about decision card ${made.id}`);
   const { events } = await fleet.ok<{ events: Array<{ kind: string; actor: string; sessionId: string }> }>('GET', '/api/audit?limit=100');
   const of = events.filter((e) => e.sessionId === worker.id).map((e) => `${e.actor} ${e.kind}`);
   for (const line of ['human audit.card.create', 'human audit.card.answer', 'system audit.prompt', 'system audit.card.told']) expect(of).toContain(line);
@@ -103,4 +113,19 @@ test('H-9 AC-2: words that stand in the prompt box never go in with the answer: 
   await expect.poll(async () => (await card(made.id)).told, { timeout: 60_000 }).toBe('told');
   const [hers, note, ...more] = (await prompts()).slice(before);
   expect([hers, note.startsWith('[Fleet] '), note.includes(made.id), more]).toEqual(['delete the old table', true, true, []]);
+});
+
+test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the owner on the map; answered, her conversation has it as a note of Fleet\'s', async ({ page }) => {
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, what: 'Release tonight?', sessionId: lysica.id });
+  await login(page, fleet);
+  await expect(page.getByTestId('lys-face-status')).toHaveText('Asks you: Release tonight?');
+  await expect(page.getByTestId('lys-face')).toHaveClass(/tone-warn/);
+  await page.getByTestId('needs-you').getByTestId('decision-card').getByTestId('card-option-later').click();
+  await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
+  await expect(page.getByTestId('lys-face-status')).not.toContainText('Asks you');
+  expect((await prompts(lysica.id)).filter((p) => p.includes(made.id))).toHaveLength(1);
+  await openPanel(page, 'lysica');
+  await expect(page.getByTestId('lys-note').filter({ hasText: made.id })).toContainText('A note from Fleet');
+  await expect(page.getByTestId('lys-you').filter({ hasText: made.id })).toHaveCount(0);
 });

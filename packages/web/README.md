@@ -52,7 +52,8 @@ Lysica's own ports (`lysica/voice.ts`).
 ## Domain
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
 (`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
-in plain words (`kit/events.ts`, releases and updates included), all that waits for the owner as decision cards
+in plain words (`kit/events.ts`, releases and updates included, and a session's last prompt: a note of Fleet's says so, any other is
+only the last prompt, `promptLine`), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
@@ -82,7 +83,9 @@ hers) ← `mission` ← `app` ← `main.tsx`.
 - `decisions`: the tray. `decide.ts` (pure) builds its cards, the hub's decision cards first (H-9, `StoreState.cards` from the `cards` and `card`
   messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); a plugin's buttons are
   handed to it, so it knows nothing of `plugins`.
-- `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`).
+- `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`). Her
+  status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
+  counts a worker's.
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).

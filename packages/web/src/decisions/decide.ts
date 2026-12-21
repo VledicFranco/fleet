@@ -174,7 +174,7 @@ export function decisions({ online, sessions, suggestions, tasks, accounts = [],
 function fromCard(c: DecisionCard): Decision {
   const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
   return {
-    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? c.asker.name : c.asker.kind === 'part' ? `Fleet (${c.asker.name})` : 'Fleet',
+    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? c.asker.name : 'Fleet',
     what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
     options: [
       ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),

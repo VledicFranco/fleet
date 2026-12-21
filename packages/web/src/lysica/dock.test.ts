@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { saved, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
+import { LysicaFace } from './Face.tsx';
 import { LysicaView } from './LysicaView.tsx';
 import { recorder, speaker } from './talk.ts';
 
@@ -196,6 +197,25 @@ test('words sent while the page has no connection are back in the line at once, 
   await wait(50);
   assert.deepEqual([p.props('lys-input').value, calls.filter((c) => c.path.endsWith('/prompt')).length], ['start the tests', 0]);
   await p.close();
+});
+
+test('H-9 AC-4: a decision card she asked shows her waiting for the owner on her face and her dock, and why the answer has not reached her yet', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  const dock = await open();
+  const face = await draw(createElement(LysicaFace));
+  const panel = await draw(createElement(LysicaView));
+  const lines = () => [dock.text('lys-dock-status'), face.text('lys-face-status'), panel.text('lys-status')];
+  const card = { id: 'c1', what: 'Release tonight?', why: 'It is ready.', options: [], recommend: 'now', undo: 'Roll back.', asker: { kind: 'session', name: 'Lysica', sessionId: 'l', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' };
+  const idle = lines();
+  assert.ok(!idle.some((l) => l?.startsWith('Asks you')), String(idle));
+  await says({ t: 'cards', cards: [card] });
+  assert.deepEqual([...lines(), dock.props('lys-dock').className, face.props('lys-face').className], [...Array(3).fill('Asks you: Release tonight?'), 'lys lys-dock tone-warn', 'lys-face tone-warn']);
+  await says({ t: 'card', card: { ...card, state: 'answered', told: 'waiting', untold: 'words stand in its prompt box' } });
+  assert.deepEqual(lines(), Array(3).fill('Your answer waits: words stand in its prompt box'));
+  await says({ t: 'card', card: { ...card, state: 'answered', told: 'told' } });
+  assert.deepEqual(lines(), idle, 'heard: she is as she was');
+  for (const p of [dock, face, panel]) await p.close();
 });
 
 for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {

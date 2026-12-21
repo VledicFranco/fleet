@@ -4,7 +4,7 @@
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { errorText, lysicaApi, ui, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
@@ -103,7 +103,7 @@ export function LysicaView() {
         <div className="lys-sky" aria-hidden="true"><i className="lys-moon" /><i className="lys-stars" /><i className="lys-stars lys-stars-2" /></div>
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
         <div className="lys-name"><h1>Lysica</h1><span>Commander of your fleet</span></div>
-        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} />
+        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} />
         {s && (
           <div className="lys-controls">
             <button className={`pill${voiceOn ? ' on' : ''}`} onClick={() => { speaker.unlock(); if (voiceOn) speaker.stop(); setVoiceOn(!voiceOn); }} disabled={!status?.gemini}
@@ -180,8 +180,8 @@ export function LysicaView() {
   );
 }
 
-function StatusLine({ s, keeper, commanding, speaking, recording }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean }) {
-  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours() });
+function StatusLine({ s, keeper, commanding, speaking, recording, cards }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[] }) {
+  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours(), cards });
   return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 

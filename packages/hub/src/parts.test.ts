@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readHubEnv } from './config.ts';
+import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
 import { openParts } from './parts.ts';
 import { Db } from './store/index.ts';
 
-test('the event desk is there with the webhook source behind it: a sender in the hub\'s vault can bring an event', () => {
+test('the event desk is there with the webhook source behind it: a sender in the hub\'s vault can bring an event, carded only to a decision card the hub keeps', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
   const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
@@ -25,7 +26,14 @@ test('the event desk is there with the webhook source behind it: a sender in the
     const signature = `v1,${crypto.createHmac('sha256', key).update(`msg_1.${at}.${body}`).digest('base64')}`;
     assert.equal(webhooks.receive('ci', { id: 'msg_1', timestamp: at, signature }, body), 'kept');
     assert.deepEqual(desk.list().sources, [{ id: 'webhook.ci', waiting: 1 }]);
+    const cards = parts.cards!;
+    cards.serve();
+    assert.throws(() => desk.triage(1, { outcome: 'carded', ref: 'card:made-up' }, 'supervisor'), (e) => e instanceof HttpError && e.status === 404);
+    const options = [{ id: 'yes', label: 'Look at it', cost: 'ten minutes' }, { id: 'no', label: 'Leave it', cost: 'nothing' }];
+    const card = cards.ask({ what: 'The build failed: look at it?', why: 'CI said so.', options, recommend: 'yes', undo: 'Nothing to undo.' }, 'human');
+    assert.equal(desk.triage(1, { outcome: 'carded', ref: `card:${card.id}` }, 'supervisor').state, 'carded');
   } finally {
+    parts.cards?.standby();
     desk?.standby();
     hub.closeAll();
     parts.vault.vault?.close();
