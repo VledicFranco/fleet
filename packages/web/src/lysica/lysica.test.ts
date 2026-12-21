@@ -213,7 +213,7 @@ test('she takes an order only where words reach her: typed into a question they 
   assert.deepEqual([takes('gate'), takes('awaiting-permission'), takes('limited'), takes('spawning'), takes('exited')], [false, false, false, false, false]);
 });
 
-test('the thread: prompts, her acts and replies, in event order, once each', () => {
+test('the thread: prompts, her acts and replies, and a message of the owner\'s refused with nothing typed, in event order, once each', () => {
   const events = [
     ev(5, 'hook.Stop', { lastMessage: 'Two workers are on it.' }),
     ev(1, 'hook.UserPromptSubmit', { prompt: 'fix the build' }),
@@ -223,9 +223,14 @@ test('the thread: prompts, her acts and replies, in event order, once each', () 
     ev(2, 'hook.PreToolUse', { tool: 'mcp__fleet__fleet_spawn', input: 'build-fix' }),
     ev(6, 'hook.StopFailure', { error: 'rate_limit' }),
     ev(7, 'hook.UserPromptSubmit', { prompt: '   ' }),
+    ev(8, 'audit.prompt', { text: 'fix the build', accepted: true }),
+    // Her computer refused one of the owner's with nothing typed: the page that sent it may have been gone by then. Hers are her own.
+    { ...ev(9, 'audit.prompt', { text: 'and the docs', refused: 'another prompt of Fleet\'s is on its way into it' }), actor: 'human' } as FleetEvent,
+    { ...ev(10, 'audit.prompt', { text: 'steer it', refused: 'another prompt of Fleet\'s is on its way into it' }), actor: 'supervisor' } as FleetEvent,
   ];
   const t = threadFrom(events);
-  assert.deepEqual(t.map((i) => i.kind), ['you', 'act', 'ask', 'her', 'error']);
+  assert.deepEqual(t.map((i) => i.kind), ['you', 'act', 'ask', 'her', 'error', 'error']);
+  assert.equal(t[5].kind === 'error' && t[5].text, 'Your message «and the docs» was not sent: another prompt of Fleet\'s is on its way into it');
   assert.deepEqual(t[1], { kind: 'act', id: 2, at: events[2].at, tool: 'fleet_spawn', label: 'Started a worker', icon: 'spawn', detail: 'build-fix' });
   assert.equal(lastReplyId(t), 5);
   assert.equal(bareTool('mcp__claude_ai_Docs__batch'), 'batch');

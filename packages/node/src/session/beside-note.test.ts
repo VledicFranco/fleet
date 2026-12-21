@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS, NOTE_FROM_FLEET } from '@fleet/protocol';
-import { NOTE_OUT, TURN_MS, type NoteGuard } from './note.ts';
+import { IN_ITS_BOX, KEYS_MEANWHILE, ON_ITS_WAY, TURN_MS, type NoteGuard } from './note.ts';
 import { claude, NOTE } from './box.testkit.ts';
 import { RM, until } from './typed.testkit.ts';
 
@@ -37,6 +37,19 @@ test('prompts of Fleet\'s go in one at a time: two sent at once go in each alone
   assert.deepEqual(c.prompts, ['Book the window seats', 'and a taxi']);
 });
 
+test('prompts sent at once while she works each go into Claude Code\'s queue once the one before them is in it: none waits for another to be taken, none is refused, each its own line', async (t) => {
+  // A quick burst of the owner's from the phone while she works: a prompt in her queue is typed no more once her box is drawn without it.
+  const c = claude(t, { queue: true, echoMs: 50 });
+  await c.idle();
+  c.turn('<task-notification>a1 done</task-notification>');
+  const words = ['one', 'two', 'three', 'four'];
+  assert.deepEqual(await Promise.all(words.map((w) => c.s.submit(w))), words.map(() => ({ accepted: false, queued: true })));
+  assert.deepEqual(c.queued(), words, 'each pasted once the one before it was in her queue: never two before an Enter');
+  c.endTurn();
+  await until(() => c.prompts.length === 2);
+  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', words.join('\n')]);
+});
+
 test('a prompt whose Enter waits for a question is being typed until it goes in: one sent as the question is answered goes in after it, alone', async (t) => {
   const c = claude(t);
   await c.idle();
@@ -51,6 +64,19 @@ test('a prompt whose Enter waits for a question is being typed until it goes in:
   assert.deepEqual(c.prompts, ['Book the window seats', 'and a taxi']);
 });
 
+test('a prompt behind one whose Enter waits for its prompt box to show again, which its screen never shows as one, is refused when its wait runs out, nothing typed, with the way out: its terminal', async (t) => {
+  // The question was answered, and the screen after it is no box Fleet knows (shell mode): only a key there sends or clears what stands in it.
+  const c = claude(t);
+  await c.idle();
+  c.whenPasted(() => c.asks(RM));
+  assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
+  c.whenAnswered(() => c.shows('! ^'));
+  c.s.write('1', { human: true });
+  await until(() => !c.s.info.pendingPermission);
+  await assert.rejects(c.s.submit('and a taxi'), (e: Error) => e.message === IN_ITS_BOX);
+  assert.deepEqual([c.prompts, c.written.filter((w) => w.includes('taxi'))], [[], []]);
+});
+
 test('a prompt sent while a note waits in Claude Code\'s queue (her turn began as it went in) is refused when its wait runs out, nothing typed; once the note is in, it goes in alone', async (t) => {
   const c = claude(t, { queue: true });
   await c.idle();
@@ -58,7 +84,7 @@ test('a prompt sent while a note waits in Claude Code\'s queue (her turn began a
   const note = c.note();
   await until(() => c.queued().length === 1);
   const from = Date.now();
-  await assert.rejects(c.s.submit('Book the window seats'), (e: Error) => e.message === NOTE_OUT);
+  await assert.rejects(c.s.submit('Book the window seats'), (e: Error) => e.message === ON_ITS_WAY);
   assert.ok(Date.now() - from >= 10_000, 'it waited the 10 s docs/spec.md gives it for the note');
   await note;
   assert.deepEqual([c.queued(), c.written.filter((w) => w.includes('window seats'))], [[NOTE], []], 'the note waits in the queue, alone');
@@ -150,6 +176,23 @@ test('a note whose Enter waits for a question is on its way until it goes in: a 
   assert.deepEqual(await plain, { accepted: true });
   await until(() => c.prompts.length === 2);
   assert.deepEqual(c.prompts, [NOTE, 'Book the window seats']);
+});
+
+test('keys typed into its terminal while a prompt waits for its turn refuse it when its turn comes, nothing typed: its Enter would send them, and who may prompt it was judged before them', async (t) => {
+  // The supervisor's prompt, which the hub let through as nobody typed; then the owner types into the terminal, without an Enter.
+  const c = claude(t, { queue: true });
+  await c.idle();
+  c.whenPasted(() => c.turn('<task-notification>a1 done</task-notification>'));
+  const note = c.note();
+  await until(() => c.queued().length === 1);
+  const plain = c.s.submit('Also update the changelog.');
+  c.s.write('stop, use the other bran', { human: true });
+  c.endTurn();
+  await assert.rejects(plain, (e: Error) => e.message === KEYS_MEANWHILE);
+  await note;
+  await until(() => c.s.info.state === 'idle');
+  assert.deepEqual(c.written.slice(-1), ['stop, use the other bran'], 'the owner\'s draft stands alone in the box: nothing typed after it');
+  assert.deepEqual(c.prompts, ['<task-notification>a1 done</task-notification>', NOTE]);
 });
 
 // ---------------------------------------------------------------- the owner's keys are never held

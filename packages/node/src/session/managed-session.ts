@@ -10,7 +10,7 @@ import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawne
 import { answerKey, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { NoteGuard, TURN_MS } from './note.ts';
+import { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 
@@ -236,7 +236,7 @@ export class ManagedSession {
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
     if (opts.human) this.lastHumanInputAt = Date.now();
-    this.notes.keys();
+    this.notes.keys(opts.human);
     this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
 
@@ -294,24 +294,16 @@ export class ManagedSession {
    * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
-   * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, turn): one at a time, never one prompt with another.
+   * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
    */
   async submit(text: string, only: { emptyBox?: boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.emptyBox) {
       await this.notes.firstLook();
       const p = await this.typable(), refused = this.notes.refusal();
       if (refused) throw new Error(refused);
-      return this.notes.carrying(() => this.typeIn(p, text, true), 'typed');
+      return this.typeIn(p, text, true);
     }
-    return this.notes.carrying(async () => {
-      // A question as last read ends the wait; the screen as it is now says whether one is asked (refused at once) or was answered meanwhile.
-      for (const end = Date.now() + TURN_MS; ;) {
-        await this.notes.turn(() => this.asking() !== null, end - Date.now());
-        const p = await this.typable(), refused = this.notes.held();
-        if (!refused) return this.notes.carrying(() => this.typeIn(p, text, false), 'typed');
-        if (Date.now() >= end) throw new Error(refused);
-      }
-    });
+    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(), (p) => this.typeIn(p, text, false));
   }
 
   /** Its process, if nothing is asked by the screen as it is this moment; throws why not. */
@@ -322,7 +314,7 @@ export class ManagedSession {
     return p;
   }
 
-  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken, all of it `typed` (note.ts). Nothing in it throws. */
+  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
   private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
     const before = this.promptSubmits, wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const taken = () => this.promptSubmits > before;
@@ -333,32 +325,38 @@ export class ManagedSession {
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
     if (note) this.notes.pasted(text);
+    const typed = this.notes.typed();
     p.write(bracketedPaste(text));
-    await sleep(250);
-    if (await this.asks() && this.pty === p) {
-      // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
-      // or a new Claude Code could stop every prompt.)
-      void this.notes.carrying(() => this.pressWhenFree(p), 'typed');
-      return { accepted: false, queued: true };
-    }
-    p.write(KEYS.enter);
-    await this.waiters.wait(settled, 4000);
-    const swallowed = () => !settled() && this.pty === p && this.info.state === 'idle';
-    if (swallowed()) await this.classify();
-    if (swallowed() && this.enterIsSafe()) {
-      // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
-      // (/resume) it would take the marked entry.
-      this.host.event(this, 'session.submit.retry', {});
+    try {
+      await sleep(250);
+      if (await this.asks() && this.pty === p) {
+        // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
+        // or a new Claude Code could stop every prompt.)
+        void this.pressWhenFree(p).finally(this.notes.typed(true));
+        return { accepted: false, queued: true };
+      }
+      const queued = this.notes.queuing(), entered = Date.now();
       p.write(KEYS.enter);
-      await this.waiters.wait(settled, 6000);
-    }
-    if (taken()) return { accepted: true };
-    // Typed while it works: it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
-    return { accepted: false, ...(working && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
+      await this.waiters.wait(() => settled() || queued(), 4000);
+      const inQueue = !settled() && queued();
+      if (inQueue) { typed(); await this.waiters.wait(settled, entered + 4000 - Date.now()); }
+      const swallowed = () => !inQueue && !settled() && this.pty === p && this.info.state === 'idle';
+      if (swallowed()) await this.classify();
+      if (swallowed() && this.enterIsSafe()) {
+        // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
+        // (/resume) it would take the marked entry.
+        this.host.event(this, 'session.submit.retry', {});
+        p.write(KEYS.enter);
+        await this.waiters.wait(settled, 6000);
+      }
+      if (taken()) return { accepted: true };
+      // Typed while it works: it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
+      return { accepted: false, ...(working && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
+    } finally { typed(); }
   }
 
   /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle. */
-  promptWhenReady(prompt: string): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt), 'first'); }
+  promptWhenReady(prompt: string): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt), true); }
 
   private async promptOnceIdle(prompt: string): Promise<void> {
     const ok = await this.waitFor((i) => i.state === 'idle', 5 * 60_000);

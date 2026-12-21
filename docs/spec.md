@@ -138,7 +138,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them («Submitting a prompt»), so the answer can come those 10 s later. The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt»)
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them, so the answer can come those 10 s later, and when keys came into its terminal while it waited («Submitting a prompt»). The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt». One refused with nothing typed after those checks (its computer refused it or never got it, or a note of Fleet's went in first) is audited too, with `refused` its reason in the place of the answer: the page that sent it may be gone by then)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
@@ -635,7 +635,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
   overwrites one. The plugins' tools come from the hub («Plugins»).
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
-  conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`). Her replies are
+  conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
+  owner's that was refused with nothing typed (`audit.prompt` with `refused`) shown as not sent, and why: the page that sent it may have
+  been gone by then, and its toast was all that said so. Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
@@ -1158,13 +1160,19 @@ the same process; else the event `session.submit.undelivered {reason}` says so, 
 was swallowed, is pressed only into a drawn prompt box. The owner's keys (`session.input`) are never held: each goes into the terminal as
 it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
 screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
-the prompt. Prompts sent through Fleet go into a session one at a time: none is pasted while another is being typed (from its paste until its
-Enter was pressed and its wait to be taken is over, its Enter held for a question included), as two pasted before an Enter go in as one, nor
-while a note of Fleet's is on its way into the session (below). It waits for its turn, 10 s at most, and goes in after the one before it (taken,
-or in Claude Code's queue, one per line), or is then refused with nothing typed (409: `a note of Fleet's is on its way into it, …`, with
-`send it again once the note is in`, or, the note's typing over and its idle session's box not drawn empty, `… may stand in its prompt box …`,
-with `open its terminal to send or clear what stands there, then send it again`, as its words may stand there until someone does; `another
-prompt of Fleet's is on its way into it, …`); a question opened meanwhile, by the screen as it is then, refuses it at once.
+the prompt. Prompts sent through Fleet go into a session one at a time: none is pasted while another is being typed (from its paste until it is
+taken, or, typed while the session works, in Claude Code's queue: its box showed its words before its Enter and is drawn without them after it,
+empty or with Claude Code's hint that a message is queued, and no second Enter is pressed for it; else until its wait to be taken is over; its
+Enter held for a question, or for the prompt box to show again, included), as two pasted before an Enter go in as one, nor while a note of
+Fleet's is on its way into the session (below). It waits for its turn, 10 s at most, and goes in after the one before it (taken, or in Claude
+Code's queue, one per line), or is then refused with nothing typed (409), by what it takes for the one ahead of it to go in, whichever it is (a
+note, a prompt): `another prompt of Fleet's is on its way into it, …`, with `send it again once that one is in`, where that one goes in by
+itself (its Enter pressed or on its way, or in Claude Code's queue); `… may stand in its prompt box until a key is pressed there …`, with
+`open its terminal to send or clear what stands there, then send it again`, where it waits for a key there (a note's words not drawn gone from
+its idle session's box, or an Enter held for the prompt box to show again, which its screen may never show as one). A question opened meanwhile,
+by the screen as it is then, refuses it at once. Keys typed into its terminal (`session.input`) after it was sent refuse it when its turn comes,
+in the same step as its paste would be, with nothing typed (409: `keys were typed into its terminal since this prompt was sent, …`): they may
+stand in its box, its Enter would send them with it, and whether its sender may prompt it was judged before them (a human typing wins: arbitration).
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

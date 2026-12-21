@@ -169,13 +169,14 @@ export function eventText(e: FleetEvent): string {
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
-  if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
+  if ((e.kind === 'audit.kill' && e.data.failed) || (e.kind === 'audit.prompt' && e.data.refused)) return 'warn';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
   return EVENT_TONE[e.kind] ?? 'plain';

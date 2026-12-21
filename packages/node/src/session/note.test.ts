@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { boxRefusal, classifyScreen } from '@fleet/claude';
 import { KEYS, type SessionInfo } from '@fleet/protocol';
 import { TerminalMirror } from '@fleet/terminal';
-import { NOTE_LEFT, NOTE_OUT, NoteGuard } from './note.ts';
+import { IN_ITS_BOX, NoteGuard, ON_ITS_WAY } from './note.ts';
 import { claude, NOTE, rule, typedIn } from './box.testkit.ts';
 import { ASKS, RM, until } from './typed.testkit.ts';
 
@@ -163,23 +163,22 @@ test('a note is out until a prompt that holds it is taken, its claude ends, or, 
   const box = (line: string) => `\x1b[2J\x1b[H⏺ Done.\r\n${rule()}\r\n❯ ${line}\r\n${rule()}\r\n  ? for shortcuts\x1b[3;3H`;
   const { g, m } = guard(t, box(NOTE));
   await m.flush();
-  let typed = () => {};
-  const typing = g.carrying(() => { g.pasted(NOTE); return new Promise<void>((r) => { typed = r; }); }, 'typed');
-  assert.equal(g.noteOut(), NOTE_OUT);
+  g.pasted(NOTE);
+  const typed = g.typed();
+  assert.equal(g.noteOut(), ON_ITS_WAY);
   m.write(box(''));
   await m.flush();
-  assert.equal(g.noteOut(), NOTE_OUT, 'an empty box while it is typed: its paste may not show yet');
+  assert.equal(g.noteOut(), ON_ITS_WAY, 'an empty box while it is typed: its paste may not show yet');
   g.took('<task-notification>a1 done</task-notification>');
-  assert.equal(g.noteOut(), NOTE_OUT, 'another prompt taken is not the note');
+  assert.equal(g.noteOut(), ON_ITS_WAY, 'another prompt taken is not the note');
   g.took(`x${NOTE}\nBook the window seats`);
   assert.equal(g.noteOut(), null, 'taken with keys typed before it and a message queued behind it');
   typed();
-  await typing;
   // Typed, and not seen taken: out while its words stand in the box, gone once the box is drawn empty.
   g.pasted(NOTE);
   m.write(box(NOTE));
   await m.flush();
-  assert.deepEqual([g.noteOut(), g.refusal()], [NOTE_LEFT, 'another prompt of Fleet\'s goes first'], 'its words may stand there: nothing typed now may join them');
+  assert.deepEqual([g.noteOut(), g.refusal()], [IN_ITS_BOX, 'another prompt of Fleet\'s goes first'], 'its words may stand there: nothing typed now may join them');
   m.write(box(''));
   await m.flush();
   assert.deepEqual([g.noteOut(), g.refusal()], [null, null]);
@@ -196,12 +195,14 @@ test('a note not seen taken is out no longer once it stands nowhere, though no p
   let state: SessionInfo['state'] = 'idle';
   const g = new NoteGuard({ mirror: () => m, info: () => ({ state }) as SessionInfo, sealed: () => false, look: () => m.flush(), wait: async (until) => until(), changed: () => {} });
   // Its prompt's hook was lost: typed into her idle session, her box drawn empty as its typing ends. Then a turn that is not its own.
-  await g.carrying(async () => { g.pasted(NOTE); }, 'typed');
+  g.pasted(NOTE);
+  g.typed()();
   state = 'busy';
   assert.equal(g.noteOut(), null, 'its typing ended where it stood nowhere');
   // Typed while she works: in her queue as its typing ends. Her turn on it ends, its hook lost, and her screen is read.
-  await g.carrying(async () => { g.pasted(NOTE); }, 'typed');
-  assert.equal(g.noteOut(), NOTE_OUT, 'in her queue');
+  g.pasted(NOTE);
+  g.typed()();
+  assert.equal(g.noteOut(), ON_ITS_WAY, 'in her queue');
   state = 'idle';
   g.looked();
   state = 'busy';
