@@ -388,9 +388,9 @@ export class TaskRunner {
     }
     // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
     // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
-    // So it is said sent back only once its computer took it, or might have (any other failure), and only while the task is
-    // still on that attempt (the owner may cancel it, its deadline end it, while the computer answers).
-    const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status) && now.attempts === again.attempts) this.announce(now, 'task.retried'); };
+    // So it is said sent back only once its computer took it, or might have (any other failure), and only while the task has
+    // not ended (the owner may cancel it, its deadline end it, while the computer answers): a later retry is said on its own.
+    const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce(now, 'task.retried'); };
     void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).then(said, (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
       if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());

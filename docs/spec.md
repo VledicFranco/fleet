@@ -764,7 +764,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   true`. Fail → the same worker is told why and sent back while attempts remain, else `residual`; the retry is
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
   typing makes it wait, and so does its computer refusing it with nothing typed, as it never waits there behind another prompt of Fleet's:
-  its attempt is given back, and the next failed check sends it again; `task.retried` is said once its computer took it, or might have, or once it is left with the owner as a suggestion, and only while the task is on that attempt). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
+  its attempt is given back, and the next failed check sends it again; `task.retried` is said once its computer took it, or might have, or once it is left with the owner as a suggestion, and only while the task has not ended: canceled, done or failed). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
   check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
   suggestion (`suggestionId`, pending or sending), any check, after a re-check or a stop, only reads the file (a pass
   solves the task; a failure spends nothing and adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends

@@ -111,14 +111,14 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the usage limit' }).toBeLessThanOrEqual(1);
   // Its sentence is one: the account and what follows it stay together, wrapped inside the banner.
   await whole('the account out of usage', panel.getByTestId('limit-banner').locator('div').first());
+  // Nothing but text lies between the account and what follows it: a box of its own around the account was a flex item
+  // apart, which put the colon on the next line. (Where its line breaks is the browser's, so it is not what is checked.)
   const next = await panel.getByTestId('limit-banner').locator('div').first().evaluate((d, name) => {
     const texts: Text[] = [], walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
     for (let t = walk.nextNode(); t; t = walk.nextNode()) texts.push(t as Text);
     const at = texts.findIndex((t) => t.data.includes(name)), end = texts[at].data.indexOf(name) + name.length;
     const [node, i] = end < texts[at].data.length ? [texts[at], end] : [texts[at + 1], 0];
-    const box = (t: Text, k: number) => { const r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + 1); return r.getBoundingClientRect(); };
-    const last = box(texts[at], end - 1), then = box(node, i);
-    return { char: node.data[i], line: Math.round(then.top - last.top), gap: Math.round(then.left - last.right) };
+    return { char: node.data[i], beside: node.parentElement === d && texts[at].parentElement === d };
   }, MINE);
-  expect([next.line, Math.abs(next.gap) <= 1], `«${next.char}» right after the account, on its line (${next.gap} px)`).toEqual([0, true]);
+  expect(next.beside, `«${next.char}» in the banner's sentence beside the account, in no box of its own`).toBe(true);
 });
