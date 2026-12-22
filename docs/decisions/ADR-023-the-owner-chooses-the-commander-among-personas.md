@@ -1,6 +1,7 @@
 # ADR-023 · Fleet ships two built-in personas with their own looks; the owner chooses one first, and saves their own over them
 
-- **Status:** Accepted (2026-12-20, by the agent the owner gave this goal, in their words «create Aurora, the second default agent persona available in Fleet, make a feature where if the local cluster hasnt chosen a default agent, the first step is always to pick one, you can always change it later, or create a new one and switch to those ones saved in the persistence of the cluster (so the open features have to be refined to accept this new idea)»; the owner has not read this ADR yet)
+- **Status:** Accepted (2026-12-22, by the owner, «yes to all», to a list that asked «Accept design decisions ADR-020 to 023 and 025, but connect no outside webhook until A-2 is enforced»)
+- **Before that:** accepted on 2026-12-20 by the agent the owner gave this goal, in their words «create Aurora, the second default agent persona available in Fleet, make a feature where if the local cluster hasnt chosen a default agent, the first step is always to pick one, you can always change it later, or create a new one and switch to those ones saved in the persistence of the cluster (so the open features have to be refined to accept this new idea)». The yes does not say that the owner read this text.
 - **Date:** 2026-12-20
 - **Decided by:** an agent, for V-10 (#272)
 

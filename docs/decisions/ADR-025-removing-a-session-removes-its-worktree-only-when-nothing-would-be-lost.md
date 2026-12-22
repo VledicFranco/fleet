@@ -1,12 +1,13 @@
 # ADR-025 · Removing a session removes its worktree only when nothing would be lost
 
-- **Status:** Accepted 2026-12-20, on the owner's «yes» that day to the say-back of N-7's port plan. The say-back laid out
+- **Status:** Accepted (2026-12-22, by the owner, «yes to all», to a list that asked «Accept design decisions ADR-020 to 023 and 025, but connect no outside webhook until A-2 is enforced»)
+- **Before that:** accepted on 2026-12-20, on the owner's «yes» that day to the say-back of N-7's port plan. The say-back laid out
   the plan's Q2 (the files git ignores) as: «(a) Any ignored file keeps the worktree. (b) Only folders that can be rebuilt
   are deleted: node_modules, .venv, \_\_pycache\_\_, dist, build, target. (c) All ignored files are deleted, git's default.
   I recommend (b). Wrong if: a session keeps hand-made files in one of those folders.», and said «"yes" accepts all
   eight items with each recommendation». So AC-3 as the issue writes it (Q1) and rule (b) (Q2, decision 1) are the
   owner's. The say-back did not mention #216's «Must not change: … one writer per folder for tasks», so that boundary
-  holds (Consequences). The owner has not read this record itself yet.
+  holds (Consequences). Neither yes says that the owner read this record, and that of 2026-12-22 answers neither question of decision card N-7-OD (Consequences).
 - **Date:** 2026-12-20; amended 2026-12-21 (links, the removal's phases, a detached main checkout, rule (b) built in from
   the say-back, the task-folder boundary kept; then files git is told not to check, links looked for at the decision,
   updates that wait for a removal, and what Fleet does not look at: a detached HEAD's commits, Claude Code's local settings;

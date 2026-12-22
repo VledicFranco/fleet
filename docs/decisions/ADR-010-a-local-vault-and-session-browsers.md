@@ -102,4 +102,4 @@
 own routes (`vault_read`, `GET /api/vault/agent/:name`) return a secret whose `agents` flag is off; or a session token
 reads a name not granted to its session; or the supervisor starts a session with a named browser profile the owner has
 not opened to agents, or the hub relaunches a session the supervisor started onto a profile the owner has closed since (by a rotation's handoff or the keeper's move; a node restart resuming a session that was running is not a relaunch). (What a granted session does with a value, and who reads that session, is outside this: see
-Consequences.)
+Consequences and [the threat model](../standards/threat-model.md).)

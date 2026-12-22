@@ -70,7 +70,7 @@
   them from `<hub data>/lysica/media/`. Without a key, Lysica still works, without her studio and voice.
 - A supervisor (any supervisor, not only Lysica) now has the studio tools and, with the switch on, drive on every
   worker; a prompt-injected supervisor could do more. The owner typing, the login and probe refusals and the audit log
-  stay as before; RFC O-1 (threat model) should cover it.
+  stay as before; RFC O-1 ([threat model](../standards/threat-model.md)) should cover it.
 
 **Wrong if:** `GEMINI_API_KEY` or any Claude credential appears in a session's environment, an MCP config, a log or the
 repository; or a supervisor acts on a worker it was not granted while the switch is off; or Lysica's session is not an

@@ -1,6 +1,7 @@
 # ADR-022 · Lysica's conversation starts with a digest the hub builds from its records, and it quotes no words written after outside text was read
 
-- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, in their words «you are authorized to run full autonomous, you fo merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
+- **Status:** Accepted (2026-12-22, by the owner, «yes to all», to a list that asked «Accept design decisions ADR-020 to 023 and 025, but connect no outside webhook until A-2 is enforced»)
+- **Before that:** accepted on 2026-12-20 by the agent the owner let drive this goal while they slept, in their words «you are authorized to run full autonomous, you fo merges, pushes, deploys, and drive EVERYTHING». The yes does not say that the owner read this text.
 - **Amended by:** [ADR-024](ADR-024-status-tools-answer-states-only.md), decision 5: (a) a suggestion's held-back words are read
   with `fleet_last_message`, of its session, and `fleet_status` counts as states only, though decision 4 below still names it for
   them; (b) a session's name and folder show in her trusted status as identifiers, through one guard.

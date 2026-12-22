@@ -14,7 +14,7 @@
 - Fleet's hub already sees every session's prompts and replies as hook events (`hook.UserPromptSubmit`, `hook.Stop`) and
   every supervisor tool call (`hook.PostToolUse`), and stores them in SQLite (`node:sqlite`, FTS5 available:
   `unicode61 remove_diacritics 2` verified).
-- Lysica reads text a repository can shape (worker screens and replies) and can type into sessions; RFC 001 O-1 names
+- Lysica reads text a repository can shape (worker screens and replies) and can type into sessions; RFC 001 [O-1](../standards/threat-model.md) names
   the attack and nothing enforced against it.
 
 ## Decision

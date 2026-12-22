@@ -1,7 +1,10 @@
 # ADR-020 · What happens outside Fleet comes in through one door, waits in one queue, and Lysica decides what it is worth
 
-- **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, «you are authorized to run full autonomous
-  […] merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
+- **Status:** Accepted (2026-12-22, by the owner, «yes to all», to a list that asked «Accept design decisions ADR-020 to 023 and 025, but connect no outside webhook until A-2 is enforced»)
+- **The owner's condition:** no outside webhook is connected until A-2 is enforced (the provenance gate holds a write after
+  outside text, where today it only records it). No code holds this: whoever adds a `webhook.<origin>` entry keeps it.
+- **Before that:** accepted on 2026-12-20 by the agent the owner let drive this goal while they slept («you are authorized to
+  run full autonomous […] merges, pushes, deploys, and drive EVERYTHING»). The yes does not say that the owner read this text.
 - **Date:** 2026-12-20
 - **Decided by:** an agent, for task E-1 (issue #277). Two parts touch what the owner accepted, and are the ones to read first:
   §7, which amends ADR-013, and the first of the Consequences, on how far the «Wrong if» of ADR-017 holds here

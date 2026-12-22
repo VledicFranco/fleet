@@ -26,7 +26,10 @@ argument-hint: "[protocol | api | supervisor | claude]"
    link.
 4. **What proves it?** The unit test and the e2e test that cross the boundary (for `claude`, the verbatim fixture and
    fake-claude's twin).
-5. **What does it change for the scope rules?** Credentials (P-3), who may act, what the supervisor can do.
+5. **What does it change for the scope rules?** Credentials (P-3), who may act, what the supervisor can do; and update
+   its row in [the threat model](../../../docs/standards/threat-model.md), re-reading the threats its «Threats» cell names.
+   The threat model is the owner's to change: a change whose row must change goes to the owner, even one the
+   autonomous lane would take.
 
 ```
 Boundary: <protocol | api | supervisor | claude>

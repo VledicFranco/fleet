@@ -131,7 +131,7 @@
   node that does not start, dies, or loses its peers or sessions, not a logic bug.
 - Not covered: anything running as the owner's user (a worker session included) can write to `releases/`, to the
   checkout or to the keeper. The branch check guards the API, not the disk; Fleet has no sandbox between the owner's
-  sessions and the owner's files (RFC O-1, the threat model, is open).
+  sessions and the owner's files (RFC O-1, [the threat model](../standards/threat-model.md), is open).
 - A new release that changes what it saves meets the release before it on a rollback: the hub's database, and a
   node's `state.json` and `procs.json`. Such a change must stay readable by the release before it (add, never rename
   or drop), or the rollback lands on a hub or node that cannot read it.
