@@ -46,7 +46,7 @@ a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest o
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state, the
-plugins' cards, the hub's decision cards (gone with a hub that greets without them), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
+plugins' cards, the hub's decision cards (gone with a hub that greets without them), whether the hub has said all it greets a new page with (`greeted`: both of these, or 3 s), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
@@ -113,7 +113,7 @@ form, and an opened card whose list moves or changes; `mission/scene.test.ts` an
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
-whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
+whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains, when a new or restarted page has been greeted); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
 (`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
 `lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word

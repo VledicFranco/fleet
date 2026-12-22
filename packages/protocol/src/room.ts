@@ -4,7 +4,7 @@
 
 /**
  * `reached`: past the limit, and somebody has to stop something. `held`: what just started, or a short check of Fleet's own that
- * can still end by itself, holds the rest for now (a minute, or up to some 210 s for a check). The limit cannot be read, or what
+ * can still end by itself, holds the rest for now (a minute, or up to 240 s for a check). The limit cannot be read, or what
  * the sessions take cannot.
  */
 export type RoomKind = 'reached' | 'held' | 'unreadable' | 'unmeasured';

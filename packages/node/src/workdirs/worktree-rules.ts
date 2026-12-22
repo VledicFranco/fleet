@@ -33,7 +33,7 @@ export type Merged = 'untouched' | 'ancestor' | 'content' | 'no';
 
 /** Everything the verdict reads, gathered without writing anything (worktree.ts `worktreeFacts`). Absent: not read (in time). */
 export interface WorktreeFacts {
-  /** It is where Fleet makes worktrees: `<repo>/.claude/worktrees/<a-z0-9->`, on `fleet/<the same>`, the repository in the roots. */
+  /** It is where Fleet makes worktrees: `<repo>/.claude/worktrees/<name>`, on `fleet/<the same>` in the form of `WORKTREE_BRANCH`, the repository in the roots. */
   placed?: boolean;
   /** The other sessions on this node that run in it. */
   inside: string[];

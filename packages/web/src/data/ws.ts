@@ -60,8 +60,7 @@ function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
 /** When the owner may be looking at the page again. */
 const BACK: ReadonlyArray<[() => EventTarget, string]> = [[() => document, 'visibilitychange'], [() => window, 'online'], [() => window, 'pageshow']];
 
-/** The page uses the one below; a test makes a fresh one. */
-export class WsManager {
+class WsManager {
   private state: StoreState = EMPTY;
   private listeners = new Set<() => void>();
   private ws: WebSocket | null = null;

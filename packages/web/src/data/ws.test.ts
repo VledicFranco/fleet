@@ -132,11 +132,10 @@ test('H-9: the page holds the decision cards a hub greets it with after the flee
 
 test('H-9 AC-1: the page knows when the hub has said all it greets with: its plugins and its cards, or three seconds for a hub that has none', async (t) => {
   const p = await page(t);
-  const { WsManager } = await import('./ws.ts');
-  const seen = new WsManager();
-  p.wsManager.stop();
+  const seen = p.wsManager;
+  // The tests before this one had the same page: it starts anew.
+  seen.stop();
   seen.start();
-  t.after(() => seen.stop());
   const s = p.open();
   s.say({ t: 'plugins', plugins: [] });
   assert.equal(seen.getState().greeted, false, 'the cards are still to come');
