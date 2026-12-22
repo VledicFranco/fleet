@@ -34,7 +34,10 @@ file per area: platform, sessions, rotation, durability, supervisor, lysica, per
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything
-reaches main, and GitHub's CI again after.
+reaches main, and GitHub's CI again after. Local CI may run a long spec's top-level `test.describe` blocks in
+different containers, each after the file's own hooks, when the spec says at its top level
+`// local-ci: its top-level blocks stand alone`: the tests of one block then never count on another block's
+([`local-ci.md`](../../docs/standards/local-ci.md), «The shards»).
 
 ## Observability
 Each spec's hub and node logs are in its temp dir (kept with `FLEET_E2E_KEEP=1`); failures keep a screenshot and a

@@ -133,7 +133,7 @@ recorded.
   were red. If three finished branches usually wait, try a queue without batches, which it favours.
 - **Looser gates for speed.** Law 1, not a bet: no trial changes it. [Cursor](https://cursor.com/blog/self-driving-codebases) accepts a small, steady error
   rate and [OpenAI](https://openai.com/index/harness-engineering/) blocks few merges (both February 2026). Here `main`
-  is what the owner runs, and the gate costs two minutes.
+  is what the owner runs, and the gate costs minutes ([its time](local-ci.md#in-containers-every-check-at-once)).
 - **More general advice in instruction files.** Generated or hand-written, they gave no significant gain and cost about
   a fifth more ([2602.11988](https://arxiv.org/html/2602.11988)). Write what the code cannot show.
 - **Setting a "flaky" test aside.** The [e2e rule](../../.claude/rules/e2e.md), not a bet either, holds for every test: one that failed

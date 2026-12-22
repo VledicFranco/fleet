@@ -6,7 +6,8 @@
 //   --worktree                           on this worktree as it is, uncommitted edits included; the verdict is the
 //                                        tree's, so it holds once you commit exactly these files
 //   --quick                              without the browser suite (verdict "partial", never green)
-//   --only <lane|spec>                   one lane (static, unit, tools) or one spec (sessions); records nothing
+//   --only <lane|spec>                   one lane (static, unit, tools, list) or one spec (sessions), with the list of
+//                                        the tests it is checked against; records nothing
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
 // Full runs of this repository take turns (turn.mjs), whichever worktree or session starts them; --quick and --only
 // never wait, nor does a full run with FLEET_CI_NO_WAIT=1.
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
-import { DEAD_MS, laneResults, laneScript, lanes, said, specFiles, startedAt, verdictOf } from './plan.mjs';
+import { afterShards, DEAD_MS, laneResults, laneScript, lanes, reportOf, said, specFiles, startedAt, verdictOf } from './plan.mjs';
 import { begin, dockerTurn, lostTurn } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
@@ -92,7 +93,7 @@ function lane(name, checks, sha, tag, logs) {
           console.log(said(text, i, nonce).split('\n').filter((l) => !l.startsWith('@@')).slice(-40).map((l) => `      | ${l}`).join('\n'));
         }
       });
-      resolve({ steps, times: [...text.matchAll(/^@@time (.+)$/gm)].map((m) => JSON.parse(m[1])) });
+      resolve({ steps, reports: checks.flatMap((c, i) => (c.report ? [{ check: c, result: steps[i].result, tally: reportOf(text, i, nonce) }] : [])) });
     });
   });
 }
@@ -125,13 +126,16 @@ async function main() {
   // A snapshot is on no branch: this ref keeps git from pruning it while the containers check it out.
   git(['update-ref', ref4(), sha], { cwd });
   const timings = path.join(records, 'timings.json');
-  const seconds = (() => { try { return JSON.parse(fs.readFileSync(timings, 'utf8')); } catch { return {}; } })();
+  const read = () => { try { return JSON.parse(fs.readFileSync(timings, 'utf8')); } catch { return null; } };
+  const seconds = read() ?? {};
   const e2e = !o.quick;
   const specs = specFiles(tracked);
-  let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, e2e });
+  // A spec longer than its share is cut where its source allows (plan.mjs, blocks): read as the commit has it.
+  const sourceOf = (f) => { try { return run('git', ['show', `${sha}:${f}`], { cwd }); } catch { return null; } };
+  let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, sourceOf, e2e });
   if (o.only) {
-    plan = new Map([...plan].filter(([n]) => n === o.only || (n.startsWith('e2e-') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
-    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, or a file of packages/e2e/tests)`);
+    plan = new Map([...plan].filter(([n]) => n === o.only || ((n.startsWith('e2e-') || n === 'list') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
+    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, or a file of packages/e2e/tests)`);
   }
   const logs = path.join(records, 'logs', tree.slice(0, 12));
   fs.mkdirSync(logs, { recursive: true });
@@ -140,8 +144,16 @@ async function main() {
   const lost = lostTurn(turn, mine);
   if (lost) throw new Failure(lost);
   const steps = done.flatMap((d) => d.steps);
-  for (const [f, s] of done.flatMap((d) => d.times)) seconds[`packages/e2e/tests/${f}`] = s;
-  fs.writeFileSync(timings, JSON.stringify(seconds, null, 1));
+  const reports = done.flatMap((d) => d.reports);
+  // No browser test dropped or run twice: what the shards ran against what Playwright lists for this commit. Then the
+  // seconds, onto the file as it is now (a run that ended meanwhile keeps the seconds it wrote for the files this one did
+  // not run), but none from a file the guard flagged.
+  const { guard, next } = afterShards({ reports, old: read() ?? seconds, whole: !o.only });
+  fs.writeFileSync(timings, JSON.stringify(next, null, 1));
+  if (guard) {
+    steps.push(guard);
+    console.log(`  ${guard.name.padEnd(66)} ${guard.result}`);
+  }
   const took = Math.round((Date.now() - t0) / 1000);
   if (o.only) {
     const bad = steps.some((s) => s.result !== 'pass');

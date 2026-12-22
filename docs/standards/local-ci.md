@@ -6,7 +6,7 @@ Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last ver
 | When | Command |
 |---|---|
 | While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
-| Before pushing to main (under two minutes in containers, about eight one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Before pushing to main (in containers, not measured since 2026-12-18: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
 | Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
 | A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
 | Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
@@ -41,8 +41,46 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
-typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each spec took last time.
-About 100 s on the owner's computer (2026-12-18), against 505 s one after another.
+typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
+A full run's seconds, and its longest lane's, have not been measured since 2026-12-18, when a run took about 100 s: by
+2026-12-20 the lane with `mission.spec.ts` alone took 187 to 240 s, and cutting a long spec (below) is for that lane.
+One after another: 505 s (2026-12-18).
+
+- **The shards** (`tools/ci/plan.mjs`, `shards`): the longest piece first, each to the shard with the least so far. A
+  piece is a spec file, or a run of its top-level `test.describe` blocks when the file is longer than its share (the
+  suite's seconds over the shards). Each block runs after the file's own hooks, its `beforeAll` again in another
+  container, so **the tests of one block may count on each other, never on another block's**. Nothing can check that,
+  so only a spec that says so at its top level, with the line `// local-ci: its top-level blocks stand alone`, is
+  ever cut: whoever writes that line vouches for it. Even then a file is never cut when a line outside its blocks
+  names `test`, but for the import (unless it renames `test`), a hook from column 0 (`beforeAll`, `afterAll`,
+  `beforeEach`, `afterEach`, `use`) and a comment: a configure (serial above all), a test made in a loop or a
+  `forEach`, an alias of `test`, a hook's body that uses it (another object's `.test`, a regular expression's in a
+  helper, is not the name). Nor when a block has a shape other than the one it reads:
+  a `test.describe` line at column 0 that ends in `{`, to the next line that is `})` or `});`, every line between
+  indented or empty (not a block on one line, its arguments over several lines, or a line at column 0 inside it).
+  Read line by line, that misses a test made under a name from another module (`it`): the check below is what
+  catches it, and the run is red. Almost every spec is serial for the whole file, and its tests count on what the
+  ones before left. `mission.spec.ts` says it, and has two blocks: every size, which only looks, and a serial block
+  that uses the fleet. It is cut where it stands rather than split into two spec files: wherever there is no shard to
+  fill (`npm run e2e`, GitHub's CI, a run with one shard) it runs whole, on one fleet start, and its blocks keep the
+  helpers they share in the file. Two files would start a second fleet in each of those runs and move the helpers into
+  `packages/e2e/src`. Wrong if: keeping `blocks()` right costs more review than that second fleet start, or a spec
+  whose blocks do not stand alone is given the line; then split the file in two and delete the cut, keeping the check
+  below.
+- **The seconds** are in `<git dir>/fleet-ci/timings.json`, by test line (`<file>:<line>`) and by file, from the
+  shards' Playwright reports. A run replaces a file's seconds (so a test moved or deleted leaves none behind) once
+  every shard that ran it passed and the check below found nothing wrong with it (a test run twice would count double),
+  in the file as it is when the run ends, so runs at once keep each other's. A file never timed counts as 60 s. A file
+  weighs its own total, and its lines only share that among its blocks: a runner on older code writes the total alone.
+  Lines that do not fit its blocks as they are now (a block with none, or a line in no block) are another version's: an
+  edit moved its tests since, or another worktree's copy wrote them (every worktree of a clone shares this file). They
+  are not read, and its total is shared evenly among its blocks.
+- **No test is dropped or run twice:** a container of its own lists the commit's tests (`playwright test --list`), and
+  the run is red unless the shards' reports hold each listed test, by Playwright's id for it, as often as the list does
+  (passed, failed or not run), none it does not list, and every serial group ran in one shard. In a file that was cut,
+  a test that skips itself as it runs (`test.skip()` in its body or a hook) is red too, unless the list marks it
+  skipped: a skip there may be another block's state missing, and nothing can tell that from a skip of its own. The
+  step names the lines of the tests missing, repeated or skipped.
 
 | When | Command |
 |---|---|
@@ -86,5 +124,6 @@ are the pull request's too, and run with your whole environment. Nothing here to
 harness makes its own data dirs, and the live suite (`npm run e2e:live`, real `claude`, spends tokens) is never part of
 local CI.
 
-**Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, or a step can pass
+**Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, a run in containers
+is green while a test that `playwright test --list` shows for its commit ran in no shard or in two, or a step can pass
 while one of the commands it names fails.
