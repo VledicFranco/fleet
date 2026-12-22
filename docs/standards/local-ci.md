@@ -6,7 +6,7 @@ Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last ver
 | When | Command |
 |---|---|
 | While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
-| Before pushing to main (in containers, not measured since 2026-12-18: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Before pushing to main (in containers, about three minutes: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
 | Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
 | A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
 | Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
@@ -65,7 +65,12 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
 typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
-A full run's seconds, and its longest lane's, have not been measured since 2026-12-18, when a run took about 100 s: by
+A full run took a median of 186 s on 2026-12-21, at `2b7f0199`, which cut `mission.spec.ts` in two: 186, 187 (red:
+`digest.spec.ts:54`) and 182 s, its longest lane 179 s (median). That is 16% less than the 222 s of its parent,
+`db1b7213`, minutes earlier (one run), and 12% less than the 212 s of `1352ffca` on 2026-12-20. Each of these began
+with no other Fleet CI run up; a partial one shared the last 44 s of the 187 s. Two more runs of `1352ffca` had others
+beside them, and both were red: 240 s (`ux.spec.ts:207`) and 912 s (`digest.spec.ts:66`, and a unit test that hung).
+They make its median 240 s, which measures that load too, not the cut alone. On 2026-12-18 a run took about 100 s; by
 2026-12-20 the lane with `mission.spec.ts` alone took 187 to 240 s, and cutting a long spec (below) is for that lane.
 One after another: 505 s (2026-12-18).
 
