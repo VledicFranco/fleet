@@ -23,6 +23,7 @@ import { releaseRoutes } from './release.ts';
 import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
+import { ShownQuestions } from './shown.ts';
 import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
@@ -50,9 +51,13 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
+  // What a read that counts served the supervisor of each question, for the yes of hers the session routes take (A-3): it
+  // follows the hub from its start, and a hub that takes the port (a rollback too) starts it empty.
+  const shown = new ShownQuestions();
+  let unfollowShown = (): void => {};
   return [
-    { name: 'fleet', routes: (r) => fleetRoutes(r, hub) },
-    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, tasks, vault) },
+    { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
+    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
     { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },

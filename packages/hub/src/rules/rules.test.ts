@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { KEYS, RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, keysCanAnswer, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { HttpError, nodeError, noRoom, saysNoRoom } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
@@ -188,4 +188,25 @@ test("a supervisor limit from the environment: unset is none, 0 to max is that l
 test('a Gemini failure costs the owner unless Gemini refused before any work or could not be reached', () => {
   for (const free of [400, 402, 429, 502]) assert.equal(geminiBilled(free), false, String(free));
   for (const billed of [422, 504, 500]) assert.equal(geminiBilled(billed), true, String(billed));
+});
+
+test('A-3 AC-2: a yes of the supervisor\'s, by an answer or by keys, is taken only to the question she was shown; a no, and the owner\'s, always', () => {
+  const asks = { tool: 'Bash', summary: 'rm -rf ~/build', at: 't1' };
+  const blind = 'Read what it asks with fleet_last_message first, then decide: a yes is taken only to the question that read showed you';
+  const waiting = { pendingPermission: asks };
+  assert.equal(blindRefusal('supervisor', false, undefined, waiting), blind);
+  assert.equal(blindRefusal('supervisor', false, { ...asks }, waiting), null, 'the question she was shown');
+  assert.equal(blindRefusal('supervisor', false, asks, { pendingPermission: { ...asks, at: 't2' } }), blind, 'the same words asked again');
+  assert.equal(blindRefusal('supervisor', false, { ...asks, summary: 'ls' }, waiting), blind);
+  assert.equal(blindRefusal('supervisor', false, { tool: 'Bash', summary: 'rm -rf ~/build' }, waiting), null, 'a node of an older release says no time: the words decide');
+  assert.deepEqual([blindRefusal('supervisor', true, undefined, waiting), blindRefusal('human', false, undefined, waiting), blindRefusal('system', false, undefined, waiting)], [null, null, null]);
+  // One the hub holds no words of was never in her status: as before A-3, the node decides.
+  assert.deepEqual([undefined, asks].map((shown) => blindRefusal('supervisor', false, shown, { pendingPermission: null })), [null, null]);
+});
+
+test('A-3 AC-2: keys are the no only as Esc alone; an Enter, a digit, shift-tab or an Esc at the end can have answered', () => {
+  assert.equal(keysAreNo(KEYS.esc), true);
+  for (const yes of ['', '1', KEYS.enter, KEYS['shift-tab'], KEYS.up, KEYS.esc + KEYS.esc, KEYS.esc + KEYS.enter, `1${KEYS.esc}`]) assert.equal(keysAreNo(yes), false, JSON.stringify(yes));
+  for (const can of [KEYS.esc, KEYS.enter, '1', '3', KEYS['shift-tab'], KEYS.down + KEYS.enter, `x${KEYS.esc}`, 'say 2 words']) assert.equal(keysCanAnswer(can), true, JSON.stringify(can));
+  for (const cannot of ['', 'y', KEYS.up, KEYS.down, KEYS.left, KEYS.right, KEYS.tab, KEYS.space, KEYS.backspace, KEYS['ctrl-c']]) assert.equal(keysCanAnswer(cannot), false, JSON.stringify(cannot));
 });

@@ -1,6 +1,7 @@
 // The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session> and
 // /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
-// session, then answers: a permission's dialog is drawn only after that answer. A permission (or a hook that does not say
+// session, then answers. A permission's dialog does not wait for the PermissionRequest hook's answer
+// (https://github.com/anthropics/claude-code/issues/12176). A permission (or a hook that does not say
 // what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
 // Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
 import http from 'node:http';
@@ -31,7 +32,7 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     // A permission asked for, or a hook that did not even say what it is, that Fleet did not take in can be one whose dialog it will not know.
     const asks = () => m[1] === 'hook' && /^(?:PermissionRequest)?$/.test(/"hook_event_name"\s*:\s*"([^"]*)"/.exec(body)?.[1] ?? '');
     req.on('close', () => { if (!req.complete && asks()) s.hookLost(); });
-    // The session hears of it before the reply leaves: Claude Code draws a permission's dialog only after that reply.
+    // The session hears of it before the reply leaves, and does nothing slow: a permission's dialog does not wait for the reply (above).
     req.on('end', () => {
       const answer = (o: object | null) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o ?? {})); };
       let j: Record<string, unknown>;

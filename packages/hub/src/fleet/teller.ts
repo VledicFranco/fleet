@@ -32,7 +32,8 @@ export class NewsTeller {
     // Typed while a question opened: its Enter is pressed once that is answered.
     if (typed.how === 'taken' || typed.queued) { this.error = null; return; }
     // Never typed: told later. Otherwise it may stand in her conversation already, and telling her twice is worse than
-    // not at all: fleet_status keeps what the live release changed.
+    // not at all. fleet_status counts what the live release changed, never its commit lines (A-3): a note she took is in
+    // her memory (memory_search); of one whose answer was lost, only a worker's `git log` says what changed.
     const again = typed.how === 'no';
     if (again) hub.news.putBack(notes);
     this.failed(s, typed.error ?? '', again);

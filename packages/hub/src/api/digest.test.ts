@@ -74,7 +74,7 @@ test('A-17 AC-3: what she writes while her computer\'s link is down is held back
     // She reads a worker over her tool, and its PreToolUse waits on her computer; then she writes.
     assert.equal((await f.call('lysica', '/workstreams', { objective: 'steered objective', done: 'it ends' })).status, 200);
     await f.relinked();
-    f.hook('PreToolUse', { tool: 'mcp__fleet__fleet_status', input: '' });
+    f.hook('PreToolUse', { tool: 'mcp__fleet__fleet_read_screen', input: '' });
     await f.heard('hook.PreToolUse', 1);
     const text = (await f.start('clear')) ?? '';
     assert.match(text, /workstream 1: words held back/);

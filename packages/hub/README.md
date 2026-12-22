@@ -63,12 +63,16 @@ what the supervisor may still spend (`rules/budget.ts`, V-4: its workers at once
 calls a day, from its own records in `store/budget.ts`; past one, a 429 that says when a place frees),
 what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last), how far the supervisor's
-conversation can be trusted when it writes (`rules/supervisor-gate.ts`: what it would hold is audited, and the write goes
-ahead), what a failed read means for a plugin's connection and when it is tried again, which values a connection's form may
+conversation can be trusted when it writes (`rules/supervisor-gate.ts`: what it would hold is audited, with whether the MCP
+server that wrote said it answers states only, and the write goes ahead; the fleet tools it counts as steering nothing are `@fleet/protocol`'s `STATES_ONLY_TOOLS`, the status tools among
+them, and the board's two: A-3, ADR-024; by their names alone, so `api/common.ts` `countUnfilteredRead` counts the fleet's
+state served to an MCP server that does not say so as outside text, `fleet.read.unfiltered`, once a conversation), what a failed read means for a plugin's connection and when it is tried again, which values a connection's form may
 hold and whose words Lysica may read (`plugins/rules.ts`), what of a session's question may be written down
-(`rules/asked.ts`: its `brief`, in the audit log and in the registry kept for a restart), and what a spawn may
+(`rules/asked.ts`: its `brief`, in the audit log and in the registry kept for a restart) and which yes of the supervisor's
+the hub takes, by an answer or by keys (`blindRefusal`: only one to the question a read that counts, `GET /api/sessions/:id/asks` or an older MCP's unfiltered read, last served her, which `api/shown.ts` keeps: A-3), and what a spawn may
 ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the supervisor only those open to agents; one
-live session per browser profile per node). The credential decides the actor (`auth/`): the cookie and owner token are
+live session per browser profile per node; a name the supervisor gives it is a slug, `@fleet/protocol`'s
+`NAME_BY_SUPERVISOR`, checked in `api/sessions.ts`: A-3). The credential decides the actor (`auth/`): the cookie and owner token are
 the owner, the API token is always the supervisor; a session's vault token (`vault/`) opens `GET /api/vault/session/:name`
 and nothing else, and a sender's signature (`webhook/`) `POST /api/webhooks/:origin` and nothing else. What an outside event may
 hold, how many wait and who may change a decision is in `events/rules.ts`. Which of the owner's domains a folder is in
@@ -94,6 +98,7 @@ redacted; ADR-012), `plugins/`, `workstreams/`, `events/` and `webhook/` (below)
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
 `lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
+`shown.ts` the question of each session a read that counts last served the supervisor, for the session routes' check of her yes;
 `feature.ts` the one shape of an ability: its routes, and what it does when the hub starts, serves, stands by, stops and
 closes; `features.ts` every ability, in the order they start; `router.ts`, `common.ts`, `http.ts`) ← `parts.ts` (what the
 abilities are made of, opened from the configuration `config.ts` read) ← `main.ts`.
@@ -130,7 +135,7 @@ server `api/events.test.ts`, with a webhook that reaches a hub replaced by a rel
 her persona: the built-in ones (Lysica byte for byte without a file, Aurora), the safety layers out of its reach, and a rename that keeps her session (`lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`);
 the owner's choice among them and their own personas, chosen, saved, saved again and removed, each audited with what it replaced; a broken file (across a
 restart too) that keeps who commands and every saved persona, and is copied before a change replaces it; an edit by hand audited; a newer release's keys, personas and choice left for it (`lysica/persona-file.test.ts`, `lysica/persona-releases.test.ts`, `api/persona.test.ts`),
-the owner-only routes, forget's arbitration and audit, and what the audit of an answer holds (`api/routes.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
+the owner-only routes, forget's arbitration and audit, and what the audit of an answer holds (`api/routes.test.ts`), an older MCP's read counted once a conversation (`api/gate.test.ts`), a yes of the supervisor's, by an answer or by keys, taken only to the question a read that counts showed her in that conversation and that its session still asks, and refused with no `gate.shadow` (`api/asks.test.ts`), the web UI's files and their caching, and a stop that lets a download being sent finish (`api/http.test.ts`);
 handing over to a new release and being rolled back to: late links sent on with 1012, the typing window after a hub
 takes the port, resume prompts and rotations across hubs, a rollout resumed, typing holding a supervisor release
 back, a silent node left out of the nodes the hub reports to its keeper's health check (`api/handover.test.ts`); a keeper's connection served on standby, no request on its way nor answer being sent cut by a standby, a request on a connection from before the switch, or whose body was still coming at it, or that this hub would refuse before reading its body, answered by the new hub (`api/handover-connections.test.ts`); long polls ended at once by a stop, a hand-over, a hang-up or a removed session,

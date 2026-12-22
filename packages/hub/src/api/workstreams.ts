@@ -16,7 +16,7 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
     // The hub that has the port writes; this one was replaced by it and shares its database (ADR-006).
     if (hub.handingOver) throw new HttpError(503, 'Fleet is changing to a new release: ask again in a moment');
     const out = act();
-    if (c.actor === 'supervisor') shadowGate(hub, `workstream.${action}`, { sessionId: null });
+    if (c.actor === 'supervisor') shadowGate(hub, c, `workstream.${action}`, { sessionId: null });
     hub.audit(c.actor, `workstream.${action}`, {}, data(out));
     return out;
   };

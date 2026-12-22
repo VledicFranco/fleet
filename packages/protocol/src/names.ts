@@ -1,5 +1,5 @@
-// Names the owner gives (ADR-010): a vault secret's and a browser profile's; and the words a note from Fleet itself
-// begins with. Zod-free: the browser bundle uses it.
+// Names the owner gives (ADR-010): a vault secret's and a browser profile's; the name a node gives a session's own branch;
+// and the words a note from Fleet itself begins with. Zod-free: the browser bundle uses it.
 
 /**
  * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back; to the
@@ -38,5 +38,10 @@ export const isPluginSecret = (name: string): boolean => /^plugin(-key)?\./i.tes
 export function profileKey(name: string): string {
   return name.toLowerCase().replace(/\.+$/, '');
 }
+/**
+ * The form a node gives a session's own branch (N-7): `fleet/` and a slug of its name and id. The node removes only a worktree on such a
+ * branch (node workdirs/worktree.ts), and a states-only answer shows a branch only in this form.
+ */
+export const WORKTREE_BRANCH = /^fleet\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** How long the name of a connection can be, where the owner writes it and where it is kept. */
 export const CONNECTION_TITLE_MAX = 60;

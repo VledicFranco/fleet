@@ -27,6 +27,9 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.spawn': 'Started a session',
   'audit.kill': 'Stopped a session',
   'memory.read': 'Lysica read the kept facts',
+  // Once a conversation (hub api/common.ts countUnfilteredRead), so it says what ends it: her computer takes the release by itself,
+  // last in a rollout; only one that runs from a checkout (`data.checkout`) waits for the owner (eventText).
+  'fleet.read.unfiltered': 'Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text',
   'audit.task': 'Filed a task',
   'audit.task.cancel': 'Canceled a task',
   'audit.task.confirm': 'Answered a task',
@@ -196,6 +199,7 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
   if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
+  if (e.kind === 'fleet.read.unfiltered' && e.data.checkout === true) return 'Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout';
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }

@@ -19,7 +19,7 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
   vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two
   event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020); `registerCardTools(server, client)` registers
-  `fleet_card`, one decision card as the hub records it, with the hub's word on whether it was asked for her (`forYou`), on
+  `fleet_card`, one decision card as the hub records it, its question and labels fenced (A-3), with the hub's word on whether it was asked for her (`forYou`), on
   `GET /api/cards/:id` (H-9);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process, with all of these and the plugins' tools. The node starts it
@@ -43,6 +43,22 @@ relay takes the place of the SDK's two handlers that list and call tools, and ke
 tools are left out, and stderr says so.
 
 ## Domain
+**States only, and two fenced reads** (A-3, ADR-024). The status tools (`fleet_status`, `fleet_list_sessions`, `fleet_wait`)
+and the tools that act answer with states, counts and identifiers only (`STATES_ONLY_TOOLS` in `@fleet/protocol`, which the
+hub's provenance gate counts as steering nothing): a session's name and folder through `asIdentifier` (null: withheld), a
+worker's own branch (N-7) only in its node's form, `fleet/` and a slug, through the same guard (else null), the
+tool a question asks for through `askedTool`, a release's changes and rollout as counts and states, a suggestion by id. Among
+the session tools, a worker's words come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
+one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
+labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
+`fleet_workstream` marks an entry `outside`. `fleet_spawn`'s schema takes only a slug for `name` (`NAME_BY_SUPERVISOR`), so
+she learns the rule from the tool; the hub's 400 stays the authority for any other client. `fleet_last_message` also reads her suggestions
+that still wait for a session the fleet no longer lists (by the id the status gives them), and reads a session's question from
+the hub's `GET /api/sessions/:id/asks`, the one route of this server's that tells the hub she was shown it: the hub takes her yes (1 or 2, or `fleet_keys` at a permission with any keys but `esc`
+alone) only to the question that read last served her, and her no always (A-3, ADR-024). What it cannot know is whether the model read what
+this server showed: the route is a record of the read, like the header below, not proof (ADR-007, «The gate's known gaps»). Every call to the hub says this
+server answers states only (`MCP_HEADER`), which the hub writes into each `gate.shadow` audit; without it, the hub counts
+the fleet's state it serves as a read of outside text, since a server from before A-3 quoted workers from it.
 `fleet_status` adds to the fleet's state how many outside events wait (`GET /api/events`, ADR-020) and what each session and node
 takes (`GET /api/resources`, O-12), each left out on a hub from before it; one that fails takes neither the other nor the
 domains with it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
@@ -55,23 +71,32 @@ current tip (403). `vault_read` reads only a secret the owner left open to agent
 has is the owner's to read. `fleet_spawn` with `worktree` (N-7) waits past the hub's wait for the checkout and starts
 nothing when `GET /api/fleet` does not show that node can make one (an older hub or node would use the shared folder; a
 node whose git cannot says why);
-every answer about a worker in its own worktree has its `branch`. A plugin's tool never takes the name of one of
+every answer about a worker in its own worktree has its `branch` (null when it is not in its node's form). A plugin's tool never takes the name of one of
 Fleet's; when the list is asked and what a hub that is away means is in the spec («Plugins»).
 
 ## Inside
-`client.ts` (REST client and name resolution), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
+`client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
-fenced and apart), `cards.ts` (a decision card, never what somebody outside wrote on it) and `vault.ts` (the tools of each), `plugins.ts`
-(the relay of the plugins' tools) ← `main.ts` (process wiring and exit).
+fenced and apart), `cards.ts` (a decision card: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it) and `vault.ts` (the tools of each), `plugins.ts`
+(the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
+`reads.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, what sessions take (and a hub that cannot say), a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets,
-browser and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
+probe sessions hidden, what sessions take (and a hub that cannot say), the status tools' answers as ids, states and counts with names and folders guarded, `fleet_probe_usage`'s figures and times, the client's bearer token, states-only header and error text, the vault tools' routes and `fleet_spawn`'s secrets,
+browser, slug-only name and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
 refused, a hub that is away or has no plugins; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
-and states alone; `cards.test.ts`: a card read by its id, how it ended and that the owner chose it, never its `outside`.
+and states alone; `cards.test.ts`: a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`;
+`reads.test.ts`: a worker's screen and words only inside a fence made for that answer, a permission's
+question told whole there, as the hub serves it to that read (on a hub without the route, the fleet's state's copy), and answered as it was read, and a suggestion read once its session is gone; `states-only.test.ts`: every tool of `STATES_ONLY_TOOLS` against a hub
+whose every record, walked from the protocol's schemas (each option of a union in a hub of its own), holds planted words in each string
+field but those it names with a reason (the hub's info, a TypeScript type, is planted by hand; the domains are walked from the
+owner's whole `Domain`), and a name or folder with no control, markup or invisible character, a sentence included, still shown:
+ADR-007's known gap, pinned. The walk runs a second time with a slug that names its field, which passes the guard: it may come
+out only at a session's name and folder, so a field shown through `asIdentifier` anywhere else fails. A worker's own branch
+comes out only in its node's form (`fleet/` and a slug), and in any other is withheld.
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
 

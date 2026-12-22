@@ -117,7 +117,7 @@
    with git's own line, cut to 200 characters, and the folders it is about (the node's `rpc.result` `ownerError`; the hub
    gives it to the owner's credentials alone). A repository can make git say anything (a file's name in a failed
    checkout, a `.git` file's gitdir), and `fleet_spawn`'s answers count as Fleet's own words in Lysica's conversation
-   (the provenance gate, `docs/spec.md` «Provenance gate»): she reads only the first, and her refused try is on the
+   (ADR-024): she reads only the first, and her refused try is on the
    owner's timeline (`audit.spawn` with `failed`), which her token reads without that line (`GET /api/audit`,
    `GET /api/fleet`). The hub's own refusals beside an active task are told the same two ways: the repository is a path
    git derived, so she reads the task's number and the folder she gave, and the owner the folders.
@@ -301,6 +301,13 @@
   session started by hand in another computer's worktree.
 - The node's queue of events holds 1,000 at most, oldest dropped first: a node away from its hub long enough can lose a
   `session.worktree`.
+- Lysica's states-only answers (A-3, ADR-024) give a worker's `branch` only in the form its node makes it, `fleet/` and a
+  slug of the session's name and id, through the guard her names pass (`asIdentifier`), and null in any other form. Its
+  words are the name's, slugged, a name the guard withholds included: no markup, line break or lookalike gets through,
+  and what is left is the gap ADR-007 names for names that pass the guard. Narrower than N-7 showed it (raw, whatever
+  the session's record says); wider than leaving it out, since the slugged words of a name the guard withholds still show.
+  (Added by an agent where N-7 met A-3, after the owner's yes: not read by the owner yet; decision card A-3-OD, item 6,
+  not undone by a line of its own: ADR-024, «Added after the owner's yes».)
 
 **Wrong if:** after a `session.worktree` event that says `removed`, `git branch --contains <its tip>` in that repository
 lists no branch, or a file Fleet deleted with a worktree was in no commit and in none of the six folders of decision 1,

@@ -39,6 +39,14 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
 });
 
+test('A-3: the read of her tools from an older Fleet, said once a conversation, says what ends it and shows no route: her computer takes the release by itself, and only one that runs from a checkout asks the owner to update it', () => {
+  const read = event('fleet.read.unfiltered', { route: 'GET /api/fleet' });
+  assert.deepEqual([eventText(read), eventDetail(read)], ['Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text', '']);
+  assert.doesNotMatch(eventText(read), /update/i, 'during a rollout, nothing for the owner to do');
+  const checkout = event('fleet.read.unfiltered', { route: 'GET /api/fleet', checkout: true });
+  assert.deepEqual([eventText(checkout), eventDetail(checkout)], ['Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout', '']);
+});
+
 test('a session that joins a domain says which, and the way back from a mistake has words (A-14)', () => {
   const joined = event('session.domain', { domain: 'bakery' });
   assert.deepEqual([eventText(joined), eventDetail(joined)], ['Session joined a domain', 'bakery']);

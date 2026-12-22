@@ -46,12 +46,18 @@ when the two disagree, this package wins.
     `ADDED_KINDS`, the kinds a request may add;
   - the commander's persona (`src/persona.ts`, V-10, ADR-023): `Persona` (what the owner may set), `SavedPersona` (one of
     the owner's, over a built-in one), `PersonaChoice` and `PersonasInfo` (the personas to choose from, and which commands)
-    and `PersonaInfo` (the one in force).
+    and `PersonaInfo` (the one in force);
+  - what the supervisor's tools may tell her as trusted (`src/supervisor.ts`, A-3, ADR-024): `STATES_ONLY_TOOLS` (the fleet tools
+    that answer states, counts and identifiers only, which the hub's gate counts as steering nothing), `asIdentifier` with
+    `NAME_SHOWN_MAX` and `FOLDER_SHOWN_MAX` (the one guard on a session's name and folder there), `NAME_BY_SUPERVISOR` (the
+    only name the hub lets her give a session), and `MCP_HEADER` with `MCP_STATES_ONLY` (how her MCP server tells the hub it answers states only); and,
+    in `src/asks.ts`, `askedTool` (a question's tool as such an answer names it, by a closed list of Claude Code's own).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`, `typedKeys` (what of a terminal's input somebody typed: what xterm sends by itself, focus,
   the mouse and its answers to the program, taken out), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
-  vault or profile name (`VAULT_NAME`, `profileKey`), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
-  anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`) and how it quotes anyone's words (`quotedInNote`); what a session waits for (`promptRefusal`, `sameQuestion`); and how a prompt it
+  vault or profile name (`VAULT_NAME`, `profileKey`), the form of a session's own branch (`WORKTREE_BRANCH`: the node makes it,
+  removes a worktree only on one, and her status shows no other), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
+  anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`) and how it quotes anyone's words (`quotedInNote`); what a session waits for (`promptRefusal`, `sameQuestion`, `askedTool`); and how a prompt it
   took is read (`src/prompts.ts`), one rule for the hub, which tells by it who sent a prompt, and the page, which tells by it
   which of the owner's messages arrived: `promptWords` (its words alone, without the marks Claude Code puts around a long paste
   and what prints as nothing), `promptMadeOf` (which of the prompts sent it is, one per line, the longest first, each once;
@@ -72,14 +78,14 @@ a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION
 fields and only its blocks by new kinds, since an old page may meet a new hub: the page skips a block it does not know.
 
 ## Inside
-Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
+Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `room.ts` and `shell.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), the kinds of a refusal for want of memory (`room.test.ts`), what goes into a command to paste and what never does (`shell.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), the identifier guard, the supervisor's name rule and the states-only list (`supervisor.test.ts`), what a session waits for and a question's tool as the status names it (`asks.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), the kinds of a refusal for want of memory (`room.test.ts`), what goes into a command to paste and what never does (`shell.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
 exit codes keeping their numbers (`keeper.test.ts`) and a session's worktree as nodes, hubs and pages of other releases
 read it (`worktree.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to

@@ -4,7 +4,7 @@
 // webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Actor } from '@fleet/protocol';
+import { MCP_HEADER, MCP_STATES_ONLY, type Actor } from '@fleet/protocol';
 import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -73,7 +73,10 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession };
+      // Whether her MCP server says it answers states only, and only hers: without it, what the hub serves her counts
+      // stricter, never looser (ADR-007, «Her MCP may be older than the hub»).
+      const mcp = actor === 'supervisor' && req.headers[MCP_HEADER] === MCP_STATES_ONLY ? MCP_STATES_ONLY : undefined;
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });

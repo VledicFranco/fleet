@@ -1,7 +1,7 @@
 // @fleet/protocol's door: the contract between node, hub, browser and supervisor. Schemas and types (model,
 // messages), what is asked of the owner (cards), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
-// session waits for (asks), how a prompt it took is read (prompts), which pictures Fleet keeps (media), workstreams, and Lysica's persona (persona). The protocol is
-// the source of truth for docs/spec.md.
+// session waits for (asks), how a prompt it took is read (prompts), which pictures Fleet keeps (media), workstreams, Lysica's persona (persona), and what the
+// supervisor's tools may tell her as trusted (supervisor). The protocol is the source of truth for docs/spec.md.
 export * from './model.ts';
 export * from './messages.ts';
 export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
@@ -21,3 +21,4 @@ export * from './room.ts'; // which kind of refusal a node's words for no room a
 export * from './shell.ts'; // the command that removes a session's copy by hand, and a folder as one word of it (N-7)
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
 export * from './persona.ts';
+export * from './supervisor.ts'; // the tools that answer states only, the guard on the names and folders they show, the header her MCP says so by (A-3)

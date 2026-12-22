@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WORKTREE_BRANCH } from '@fleet/protocol';
 import { isAlive } from '@fleet/terminal';
 import { git as runGit, GitError, gitEnv, gitFailure, type GitRun } from './git.ts';
 import { addWorktree, GIT_SAID, worktreeName, WorktreeRefusal, worktreeRefusal, worktreeRepository, type MadeWorktree } from './worktree.ts';
@@ -21,6 +22,7 @@ test('N-7 AC-1: a worktree: inside the repository, on a new branch from the last
   const dir = path.join(repo, '.claude', 'worktrees', 'fix-the-login-1a2b3c4d');
   assert.equal(w.cwd, dir);
   assert.deepEqual(w.info, { path: dir, branch: 'fleet/fix-the-login-1a2b3c4d', base: git(repo, 'rev-parse', 'HEAD'), repo });
+  assert.match(w.info.branch, WORKTREE_BRANCH, 'the form Lysica\'s status shows a branch in');
   assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), w.info.branch);
   assert.equal(git(dir, 'status', '--porcelain'), '');
   assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8').trim(), 'one', 'the last commit, not the uncommitted change');
@@ -99,6 +101,7 @@ test('a name is only ever letters, digits and dashes after a fixed prefix', () =
   assert.equal(worktreeName('Diseño: revisión', ID), 'diseno-revision-1a2b3c4d');
   assert.equal(worktreeName('日本語', ID), '1a2b3c4d');
   assert.equal(worktreeName('a'.repeat(31) + ' b', ID), `${'a'.repeat(31)}-1a2b3c4d`);
+  for (const name of ['', 'Fix the login!', '--x--', '../..', 'a  b', '日本語', '-'.repeat(40) + 'a', `${'a'.repeat(31)} b`]) assert.match(`fleet/${worktreeName(name, ID)}`, WORKTREE_BRANCH, name);
 });
 
 test("a hostile name makes an ordinary worktree, and the repository's hooks do not run", () => inRoot(async ({ root, repo, add }) => {

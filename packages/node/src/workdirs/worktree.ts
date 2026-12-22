@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WORKTREE_FORGET_MS, type SessionWorktree, type WorktreeFate } from '@fleet/protocol';
+import { WORKTREE_BRANCH, WORKTREE_FORGET_MS, type SessionWorktree, type WorktreeFate } from '@fleet/protocol';
 import { isWithin } from '../util.ts';
 import { resolveCwd } from './cwd.ts';
 import { git, GitError, type GitOptions, type GitRun } from './git.ts';
@@ -258,7 +258,7 @@ async function gather(w: SessionWorktree, f: WorktreeFacts, o: { roots: string[]
   // Each call may take what is left of the one limit (`o.signal`), however long that is.
   const only = { timeout: null, signal: o.signal };
   const name = path.basename(w.path);
-  const named = /^[a-z0-9-]+$/.test(name) && w.branch === `fleet/${name}`;
+  const named = WORKTREE_BRANCH.test(w.branch) && w.branch === `fleet/${name}`;
   f.exists = await folderAt(w.path);
   // Nothing is left to delete: only the name and the branch need to be Fleet's for the event's words.
   if (!f.exists) { f.placed = named; return; }

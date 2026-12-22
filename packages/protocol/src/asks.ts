@@ -1,5 +1,6 @@
 // What a session waits for, as everyone who sends it something must know it: the node before it types, the hub before it
-// asks the node, the page before it offers a button. Zod-free: the browser bundle uses it.
+// asks the node, the page before it offers a button; and how the tool it asks for is named where only states may be shown
+// (A-3). Zod-free: the browser bundle uses it.
 import type { SessionInfo } from './model.ts';
 
 /** A permission that is asked for. `at`, when it was asked, tells it from the same words asked again. */
@@ -18,3 +19,26 @@ export function promptRefusal(s: Pick<SessionInfo, 'state' | 'gate'>): string | 
   if (s.state !== 'gate' || s.gate === 'login') return null;
   return s.gate === 'trust' ? 'It asks whether to trust its folder: answer that first' : 'It is at a setup screen: finish that in its terminal first';
 }
+
+/**
+ * Claude Code's own tools, by the names it gives them (https://code.claude.com/docs/en/tools-reference, read 2026-12-20),
+ * and the names the screen reader gives a dialog by its title (@fleet/claude classify.ts), all among them. A closed list:
+ * a repository names an MCP server and its tools in its own `.mcp.json`, so a name that is not here may be anybody's words.
+ */
+const CLAUDE_CODE_TOOLS: readonly string[] = [
+  'Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'CodeHost', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EndConversation',
+  'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob', 'Grep', 'ListAgents', 'ListMcpResourcesTool', 'ListPlugins',
+  'ListSkills', 'LSP', 'McpEvents', 'Monitor', 'NotebookEdit', 'PowerShell', 'propose_skills', 'PushNotification', 'Read',
+  'ReadMcpResourceTool', 'RemoteTrigger', 'REPL', 'ReportFindings', 'ScheduleWakeup', 'SearchPlugins', 'SearchSkills', 'SendFeedback',
+  'SendMessage', 'SendUserFile', 'ShareOnboardingGuide', 'Skill', 'SubagentHandback', 'SuggestPluginInstall', 'SuggestSkills',
+  'TaskCreate', 'TaskGet', 'TaskList', 'TaskOutput', 'TaskStop', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WaitForMcpServers',
+  'WebFetch', 'WebSearch', 'Workflow', 'Write',
+];
+
+/**
+ * A permission's tool as a states-only answer shows it: one of Claude Code's own by its name, an MCP tool as `an MCP tool`
+ * (its server's and its own name are a repository's words), anything else as `a tool`. A tool Claude Code adds later fails
+ * safe. The whole name stands in the question `fleet_last_message` tells, fenced.
+ */
+export const askedTool = (tool: string): string =>
+  (CLAUDE_CODE_TOOLS.includes(tool) ? tool : tool.startsWith('mcp__') ? 'an MCP tool' : 'a tool');

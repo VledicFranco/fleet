@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTE_FROM_FLEET, type FleetEvent } from '@fleet/protocol';
-import { conversationTaint, gateModeOf, lowest, promptIntegrity, supervisorVerdict, toolIntegrity, trustOfWords } from './supervisor-gate.ts';
+import { NOTE_FROM_FLEET, STATES_ONLY_TOOLS, type FleetEvent } from '@fleet/protocol';
+import { conversationTaint, gateModeOf, lowest, promptIntegrity, supervisorVerdict, toolIntegrity, trustOfWords, UNFILTERED_READ } from './supervisor-gate.ts';
 
 const ev = (kind: string, data: Record<string, unknown> = {}) => ({ kind, data }) as unknown as FleetEvent;
 const fresh = ev('hook.SessionStart', { source: 'startup' });
@@ -12,9 +12,49 @@ const start = (source: string) => ev('hook.SessionStart', { source });
 test('toolIntegrity: fleet tools that act steer nothing; kept facts count through the hub memory.read event; the rest, other servers and the unknown are untrusted', () => {
   assert.equal(toolIntegrity('mcp__fleet__fleet_send_prompt'), 'principal');
   assert.equal(toolIntegrity('mcp__fleet__memory_facts'), 'principal', 'counted by the hub when it served them');
-  for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__fleet__fleet_status', 'mcp__fleet__fleet_card', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
+  // fleet_status tells states only since A-3 (the AC-4 test below); another server's tool of the same name is still anybody's.
+  for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message', 'mcp__x__fleet_status', 'mcp__fleet__fleet_card', 'mcp__fleet__memory_search', 'mcp__fleet__gemini_search', 'WebFetch', 'Bash', 'mcp__evil__memory_facts', 'mcp__x__fleet_kill']) {
     assert.equal(toolIntegrity(t), 'untrusted', t);
   }
+});
+
+/** Every tool of Fleet's own that answers with somebody's words (the whole list: e2e supervisor.spec.ts), and none of the hub's counted reads. */
+const GIVES_WORDS = ['fleet_last_message', 'fleet_read_screen', 'fleet_events', 'fleet_task_brief', 'fleet_workstreams', 'fleet_workstream', 'fleet_release', 'memory_search', 'vault_list', 'vault_read', 'gemini_look', 'gemini_search', 'gemini_gallery', 'board_list'];
+const call = (tool: string) => ev('hook.PreToolUse', { tool });
+/** Her calls of the three status tools, as their hooks tell them: before, after, and one that failed. */
+const statusReads = ['fleet_status', 'fleet_list_sessions', 'fleet_wait'].flatMap((t) => [call(`mcp__fleet__${t}`), read(`mcp__fleet__${t}`), ev('hook.PostToolUseFailure', { tool: `mcp__fleet__${t}` })]);
+
+test('A-3 AC-4: a conversation that read only states stays trusted, and the hub counts as states only exactly the protocol\'s list and the board\'s two', () => {
+  assert.equal(conversationTaint([fresh, prompt('human'), ...statusReads]), 'principal');
+  assert.equal(conversationTaint([fresh, prompt('human'), ...statusReads, read('mcp__fleet__fleet_spawn'), ...statusReads, prompt('human')]), 'principal', 'polling while she works');
+  for (const t of ['fleet_status', 'fleet_list_sessions', 'fleet_wait']) assert.ok((STATES_ONLY_TOOLS as readonly string[]).includes(t), t);
+  for (const t of [...STATES_ONLY_TOOLS, 'board_pin', 'board_unpin']) assert.equal(toolIntegrity(`mcp__fleet__${t}`), 'principal', t);
+  for (const t of GIVES_WORDS) {
+    assert.ok(!(STATES_ONLY_TOOLS as readonly string[]).includes(t), `${t} is not on the protocol's list`);
+    assert.equal(toolIntegrity(`mcp__fleet__${t}`), 'untrusted', t);
+  }
+  for (const t of STATES_ONLY_TOOLS) assert.equal(toolIntegrity(`mcp__other__${t}`), 'untrusted', `another server's ${t}`);
+});
+
+test('A-3 AC-2: reading a worker\'s screen or reply counts as reading outside text, whatever states were read before', () => {
+  for (const t of ['mcp__fleet__fleet_read_screen', 'mcp__fleet__fleet_last_message']) {
+    assert.equal(toolIntegrity(t), 'untrusted', t);
+    assert.equal(conversationTaint([fresh, prompt('human'), ...statusReads, call(t)]), 'untrusted', `${t}: from its call`);
+    assert.equal(conversationTaint([fresh, prompt('human'), ...statusReads, call(t), read(t), ...statusReads, prompt('human')]), 'untrusted', `${t}: states read after it lift nothing`);
+    assert.equal(conversationTaint([fresh, ...statusReads, ev('hook.PostToolUseFailure', { tool: t })]), 'untrusted', `${t}: one that failed was read too`);
+  }
+});
+
+test('A-3 AC-4, only with A-3\'s MCP: the fleet\'s state the hub served to an older one (fleet.read.unfiltered) counts as outside text, for good, as a worker\'s reply does', () => {
+  assert.equal(UNFILTERED_READ, 'fleet.read.unfiltered');
+  const unfiltered = ev(UNFILTERED_READ, { route: 'GET /api/fleet' });
+  assert.equal(conversationTaint([fresh, prompt('human'), ...statusReads]), 'principal', 'served to A-3\'s server: states only');
+  assert.equal(conversationTaint([fresh, prompt('human'), unfiltered, ...statusReads]), 'untrusted');
+  assert.equal(conversationTaint([fresh, unfiltered, ev(UNFILTERED_READ, {})]), 'untrusted', 'whatever its data says');
+  assert.equal(conversationTaint([fresh, unfiltered, ...statusReads, prompt('human'), start('compact'), read('mcp__fleet__fleet_kill')]), 'untrusted', 'no prompt or compaction lifts it');
+  assert.equal(conversationTaint([fresh, unfiltered, start('resume'), ...statusReads]), 'untrusted', 'resumed after her server updated: what the old one read stays read');
+  assert.equal(conversationTaint([fresh, unfiltered, start('clear'), ...statusReads]), 'principal', 'a /clear starts afresh');
+  assert.equal(conversationTaint([fresh, unfiltered, start('clear'), start('resume'), ...statusReads]), 'untrusted', 'until a restart resumes what came before it');
 });
 
 test('A-17 AC-1: Claude Code\'s own tools that keep her checklist steer nothing; those that give words back count as read, looking tools up included: other servers write their definitions', () => {
@@ -58,7 +98,7 @@ test('conversationTaint: prompts never reset it; only a fresh start does; what w
   assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'WebFetch' })]), 'untrusted', 'what a failed tool answered was read too');
   assert.equal(conversationTaint([fresh, ev('hook.PostToolUseFailure', { tool: 'mcp__fleet__fleet_kill' })]), 'principal');
   const note = ev('hook.UserPromptSubmit', { prompt: `${NOTE_FROM_FLEET}a release is live` });
-  assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed, as fleet_status does');
+  assert.equal(conversationTaint([fresh, note]), 'untrusted', 'Fleet\'s note quotes commit subjects and what a build printed: outside words, as fleet_last_message\'s are');
   const joined = ev('hook.UserPromptSubmit', { prompt: `x${NOTE_FROM_FLEET}a release is live` });
   assert.equal(conversationTaint([fresh, joined]), 'untrusted', 'keys typed in front of the note as it went in (Home, then «x»): still Fleet\'s');
   const served = (floor: string) => ev('memory.read', { floor });

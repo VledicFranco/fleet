@@ -42,7 +42,7 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 - **Today:** her page transcribes the owner's recording and speaks her replies (`packages/e2e/tests/lysica.spec.ts:93`,
   `:151`), her tools start a worker on another computer (`supervisor.spec.ts:102`), and a task is solved only when Fleet
   finds its file or the owner confirms it. Her choosing to do it is untested: the one live test tells her which tools to
-  call (`live.spec.ts:82`). **Missing:** A-3, A-5, A-14 (which folder is «work»); **no issue:** a done-check for code («merged»).
+  call (`live.spec.ts:82`). **Missing:** A-5, A-14 (which folder is «work»); **no issue:** a done-check for code («merged»).
 - **Passes when** `[tokens]` ten spoken requests each start one worker in the right folder with a done-check she wrote, and
   she asks nothing the request already answered.
 

@@ -1,4 +1,5 @@
-// Test support for Lysica's digest and for who sent her prompts, on a real hub (digest.test.ts, prompt-senders.test.ts): a computer
+// Test support for Lysica's digest, for who sent her prompts and for what the gate counts of what the hub serves her, on a real
+// hub (digest.test.ts, prompt-senders.test.ts, gate.test.ts): a computer
 // with a worker and Lysica, what each of them and the owner does, and where the hub could keep words (its files, its memory).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,8 +31,9 @@ export async function fleet(w: World) {
   let asked = 0;
   const hook = (event: string, data: Record<string, unknown>, sessionId = 'l1') => n.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n1', sessionId, kind: `hook.${event}`, data } });
   const { base, cookie } = await owner(w);
-  const call = async (as: 'owner' | 'lysica', p: string, body?: Record<string, unknown>) => {
-    const headers: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+  /** A call to the hub as the owner or as Lysica, with `said`, headers such as the one her MCP server sends (MCP_HEADER). */
+  const call = async (as: 'owner' | 'lysica', p: string, body?: Record<string, unknown>, said: Record<string, string> = {}) => {
+    const headers: Record<string, string> = { ...(as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` }), ...said };
     const r = await fetch(`http://${base}/api${p}`, body ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers });
     return { status: r.status, body: await r.json() as Record<string, never> & { text: string } };
   };

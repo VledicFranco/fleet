@@ -3,7 +3,7 @@
 // owner's cookie or token, the supervisor's API token), a session's vault token (ADR-010) or a sender's signature
 // (ADR-020), each of these two accepted on its route alone. Who is calling (Ctx.actor, Ctx.vaultSession) is decided by server.ts from the credential before any route runs.
 import type http from 'node:http';
-import type { Actor } from '@fleet/protocol';
+import type { Actor, MCP_STATES_ONLY } from '@fleet/protocol';
 
 /** The session a vault token belongs to, the secret names granted to it, and who granted them. */
 export interface VaultSession { sessionId: string; nodeId: string; names: string[]; by: 'human' | 'supervisor' }
@@ -18,6 +18,12 @@ export interface Ctx {
   apiToken: string;
   /** Set only on a 'vault-session' route: the session whose token was presented. */
   vaultSession?: VaultSession;
+  /**
+   * Set only for the supervisor, when her MCP server says it answers states only (`MCP_HEADER`, A-3). Never a credential:
+   * it widens nothing. Without it, the fleet's state served to her counts as a read of outside text
+   * (common.ts countUnfilteredRead), and the gate's audit says it was missing.
+   */
+  mcp?: typeof MCP_STATES_ONLY;
 }
 export type Handler = (c: Ctx) => Promise<unknown> | unknown;
 /**

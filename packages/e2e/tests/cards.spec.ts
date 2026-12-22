@@ -155,9 +155,13 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   }));
   try {
     const read = async (id: string) => (await mcp.callTool({ name: 'fleet_card', arguments: { id } })) as { content: Array<{ text: string }>; isError?: boolean };
-    expect(JSON.parse((await read(`card:${made.id}`)).content[0].text)).toMatchObject({ id: made.id, askedFor: 'Lysica', forYou: true, state: 'answered', answer: { option: 'later', label: 'Wait for tonight', by: 'the owner' } });
+    // Fleet's record first, then the card maker's words inside the fence (A-3).
+    const parts = (text: string) => { const [ours, theirs, ...more] = text.split(/\n\n(?=What whoever made the card wrote on it)/); expect(more).toEqual([]); return { ours: JSON.parse(ours), theirs }; };
+    const hers = parts((await read(`card:${made.id}`)).content[0].text);
+    expect(hers.ours).toMatchObject({ id: made.id, askedFor: 'Lysica', forYou: true, state: 'answered', answer: { option: 'later', by: 'the owner' } });
+    expect(hers.theirs).toMatch(/\n<(outside-[0-9a-f]{16})>\n\{"what":"Release tonight\?"\}\n[\s\S]*\n\{"option":"later","label":"Wait for tonight"\}\n[\s\S]*<\/\1>$/);
     const workers = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, what: 'Clean the build cache?', sessionId: worker.id });
-    expect(JSON.parse((await read(workers.id)).content[0].text)).toMatchObject({ id: workers.id, askedFor: 'builder', forYou: false, state: 'open' });
+    expect(parts((await read(workers.id)).content[0].text).ours).toMatchObject({ id: workers.id, askedFor: 'builder', forYou: false, state: 'open' });
     const none = await read(crypto.randomUUID());
     expect([none.isError, none.content[0].text]).toEqual([true, '404: no such card']);
   } finally { await mcp.close(); }

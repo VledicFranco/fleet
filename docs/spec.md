@@ -100,7 +100,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **No password (ADR-013):** the hub runs only inside the owner's VPN; whoever reaches it is the owner. Never publish it beyond the VPN.
 - **Browser:** `POST /api/login` (no body needed) sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict, 30 days). This makes the actor `human`. The page asks for it on its own when it has none or gets a 401; there is no login screen and no logout. The cookie, not the network, still makes a request the owner's.
 - **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie; http or https only, names compared in lower case without a trailing dot, ports equal with an unwritten Origin port taken as its scheme's default; a `Host` without a port matches only an `https` Origin without one, since that is `tailscale serve` and an http page on port 80 must not pass for it; a hub on plain port 80 is not supported), and a POST is `content-type: application/json` (no form). That 403 is `{error, refused: true}`. A request with a bearer token and no cookie is not checked.
-- **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
+- **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it. Her `fleet` MCP server also sends `x-fleet-mcp: states-only` (A-3): it says that server answers states only. It widens nothing: without it, the fleet's state the hub serves her counts as a read of outside text, and each `gate.shadow` audit says whether the write carried it («Provenance gate, shadow mode»).
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
 - **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login, making and answering a decision card. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
@@ -139,7 +139,9 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             node cannot make one, with its reason: Fleet's words, and for the owner git's own line too, which the
                                             supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it, and her token reads that record without it, `GET /api/audit`); 409 that node predates them, or its git cannot make
                                             one, with the node's reason: `NodeInfo.worktreesRefusal`). The supervisor: 429 past its
-                                            budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
+                                            budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»);
+                                            400 for a `name` that is not a letter, then letters, digits, `_`, `.` or `-`, at most 64
+                                            (`NAME_BY_SUPERVISOR`: her status shows it as trusted, A-3, ADR-024; the owner's names are free).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
 POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (remove an exited session; audited `forget` with its worktree's folder and
@@ -149,14 +151,26 @@ POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (
                                             409, and the node is not asked, while a task is active where that worktree or its repository lies in the task's
                                             folder or holds it, «Tasks»: the session stays, and Remove works once the task ends)
 POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them, so the answer can come those 10 s later (the supervisor's waits for none: at once, and sent again it is judged again, a suggestion once the owner took her grant back), and when keys came into its terminal while it waited («Submitting a prompt»). The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt». One refused with nothing typed after those checks (its computer refused it or never got it, or a note of Fleet's went in first) is audited too, with `refused` its reason in the place of the answer and `waitedMs` how long its sender waited, from its request on: the page that sent it may be gone by then; its 409 is then `{error, refusedEvent}`, the id of that record)
-POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
+POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`. The supervisor's, while the hub holds the question the session asks: any keys but Esc alone are held to the read her answer's yes is, below: 409, nothing typed (A-3). Everywhere else they go as they are sent)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
                                             the session asks something else by now, or nothing; audited with the question's `brief` in place of its `summary`.
                                             choice 1: the menu's yes to this call alone; 2: its yes that also allows what comes after; 3: its no, or Esc where it has
                                             none: found by the options' words, never by their place, an option that a narrow screen broke over several lines read as one. Also 409, with nothing typed, when the menu has no such yes, when
                                             the prompt box still stands 2 s later, when that question was answered less than 5 s ago, and when the screen shows
-                                            another question or does not tell which of several it shows)
+                                            another question or does not tell which of several it shows. The supervisor's yes (any choice but 3), while the hub holds
+                                            the question the session asks: 409, with nothing typed, unless a read that counts last served her this very one (its
+                                            tool, words and `at`): her status tells that one waits, never its words (A-3, ADR-024). Her no is always taken, and
+                                            where the hub holds no question's words the node decides. Her yes is sent to the node with the question the hub judged
+                                            it by, so the node refuses it if another took its place meanwhile. The reads: `GET /api/sessions/:id/asks`, and
+                                            `GET /api/fleet` or `POST /api/sessions/:id/wait` without `x-fleet-mcp: states-only` (an MCP from before A-3: its
+                                            status showed the question whole, but each of its tools that names a session makes that read to find it, so with one
+                                            no yes of hers is refused as unread). Kept in the hub's memory (`packages/hub/src/api/shown.ts`): forgotten when a
+                                            supervisor session starts fresh (`startup`, `clear`), resumes after a `clear`, or resumes when this hub never
+                                            heard it start, once an answer was typed (or keys of hers with an Enter, a digit, shift-tab or Esc alone), once the
+                                            session no longer asks it, when the session is removed, when the hub takes the port and when it restarts)
+GET    /api/sessions/:id/asks           -> {asks: {tool, summary, brief?, at?} | null}  (the question it asks, whole: `fleet_last_message`'s, fenced. Served
+                                            to the supervisor, it is the one her yes may answer, by an answer or by keys, until another read serves her another)
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
@@ -423,16 +437,21 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
   integrity of every prompt («Who sent a prompt», below; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands,
   counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
-  has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply, `fleet_status`, memory
-  search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
+  has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply (`fleet_read_screen`,
+  `fleet_last_message`), memory search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no running supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
   its `error` says which: none of those runs (`…until Lysica runs again…`), or their computer is reconnecting;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
-  tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
-  `fleet_probe_usage` included), `board_pin` and `board_unpin`: nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
+  tools that only act, whose answers carry ids, states, usage numbers and reset times only (`fleet_spawn`, `fleet_handoff`,
+  `fleet_probe_usage` included), and the status tools (`fleet_status`, `fleet_list_sessions`, `fleet_wait`), whose answers
+  hold states, counts and identifiers only, a name or folder through one guard (A-3, ADR-024: `STATES_ONLY_TOOLS` and
+  `asIdentifier` in `@fleet/protocol`, «Her tools»; they count by their names, so when `GET /api/fleet` or
+  `POST /api/sessions/:id/wait`, whose answers hold workers' words, serves the supervisor without `x-fleet-mcp: states-only` (her
+  MCP server from before A-3 sends none, and quoted those words), the hub records a `fleet.read.unfiltered` `{route, checkout?}` event (`checkout: true` where her computer runs Fleet from a checkout: no release, so only the owner updates her MCP) on every
+  running supervisor session whose conversation does not count `untrusted` already, which counts `untrusted`: once a conversation; it never refuses, and a failure to record it fails the route; each question it serves her then is one a yes of hers may answer: `POST /api/sessions/:id/answer` in «REST API (hub)»), `board_pin` and `board_unpin`: nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
   other tool, a plugin's, another MCP server's or an unknown one: `untrusted`, `ToolSearch` and `WaitForMcpServers` included: they answer with other servers'
   definitions and errors, and her Fleet tools never need them, for they load with her conversation: «Spawning `claude`»). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. While any running supervisor
@@ -441,8 +460,11 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   counts only while its computer is online and has reported in, until the keeper has stopped it: once her computer was away long enough
   for the keeper to start her on another one, what she writes there is as trusted as her new conversation. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
-  `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
-  accepts them); a failure inside the gate is logged and
+  `gate.shadow` `{action, taint, would, why, mcp}` and the write still goes ahead (`mcp`: `states-only` when the request carried
+  `x-fleet-mcp: states-only`, else null, an MCP server from before A-3 whose status still quoted workers: so which server wrote
+  is on record, ADR-007 «Her MCP may be older than the hub») (memory writes are counted only once the store
+  accepts them; a write its route refuses with nothing done, such as a yes of hers to a question no read served her or an
+  answer to a question asked no longer, is no write and is not counted); a failure inside the gate is logged and
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 - **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
   never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
@@ -579,7 +601,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     asked, never a word of it: whoever asked may have been steered by what they read), then the board's lines with `needsOwner`, her own
     way to ask until V-8 (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
     pinned it); then the accounts to log in to Claude on a computer that answers; suggestions, tasks waiting for their word, and
-    workers and supervisors at a permission question (with its tool's name, never what it wants to run), at a gate or limited,
+    workers and supervisors at a permission question (with its tool as her status names it, `askedTool`: Claude Code's own name,
+    `an MCP tool` or `a tool`; never what it wants to run), at a gate or limited,
     never a login or a usage check; the plugins' connections to log in again or finish setting up; last, the other plugins' cards
     with lines that wait (`card <plugin>:<card>`). Of a plugin's card it gives no word: other people wrote them, or she did with
     nothing kept of what she had read; accounts and connections by their ids. Unlike the tray it also lists sessions and suggestions
@@ -590,7 +613,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     if her conversation could be trusted (`model` or above, «Provenance gate») when she wrote them: the hub keeps that as
     `integrity` on a suggestion, a task and a workstream's objective, next step, wait and entries. Otherwise the digest gives the record's id and
     state and says «words held back»; so does a record without `integrity` (an older hub wrote it). She reads those words with
-    `fleet_status` (a suggestion's), `fleet_workstream` (a workstream's), `fleet_task_brief` (a task's) or `board_list` (a board card's title), and each counts as reading text
+    `fleet_last_message` (a suggestion's, of its session; ADR-024), `fleet_workstream` (a workstream's), `fleet_task_brief` (a task's) or `board_list` (a board card's title), and each counts as reading text
     from outside. What the owner said is what they sent («Who sent a prompt»): prompts remembered before the hub told senders apart are not among it, and when
     there is none the digest says so instead of «None.».
   - **Not twice for nothing:** after a `resume` or a `fork`, where she still has her context, she gets one only if a record changed
@@ -661,8 +684,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`, and sent as the hub's (`sentBy: system`, «Who sent a prompt»; its mark keeps it
   `untrusted`); a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, `error` the reason, said once while it is the same: `words stand in its prompt box`, or
-  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
-  the live release changed, for when the owner asks.
+  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` counts what the live release changed
+  (`release.changes`: `total`, `dropped`), never its commit lines (A-3). Asked what is new, she takes them from a note that fits that record (the same release, as many changes; in
+  her conversation or found with `memory_search`), as quoted news and not proof, else from a worker's `git log`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of
@@ -670,7 +694,25 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
   `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
-  overwrites one. The plugins' tools come from the hub («Plugins»).
+  overwrites one. The plugins' tools come from the hub («Plugins»). The status tools (`fleet_status`, `fleet_list_sessions`,
+  `fleet_wait`) and the fleet tools that act answer with states, counts and identifiers only (`STATES_ONLY_TOOLS` in
+  `@fleet/protocol`; A-3, ADR-024): a session's name and folder only through one guard (`asIdentifier`: null, withheld, when
+  empty, too long, or holding a control, format, invisible, private-use, unassigned or line character, `<` or `>`, or one that
+  looks like them: a fullwidth or small one, one Unicode's confusables data maps to them, an angle bracket; any other name or
+  folder passes, a sentence with spaces included), a worker's own branch (N-7) only in the form its node makes it,
+  `fleet/` and a slug of its name and id, through the same guard (null, withheld, in any other), a question's tool only as Claude Code's own
+  name, `an MCP tool` or `a tool` (`askedTool`), a release's rollout and changes as states and counts, `fleet_probe_usage`'s
+  usage as figures and times. Among the session tools, a worker's words come only from `fleet_last_message` (its last prompt
+  and answer, the whole question, her suggestions to it, a withheld name or folder) and `fleet_read_screen` (a row a line):
+  Fleet's JSON first, then, under a label that says they are data, one JSON line each between two marks made for that answer.
+  A session the fleet no longer lists (forgotten, or gone from its computer's list) whose suggestions still wait is read by
+  the id `fleet_status` gives them: `state` null, and only those suggestions. `fleet_last_message` reads the question from
+  `GET /api/sessions/:id/asks` (on a hub without that route, 404, from the fleet's state), and the hub takes her yes only to a
+  question that read served her: `fleet_answer_permission` with 1 or 2 is refused (409) before it, 3 never, and so is `fleet_keys`
+  at a permission with any keys but `esc` alone. Elsewhere they are labelled, not fenced:
+  `memory_search` gives a worker's replies word for word (its `hook.Stop` episodes, labelled `untrusted`, «Memory») and
+  `fleet_workstream` marks an entry `outside`; the gate counts both as reading outside text. `fleet_spawn` takes only a
+  `name` that is a slug (`NAME_BY_SUPERVISOR`, in its schema; the hub's 400 decides).
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
   owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
@@ -941,7 +983,8 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
   marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
-  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say, and her digest lists those that wait by id and
+  `fleet_status` has `eventsWaiting`, or there `unknown: <the status code>` (`unknown: no answer` when the hub did not answer) when it could
+  not say, never the failure's text (A-3: the status counts as states only), and her digest lists those that wait by id and
   source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
 
 ## Decision cards (H-9)
@@ -964,7 +1007,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
-  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the question, the options' ids and labels, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as their word in her conversation is. It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as their word in her conversation is. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
   gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that
@@ -1288,7 +1331,7 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   being removed. The hub answers 400 with the node's reason, told twice: in Fleet's words, naming of folders only the one
   asked for (where git refused, `git's own words are on the owner's page`), and for the owner with git's own line, cut to
   200 characters, and the folders it is about. A repository can make git say anything (a file's name, a `.git` file's
-  gitdir), so the supervisor, whose `fleet_spawn` answers count as Fleet's own words («Provenance gate»), reads only the first; her
+  gitdir), so the supervisor, whose `fleet_spawn` answers count as Fleet's own words (ADR-024), reads only the first; her
   refused try is on the owner's timeline (`audit.spawn` {failed, worktree: true}) with git's line. A node whose git is missing or older than 2.31 says so in
   its `hello` (`worktrees: false`, `worktreesRefusal`), asked once as it starts: the hub then refuses with 409 and that
   reason without asking it, and New session and `fleet_spawn` say it before the start. It waits 4 minutes for such a spawn (`WORKTREE_SPAWN_MS`),
