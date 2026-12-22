@@ -16,8 +16,8 @@ const HEAD = 'Fleet\'s digest, built ';
 
 const events = async (s: SessionInfo, kind: string) => (await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${s.id}/events?limit=500`)).events.filter((e) => e.kind === kind);
 /**
- * The owner says something to a session; its answer. A computer sends an event at once and the session's record up to
- * 40 ms later, so the answer is read only from a record that is idle since the prompt: read as the Stop was seen, it was
+ * The owner says something to a session; its answer. A computer sends an event at once and the session's record after
+ * a 40 ms timer, so the answer is read only from a record that is idle since the prompt: read as the Stop was seen, it was
  * now and then still the answer before (seen on loaded machines as «told once, as she started»: expected 1, received 0).
  */
 async function says(s: SessionInfo, text: string): Promise<string> {
