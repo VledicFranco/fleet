@@ -3,7 +3,7 @@
 // (ADR-006), it can update itself: it stops with its sessions saved and the keeper starts the new release.
 import os from 'node:os';
 import path from 'node:path';
-import { Daemon } from './daemon/index.ts';
+import { Daemon, heartbeatOf, sessionCapOf } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
 import { memoryLimitOf } from './resources/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
@@ -21,6 +21,8 @@ delete env.FLEET_KEEPER_CANARY;
 if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
+const sessionCap = sessionCapOf(env.FLEET_MAX_SESSIONS);
+const heartbeat = heartbeatOf(env.FLEET_HEARTBEAT_MS);
 const cfg = {
   name,
   dataDir: path.resolve(env.FLEET_NODE_DATA ?? path.join(os.homedir(), '.fleet', 'node')),
@@ -28,17 +30,17 @@ const cfg = {
   nodeToken: env.FLEET_NODE_TOKEN ?? '',
   roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
   claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
-  maxSessions: Number(env.FLEET_MAX_SESSIONS ?? 8),
+  maxSessions: sessionCap.max,
   memoryLimit: memoryLimitOf(env.FLEET_MAX_MEMORY_MB),
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
-  heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+  heartbeatMs: heartbeat.ms,
   browser: env.FLEET_BROWSER?.trim() || null,
   version: '0.1.0',
   release,
   keeper,
   onTrial,
 };
-if (cfg.memoryLimit.problem) console.error(`[fleet-node] ${cfg.memoryLimit.problem}`);
+for (const problem of [sessionCap.problem, heartbeat.problem, cfg.memoryLimit.problem]) if (problem) console.error(`[fleet-node] ${problem}`);
 if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(NODE_EXIT_REFUSED); }
 
 /** A graceful stop that takes longer than this (a stuck session) is finished with SIGKILL. */

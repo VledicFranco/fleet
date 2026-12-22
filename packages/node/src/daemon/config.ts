@@ -28,3 +28,26 @@ export interface DaemonConfig {
   /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
   browser?: string | null;
 }
+
+/**
+ * FLEET_MAX_SESSIONS: unset or blank, 8; a whole number, 0 or more, that many. Anything else starts no new
+ * session and says why, as FLEET_MAX_MEMORY_MB does: a typo never lifts the cap.
+ */
+export function sessionCapOf(raw: string | undefined): { max: number; problem: string | null } {
+  const s = raw?.trim();
+  if (!s) return { max: 8, problem: null };
+  if (/^\d+$/.test(s)) return { max: Number(s), problem: null };
+  return { max: 0, problem: `FLEET_MAX_SESSIONS=${s} is not a whole number, 0 or more: no new session starts on this node until it is fixed` };
+}
+
+/** The longest a Node.js timer waits: past it, as for a value that is no number, setInterval fires every millisecond. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+/** FLEET_HEARTBEAT_MS: unset or blank, 15 s; a number of milliseconds, 100 at least. Anything else is said, and 15 s. */
+export function heartbeatOf(raw: string | undefined): { ms: number; problem: string | null } {
+  const s = raw?.trim();
+  if (!s) return { ms: 15_000, problem: null };
+  const n = Number(s);
+  if (Number.isFinite(n) && n >= 0 && n <= LONGEST_TIMER_MS) return { ms: Math.max(100, n), problem: null };
+  return { ms: 15_000, problem: `FLEET_HEARTBEAT_MS=${s} is not a number from 0 to ${LONGEST_TIMER_MS}: using 15000` };
+}

@@ -21,6 +21,9 @@ export interface HubEnv {
 
 const complain = (line: string) => console.error(`[fleet-hub] ${line}`);
 
+/** The longest a Node.js timer waits: past it, as for a value that is no number, setInterval fires every millisecond. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
 /** A numeric variable within [min, max] (a whole number when `whole`), else undefined with a warning: a typo never turns memory silently off. */
 export function numberEnv(env: NodeJS.ProcessEnv, name: string, min: number, max: number, whole = false): number | undefined {
   const raw = env[name];
@@ -69,8 +72,9 @@ export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv 
         studioPerDay: limitEnv(env, 'FLEET_SUPERVISOR_STUDIO_PER_DAY', 100_000),
       },
       rotateResumePrompt: env.FLEET_ROTATE_RESUME_PROMPT ?? 'continue',
-      humanActiveMs: Number(env.FLEET_HUMAN_ACTIVE_MS ?? 10_000),
-      heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+      // A whole number: the hub hands it to every node with node.update, which refuses any other.
+      humanActiveMs: numberEnv(env, 'FLEET_HUMAN_ACTIVE_MS', 0, LONGEST_TIMER_MS, true) ?? 10_000,
+      heartbeatMs: Math.max(100, numberEnv(env, 'FLEET_HEARTBEAT_MS', 0, LONGEST_TIMER_MS) ?? 15_000),
       supervisorGate: gateModeOf(env.FLEET_SUPERVISOR_GATE),
       release,
       releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',
