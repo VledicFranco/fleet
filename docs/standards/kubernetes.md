@@ -62,6 +62,9 @@ npm run k8s -- prod logs        # a mistake in the file is here, with its line: 
 After 3 minutes of a refused file Kubernetes ends the container, then waits up to 5 minutes to start it again, and `exec`
 finds none: `rollout restart` once more, and copy the corrected file within 3 minutes.
 
+**Your schedules and weather** ([`docs/spec.md`](../spec.md) «Time and weather») go in the same way as `/data/hub/time-place.json`, and need no
+restart: a mistake in the file is in the log, with its line, and stops only them.
+
 Leave `FLEET_DOMAINS` out of the file `prod secrets` loads: it only names another path inside the container, and one that is
 not there stops the hub.
 

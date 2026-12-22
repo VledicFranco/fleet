@@ -80,7 +80,7 @@ hold, how many wait and who may change a decision is in `events/rules.ts`. Which
 lets the file decide again (`domains/sessions.ts`).
 
 ## Inside
-Components behind their `index.ts`, in one direction: `errors.ts`, `json.ts` (a JSON text with the line of everything in it, and a file of the owner's checked against its shape) and `rules/` ← `store/` (with `grants.ts`, sessions' vault
+Components behind their `index.ts`, in one direction: `errors.ts`, `json.ts` (a JSON text with the line of everything in it, and a file of the owner's checked against its shape), `capped.ts` (an answer from outside read up to a size) and `rules/` ← `store/` (with `grants.ts`, sessions' vault
 grants, `profiles.ts`, the browser profiles on record, `budget.ts`, what the supervisor spent, and `outside.ts`, the outside events), `auth/`, `domains/` (the owner's
 domains, ADR-021: `file.ts` the file read or refused, `match.ts`
 a folder's domain, `sessions.ts` each session's, recorded once its computer reports it, `warnings.ts` what the file names that Fleet does not

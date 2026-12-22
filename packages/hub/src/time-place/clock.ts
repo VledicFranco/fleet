@@ -8,16 +8,27 @@ import type { TimePlaceFile } from './file.ts';
 import { dueBetween, shown } from './when.ts';
 
 const TICK_MS = 15_000;
+/** A computer's clock set back by less than this is only being kept right. */
+const SET_BACK_MS = 60_000;
 
-/** `upTo`: every time planned until then is handled. `plan`: the times it is about; with others the schedule starts anew. */
-interface Handled { plan: string; upTo: string; came?: boolean }
+/** `upTo`: every time planned until then is handled. `plan`: the times it is about; with others the schedule starts anew.
+ * `lost`: the last time of the plan before that came and was not brought, until its next event. */
+interface Handled { plan: string; upTo: string; came?: boolean; lost?: string }
 const readHandled = (v: unknown): Handled => {
-  const { plan, upTo, came } = v as Handled;
+  const { plan, upTo, came, lost } = v as Handled;
   if (typeof plan !== 'string' || Number.isNaN(Date.parse(upTo))) throw new Error('not a handled schedule');
-  return { plan, upTo, ...(came === true ? { came } : {}) };
+  return { plan, upTo, ...(came === true ? { came } : {}), ...(typeof lost === 'string' ? { lost } : {}) };
 };
 
 const planOf = (s: Schedule, zone: string): string => JSON.stringify([zone, s.time, s.date ?? null, s.weekdays ?? null]);
+/** The last time a plan had come between two instants, on the clock of its own zone. */
+function lastOf(plan: string, from: number, to: number): string | undefined {
+  try {
+    const [zone, time, date, weekdays] = JSON.parse(plan) as [string, string, string | null, Schedule['weekdays'] | null];
+    const last = dueBetween({ time, date: date ?? undefined, weekdays: weekdays ?? undefined }, zone, from, to).at(-1);
+    return last === undefined ? undefined : shown(last, zone);
+  } catch { return undefined; } // written by another release, in a way this one does not read
+}
 
 export class ClockSource implements EventSource {
   readonly name = 'clock';
@@ -42,12 +53,13 @@ export class ClockSource implements EventSource {
   }
 
   origins(): EventOriginInfo[] {
-    const { plans, problem } = this.file.read();
-    if (problem) return [{ id: 'file', problem }];
+    const { plans, problem: mistake } = this.file.read();
+    if (mistake) return [{ id: 'file', problem: mistake }];
     return (plans?.schedules ?? []).map((s) => {
       const h = this.handled.get(s.id);
       const late = s.date && h && !h.came && h.plan === planOf(s, plans!.timeZone) && dueBetween(s, plans!.timeZone, -Infinity, Date.parse(h.upTo)).length > 0;
-      return { id: s.id, ...(s.domain ? { domain: s.domain } : {}), ...(late ? { problem: 'its date had passed when it was written: it never comes' } : {}) };
+      const problem = late ? 'its date had passed when it was written: it never comes' : h?.lost ? `it was changed before its time of ${h.lost} was brought: that one never comes` : undefined;
+      return { id: s.id, ...(s.domain ? { domain: s.domain } : {}), ...(problem ? { problem } : {}) };
     });
   }
 
@@ -70,7 +82,12 @@ export class ClockSource implements EventSource {
     let h = this.handled.get(s.id);
     if (h?.plan !== plan) {
       // It counts from when it was written, not from when a hub first read it: one written while the hub was down is not lost.
-      h = { plan, upTo: new Date(Math.min(written, this.now())).toISOString() };
+      const lost = h ? lastOf(h.plan, Date.parse(h.upTo), this.now()) : undefined;
+      h = { plan, upTo: new Date(Math.min(written, this.now())).toISOString(), ...(lost ? { lost } : {}) };
+      this.handled.set(s.id, h);
+    } else if (Date.parse(h.upTo) > this.now() + SET_BACK_MS && !(s.date && h.came)) {
+      // The computer's clock ran ahead and was set right. What it brought early the door still knows by its key.
+      h = { ...h, upTo: new Date(this.now()).toISOString() };
       this.handled.set(s.id, h);
     }
     const due = dueBetween(s, zone, Date.parse(h.upTo), this.now());

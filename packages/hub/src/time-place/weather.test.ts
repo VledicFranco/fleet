@@ -2,8 +2,12 @@
 // owner's threshold, none for staying there. No test here reaches the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import zlib from 'node:zlib';
 import type { WeatherMeasure } from '@fleet/protocol';
 import { at, bench } from './bench.testkit.ts';
+import { standing } from './crossing.ts';
 import { openMeteo, WeatherSource } from './index.ts';
 import { NoForecast, type ForecastAsk, type Hour } from './open-meteo.ts';
 
@@ -124,6 +128,53 @@ test('a forecast that does not come, or lacks hours, changes nothing and says wh
     await b.hour(80, 80, 80);
     assert.deepEqual([problem(), b.events().length], [undefined, 1], 'it had never been known to go back below');
   } finally { b.end(); }
+});
+
+test('E-3 AC-2: a computer clock that ran ahead and was set right does not silence the weather', async () => {
+  const b = weatherBench();
+  try {
+    b.clock.now += 1000 * HOUR;
+    b.hub().desk.serve();
+    await b.settled();
+    b.clock.now -= 1000 * HOUR;
+    b.says.values = [80, 80, 80];
+    await b.hub().source.tick();
+    assert.deepEqual([b.says.asks.length, b.events().length], [2, 1]);
+    await b.hub().source.tick();
+    assert.equal(b.says.asks.length, 2, 'and then once an hour as before');
+  } finally { b.end(); }
+});
+
+test('a threshold whose event cannot be kept holds up no other, and is tried again in five minutes', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const b = weatherBench(placed(rain, { ...rain, id: 'rain2' }));
+  try {
+    b.says.values = [80, 80, 80];
+    const store = b.hub().db.outside;
+    t.mock.method(store, 'add', () => { throw new Error('disk full'); }, { times: 1 });
+    b.hub().desk.serve();
+    await b.settled();
+    assert.deepEqual(b.events().map((e) => e.source), ['weather.rain2']);
+    b.clock.now += 5 * 60_000;
+    await b.hub().source.tick();
+    assert.deepEqual(b.events().map((e) => e.source), ['weather.rain2', 'weather.rain']);
+  } finally { b.end(); }
+});
+
+test('the first hour past a threshold is the earliest, in whatever order the hours come', () => {
+  const now = at('2027-01-01T08:20Z'), hour = at('2027-01-01T08:00Z');
+  const hours = [{ at: hour + 2 * HOUR, value: 90 }, { at: hour, value: 10 }, { at: hour + HOUR, value: 80 }];
+  assert.deepEqual(standing({ id: 'rain', measure: 'precipitationChance', above: 70, hours: 3 }, hours, now), { first: hours[2], most: hours[0] });
+});
+
+test('an answer that unpacks to more than a megabyte is given up, not read whole', async () => {
+  const packed = zlib.gzipSync(Buffer.alloc(64 * 1024 * 1024, ' '));
+  const server = http.createServer((_, res) => { res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' }); res.end(packed); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const forecast = openMeteo(((_url: string, init: RequestInit) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, init)) as unknown as typeof fetch);
+    await assert.rejects(forecast({ latitude: 0, longitude: 0, measures: ['gusts'], hours: 1 }, new AbortController().signal), (e) => e instanceof NoForecast && e.message === 'its answer is too large');
+  } finally { server.closeAllConnections(); server.close(); }
 });
 
 test('a forecast that comes once another hub has the port changes nothing', async () => {

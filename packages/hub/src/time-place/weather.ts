@@ -81,7 +81,8 @@ export class WeatherSource implements EventSource {
       const thresholds = weather?.thresholds ?? [];
       for (const id of this.stands.all().keys()) if (!thresholds.some((t) => t.id === id)) this.stands.delete(id);
       const ask = JSON.stringify(weather);
-      if (!weather || (ask === this.asked && this.now() < this.next)) return;
+      // Further away than any poll: the computer's clock was set back since, and to wait for it could take years.
+      if (!weather || (ask === this.asked && this.now() < this.next && this.next - this.now() <= POLL_MS)) return;
       this.asked = ask;
       this.next = this.now() + RETRY_MS;
       await this.poll(door, weather, timeZone);
@@ -91,7 +92,12 @@ export class WeatherSource implements EventSource {
   }
 
   private async poll(door: EventDoor, w: Weather, zone: string): Promise<void> {
-    for (const t of w.thresholds) this.tell(door, t.id);
+    let failed = false;
+    /** One threshold that fails holds up no other, and is tried again as soon as a forecast that did not come. */
+    const safely = (t: WeatherThreshold, run: () => void) => {
+      try { run(); } catch (e) { failed = true; console.error(`[fleet-hub] weather ${t.id}: ${e instanceof Error ? e.message : e}`); }
+    };
+    for (const t of w.thresholds) safely(t, () => this.tell(door, t.id));
     const { latitude, longitude, thresholds } = w;
     let hours;
     try {
@@ -104,12 +110,11 @@ export class WeatherSource implements EventSource {
     if (this.door !== door) return; // another hub has the port by now
     this.trouble = undefined;
     this.unknown = new Set();
-    this.next = this.now() + POLL_MS;
-    for (const t of thresholds) {
+    for (const t of thresholds) safely(t, () => {
       const plan = planOf(w, t);
       const kept = this.stands.get(t.id);
       const was: Stand = kept?.plan === plan ? kept : { plan, past: false };
-      if (was.untold) continue; // the queue is full: the next poll brings it, and looks again
+      if (was.untold) return; // the queue is full: the next poll brings it, and looks again
       const stands = standing(t, hours.get(t.measure) ?? [], this.now());
       if (stands === 'unknown') this.unknown.add(t.id);
       else if (stands === 'clear') { if (was.past) this.stands.set(t.id, { plan, past: false }); }
@@ -117,7 +122,8 @@ export class WeatherSource implements EventSource {
         this.stands.set(t.id, { plan, past: true, untold: crossed(t, stands, zone, this.now()) });
         this.tell(door, t.id);
       }
-    }
+    });
+    this.next = this.now() + (failed ? RETRY_MS : POLL_MS);
   }
 
   /** Brings a crossing the door does not have yet. */

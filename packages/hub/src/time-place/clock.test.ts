@@ -107,6 +107,38 @@ test('an edit needs no restart: new times count from the edit, other words chang
   } finally { b.end(); }
 });
 
+test('E-3 AC-1: a computer clock that ran ahead and was set right silences no schedule, also across a restart, and brings none twice', () => {
+  const b = clockBench('2027-01-01T08:00Z');
+  try {
+    b.write(zoned({ id: 'plants', summary: 'Water', time: '09:00' }));
+    b.hub().desk.serve();
+    b.clock.now = at('2027-01-03T12:00Z'); // two days ahead
+    b.hub().source.tick();
+    b.clock.now = at('2027-01-01T12:00Z');
+    b.down();
+    b.up();
+    for (const now of ['2027-01-02T09:00Z', '2027-01-03T09:00Z', '2027-01-04T09:00Z']) { b.clock.now = at(now); b.hub().source.tick(); }
+    assert.deepEqual(b.events().map((e) => e.at.slice(0, 10)).sort(), ['2027-01-02', '2027-01-03', '2027-01-04'], 'the third was brought early, and is not again');
+  } finally { b.end(); }
+});
+
+test('new times written before the old one was brought: that one never comes, and the source says so until its next event', () => {
+  const b = clockBench('2027-01-01T08:00Z');
+  const problem = () => b.hub().desk.list({ limit: 0 }).sources[0].problem;
+  try {
+    b.write(zoned({ id: 'plants', summary: 'Water', time: '09:00' }));
+    b.hub().desk.serve();
+    b.down();
+    b.clock.now = at('2027-01-01T10:00Z');
+    b.write(zoned({ id: 'plants', summary: 'Water', time: '09:30' }));
+    b.up();
+    assert.deepEqual([b.events().length, problem()], [0, 'it was changed before its time of 2027-01-01 09:00 was brought: that one never comes']);
+    b.clock.now = at('2027-01-02T09:30Z');
+    b.hub().source.tick();
+    assert.deepEqual([b.events().length, problem()], [1, undefined]);
+  } finally { b.end(); }
+});
+
 test('while too many wait, a time that came is not lost: it is brought once there is room', () => {
   const b = clockBench('2027-01-01T08:00Z');
   try {

@@ -17,7 +17,7 @@ export interface Past { first: Hour; most: Hour }
 /** From the current hour on, for `t.hours`: past the threshold in one of them, in none, or `unknown` when none is and some are missing. */
 export function standing(t: WeatherThreshold, hours: readonly Hour[], now: number): Past | 'clear' | 'unknown' {
   const from = now - HOUR_MS;
-  const seen = hours.filter((h) => h.at > from && h.at <= from + t.hours * HOUR_MS);
+  const seen = hours.filter((h) => h.at > from && h.at <= from + t.hours * HOUR_MS).sort((a, b) => a.at - b.at);
   const past = seen.filter((h) => (t.above !== undefined ? h.value > t.above : h.value < t.below!));
   if (past.length) return { first: past[0], most: past.reduce((a, b) => ((t.above !== undefined ? b.value > a.value : b.value < a.value) ? b : a)) };
   return seen.length < t.hours ? 'unknown' : 'clear';

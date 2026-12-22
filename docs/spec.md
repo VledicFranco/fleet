@@ -996,28 +996,33 @@ is a made-up one. Code: `packages/hub/src/time-place/`, the file's shape `packag
 the file neither source is there, and nothing is asked of anybody.
 - **The file:** `timeZone` (an IANA name, required: no guess is made), `schedules` and `weather`, both optional. It is read again as it
   changes, within 15 s for a schedule and a minute for the weather. A mistake in it (a key Fleet does not know included) stops these two
-  sources, never the hub: the source `clock.file` says it with its line in `GET /api/events`, the log too, and what came due meanwhile
-  is brought once the file is right. Nothing in Fleet writes it, and no route changes it.
+  sources, never the hub: the source `clock.file` says it with its line in `GET /api/events`, the log too, both without a word of the file (the
+  place is in it). Once it is right, a schedule the hub had read before, with the same times, brings what came due meanwhile. One first
+  written in the faulty version counts from the save that put the file right. Nothing in Fleet writes it, and no route changes it.
 - **A schedule** `{id, summary, time, date? | weekdays?, domain?}`: at `time` (`09:00`, on the owner's clock) on one `date`, on some
   `weekdays` (`mon` … `sun`), or every day. Its event is `schedule.due` from `clock.<id>`: `at` is the planned time (also its key),
   `receivedAt` when it was brought, so a late one shows, and the payload has `planned` on the owner's clock, `timeZone` and `missedBefore`.
 - **Missed while no hub ran:** brought once at the next start, however late. **Several missed repeats are one event**, the last one's, with
   the number before it in `missedBefore`: a week away is one thing to know, not seven. What was handled is kept in `fleet.db`
   (`clock.schedules`), and the key keeps an event once if the hub ended before writing that down. One written while the hub was down
-  counts from the file's own date; a `date` already past when it was written never comes, and the source's `problem` says so. New times
-  under the same `id` start anew from the edit; other words do not.
+  counts from the file's own date, that of its last save: a time between two saves the hub saw neither of is lost, unseen. A `date` already past
+  when it was written never comes, and the source's `problem` says so.
+- **An edit:** new times under the same `id`, or another `timeZone` (which is new times for every schedule), start anew from the save; other
+  words do not. An old time that had come and was not brought by then never is, and `problem` says so until the schedule's next event.
+- **A computer clock that ran ahead** and was set back by more than a minute holds nothing up: both sources go on from the right time, and what was brought early is not
+  brought again.
 - **Summer and winter time:** nine stays nine on the owner's clock. A time the clock skips comes as much later as it jumped (02:30 at what
   is then 03:30); one it shows twice comes once, the first time.
 - **The weather** `{source, latitude, longitude, thresholds}`. `source` is `open-meteo`, the only one so far: [Open-Meteo](https://open-meteo.com/en/docs)
   needs no key and is free for [non-commercial use](https://open-meteo.com/en/terms). **The place is sent to it**, rounded to two decimals
-  (about a kilometre), with the measures, about once an hour while the hub runs; its terms say its logs may hold coordinates and go
-  after 90 days. Nothing else is sent, and no redirect is followed.
+  (about a kilometre), with the measures, about once an hour while the hub runs, and at once when it starts or that part of the file changes ([ADR-027](decisions/ADR-027-the-weather-comes-from-open-meteo.md)); its terms say its logs may hold coordinates and go
+  after 90 days. Nothing else is sent, no redirect is followed, and an answer over 1 MB is given up.
 - **A threshold** `{id, measure, above | below, hours?, domain?}`: `temperature` (°C), `precipitation` (mm in an hour), `precipitationChance`
   (%) or `gusts` (km/h), in any of the next `hours` (24 unless said, at most 168). Its event is `weather.threshold` from `weather.<id>`, with
   the first hour past it and the most extreme one. **It is brought when the forecast crosses the threshold, not while it stays past it**,
   also across a restart (`weather.thresholds` in `fleet.db`): the next one needs a forecast back on the other side first. The first
   forecast after a threshold is written or changed counts as a crossing if it is past it. One that moves to and fro over the threshold is
-  an event each time, at most one every two hours.
+  an event each time: with a forecast an hour, at most one every two hours, but a restart or an edit asks at once and can add one.
 - **A forecast that does not come** (asked again in 5 minutes), or lacks hours without one past the threshold, changes nothing; `problem` says it.
 - **All of it is outside text** (ADR-020 §2), the owner's own words in a schedule too: Lysica reads kind, summary and payload between
   the marks, and the log has ids and sources only. Of a forecast only numbers are taken, and `problem` never quotes the provider.

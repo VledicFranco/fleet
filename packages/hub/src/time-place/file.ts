@@ -1,6 +1,7 @@
 // The file that holds the owner's time zone, schedules, place and weather thresholds: `<data>/time-place.json`. It is read
 // again whenever it is needed, so an edit needs no restart. A mistake in it stops these two sources and nothing else:
-// nothing is brought until it is right, and what came due meanwhile is brought then. Its shape is @fleet/protocol's `TimePlace`.
+// nothing is brought until it is right. What is said of a mistake goes to the log and to Lysica as Fleet's own words, so it
+// quotes nothing of the file: the place is in there. Its shape is @fleet/protocol's `TimePlace`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { TimePlace } from '@fleet/protocol';
@@ -30,7 +31,7 @@ export class TimePlaceFile {
       const read = readChecked(fs.readFileSync(this.file, 'utf8'), TimePlace);
       if ('value' in read) return { plans: read.value, written };
       const [first, ...more] = read.problems;
-      return { plans: null, written, problem: `${name}:${first.line}: ${first.what}${more.length ? ` (and ${more.length} more)` : ''}` };
+      return { plans: null, written, problem: `${name}:${first.line}: ${first.plain}${more.length ? ` (and ${more.length} more)` : ''}` };
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       return { plans: null, written: 0, ...(code === 'ENOENT' ? {} : { problem: `${name} cannot be read (${code ?? 'unknown error'})` }) };
