@@ -25,7 +25,7 @@ export function notAcceptedTasks(text) {
   return out;
 }
 // A part that leaves the risk to this document accepts nothing, or the threat model would cite itself: ADR-006's «Fleet
-// has no sandbox … (RFC O-1, the threat model, is open)», ADR-005's «RFC O-1 (threat model) should cover it».
+// has no sandbox … (the risk is left open here: the threat model, O-1, …)», ADR-005's «RFC O-1 (threat model) should cover it».
 const POINTS_HERE = /\bO-1\b|threat[ -]model/i;
 const LEFT_HERE = /\bis open\b|\bshould cover\b|\bcloses or accepts\b|\bleft open\b/i;
 const defers = (s) => POINTS_HERE.test(s) && LEFT_HERE.test(s);

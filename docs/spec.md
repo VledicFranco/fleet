@@ -980,6 +980,7 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   entry to agents unless told otherwise: one saved open is refused, and needs a new secret, closed, since an agent may have read it.
   Why a sender brings nothing is its `problem` in `GET /api/events`; the sender itself always hears 401 `not accepted`. The hub's
   reads of these secrets are not audited (one per request would let anyone fill the log). The sender must be inside the VPN.
+  The owner's condition (ADR-020): no outside webhook is connected until A-2 is enforced; no code holds this.
 - **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
   marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.

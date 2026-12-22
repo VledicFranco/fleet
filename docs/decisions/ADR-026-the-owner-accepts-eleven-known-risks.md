@@ -6,8 +6,9 @@
   owner read the threat model or this text.
 
 ## Context
-- [The threat model](../standards/threat-model.md) found eleven cases that nothing in Fleet stops and no earlier decision
-  accepts. It listed them for one yes: each accepted until its task ships, or O-1 waits for that task.
+- [The threat model](../standards/threat-model.md) listed eleven cases that no earlier decision accepts. Nothing in Fleet
+  stops ten of them. The eleventh, T-19 (b), was listed from the code before `5a305c5f`, which closes most of it. The list
+  asked one yes for all: each accepted until its task ships, or O-1 waits for that task.
 - The tasks were filed with the same yes. The threat model names, for each case, the code it rests on.
 - Most of the eleven come from reading the code, not from an attack that was run.
 
@@ -21,8 +22,9 @@ Fleet runs with each of these until the task named with it ships. A number is on
    devices and the processes on them, not such a user. Until O-2.
 4. **T-4 (e), another local user reads what Fleet leaves without a private file mode** on Linux and macOS, and forges
    hook events. Until O-16.
-5. **T-19 (b), a worker's output, answered by the page's terminal, counts as the owner typing** and keeps Lysica out of
-   that session. Until H-20.
+5. **T-19 (b), as it was listed to the owner: a worker's output, answered by the page's terminal, counts as the owner
+   typing** and keeps Lysica out of that session. Since `5a305c5f` neither the hub nor the node counts what xterm sends by
+   itself as a key, which closes most of it; no test in a real page proves that yet. Until H-20.
 6. **T-20 (b), the seven findings of review round 11** (body of commit `daa184f4`): ways a yes reaches a call other than
    the one the owner saw. Until N-11.
 7. **T-26 (b), the event log keeps prompts and replies unredacted,** a pasted key included. Until O-16.
@@ -47,7 +49,7 @@ Fleet runs with each of these until the task named with it ships. A number is on
   TM-13), whatever is accepted here.
 - It covers these eleven cases and no other. A new risk that nothing stops needs a decision of its own.
 - When a task named here ships, its case leaves this record: the threat model then cites the code and the test that close
-  it. Case 5 is already nearly there: since `5a305c5f` neither the hub nor the node counts what xterm sends by itself as a key.
+  it.
 
 **Wrong if:** the threat model cites this record for a case not in the list above, or still cites a number after every task
 named with it has closed.

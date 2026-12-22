@@ -12,8 +12,9 @@ under any user of any of the owner's computers, gets the owner's cookie from `PO
 onto every computer (T-1), send Lysica prompts the hub records as the owner's (T-3), and reveal every vault value, the
 plugins' tokens included (T-12). Fleet already keeps one login that could write as the owner, WhatsApp's linked-device
 keys (A10), every session can reach the owner's other credentials on its computer (T-29), and a session steered by a
-page can send whatever credential it holds to any host (T-33). Nothing stops eleven such risks today: the owner accepted
-them on 2026-12-22, each until its task ships (ADR-026). [Open risks](#open-risks) lists what no decision accepts: now, none.
+page can send whatever credential it holds to any host (T-33). The owner accepted eleven
+risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
+T-19 (b), though no test in a real page proves it yet. [Open risks](#open-risks) lists what no decision accepts: now, none.
 [Before an outside login or money](#before-an-outside-login-or-money) lists what changes that.
 
 How to read it: code is cited as `path#anchor` (a symbol or string the file holds), a test by its file and its exact
@@ -222,7 +223,7 @@ and every account dir, forges any session's hook events, opens the hub's debugge
 node's at any time. It also writes Fleet's releases and the checkout the keeper releases from
 (`packages/keeper/src/main.ts#FLEET_KEEPER_REPO`). What it reads of the owner's other credentials is T-29 (b). ADR-006
 names it («Fleet has no sandbox between the owner's sessions and the owner's files») and leaves it to this document
-(«RFC O-1, the threat model, is open»); ADR-012 covers a container alone. The owner accepts it until N-10 ships.
+(«the risk is left open here»); ADR-012 covers a container alone. The owner accepts it until N-10 ships.
 - Accepted by: [ADR-026 §2](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md) (the owner)
 - Gap: N-10, O-16
 
@@ -568,8 +569,8 @@ loads), the keeper's releases and `/data/repo`. ADR-012 accepts that a session h
 
 **(b) On a bare install.** The node runs as the owner's user, so a session reads whatever that user can: SSH keys, `gh`
 and cloud logins, git credentials, other apps' tokens, every account's login and its connectors. ADR-006 names this
-(«Fleet has no sandbox between the owner's sessions and the owner's files») and leaves it to this document («RFC O-1,
-the threat model, is open»); ADR-012 covers a container alone. Nothing mitigates it; the owner accepts it until N-10 ships.
+(«Fleet has no sandbox between the owner's sessions and the owner's files») and leaves it to this document («the risk
+is left open here»); ADR-012 covers a container alone. Nothing mitigates it; the owner accepts it until N-10 ships.
 What else it does as the owner's user is T-4 (b).
 - Accepted by: [ADR-026 §9](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md) (the owner)
 - Gap: N-10
@@ -668,7 +669,7 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
 
 ## Open risks
-The cases nothing mitigates and no decision accepts: none. The eleven there were are ADR-026's. A new one is listed here as
+The cases nothing mitigates and no decision accepts: none. The eleven once listed here are ADR-026's. A new one is listed here as
 `- **T-n (x)** …` and fails AC-2 (`tools/docs/threat-model.test.mjs`) until the owner decides it: accepted until the task
 that closes it ships, or left open, and whatever needs it then waits.
 
