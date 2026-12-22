@@ -75,6 +75,31 @@ test('the list gives each with its next step, what it waits for and whose words 
   assert.ok(!JSON.stringify(out).includes('PLANTED'));
 });
 
+test('A-21 AC-5: outside words added through the tool are nowhere in the list\'s whole answer, which gives each next step and what it waits for', async () => {
+  // A stand-in hub that keeps what the tools send it and, as the real one, never makes a marked entry `last`. It sends the
+  // timeline with each record too, which the real one does not.
+  const entries: WorkstreamEntry[] = [];
+  const t = tools((method, p) => {
+    if (method === 'POST') {
+      const entry: WorkstreamEntry = { at, source: 'lysica', ...(t.calls.at(-1)![2] as Pick<WorkstreamEntry, 'kind' | 'text' | 'outside'>) };
+      entries.push(entry);
+      return { entry };
+    }
+    if (p === '/api/workstreams/4') return { workstream: record, entries, total: entries.length };
+    return { workstreams: [{ ...record, last: entries.filter((e) => !e.outside).at(-1), entries }], total: 1 };
+  });
+  // As the MCP server reads a call: what the tool's shape does not name is dropped before it runs.
+  const add = (args: Record<string, unknown>) => t.run('fleet_workstream_add', z.object(t.shapes.get('fleet_workstream_add')!).parse({ id: 4, ...args }));
+  await add({ kind: 'event', text: 'The office answered' });
+  for (const kind of ['note', 'event', 'decision']) await add({ kind, text: `PLANTED ${kind}`, outside: true });
+  for (const args of [{}, { closed: true }, { limit: 1 }]) {
+    const out = await t.run('fleet_workstreams', args) as { workstreams: Array<Record<string, unknown>> };
+    assert.ok(!JSON.stringify(out).includes('PLANTED'), JSON.stringify(out));
+    assert.deepEqual(out.workstreams.map((w) => [w.next, w.waits, (w.last as WorkstreamEntry).text]), [[record.next, record.waits, 'The office answered']]);
+  }
+  assert.equal(JSON.stringify(await t.run('fleet_workstream', { id: 4 })).split('PLANTED').length - 1, 3, 'they were kept: the timeline has them');
+});
+
 test('one workstream shows its timeline, outside words with their mark', async () => {
   const t = tools(() => ({ workstream: record, entries: [outside], total: 1 }));
   assert.deepEqual((await t.run('fleet_workstream', { id: 4 })).entries, [outside]);

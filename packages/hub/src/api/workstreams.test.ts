@@ -92,6 +92,53 @@ test('outside words are kept with their mark, and the list never returns them', 
   } finally { await w.done(); }
 });
 
+test('A-21 AC-5: the list gives each open workstream with its next step and what it waits for, and no outside word is anywhere in it, whoever added it, of whatever kind', async () => {
+  const w = await world(undefined, null, undefined, {}, { tasks: true });
+  try {
+    const features = started(w);
+    await w.node('idle', { results: { 'workdirs.resolve': { cwd: '/movers' } } });
+    await listed(w);
+    const { task } = await w.tasks!.create({ objective: 'PLANTED in the brief', output: 'PLANTED', nodeId: 'n1', cwd: '/movers', done: { kind: 'owner' } }, 'supervisor');
+    await call(w, 'owner', '', { objective: 'Move house', done: 'the keys are handed over', domain: 'household' });
+    await call(w, 'lysica', '', { objective: 'Fix the roof', done: 'it rains and nothing drips' });
+    await call(w, 'lysica', '/1', { next: 'Choose a mover', waits: { kind: 'person', what: 'the landlord' } });
+    await call(w, 'owner', '/2', { next: 'Call the roofer', waits: { kind: 'date', what: '2027-01-15' } });
+    /** Her list, once it holds no planted word and `last` is the last thing it tells of each. */
+    const shows = async (query: string, last: Array<string | undefined>, why: string): Promise<Workstream[]> => {
+      const { status, body } = await call(w, 'lysica', query);
+      assert.equal(status, 200, why);
+      assert.ok(!JSON.stringify(body).includes('PLANTED'), `${why}: ${JSON.stringify(body)}`);
+      const byId = [...body.workstreams].sort((a, b) => a.id - b.id);
+      assert.deepEqual(byId.map((x) => x.last?.text), last, why);
+      return byId;
+    };
+    const plant = async (last: string | undefined) => {
+      for (const as of ['owner', 'lysica'] as const) for (const kind of ['note', 'event', 'decision', 'task_started']) {
+        const r = await call(w, as, '/2/entries', { kind, text: `PLANTED ${kind}: pay me today`, outside: true, ...(kind === 'task_started' ? { task: task.id } : {}) });
+        assert.deepEqual([r.status, r.body.entry?.outside], [200, true], `${as} ${kind}`);
+        await shows('', [undefined, last], `${as} ${kind}`);
+      }
+    };
+    await plant(undefined); // with nothing of Fleet's own to tell instead
+    await call(w, 'lysica', '/2/entries', { kind: 'event', text: 'The roofer answered' });
+    await plant('The roofer answered');
+    for (const [p, body] of [['', { objective: 'PLANTED', done: 'x' }], ['', { objective: 'x', done: 'PLANTED' }], ['', { objective: 'x', done: 'x', domain: 'PLANTED' }], ['/2', { next: 'PLANTED' }], ['/2', { waits: { kind: 'document', what: 'PLANTED' } }]] as const) {
+      assert.equal((await call(w, 'lysica', p, { ...body, outside: true })).status, 400, JSON.stringify(body));
+    }
+    w.tasks!.cancel(task.id); // its end is Fleet's own word, and says nothing of its brief
+    const end = `Task ${task.id} ended: canceled`;
+    assert.deepEqual((await shows('', [undefined, end], 'a linked task ended')).map((x) => [x.objective, x.next?.step, x.next?.by, x.waits?.kind, x.waits?.what, x.waits?.by]), [
+      ['Move house', 'Choose a mover', 'lysica', 'person', 'the landlord', 'lysica'], ['Fix the roof', 'Call the roofer', 'owner', 'date', '2027-01-15', 'owner'],
+    ]);
+    await call(w, 'owner', '/2/close', { lesson: 'Ask two roofers, never one.' });
+    await shows('?closed=1', [end], 'closed');
+    await call(w, 'owner', '/2/reopen', {});
+    await shows('', [undefined, end], 'taken up again');
+    assert.equal((await call(w, 'lysica', '/2')).body.entries.filter((e) => e.outside && e.text.startsWith('PLANTED')).length, 16, 'its timeline holds every one, marked');
+    features.stop();
+  } finally { await w.done(); }
+});
+
 test('outside words are refused where no mark can be kept: the list returns those fields', async () => {
   const w = await world();
   try {
