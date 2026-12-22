@@ -3,7 +3,7 @@
 // she cannot take an order it says why, with the one button that helps.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, ui, useCommander, useLocal } from '../data/index.ts';
-import { AnswerButton, burst, Icon, navigate, useFleet } from '../kit/index.ts';
+import { AnswerButton, burst, Icon, lens, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -63,7 +63,7 @@ export function Dock({ lost }: { lost: boolean }) {
         </div>
       )}
       {!over && asked && <div className="lys-said lys-asked"><i className="lys-spinner" aria-hidden="true" /><span className="ellipsis">{asked.text}</span></div>}
-      <div className="lys-dock-row">
+      <div ref={lens} className="lys-dock-row">
         <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>

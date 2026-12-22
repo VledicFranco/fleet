@@ -1,0 +1,56 @@
+/* Liquid Glass (UX.md, «Glass»): the one home of the material. It is for what floats over the page and works it (the bars,
+   the dock, the tray, panels, dialogs, toasts), never for content: what is on the canvas or in a panel is solid or a plain
+   fill, and glass never lies on glass. Two weights: thin for a small bar, thick for a surface with a lot to read. A
+   surface's tint says whose it is (`--tint`): Fleet's ink, Lysica's indigo, amber for what needs the owner. */
+:root {
+  --tint: 17, 19, 30;
+  --thin: .64;
+  --thick: .8;
+  /* The light from the upper left on the edge of the glass, and the dark line that parts it from what is behind it. */
+  --rim: linear-gradient(140deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .14) 28%, rgba(255, 255, 255, .06) 62%, rgba(255, 255, 255, .34));
+  --lift: 0 0 0 1px rgba(0, 0, 0, .42), 0 18px 44px -16px rgba(0, 0, 0, .85), inset 0 12px 22px -18px rgba(255, 255, 255, .5), inset 0 -10px 20px -18px rgba(255, 255, 255, .22);
+}
+.lys-dock :is(.lys-dock-row, .lys-said) { --tint: 27, 20, 66; }
+.tray { --tint: 27, 21, 18; --rim: linear-gradient(140deg, rgba(255, 222, 160, .85), rgba(242, 184, 75, .34) 28%, rgba(242, 184, 75, .22) 62%, rgba(255, 210, 130, .6)); }
+.mission-setup .card { --tint: 34, 23, 29; --rim: linear-gradient(140deg, rgba(255, 214, 196, .8), rgba(255, 142, 99, .3) 28%, rgba(201, 123, 255, .22) 62%, rgba(255, 160, 124, .55)); }
+.hud-note { --tint: 40, 25, 24; }
+
+:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { border-color: transparent; box-shadow: var(--lift); }
+/* What it stands on is blurred, and dimmed too, so that words on the glass read over anything (UX.md, «Contrast»). Its own
+   words are a shade lighter than on solid ground. `--lens` bends what is behind the edge (kit/lens.ts), where a browser can. */
+:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast) { --muted: #b0b7c9; background: rgba(var(--tint), var(--thin)); -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(.42); backdrop-filter: var(--lens,) blur(9px) saturate(190%) brightness(.42); }
+:is(.tray, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #b4bbcc; background: rgba(var(--tint), var(--thick)); -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(.42); backdrop-filter: blur(30px) saturate(190%) brightness(.42); }
+:is(.tray, .panel-over, .modal) .count { color: var(--muted); }
+:where(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .modal, .notice-card) { position: relative; }
+:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card)::before { content: ''; position: absolute; z-index: 3; inset: 0; padding: 1px; border-radius: inherit; background: var(--rim); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+
+/* A list that opens out of glass, and a note in a panel's bar, stand on it: no second glass, a near solid sheet. */
+:is(.menu-items, .combo-list) { border-color: rgba(255, 255, 255, .16); background: rgb(29, 31, 44); box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 22px 50px -16px #000, inset 0 1px 0 rgba(255, 255, 255, .14); }
+.panel-over .hud-note { background: rgb(40, 28, 30); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+/* Glass is a layer of its own, so its open menu needs the bar over the notes that come after it. */
+.hud:has(.menu[open]) { z-index: 1; }
+/* What scrolls in a panel or the tray goes out of sight softly, with no line: within the padding, so at rest nothing fades. */
+.panel-body { -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
+.tray-list { -webkit-mask-image: linear-gradient(#000 calc(100% - 8px), transparent); mask-image: linear-gradient(#000 calc(100% - 8px), transparent); }
+
+/* The one glass in a panel: a narrow session's prompt box, which the words scroll under. */
+@container panel (max-width: 900px) {
+  .composer-wrap .composer { background: rgba(24, 26, 38, var(--box, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
+  .composer-wrap textarea::placeholder { color: #a9b0c2; }
+}
+
+/* On a phone a panel is the whole screen: there is nothing behind it to see. */
+@media (max-width: 700px) {
+  .panel-over.panel-over { background: rgb(14, 16, 24); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .panel-over.panel-over::before { content: none; }
+}
+/* Who asked their device for less see-through, or for more contrast, gets solid ground; so does a browser without blur. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --thin: 1; --thick: 1; --box: 1; }
+  :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .composer-wrap .composer) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --line: rgba(255, 255, 255, .4); --line-2: rgba(255, 255, 255, .6); }
+  :root, :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --thin: 1; --thick: 1; --box: 1; } }

@@ -1,5 +1,5 @@
-/* Every stylesheet of the page, in order: the libraries', the page's own, then each view's, and last the sizes a press
-   needs. A plugin's comes after them, imported by its page half (src/plugins/registry.ts). */
+/* Every stylesheet of the page, in order: the libraries', the page's own, then each view's, the glass of what floats over
+   them, and last the sizes a press needs. A plugin's comes after them, imported by its page half (src/plugins/registry.ts). */
 @import "@xterm/xterm/css/xterm.css";
 @import "@xyflow/react/dist/style.css";
 @import "./app.css";
@@ -10,4 +10,5 @@
 @import "./decisions/decisions.css";
 @import "./mission/mission.css";
 @import "./plugins/plugins.css";
+@import "./glass.css";
 @import "./touch.css";

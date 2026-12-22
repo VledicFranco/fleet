@@ -163,7 +163,7 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 .mc-invite-plugins { gap: 14px; }
 .mc-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 /* Large enough for a mouse from mid-way too; a finger opens the card there (below). */
-.mc-picks .btn { z-index: 2; justify-content: flex-start; min-height: 60px; }
+.mc-picks .btn { z-index: 2; justify-content: flex-start; min-height: 60px; border-radius: 12px; }
 [data-distance='mid'] .mc-picks .btn { font-size: 17px; padding: 6px 8px; }
 @media (pointer: coarse) {
   .mc-near .btn { min-height: 54px; padding: 6px 14px; }
@@ -173,9 +173,9 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 }
 
 /* ---- over the canvas ---- */
-.hud { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 14px; border: 1px solid var(--line); background: rgba(14, 16, 24, .9); box-shadow: 0 14px 34px -18px #000; }
-.hud-status { position: fixed; z-index: 21; top: calc(12px + env(safe-area-inset-top)); left: calc(70px + env(safe-area-inset-left)); height: 44px; padding: 4px 6px; }
-.hud-count { display: inline-flex; align-items: center; gap: 6px; min-width: 40px; height: 34px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+.hud { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 23px; border: 1px solid; }
+.hud-status { position: fixed; z-index: 21; top: calc(12px + env(safe-area-inset-top)); left: calc(70px + env(safe-area-inset-left)); height: 44px; }
+.hud-count { display: inline-flex; align-items: center; gap: 6px; min-width: 40px; height: 36px; padding: 0 9px; border: 0; border-radius: 18px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
 button.hud-count { cursor: pointer; }
 button.hud-count:hover { background: var(--glass-2); }
 button.hud-count:focus-visible { outline: 2px solid var(--accent); }
@@ -196,7 +196,7 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
   .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
 }
 .mission-setup { position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: 50%; width: min(640px, calc(100vw - 24px)); transform: translateX(-50%); }
-.mission-setup .card { margin: 0; background: rgb(24, 21, 28); }
+.mission-setup .card { margin: 0; border-radius: 28px; }
 @media (max-width: 1000px) {
   .mission .hud-controls { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }
   /* The first steps have that place: above the dock, then. */

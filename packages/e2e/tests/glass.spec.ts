@@ -1,0 +1,130 @@
+// The glass (UX.md, «Glass»): what floats over the page is glass and what is in it is not, its words read over the brightest
+// thing Fleet draws, and who asks their device for less see-through gets solid ground.
+import { test, expect, type Page } from '@playwright/test';
+import { Fleet } from '../src/harness.ts';
+import { login, openPanel } from '../src/ui.ts';
+
+let fleet: Fleet;
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  await fleet.loggedInAccount('alpha', 'main');
+  const { id } = await fleet.readyWorker('alpha', 'api');
+  await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file glass.txt' });
+  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 20_000, 'a permission for the tray');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+
+const BARS = ['.hud-status', 'nav.hud', '.hud-controls', '.lys-dock-row', '.tray'];
+/** What each matching element does to what is behind it, one word per element. */
+const behind = (page: Page, css: string) => page.locator(css).evaluateAll((els) => els.map((e) => (getComputedStyle(e).backdropFilter === 'none' ? 'solid' : 'glass')));
+
+/** What of the words in `scope` has less than 4.5:1 against what is really behind each, over a canvas and a terminal as bright as Lysica's hair; and how many were read. */
+async function faint(page: Page, scope: string): Promise<{ read: number; faint: string[] }> {
+  const bright = await page.addStyleTag({ content: '.mission-canvas { background: #dfe6ff !important; } .mission-canvas > *, .toasts { visibility: hidden !important; } .term-pane, .term-pane * { background: #dfe6ff !important; }' });
+  const words = await page.locator(scope).evaluateAll((roots) => roots.flatMap((root) => [...root.querySelectorAll('*')]).flatMap((e) => {
+    const field = e.matches('textarea, input') && !(e as HTMLInputElement).value;
+    const text = field ? (e as HTMLInputElement).placeholder : [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent!.trim()).join(' ').trim();
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    const { x, y, width, height } = (field ? e : range).getBoundingClientRect();
+    if (!text || width < 4 || height < 4 || x < 0 || y < 0 || x + width > innerWidth || y + height > innerHeight || e.closest('.sr, option, :disabled')) return [];
+    // Scrolled out of its list, it is not seen.
+    const seen = document.elementFromPoint(x + width / 2, y + height / 2);
+    return seen && (e.contains(seen) || seen.contains(e)) ? [{ text, x, y, width, height, colour: getComputedStyle(e, field ? '::placeholder' : null).color.match(/[\d.]+/g)!.map(Number) }] : [];
+  }));
+  const bare = await page.addStyleTag({ content: '*, ::placeholder { color: transparent !important; transition: none !important; } svg { visibility: hidden !important; }' });
+  const shot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
+  for (const tag of [bare, bright]) await tag.evaluate((t) => (t as unknown as HTMLElement).remove());
+  const bad = await page.evaluate(async ({ shot, words }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')!;
+    c.drawImage(img, 0, 0);
+    const lum = (rgb: number[]) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * (rgb[i] / 255 <= 0.04045 ? rgb[i] / 255 / 12.92 : ((rgb[i] / 255 + 0.055) / 1.055) ** 2.4), 0);
+    return words.flatMap((w) => {
+      const px = c.getImageData(w.x, w.y, w.width, w.height).data;
+      const grounds: number[] = [];
+      for (let i = 0; i < px.length; i += 12) grounds.push(lum([px[i], px[i + 1], px[i + 2]]));
+      const [ground, ink] = [grounds.sort((a, b) => a - b)[grounds.length >> 1], lum(w.colour)];
+      const ratio = (Math.max(ground, ink) + 0.05) / (Math.min(ground, ink) + 0.05);
+      return ratio < 4.5 ? [`${w.text.slice(0, 40)}: ${ratio.toFixed(2)}`] : [];
+    });
+  }, { shot, words });
+  return { read: words.length, faint: bad };
+}
+
+test('what floats over the canvas is glass, the canvas and what is in a panel are not, and every word on it can be read', async ({ page }) => {
+  await login(page, fleet);
+  await expect(page.locator('.tray .decision')).toBeVisible();
+  for (const css of BARS) expect(await behind(page, css), css).toEqual(['glass']);
+  // A plugin's card says where it is from; there is no plugin here, so its label is lent.
+  await page.locator('.decision-body').first().evaluate((e) => e.insertAdjacentHTML('beforeend', '<span class="pi-from">GitHub</span>'));
+  const over = await faint(page, `${BARS.join(', ')}, .hud-note`);
+  expect(over.faint, 'words over the canvas').toEqual([]);
+  expect(over.read).toBeGreaterThan(4);
+  expect(new Set(await behind(page, '.zone, .mc, .decision')), 'content').toEqual(new Set(['solid']));
+  // The rim bends what is behind it, drawn once for each small bar.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('filter[id^="lens-"]')].length)).toBe(4);
+
+  await openPanel(page, 'accounts');
+  expect(await behind(page, '.panel-over')).toEqual(['glass']);
+  const inside = await faint(page, '.panel-over');
+  expect(inside.faint, 'words in a panel').toEqual([]);
+  expect(inside.read).toBeGreaterThan(4);
+  expect(await behind(page, '.panel-over .card, .panel-over .btn, .panel-over .hud-note')).not.toContain('glass');
+  await page.screenshot({ path: test.info().outputPath('glass-panel.png'), animations: 'disabled' });
+});
+
+test('with less transparency or more contrast asked for, nothing is see-through, and quiet words are lighter with more contrast', async ({ page }) => {
+  await login(page, fleet);
+  await expect(page.locator('.tray .decision')).toBeVisible();
+  const solid = async (why: string, all = BARS) => {
+    for (const css of all) {
+      expect(await behind(page, css), `${css}, ${why}`).toEqual(['solid']);
+      expect(await page.locator(css).evaluate((e) => getComputedStyle(e).backgroundColor), `${css}, ${why}`).toMatch(/^rgb\(/);
+    }
+  };
+  const device = await page.context().newCDPSession(page);
+  await device.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  await solid('less transparency');
+  await device.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-contrast', value: 'more' }] });
+  await solid('more contrast');
+  for (const css of BARS) expect(await page.locator(css).evaluate((e) => getComputedStyle(e).getPropertyValue('--muted').trim()), css).toBe('#d3d8e6');
+  // A narrow session's prompt box, which its terminal scrolls under, is glass of its own.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
+  const box = ['.panel-over', '.composer-wrap .composer'];
+  await expect(page.locator(box[1])).toBeVisible();
+  await solid('more contrast', box);
+  await device.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  await solid('less transparency', box);
+  await device.send('Emulation.setEmulatedMedia', { features: [] });
+  expect(await behind(page, box[1])).toEqual(['glass']);
+  // Low enough for the terminal to run on under the box.
+  await page.setViewportSize({ width: 900, height: 560 });
+  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('.composer-wrap .composer')!.getBoundingClientRect().top);
+  expect(under, 'the terminal runs on under the box').toBeGreaterThan(40);
+  const prompt = await faint(page, '.composer-wrap');
+  expect(prompt.faint, 'words in the prompt box').toEqual([]);
+  expect(prompt.read).toBeGreaterThan(0);
+});
+
+test('on a phone the open menu lies over the notes beside it, and a panel is solid', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.getByTestId('nav-menu').tap();
+  // A note as wide as the real one, whose place under the bar the menu opens over.
+  const onTop = await page.evaluate(() => {
+    const notes = document.querySelector('.hud-notes')!;
+    notes.innerHTML = '<span class="hud-note" style="width:300px">a note</span>';
+    const menu = document.querySelector('.menu-items')!.getBoundingClientRect(), note = notes.firstElementChild!.getBoundingClientRect();
+    return { meet: note.right > menu.left && note.bottom > menu.top, menu: !!document.elementFromPoint(menu.left + 20, note.top + note.height / 2)?.closest('.menu-items') };
+  });
+  expect(onTop).toEqual({ meet: true, menu: true });
+  await page.getByTestId('nav-accounts').tap();
+  await expect(page.getByTestId('panel')).toBeVisible();
+  expect(await behind(page, '.panel-over')).toEqual(['solid']);
+  await ctx.close();
+});

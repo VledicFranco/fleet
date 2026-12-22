@@ -67,7 +67,7 @@
 .cal-needs { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .cal-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .cal-more { margin: 0; color: var(--muted); }
-.cal-btn { font: inherit; font-size: 12px; font-weight: 500; min-height: 32px; padding: 4px 12px; border-radius: 9px; cursor: pointer; color: var(--text); background: var(--glass); border: 1px solid var(--line); }
+.cal-btn { font: inherit; font-size: 12px; font-weight: 500; min-height: 32px; padding: 4px 14px; border-radius: 999px; box-shadow: var(--gleam); cursor: pointer; color: var(--text); background: var(--glass); border: 1px solid var(--line); }
 .cal-btn:disabled, .cal-btn[aria-busy] { opacity: .45; cursor: default; }
 .cal-btn:hover:not(:disabled) { border-color: var(--muted); }
 .cal-btn:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }

@@ -4,7 +4,7 @@
 // this bar shows them in its own, and with them that the hub is out of reach, which the status line under it says.
 import { useRef, type ReactNode } from 'react';
 import { named, PAGE_BUILD, reloadIntoHub, staleBuild, ui } from '../data/index.ts';
-import { closePanel, Icon, Logo, PageLink, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, Icon, lens, Logo, PageLink, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
 import { DriveWarning } from '../lysica/index.ts';
 
 type Page = Exclude<Route['name'], 'fleet' | 'session' | 'card'>;
@@ -58,7 +58,7 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
   return (
     <header className="topbar">
       <PageLink className="hud hud-mark" to="/" onClick={toCanvas} aria-label="Fleet: back to the canvas" data-testid="nav-fleet"><Logo size={18} /></PageLink>
-      <nav className="hud" aria-label="Fleet">
+      <nav ref={lens} className="hud" aria-label="Fleet">
         {small ? (
           <details className="menu" ref={menu} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }} onKeyDown={onKeyDown}>
             <summary className="icon-btn" aria-label="Menu" data-testid="nav-menu"><Icon name="menu" size={19} /></summary>

@@ -182,6 +182,38 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar. One that says what
   went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). On a phone it covers «Show everything» for that long.
 
+## Glass
+
+The page wears Apple's Liquid Glass and stays Fleet: its night, its coral, Lysica's indigo and her moon are as they were.
+The material is `glass.css` and nothing else. Apple's rules (its Human Interface Guidelines as of December 2026:
+[materials](https://developer.apple.com/design/human-interface-guidelines/materials),
+[colour](https://developer.apple.com/design/human-interface-guidelines/color),
+[adopting it](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)), and what each means here:
+
+- **Glass is for what floats over the page and works it, never for content.** The bars, the notes beside them, the dock
+  and her words over it, the tray, a panel, a dialog, a toast and the first steps are glass. The zones and cards of the
+  canvas, and the cards, rows and fields in a panel, are solid or a plain fill.
+- **Glass never lies on glass.** A menu or a list of folders that opens out of it is a near solid sheet, and so is a note in
+  a panel's bar. One thing in a panel is glass because words scroll under it: a session's prompt box at the foot of a narrow one.
+- **The larger, the less see-through.** Two weights: thin for a small bar, thick for what holds much to read. On a phone a
+  panel is the whole screen, with nothing behind it to see: it is solid.
+- **What is behind is blurred and dimmed**, so the contrast below holds over the brightest thing Fleet draws, Lysica's hair
+  (`glass.spec.ts` measures it). iOS 27 went the same way: more diffusion, a dark line around the glass and a brighter
+  light on it ([what changed](https://macdailynews.com/2026/06/12/apples-liquid-glass-fixes-in-ios-27-go-beyond-a-simple-slider/)).
+- **A tint says whose it is, and a filled colour what to press.** Indigo is Lysica's, amber needs the owner, coral is the one
+  main action. All other glass is the colour of the night.
+- **Round, and round inside round.** What is pressed is a capsule; a card in the tray, or a button in a bar, has the corner of
+  what holds it less the gap between them.
+- **No line under a bar**: what scrolls fades out within the padding.
+- **At the rim of a small bar what is behind it bends** (`kit/lens.ts`), which is what makes glass look liquid. Only Chromium
+  can: Safari accepts such a filter and then draws no glass
+  ([a ladder of fallbacks](https://dev.to/dimonb19a/liquid-glass-needs-a-ladder-394j)), so other browsers, an iPhone's among
+  them, get the blur and the bright edge without the bend.
+- **Who asks their device for less transparency or more contrast gets solid ground**, and so does a browser without blur.
+  Safari, and Firefox unless it is switched on there, do not tell a page about the first
+  ([support](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency#browser_compatibility)): on
+  an iPhone it is «Increase Contrast» that makes Fleet solid.
+
 ## Motion and effects
 
 - **On the canvas one thing moves by itself: the arc of «working».** It is small and turns in place. Lines between zones
@@ -189,7 +221,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   ([Bartram et al. 2003](https://www.interruptions.net/literature/Bartram-IJHCS03.pdf)), and work asks nothing of the
   owner. What needs them is told by shape, colour and the tray, never by movement. Over the canvas, the mark in the top
   bar turns slowly, the dock shows a spinner until Lysica answers, and its microphone a ring while it listens.
-- **No blur on the canvas's cards.** They are solid. With 400 cards a `backdrop-filter` on each took the median frame from
+- **No blur on the canvas's cards**, which are content («Glass»). They are solid. With 400 cards a `backdrop-filter` on each took the median frame from
   17 ms to 21 ms (our own measurement, in a headless browser); React Flow warns about shadows, gradients and animations
   too ([performance](https://reactflow.dev/learn/advanced-use/performance)).
 - UI transitions run 150–300 ms, and the camera about as long; nothing that reports feedback takes longer than about half
