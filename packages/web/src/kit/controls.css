@@ -45,7 +45,7 @@ a.btn:hover { text-decoration: none; }
 
 /* ---- fields: a fill says where to type; the line around it comes with the focus, or for whoever asks for contrast ---- */
 input, select, textarea { background-color: var(--well); color: var(--text); border: 1px solid var(--box); border-radius: var(--r-2); padding: 8px 12px; font: inherit; transition: border-color .15s, background-color .15s, box-shadow .15s; min-width: 0; }
-:is(input, select, textarea):hover:not(:disabled) { background-color: var(--glass-2); }
+:is(input:not([type='checkbox']), select, textarea):hover:not(:disabled) { background-color: var(--glass-2); }
 :is(input, select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 142, 99, .2); }
 :is(input, textarea)::placeholder { color: #98a0b3; opacity: 1; }
 textarea { resize: vertical; width: 100%; }
@@ -71,8 +71,10 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color:
 .pill:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---- on and off: a switch acts at once, a box says yes to what stands beside it ---- */
+input[type='checkbox'] { margin: 0; }
 input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 24px; padding: 0; border-radius: 999px; background: rgba(255, 255, 255, .17); position: relative; cursor: pointer; transition: background .2s; }
 input.switch::after { content: ''; position: absolute; top: 1px; left: 1px; width: 27px; height: 20px; border-radius: 999px; background: #fff; transition: transform .2s var(--ease), background .2s, box-shadow .2s; }
+input.switch:hover:not(:checked, :disabled) { background: rgba(255, 255, 255, .24); }
 input.switch:checked { background: var(--grad); }
 input.switch:checked::after { transform: translateX(15px); }
 /* Under the finger the knob is a drop of glass. */

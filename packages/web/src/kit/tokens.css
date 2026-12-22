@@ -3,13 +3,11 @@
 :root {
   /* Colours. */
   --bg: #06070b;
-  --ink: #0b0d13;
   --text: #eceef5;
   --muted: #959cae;
   --accent: #ff8e63;
   --accent-2: #ffb393;
   --violet: #8c96ff;
-  --mint: #6fe0b8;
   --ok: #5fd39a;
   --warn: #f2b84b;
   --err: #ff6b6b;
@@ -34,6 +32,8 @@
   --line: rgba(255, 255, 255, .075);
   --line-2: rgba(255, 255, 255, .2);
   --box: transparent;
+  /* How much of its colour the line around a zone has. */
+  --tone-line: 26%;
 
   /* Corners, each for what holds the one before it. A capsule is 999px. */
   --r-1: 6px;
@@ -50,16 +50,17 @@
 
   --ease: cubic-bezier(.2, .8, .2, 1);
   --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Monaco, monospace;
-  /* How wide a scroll bar is, so that what scrolls keeps the same space on both sides. */
-  --bar: 8px;
+  /* How wide a scroll bar is, where the kit draws it (below). */
+  --bar: 0px;
 }
-@media (pointer: coarse) { :root { --bar: 0px; } }
-@media (prefers-contrast: more) { :root { --line: rgba(255, 255, 255, .4); --line-2: rgba(255, 255, 255, .6); --box: rgba(255, 255, 255, .5); } }
+@media (prefers-contrast: more) { :root { --line: rgba(255, 255, 255, .4); --line-2: rgba(255, 255, 255, .6); --box: rgba(255, 255, 255, .5); --tone-line: 100%; } }
 
 /* ---- scroll bars: a thin bar with no track, that wakes under the pointer. Touch screens draw their own. ---- */
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .24) transparent; } }
 @media (pointer: fine) {
-  ::-webkit-scrollbar { width: var(--bar); height: var(--bar); background: transparent; }
+  /* Only here its width is known, so only here the same space is left on the other side. */
+  @supports selector(::-webkit-scrollbar) and (scrollbar-gutter: stable both-edges) { :root { --bar: 8px; --both: both-edges; } }
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
   ::-webkit-scrollbar-thumb { min-height: 36px; border: 2px solid transparent; border-radius: 999px; background: rgba(255, 255, 255, .13) content-box; }
   :hover::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .24); }
   ::-webkit-scrollbar-thumb:hover { border-width: 1px; background-color: rgba(255, 255, 255, .42); }
@@ -67,6 +68,6 @@
   ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
   ::-webkit-scrollbar-button { display: none; }
 }
-/* What scrolls in a surface: the bar has its place from the start (one that comes later would narrow a terminal), the same
-   space is left on the other side, and `--inset` is counted with it. */
-:is(.panel-body, .tray-list, .lys-thread, .lys-shelf) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; padding-inline: calc(var(--inset) - var(--bar)); }
+/* What scrolls in a surface: the bar has its place from the start (one that comes later would narrow a terminal), and
+   `--inset` is counted with it where its width is known. */
+:is(.panel-body, .tray-list, .lys-thread, .lys-shelf) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable var(--both,); padding-inline: calc(var(--inset) - var(--bar)); }

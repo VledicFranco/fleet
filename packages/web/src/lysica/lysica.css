@@ -250,7 +250,7 @@
 
 /* ---- the dock: one line to talk to her from the canvas (lysica/Dock.tsx) ---- */
 .lys-dock { position: fixed; z-index: 23; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 340px)); margin: 0; transform: translateX(-50%); display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 8px; }
-.lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: var(--r-4); border: 1px solid; }
+.lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: var(--r-4); border: 1px solid transparent; }
 .lys-dock-row:has(textarea:focus) { outline: 2px solid rgba(94, 242, 214, .7); outline-offset: 1px; }
 .lys-dock-face { position: relative; flex: none; width: 44px; height: 44px; padding: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .lys-dock-face .lys-portrait { box-shadow: 0 0 0 2px rgba(94, 242, 214, .4); }
@@ -267,7 +267,7 @@
 .lys-dock .lys-mic { order: 2; }
 .lys-dock .lys-send, .lys-dock .lys-stop { order: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 .lys-dock .lys-send:disabled { display: none; }
-.lys-said { display: flex; align-items: flex-start; gap: 4px; padding: 10px 8px 10px 16px; border-radius: var(--r-4); border: 1px solid; font-size: 13.5px; line-height: 1.45; animation: lys-msg-in .25s var(--ease) both; }
+.lys-said { display: flex; align-items: flex-start; gap: 4px; padding: 10px 8px 10px 16px; border-radius: var(--r-4); border: 1px solid transparent; font-size: 13.5px; line-height: 1.45; animation: lys-msg-in .25s var(--ease) both; }
 .lys-said-text { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow-wrap: anywhere; cursor: pointer; }
 .lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: var(--r-1); }
 .lys-asked { align-items: center; gap: 10px; color: var(--lys-lilac); }
@@ -309,7 +309,7 @@
 }
 /* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
-  .panel-body:has(> .lys) { padding: 8px 12px; }
+  .panel-body:has(> .lys) { padding: 6px var(--inset) 8px; }
   .panel-body > .lys { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
   .panel-body > .lys .lys-stage { max-height: none; }
   .panel-body > .lys .lys-stage .ava { --size: 72px !important; }
@@ -349,7 +349,8 @@
 .persona-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .persona-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px; text-align: center; color: inherit; font: inherit;
   border: 1px solid var(--box); border-radius: var(--r-3); background: rgba(255, 255, 255, .03); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
-.persona-pick:hover:not(:disabled), .persona-pick:focus-visible { border-color: var(--accent); background: rgba(255, 142, 99, .08); transform: translateY(-1px); }
+.persona-pick:focus-visible { border-color: var(--accent); }
+.persona-pick:is(:hover:not(:disabled), :focus-visible) { background: rgba(255, 142, 99, .14); transform: translateY(-1px); }
 .persona-pick:disabled { opacity: .6; cursor: default; }
 .persona-pick b { font-size: 17px; }
 .persona-pick small { line-height: 1.35; }
@@ -362,6 +363,7 @@
 .persona-text p { margin: 4px 0 0; }
 .persona-acts { display: flex; gap: 6px; flex: none; }
 .persona-bases { display: flex; gap: 8px; flex-wrap: wrap; }
-.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: none; cursor: pointer; }
-.persona-base.on { border-color: var(--accent); background: rgba(255, 142, 99, .1); }
+.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: var(--glass-2); cursor: pointer; }
+.persona-base:hover { background: var(--glass-3); }
+.persona-base.on { background: rgba(255, 142, 99, .26); }
 @media (max-width: 600px) { .persona-row { flex-wrap: wrap; } .persona-acts { width: 100%; justify-content: flex-end; } }

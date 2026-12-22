@@ -1,12 +1,12 @@
 /* The tray of what needs the owner (decisions/Decisions.tsx). Beside the canvas on a wide screen; on a small one a sheet
    above the dock that shows the first thing and opens to all of them, its answers full width so one thumb reaches them.
    Everything here is amber, for it needs the owner; what it is, each card says in words. */
-.tray { position: fixed; z-index: 21; top: 68px; right: var(--edge-gap); width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid; overflow: hidden; animation: fade .2s var(--ease) both; }
+.tray { position: fixed; z-index: 21; top: 68px; right: var(--edge-gap); width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; overflow: hidden; animation: fade .2s var(--ease) both; }
 .tray:not(.open):not(.tray-sheet) { width: auto; }
 .tray-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 14px; cursor: pointer; }
 .tray-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--r-3); }
 .tray-list { --inset: 8px; display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
-.decision { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 12px; border-radius: var(--r-2); border: 1px solid transparent; background: rgba(255, 255, 255, .065); }
+.decision { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 12px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(255, 255, 255, .065); }
 .decision-icon { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--r-2); background: rgba(242, 184, 75, .15); color: var(--warn); }
 .decision-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.4; }
 /* What an answer allows is shown whole. What a person or a model wrote may be long: its first lines, and the rest where
