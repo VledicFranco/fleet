@@ -183,6 +183,12 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-21 | Merging decision cards onto the commander's-name line, 17 files conflicted; the one fault sat outside every hunk: the new card named its asker as the hub recorded it, so her own card said «Lysica» under another commander | After a merge, sweep the incoming side for each rule the line added (here, where a session's name is shown), not only the conflicts |
 | 2026-12-21 | A squash's tests all passed while `tsc` failed: git merged a test file of the line with no conflict, and tsx runs tests without types | After a merge, run the typecheck as well as the tests, before any review |
 | 2026-12-21 | A fix needed two lines in a file at G-FILE-SIZE's limit, which counts a long line as several | Find the part that changes for another reason and move it behind its own door; joining lines does not pass the gate, and should not |
+| 2026-12-22 | Three unit tests fired a hook with a placeholder prompt (`'x'`) that no Claude Code sends, and passed only while any hook counted as the prompt's | A fake event carries what the real program sends (fake-claude's or a fixture's), never a placeholder |
+| 2026-12-22 | A prompt was found inside another by its letters: «no» in «notification», «1» in «b1x» | Match words whole; a looser match only where its cause was seen (keys typed into the box meanwhile) |
+| 2026-12-22 | The typeIn edge flipped a third time in review, even with the limit stated in the brief | The third time, the limit goes into docs/spec.md and the code there stops changing; the next case is a spec line |
+| 2026-12-22 | A browser test measured where Chromium breaks a line, which a font or a width moves, and missed an icon between two words | Assert what the fault is made of (an element between the account and its colon), beside what the owner sees |
+| 2026-12-22 | `npm run verify` on the Windows machine hung in the unit tests, after two failures that only Windows has | Read unit results from `npm run ci:quick` (containers), never from a native Windows run |
+| 2026-12-22 | A reviewer linked its copy's node_modules into the author's worktree, and saw the author's live edits through `@fleet/*` | A reviewer runs a `git archive` with its own node_modules (`npm ci --ignore-scripts`), never links into a worktree that moves |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
