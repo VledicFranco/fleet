@@ -1,5 +1,5 @@
-/* The terminal of a session's panel (session/Terminal.tsx): its window, toolbar and title. Imported right after app.css
-   (styles.css), where it stood, so nothing of the order changes. */
+/* The terminal of a session's panel (session/Terminal.tsx): its window, toolbar and title. Imported after app.css and
+   the list's sheet (styles.css). */
 .term-pane { position: relative; background: #0a0c11; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 8px 8px; box-shadow: 0 30px 80px -40px #000, 0 0 60px -30px rgba(140, 150, 255, .5); }
 .term-toolbar { display: flex; align-items: center; gap: 12px; padding: 9px 4px; }
 .term-lights { display: inline-flex; gap: 6px; }

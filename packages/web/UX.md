@@ -171,7 +171,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - Text has 4.5:1 against what it lies on, placeholders too, and the edge of a field 3:1
   ([WCAG: contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html),
   [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)). What is disabled is
-  exempt, and a plugin's own face answers for itself. The colours are the variables at the top of `app.css`.
+  exempt, and a plugin's own face answers for itself. The colours are the variables at the top of `app.css` and, on glass, those of `glass.css`.
 - What has the focus shows a ring, and scrolls clear of what stays in place over it.
 - **What a yes allows is never cut**: an approval shows the whole command, its lines as they are, what cannot be seen in it
   made visible, and its answers come after it. One of over 4,000 characters says how many are missing.
@@ -197,7 +197,7 @@ The material is `glass.css` and nothing else. Apple's rules (its Human Interface
   a panel's bar. One thing in a panel is glass because words scroll under it: a session's prompt box at the foot of a narrow one.
 - **The larger, the less see-through.** Two weights: thin for a small bar, thick for what holds much to read. On a phone a
   panel is the whole screen, with nothing behind it to see: it is solid.
-- **What is behind is blurred and dimmed**, so the contrast below holds over the brightest thing Fleet draws, Lysica's hair
+- **What is behind is blurred and dimmed**, so the contrast above holds over the brightest thing Fleet draws, Lysica's hair
   (`glass.spec.ts` measures it). iOS 27 went the same way: more diffusion, a dark line around the glass and a brighter
   light on it ([what changed](https://macdailynews.com/2026/06/12/apples-liquid-glass-fixes-in-ios-27-go-beyond-a-simple-slider/)).
 - **A tint says whose it is, and a filled colour what to press.** Indigo is Lysica's, amber needs the owner, coral is the one
