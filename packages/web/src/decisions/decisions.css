@@ -25,7 +25,7 @@
 .decision-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .decision-options .btn { flex: 1 1 auto; min-height: 32px; }
 /* One loud button at a time: the first thing's. */
-.decision:not(:first-child) .btn-primary { color: var(--accent); background: rgba(255, 142, 99, .14); box-shadow: none; }
+.decision:not(:first-child) .btn-primary { color: var(--accent-2); background: rgba(255, 142, 99, .14); box-shadow: none; }
 .decision:not(:first-child) .btn-primary:hover { background: rgba(255, 142, 99, .24); }
 
 /* Where it stands is mission.css's (.mission-foot). */
