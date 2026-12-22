@@ -90,7 +90,8 @@
 .mc-head > .icon { color: var(--muted); }
 .mc-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-word { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); }
-.mc-tone-needs-you .mc-word { color: var(--warn); }
+.mc-tone-needs-you .mc-word, .zone-takes.full { color: var(--warn); }
+.zone-takes { font-variant-numeric: tabular-nums; }
 .mc-flag { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mc-tone-needs-you .mc-flag { color: var(--warn); }
 

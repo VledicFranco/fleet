@@ -60,6 +60,11 @@ export function spanText(at: string | undefined, until: string | undefined, now 
 
 export const timeOfDay = (iso: string, locale?: string): string => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 
+/** Memory (1 MB is 1024 x 1024 bytes, as a computer reports it): «312 MB», «1.2 GB». */
+export const memText = (mb: number): string => (Math.round(mb) < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
+/** CPU in % of one core: «35% CPU», or `short`, «35%». */
+export const cpuText = (pct: number, short = false): string => `${Math.round(pct)}%${short ? '' : ' CPU'}`;
+
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;
 }

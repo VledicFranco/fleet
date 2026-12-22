@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, SessionTakes, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -123,6 +123,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
+            <SessionTakes id={s.id} />
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}
             {s.previousAccounts?.length ? <span title="Accounts this session ran on before">moved {s.previousAccounts.length}×</span> : null}
             {browserLabel(s.browser) !== null && (

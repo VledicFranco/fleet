@@ -4,7 +4,7 @@
 // by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything».
 import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
-import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
+import { Icon, navigate, TONE_WORDS, ToneIcon, ZoneTakes, type IconName } from '../kit/index.ts';
 import { ui } from '../data/index.ts';
 import { CardView } from './cards.tsx';
 import { distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
@@ -57,6 +57,7 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
       <header className="zone-head">
         <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
+        {zone.node && <ZoneTakes id={zone.node.id} />}
         <ToneIcon tone={zone.tone} size={17} label={says} />
         <ZoneActions zone={zone} />
       </header>

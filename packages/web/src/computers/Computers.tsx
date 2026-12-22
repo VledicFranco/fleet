@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, named, post, ui } from '../data/index.ts';
-import { nodeTone, relTime, shortPath, ToneBadge } from '../kit/index.ts';
+import { ComputerTakes, nodeTone, relTime, shortPath, ToneBadge } from '../kit/index.ts';
 
 const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
 
@@ -33,6 +33,7 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           {behind && <> <ToneBadge tone="quiet">behind</ToneBadge></>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
+        <ComputerTakes id={node.id} />
       </div>
     </div>
   );
