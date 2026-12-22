@@ -62,8 +62,13 @@ export const timeOfDay = (iso: string, locale?: string): string => new Date(iso)
 
 /** Memory (1 MB is 1024 x 1024 bytes, as a computer reports it): «312 MB», «1.2 GB». */
 export const memText = (mb: number): string => (Math.round(mb) < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
-/** CPU in % of one core: «35% CPU», or `short`, «35%». */
-export const cpuText = (pct: number, short = false): string => `${Math.round(pct)}%${short ? '' : ' CPU'}`;
+/** CPU in % of one core. */
+export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
+/** What is taken of a limit, for where a name needs the room: «3.4/7 GB», «11/12 GB». The limit is in whole GB from 1 GB up: exact on the computers' page. */
+export function ofLimitText(mb: number, limitMb: number): string {
+  const gb = (v: number, wholeFrom: number) => (v / 1024).toFixed(v < wholeFrom * 1024 ? 1 : 0).replace(/\.0$/, '');
+  return `${gb(mb, 9.95)}/${gb(limitMb, 1)} GB`;
+}
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;

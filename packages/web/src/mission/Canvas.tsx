@@ -57,7 +57,7 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
       <header className="zone-head">
         <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
-        {zone.node && <ZoneTakes id={zone.node.id} />}
+        {zone.node?.online && <ZoneTakes id={zone.node.id} />}
         <ToneIcon tone={zone.tone} size={17} label={says} />
         <ZoneActions zone={zone} />
       </header>

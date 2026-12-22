@@ -33,7 +33,7 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           {behind && <> <ToneBadge tone="quiet">behind</ToneBadge></>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
-        <ComputerTakes id={node.id} />
+        {node.online && <ComputerTakes id={node.id} />}
       </div>
     </div>
   );

@@ -52,11 +52,19 @@ test('O-12 AC-1: the node reports what each session takes, and fleet_status show
   } finally { await mcp.close(); }
 });
 
-test('O-12 AC-1: the map, the list, the session\'s page and the computers\' page show what a session takes, on a phone too', async ({ page }) => {
+test('O-12 AC-1: the map shows what a session takes, and so do the list, the computers\' page and the session\'s page, those on a phone too', async ({ page }) => {
   await login(page, fleet);
   const zone = page.getByTestId('map-computer-alpha'), onMap = page.getByTestId('session-card-builder').getByTestId('session-takes');
-  await expect(onMap).toHaveText(/^\d+ MB \d+%$/, { timeout: 20_000 });
+  await expect(onMap).toHaveText(/^\d+ MB \d+% CPU$/, { timeout: 20_000 });
   await expect(zone.getByTestId('zone-takes')).toHaveText(/^\d+ MB$/);
+  // Beside each figure a computer's name of eleven letters stays whole: the longest figure, and the words of one that is full.
+  const cut = await zone.locator('.zone-head').evaluate((head) => {
+    const name = head.querySelector('.zone-title b')!, figure = head.querySelector('[data-testid="zone-takes"]')!, was = [name.textContent, figure.textContent];
+    const out = ['9.8/12 GB', 'no room', 'fix limit'].map((text) => { name.textContent = 'workstation'; figure.textContent = text; return name.scrollWidth - name.clientWidth; });
+    [name.textContent, figure.textContent] = was;
+    return out;
+  });
+  expect(cut).toEqual([0, 0, 0]);
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 780 });
     await page.goto(`${fleet.url}/#/list`); // by address: on a phone the bar's links are behind a menu
