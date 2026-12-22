@@ -1,6 +1,5 @@
-// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts, digest.test.ts and prompt-senders.test.ts, through digest.testkit.ts): a real hub and API server
-// on a temp data dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a
-// source file that imports it.
+// Test support for the api folder's tests: a real hub and API server on a temp data dir, a stand-in node, and the owner's
+// login. Its .testkit.ts name makes it test support: G-FCA refuses a source file that imports it.
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -111,6 +110,28 @@ export async function until(what: string, cond: () => boolean, ms = 10_000): Pro
 export async function arrived(node: { calls: Array<{ method: string; params: Record<string, unknown> }> }, method: string): Promise<{ method: string; params: Record<string, unknown> }> {
   await until(`${method} to reach the node`, () => node.calls.some((c) => c.method === method));
   return node.calls.find((c) => c.method === method)!;
+}
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/**
+ * Closes what a test opened, one step after another: each step runs, also after one before it threw; then what they
+ * threw is thrown, one error as itself, more as an AggregateError of all of them.
+ */
+export async function closeAll(...steps: Array<() => unknown>): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try { await step(); } catch (e) { errors.push(e); }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, `${errors.length} steps of a cleanup failed: ${errors.map(said).join('; ')}`);
+}
+/**
+ * What to throw for a step that failed with `e`, once `close` has closed what it opened: `e` itself, or, when `close`
+ * threw too, an AggregateError that names `e` first, so an error of the cleanup never hides the one that failed the test.
+ */
+export async function closedAfter(e: unknown, close: () => unknown): Promise<unknown> {
+  try { await close(); } catch (c) { return new AggregateError([e, c], `${said(e)} (and closing what it had opened failed too: ${said(c)})`); }
+  return e;
 }
 
 /** The owner's cookie for `w`'s hub, and its address. */

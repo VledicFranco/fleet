@@ -143,8 +143,9 @@ test('a ?limit= holds both lists, and what does not exist or is no id says so', 
 
 test('a hub replaced by a new release writes nothing, and the new one has it all', async () => {
   const old = await world();
-  const next = await world(old.dir);
+  let opened: World | undefined; // removes the data dir the two share; if never opened, `old` does
   try {
+    const next = opened = await world(old.dir);
     await call(old, 'owner', '', { objective: 'Move house', done: 'the keys are handed over' });
     old.hub.standby();
     next.hub.activate();
@@ -155,7 +156,7 @@ test('a hub replaced by a new release writes nothing, and the new one has it all
     assert.equal(audits(next).length, 1);
     assert.equal((await call(next, 'lysica', '/1/entries', { kind: 'note', text: 'Boxes ordered' })).status, 200);
     assert.deepEqual((await call(next, 'owner', '/1')).body.entries.map((e) => e.text), ['Boxes ordered']);
-  } finally { await old.done(true); await next.done(); }
+  } finally { try { await old.done(opened !== undefined); } finally { await opened?.done(); } }
 });
 
 test('a task the runner ends is on its workstream\'s timeline', async () => {
@@ -179,8 +180,9 @@ test('a task the runner ends is on its workstream\'s timeline', async () => {
 
 test('a linked task that ends on a hub already replaced is on the timeline once the new one looks, and once only', async () => {
   const old = await world(undefined, null, undefined, {}, { tasks: true });
-  const next = await world(old.dir, null, undefined, {}, { tasks: true });
+  let opened: World | undefined; // removes the data dir the two share; if never opened, `old` does
   try {
+    const next = opened = await world(old.dir, null, undefined, {}, { tasks: true });
     for (const w of [old, next]) started(w);
     const at = new Date().toISOString();
     const worker = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/movers', role: 'worker', state: 'busy', createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' };
@@ -210,5 +212,5 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
     assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [
       ['task_started', 'lysica', checked], ['task_started', 'lysica', canceled], ['task_finished', 'fleet', checked], ['task_finished', 'fleet', canceled],
     ]);
-  } finally { await old.done(true); await next.done(); }
+  } finally { try { await old.done(opened !== undefined); } finally { await opened?.done(); } }
 });

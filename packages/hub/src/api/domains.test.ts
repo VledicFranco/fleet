@@ -10,22 +10,29 @@ import type { DomainsConfig } from '../domains/index.ts';
 import { domainRoutes } from './domains.ts';
 import { Router, type Ctx } from './router.ts';
 import { NO_VAULT } from './vault.ts';
-import { arrived, owner, until, world } from './world.testkit.ts';
+import { arrived, closeAll, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
 const file = (bakery: string, home: string): DomainsConfig => ({ file: '/etc/domains.json', ...DomainsFile.parse({ domains: [
   { id: 'bakery', name: 'The bakery', folders: [{ path: bakery }], secrets: ['shop'] },
   { id: 'home', name: 'Home', folders: [{ path: home, node: 'n1' }], accounts: ['a2', 'nobody'] },
 ] }) });
-/** The hubs a failed assertion left running: an open server would hold the whole run up. */
+/**
+ * The hubs a failed assertion left running (an open server would hold the whole run up), and the data dirs the test's
+ * hubs used. A test closes the hub it is done with itself, and `finally` closes its last one; whatever a failure skipped
+ * is closed after each test, every hub and dir however the one before it fared.
+ */
 const open = new Set<World>();
+const dirs = new Set<string>();
 test.afterEach(async () => {
   const left = [...open];
-  for (const w of left) await w.done(true);
-  for (const w of left) fs.rmSync(w.dir, { recursive: true, force: true });
+  const used = [...dirs];
+  dirs.clear();
+  await closeAll(...left.map((w) => () => w.done(true)), ...used.map((dir) => () => fs.rmSync(dir, { recursive: true, force: true })));
 });
 async function start(domains?: DomainsConfig, dir?: string): Promise<World> {
   const w = await world(dir, null, undefined, { domains });
+  dirs.add(w.dir);
   const started: World = { ...w, done: (keep) => { open.delete(started); return w.done(keep); } };
   open.add(started);
   return started;

@@ -18,7 +18,30 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
 1. `npm ci` (offline when the cache allows);
 2. the gates' self-tests, then the gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-PLUGIN`, `G-FILE-SIZE`, `G-PRIVATE-DATA`,
    `G-DOCS-SYNC`, `G-AGENT-TOOLING`);
-3. typecheck, unit tests, tools tests;
+3. typecheck, unit tests, tools tests. A hung test fails by its name within about three minutes, instead of holding the
+   step to its own limit (`tools/ci/unit.test.mjs` checks how):
+   - `npm test` (the root `package.json`, every package's tests) gives each unit test 180 s (`--test-timeout`). That is
+     four times the slowest passing test in the 211 runs recorded by 2026-12-21 (45 s). A test's own `timeout` wins; the
+     largest today is 90 s. A test's limit includes its subtests. A `describe` suite has none.
+   - `npm run test:tools` gives each test 75 s. That is about four times its slowest passing test in the 149 runs
+     recorded (19 s). It is no more than a quarter of its step's limit in either runner: a quarter of 300 s one step
+     after another, an eighth of 600 s in containers.
+   - A test file fails when its process still runs 10 s after its last test is over (`tools/ci/unit-guard.mjs`). A test
+     is over once its own cleanup is, whether that passed, threw or timed out. The failure says what holds the process
+     and names the last test that ran. The test that left it open may be an earlier one. A child process the file still
+     runs is ended with it, by the handle node holds for it, so it never outlives the file on Linux or macOS; that
+     child's own children are not.
+   - Only what stays open until someone closes it counts: a server, a socket, a timer, a child. The guard waits for I/O
+     in flight (a file read, a lookup, a write), however slow. It also waits for work node does not list, such as a hash
+     on its thread pool or a worker thread.
+   - A test that times out is over at once, so its cleanup gets the same 10 s. Work outside a test (a suite's `before`
+     or `after`, a file's `after`) that holds a server, a socket, a timer or a child must end within 10 s of the test
+     before it. The guard cannot tell it from a leak. It fails the file, red, and the tests not yet run are missing.
+   - Not `--test-force-exit`. In the containers it dropped the last results of some files, and the run stayed green
+     (4 of 7 runs on 2026-12-21, 5 to 15 of 2004 tests missing).
+   - Only the step's limit stops these, and nothing names them: a test that blocks the event loop, a hang before a
+     file's first test (in its top-level code or a leading suite's `before`), I/O that never completes, and unlisted
+     work that never ends, such as a worker thread left running;
 4. the web build, then the Playwright suite against fake-claude and fake-providers (no tokens, temp dirs, free ports).
 A red step does not stop the rest, so one run shows everything. A step stopped by its time limit fails even if it then
 exits 0. A run that ends (unless `--keep`) removes its worktree and only its entry, never with a prune, which would
