@@ -185,15 +185,18 @@ test('a hub release that will not start changes nothing, and the running hub nev
 
 test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
   // Seen once under a full local CI run's load (1 of about 60 runs; 8 runs of this spec alone passed): no rolled-back
-  // within 60 s, and the logs went with the container. Each way the keeper can end it without one (an old hub that died
-  // meanwhile, one that died of what it was told) leaves a different trace there, so the test names how it ended and a
-  // failed test prints the logs' tails.
+  // within 60 s, the logs gone with the container. The hub died on a timer, 300 ms after it had the port; a loaded machine
+  // can fire that after the canary's watch (2 s here) found it healthy and committed it. It now dies as it reads 'active',
+  // before it can read the canary's first health question, which comes after that on the same channel. The other ways
+  // the keeper can end a release with no event of it are O-18's; the test names the end it got, and a failure prints logs.
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
-    (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
+    (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') process.exit(3); });\n`,
     'a hub that dies once it has the port');
   expect((await fleet.api('POST', '/api/release', { ref: flaky })).status).toBe(202);
-  await expect.poll(() => ended(flaky), { timeout: 60_000 }).toBeDefined();
-  expect(await ended(flaky)).toEqual({ kind: 'release.rolled-back', why: expect.stringMatching(/the new hub exited/) });
+  let end: Awaited<ReturnType<typeof ended>>;
+  // A request that fails while the port changes hands is asked again, as fleet.waitFor does: it would end the poll.
+  await expect.poll(async () => (end = await ended(flaky).catch(() => undefined)), { timeout: 60_000 }).toBeDefined();
+  expect(end).toEqual({ kind: 'release.rolled-back', why: expect.stringMatching(/the new hub exited/) });
   await expect.poll(async () => (await hubInfo()).release, { timeout: 20_000 }).toBe(main);
   await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on the old hub');
   expect(await event('release.committed', flaky)).toBeUndefined();

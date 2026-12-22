@@ -190,8 +190,12 @@ export class Fleet {
    */
   logTails(lines = 60): string {
     const tail = (f: string) => { try { return fs.readFileSync(f, 'utf8').split('\n').slice(-lines - 1).join('\n'); } catch (e) { return `(${(e as Error).message})`; } };
-    return [['hub', path.join(this.dir, 'hub.log')], ...[...this.nodes.values()].map((n) => [`node ${n.name}`, n.log])]
-      .map(([name, f]) => `----- the last ${lines} lines of the ${name} log -----\n${tail(f)}`).join('\n');
+    const hubLog = path.join(this.dir, 'hub.log');
+    // Stack traces of the hubs can push the keeper's few lines out of the tail: those come whole as well.
+    let keeper = '';
+    try { keeper = fs.readFileSync(hubLog, 'utf8').split('\n').filter((l) => l.startsWith('[fleet-keeper]')).slice(-200).join('\n'); } catch { /* no keeper log */ }
+    return [...(keeper ? [`----- fleet-keeper's lines in the hub log -----\n${keeper}`] : []), ...[['hub', hubLog], ...[...this.nodes.values()].map((n) => [`node ${n.name}`, n.log])]
+      .map(([name, f]) => `----- the last ${lines} lines of the ${name} log -----\n${tail(f)}`)].join('\n');
   }
 
   // ---------------------------------------------------------------- API helpers (owner token by default; the API token acts as the supervisor)
