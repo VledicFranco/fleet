@@ -20,11 +20,13 @@ export interface StoreState extends FleetState {
   plugins: PluginState[];
   /** The hub's decision cards (H-9): those that wait for the owner, and those answered whose asker has not heard yet. */
   cards: DecisionCard[];
+  /** True once the first hub said all it greets a page with (`Greeted`), or had GREETED_MS to: until then more is about to come. */
+  greeted: boolean;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
   asOf: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, asOf: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, asOf: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -35,6 +37,7 @@ const CHECK_MS = 5000;
  */
 const GREETED_MS = 3000;
 type Greeted = 'plugins' | 'cards';
+const GREETINGS: readonly Greeted[] = ['plugins', 'cards'];
 /** Whether the page shows a decision card: it waits for the owner, or its asker is still to hear the answer. */
 const shown = (c: DecisionCard) => c.state === 'open' || c.told === 'waiting';
 
@@ -57,7 +60,8 @@ function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
 /** When the owner may be looking at the page again. */
 const BACK: ReadonlyArray<[() => EventTarget, string]> = [[() => document, 'visibilitychange'], [() => window, 'online'], [() => window, 'pageshow']];
 
-class WsManager {
+/** The page uses the one below; a test makes a fresh one. */
+export class WsManager {
   private state: StoreState = EMPTY;
   private listeners = new Set<() => void>();
   private ws: WebSocket | null = null;
@@ -73,6 +77,9 @@ class WsManager {
   private spoke: 'nothing' | 'words' | 'pong' = 'nothing';
   private pulse: ReturnType<typeof setInterval> | null = null;
   private readonly unconfirmed = new Map<Greeted, ReturnType<typeof setTimeout>>();
+  /** What the first hub has yet to greet this page with, and until when it may. */
+  private readonly due = new Set<Greeted>(GREETINGS);
+  private dueBy: ReturnType<typeof setTimeout> | null = null;
 
   getState = (): StoreState => this.state;
 
@@ -102,6 +109,10 @@ class WsManager {
     this.timer = null;
     if (this.pulse) clearInterval(this.pulse);
     for (const what of [...this.unconfirmed.keys()]) this.confirmed(what);
+    // Started again, it is a page nobody has read: the hub greets it from the first word.
+    clearTimeout(this.dueBy ?? undefined);
+    this.dueBy = null;
+    for (const what of GREETINGS) this.due.add(what);
     for (const [on, what] of BACK) on().removeEventListener(what, this.back);
     window.removeEventListener('offline', this.gone);
     if (this.asking) clearTimeout(this.asking);
@@ -227,6 +238,15 @@ class WsManager {
     this.unconfirmed.delete(what);
   }
 
+  /** One more of the first greeting is here, or (none named) its time is over. */
+  private greetedWith(what?: Greeted): void {
+    if (this.state.greeted) return;
+    if (what) this.due.delete(what); else this.due.clear();
+    if (this.due.size) return;
+    clearTimeout(this.dueBy ?? undefined);
+    this.patch({ greeted: true });
+  }
+
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
   private awaitGreeting(what: Greeted): void {
     this.confirmed(what);
@@ -237,8 +257,8 @@ class WsManager {
     const s = this.state;
     switch (msg.t) {
       case 'fleet':
-        this.awaitGreeting('plugins');
-        this.awaitGreeting('cards');
+        for (const what of GREETINGS) this.awaitGreeting(what);
+        if (!s.greeted) this.dueBy ??= setTimeout(() => this.greetedWith(), GREETED_MS);
         this.set({
           plugins: s.plugins,
           cards: s.cards,
@@ -252,6 +272,7 @@ class WsManager {
           hub: msg.hub,
           connected: true,
           loaded: true,
+          greeted: s.greeted,
         });
         break;
       case 'node':
@@ -287,6 +308,7 @@ class WsManager {
       case 'plugins':
         this.confirmed('plugins');
         this.patch({ plugins: msg.plugins });
+        this.greetedWith('plugins');
         break;
       case 'plugin':
         this.patch({ plugins: withPlugin(s.plugins, msg.plugin) });
@@ -294,6 +316,7 @@ class WsManager {
       case 'cards':
         this.confirmed('cards');
         this.patch({ cards: msg.cards.filter(shown) });
+        this.greetedWith('cards');
         break;
       case 'card':
         this.patch({ cards: shown(msg.card) ? upsert(s.cards, msg.card, (c) => c.id) : s.cards.filter((c) => c.id !== msg.card.id) });

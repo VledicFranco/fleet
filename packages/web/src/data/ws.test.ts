@@ -129,3 +129,34 @@ test('H-9: the page holds the decision cards a hub greets it with after the flee
   await p.wait(3000);
   assert.deepEqual(p.wsManager.getState().cards, []);
 });
+
+test('H-9 AC-1: the page knows when the hub has said all it greets with: its plugins and its cards, or three seconds for a hub that has none', async (t) => {
+  const p = await page(t);
+  const { WsManager } = await import('./ws.ts');
+  const seen = new WsManager();
+  p.wsManager.stop();
+  seen.start();
+  t.after(() => seen.stop());
+  const s = p.open();
+  s.say({ t: 'plugins', plugins: [] });
+  assert.equal(seen.getState().greeted, false, 'the cards are still to come');
+  s.say({ t: 'cards', cards: [] });
+  assert.equal(seen.getState().greeted, true);
+  s.say(FLEET);
+  assert.equal(seen.getState().greeted, true, 'a hub that answers again finds a page that is read already');
+
+  // The owner is asked to log in again: the page stops, and starts anew.
+  seen.stop();
+  seen.start();
+  p.open().say({ t: 'plugins', plugins: [] });
+  assert.equal(seen.getState().greeted, false, 'nobody has read this one: its cards are still to come');
+  seen.stop();
+  await p.wait(3500);
+  assert.equal(seen.getState().greeted, false, 'nothing of the page before it runs on');
+  seen.start();
+  p.open();
+  await p.wait(2500);
+  assert.equal(seen.getState().greeted, false);
+  await p.wait(500);
+  assert.equal(seen.getState().greeted, true, 'a hub that has neither');
+});

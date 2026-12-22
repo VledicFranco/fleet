@@ -56,8 +56,10 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, lost, sheet, open, onOpen, plugins }: {
+export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
+  /** False while the page is still being told what waits: no card keeps its place yet, so the first in the fixed order is the first shown. */
+  greeted: boolean;
   /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
 }) {
@@ -65,7 +67,10 @@ export function Decisions({ items, count, lost, sheet, open, onOpen, plugins }: 
   const head = useRef<HTMLButtonElement>(null), byKey = useRef(false);
   const { near, come, leave, gone } = useNear();
   // What the sheet shows is being read. Beside the canvas the order is the fixed one until the owner comes to it.
-  const rows = useSteady(items, (d) => d.key, sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0);
+  // The last of what the hub tells comes in the same drawing as `greeted`: from the one after it, what stands there was seen.
+  const told = useRef(greeted);
+  useEffect(() => { told.current = greeted; }, [greeted]);
+  const rows = useSteady(items, (d) => d.key, !told.current ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
   useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);

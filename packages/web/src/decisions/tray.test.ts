@@ -1,9 +1,10 @@
 // The tray over time (UX.md rule 2): no tap meant for one card answers another, also when the tray empties in between.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { act, createElement, useSyncExternalStore } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
-import { calls, draw, newPage, wait } from '../page.testkit.ts';
+import { wsManager as store } from '../data/index.ts';
+import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -15,7 +16,7 @@ const acts: PluginActs = { press: async () => undefined, mend: async () => undef
 const tray = (sheet: boolean, ...sessions: SessionInfo[]) => withChat(sheet, [], ...sessions);
 const withChat = (sheet: boolean, plugins: PluginState[], ...sessions: SessionInfo[]) => {
   const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
-  return createElement(Decisions, { items, count: items.length, lost: false, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
+  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
 };
 const sent = () => calls.map((c) => (c.body.asked as { summary: string }).summary);
 beforeEach(newPage);
@@ -41,6 +42,37 @@ for (const [name, sheet] of [['the sheet on a phone', true], ['beside the canvas
     await wait(50);
     await p.tap('quick-approve');
     assert.deepEqual(sent(), ['npm test', 'rm -rf build']);
+    await p.close();
+  });
+}
+
+const waiting = { id: 'c1', what: 'Put the new page online?', why: 'Its tests pass.', undo: 'One click.', options: [{ id: 'now', label: 'Put it online', cost: 'a minute' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
+  asker: { kind: 'session', name: 'builder', sessionId: 'builder', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' } as unknown as DecisionCard;
+const clash = { id: 'calendar', info: { title: 'Calendar', icon: 'calendar', fields: [] }, instances: [{ id: 'j', title: 'Job', health: 'ok' }], cards: [{
+  id: 'day', instance: 'j', title: 'Your day', tone: 'needs-you', at: '1', blocks: [{ type: 'list', items: [{ id: 'x', title: 'Two meetings at once', tone: 'needs-you', at: '1', actions: [{ id: 'fine', label: 'Fine' }] }] }] }] } as unknown as PluginState;
+const PLUGINS = { t: 'plugins', plugins: [clash] }, CARDS = { t: 'cards', cards: [waiting] };
+for (const [name, told] of [['the plugins, then the cards, as the hub does', [PLUGINS, CARDS]], ['the cards, then the plugins', [CARDS, PLUGINS]], ['the cards alone', [CARDS]]] as const) {
+  test(`H-9 AC-1: a page that is told of ${name}, opens the sheet on a phone with the decision card, and what comes later waits behind what it shows`, async () => {
+    let hub!: { onopen(): void; onmessage(e: { data: string }): void };
+    put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { hub = this as unknown as typeof hub; } send() { /* a hub that listens */ } close() { /* gone */ } });
+    const Page = () => {
+      const s = useSyncExternalStore(store.subscribe, store.getState);
+      const items = decide({ online: new Set(['n']), sessions: s.sessions, suggestions: new Map(), tasks: [], plugins: s.plugins, cards: s.cards });
+      return createElement(Decisions, { items, count: items.length, lost: false, greeted: s.greeted, sheet: true, open: false, onOpen: () => undefined, plugins: acts });
+    };
+    const says = (m: object) => act(async () => hub.onmessage({ data: JSON.stringify(m) }));
+    const fleet = (...sessions: SessionInfo[]) => ({ t: 'fleet', nodes: [], accounts: [], sessions, events: [], suggestions: [] });
+    const p = await draw(createElement(Page));
+    store.start();
+    await act(async () => hub.onopen());
+    await says(fleet(session('api', 'npm test')));
+    assert.match(p.text('needs-you') ?? '', /npm test/);
+    for (const m of told) await says(m);
+    assert.match(p.text('needs-you') ?? '', /Put the new page online/);
+    await wait(3000);
+    await says({ t: 'card', card: { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' } });
+    assert.match(p.text('needs-you') ?? '', /Put the new page online/, 'it is being read by now');
+    store.stop();
     await p.close();
   });
 }
@@ -118,7 +150,7 @@ test('H-9 AC-2: a tap on a decision card\'s option answers that card through the
   } as DecisionCard;
   const view = (cards: DecisionCard[]) => {
     const items = decide({ online: new Set(['n']), sessions: [session('api', 'npm test')], suggestions: new Map(), tasks: [], cards });
-    return createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
+    return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
   };
   const p = await draw(view([card]));
   await wait(500);

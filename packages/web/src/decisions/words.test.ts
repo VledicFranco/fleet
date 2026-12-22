@@ -28,7 +28,7 @@ afterEach(() => commands('lysica'));
 test('with another commander, a session\'s question, a task\'s objective and a plugin\'s item keep their words in the tray', async () => {
   const items = decide({ online: new Set(['n']), sessions: [asks], suggestions: new Map(), tasks: [task], plugins: [plugin] });
   assert.deepEqual(items.map((d) => d.kind).sort(), ['permission', 'plugin', 'task'], 'the three cards wait');
-  const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
+  const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
   const shown = p.text('needs-you') ?? '';
   for (const words of [`Wants to use Bash: ${COMMAND}`, OBJECTIVE, 'Lysica Ramos: Can Lysica Ramos join?']) assert.ok(shown.includes(words), `«${words}» as it is, in «${shown}»`);
   assert.doesNotMatch(shown, /Aurora/, 'nothing that Fleet did not write says her name');
@@ -41,7 +41,7 @@ test('her own question waits in the tray in the name she goes by; what she asks 
   const old = { ...asks, id: 'old', name: 'Lysica-old', role: 'supervisor' } as SessionInfo;
   const items = decide({ online: new Set(['n']), sessions: [hers, ops, old], suggestions: new Map(), tasks: [] });
   assert.deepEqual(items.map((d) => [d.who, d.what]), [['Aurora', `Wants to use Bash: ${COMMAND}`], ['ops', `Wants to use Bash: ${COMMAND}`], ['Lysica-old', `Wants to use Bash: ${COMMAND}`]]);
-  const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
+  const p = await draw(createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
   assert.match(p.text('needs-you') ?? '', /Aurora Wants to use Bash: git commit -m "Lysica keeps her memory"/);
   await p.close();
 });
