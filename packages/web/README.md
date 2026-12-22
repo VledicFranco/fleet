@@ -78,7 +78,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `kit`: the shared pieces (format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
-  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
+  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), the vault's
   name and spawn rules, and a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
   `sessionAbout`, what the pointer shows over its card or its row).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
@@ -112,7 +112,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `tray.spec.ts`: a tap on a sheet that her words moved; `glass.spec.ts`: what is glass and what is not, that words on it read over something bright, and solid ground for who asks for it; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability
@@ -122,5 +122,5 @@ sends over the socket or a plugin's face that failed is logged to the console.
 ## Documentation
 [`UX.md`](UX.md) (why the UI is shaped this way, with sources), [`docs/spec.md`](../../docs/spec.md) «Browser WebSocket»
 and «REST API». A new panel: a folder with its `index.ts`, built from `data` and `kit`, its address in `kit/route.ts`, its place
-in `app/App.tsx` and `app/TopBar.tsx`, its stylesheet in `src/styles.css`, and an e2e test that drives it. A plugin's own
+in `app/App.tsx` and `app/TopBar.tsx`, its stylesheet in `src/styles.css` (glass is `src/glass.css` alone: `UX.md`, «Glass»), and an e2e test that drives it. A plugin's own
 card: one line in `plugins/registry.ts` ([`packages/plugin-kit`](../plugin-kit/README.md)).

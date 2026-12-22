@@ -15,6 +15,7 @@ export { useQuestion } from './question.ts';
 export * from './icons.tsx';
 export * from './widgets.tsx';
 export * from './particles.tsx';
+export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
