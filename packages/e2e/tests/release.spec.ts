@@ -36,6 +36,8 @@ test.beforeAll(async () => {
   lysica = (await her())!;
 });
 test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
+// What fleet-keeper, its hubs and the node said, when a test failed: local CI keeps only what a run printed.
+test.afterEach(async ({}, info) => { if (info.status !== info.expectedStatus) console.log(fleet.logTails()); });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
@@ -43,6 +45,11 @@ const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
 const toldLysica = async (what: RegExp) => (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events
   .filter((e) => e.kind === 'audit.prompt' && e.actor === 'system' && e.data.reason === 'release news').map((e) => String(e.data.text)).filter((t) => what.test(t));
 const event = async (kind: string, release: string) => (await fleet.state()).events.find((e) => e.kind === kind && e.data.release === release);
+/** How the keeper's release of `release` ended (taken back, failed or committed), with its reason: undefined while it is under way. */
+const ended = async (release: string) => {
+  const e = (await fleet.state()).events.find((x) => ['release.rolled-back', 'release.failed', 'release.committed'].includes(x.kind) && x.data.release === release);
+  return e && { kind: e.kind, why: String(e.data.reason ?? e.data.error ?? '') };
+};
 
 /** Asks the public port every 100 ms, each time on a new connection, and counts what no hub answered. */
 function watchPort(port: number) {
@@ -177,11 +184,20 @@ test('a hub release that will not start changes nothing, and the running hub nev
 });
 
 test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
+  // Seen once under a full local CI run's load (1 of about 60 runs; 8 runs of this spec alone passed): no rolled-back
+  // within 60 s, the logs gone with the container. The hub died on a timer, 300 ms after it had the port; a loaded machine
+  // can fire that after the canary's watch (2 s here) found it healthy and committed it. It now dies as it reads 'active',
+  // before it can read the canary's first health question, which comes after that on the same channel. The keeper can end
+  // a release with no event in other ways (an old hub gone before the switch: «not switched to: no hub is active» in its
+  // log, nothing told), a task of their own; the test names the end it got, and a failure prints the logs.
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
-    (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
+    (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') process.exit(3); });\n`,
     'a hub that dies once it has the port');
   expect((await fleet.api('POST', '/api/release', { ref: flaky })).status).toBe(202);
-  await expect.poll(async () => (await event('release.rolled-back', flaky))?.data.reason, { timeout: 60_000 }).toMatch(/the new hub exited/);
+  let end: Awaited<ReturnType<typeof ended>>;
+  // A request that fails while the port changes hands is asked again, as fleet.waitFor does: it would end the poll.
+  await expect.poll(async () => (end = await ended(flaky).catch(() => undefined)), { timeout: 60_000 }).toBeDefined();
+  expect(end).toEqual({ kind: 'release.rolled-back', why: expect.stringMatching(/the new hub exited/) });
   await expect.poll(async () => (await hubInfo()).release, { timeout: 20_000 }).toBe(main);
   await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on the old hub');
   expect(await event('release.committed', flaky)).toBeUndefined();
@@ -278,7 +294,7 @@ test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, 
   // Her page shows Fleet's words as a note, never in the owner's bubble.
   await login(page, fleet);
   await page.getByTestId('nav-lysica').click();
-  await expect(page.getByTestId('lys-note').last()).toContainText('Fleet told her about a release');
+  await expect(page.getByTestId('lys-note').last()).toContainText('A note from Fleet');
   await expect(page.getByTestId('lys-you').filter({ hasText: 'is live' })).toHaveCount(0);
   await humanWindowPassed();
   await sleep(6000); // a keeper step and more

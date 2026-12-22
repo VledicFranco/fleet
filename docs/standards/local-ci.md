@@ -6,7 +6,7 @@ Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last ver
 | When | Command |
 |---|---|
 | While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
-| Before pushing to main (under two minutes in containers, about eight one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Before pushing to main (in containers, about three minutes: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
 | Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
 | A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
 | Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
@@ -18,7 +18,30 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
 1. `npm ci` (offline when the cache allows);
 2. the gates' self-tests, then the gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-PLUGIN`, `G-FILE-SIZE`, `G-STYLE`, `G-PRIVATE-DATA`,
    `G-DOCS-SYNC`, `G-AGENT-TOOLING`);
-3. typecheck, unit tests, tools tests;
+3. typecheck, unit tests, tools tests. A hung test fails by its name within about three minutes, instead of holding the
+   step to its own limit (`tools/ci/unit.test.mjs` checks how):
+   - `npm test` (the root `package.json`, every package's tests) gives each unit test 180 s (`--test-timeout`). That is
+     four times the slowest passing test in the 211 runs recorded by 2026-12-21 (45 s). A test's own `timeout` wins; the
+     largest today is 90 s. A test's limit includes its subtests. A `describe` suite has none.
+   - `npm run test:tools` gives each test 75 s. That is about four times its slowest passing test in the 149 runs
+     recorded (19 s). It is no more than a quarter of its step's limit in either runner: a quarter of 300 s one step
+     after another, an eighth of 600 s in containers.
+   - A test file fails when its process still runs 10 s after its last test is over (`tools/ci/unit-guard.mjs`). A test
+     is over once its own cleanup is, whether that passed, threw or timed out. The failure says what holds the process
+     and names the last test that ran. The test that left it open may be an earlier one. A child process the file still
+     runs is ended with it, by the handle node holds for it, so it never outlives the file on Linux or macOS; that
+     child's own children are not.
+   - Only what stays open until someone closes it counts: a server, a socket, a timer, a child. The guard waits for I/O
+     in flight (a file read, a lookup, a write), however slow. It also waits for work node does not list, such as a hash
+     on its thread pool or a worker thread.
+   - A test that times out is over at once, so its cleanup gets the same 10 s. Work outside a test (a suite's `before`
+     or `after`, a file's `after`) that holds a server, a socket, a timer or a child must end within 10 s of the test
+     before it. The guard cannot tell it from a leak. It fails the file, red, and the tests not yet run are missing.
+   - Not `--test-force-exit`. In the containers it dropped the last results of some files, and the run stayed green
+     (4 of 7 runs on 2026-12-21, 5 to 15 of 2004 tests missing).
+   - Only the step's limit stops these, and nothing names them: a test that blocks the event loop, a hang before a
+     file's first test (in its top-level code or a leading suite's `before`), I/O that never completes, and unlisted
+     work that never ends, such as a worker thread left running;
 4. the web build, then the Playwright suite against fake-claude and fake-providers (no tokens, temp dirs, free ports).
 A red step does not stop the rest, so one run shows everything. A step stopped by its time limit fails even if it then
 exits 0. A run that ends (unless `--keep`) removes its worktree and only its entry, never with a prune, which would
@@ -41,12 +64,54 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
-typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each spec took last time.
-About 100 s on the owner's computer (2026-12-18), against 505 s one after another.
+typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
+A full run took a median of 186 s on 2026-12-21, at `2b7f0199` (186, 187 and 182 s; its longest lane 179 s): 16% less
+than the 222 s of its parent, `db1b7213` (one run), before `mission.spec.ts` was cut in two.
+One after another: 505 s (2026-12-18).
+
+- **The shards** (`tools/ci/plan.mjs`, `shards`): the longest piece first, each to the shard with the least so far. A
+  piece is a spec file, or a run of its top-level `test.describe` blocks when the file is longer than its share (the
+  suite's seconds over the shards). Each block runs after the file's own hooks, its `beforeAll` again in another
+  container, so **the tests of one block may count on each other, never on another block's**. Nothing can check that,
+  so only a spec that says so at its top level, with the line `// local-ci: its top-level blocks stand alone`, is
+  ever cut: whoever writes that line vouches for it. Even then a file is never cut when a line outside its blocks
+  names `test`, but for the import (unless it renames `test`), a hook from column 0 (`beforeAll`, `afterAll`,
+  `beforeEach`, `afterEach`, `use`) and a comment: a configure (serial above all), a test made in a loop or a
+  `forEach`, an alias of `test`, a hook's body that uses it (another object's `.test`, a regular expression's in a
+  helper, is not the name). Nor when a block has a shape other than the one it reads:
+  a `test.describe` line at column 0 that ends in `{`, to the next line that is `})` or `});`, every line between
+  indented or empty (not a block on one line, its arguments over several lines, or a line at column 0 inside it).
+  Read line by line, that misses a test made under a name from another module (`it`): the check below is what
+  catches it, and the run is red. Almost every spec is serial for the whole file, and its tests count on what the
+  ones before left. `mission.spec.ts` says it, and has two blocks: every size, which only looks, and a serial block
+  that uses the fleet. It is cut where it stands rather than split into two spec files: wherever there is no shard to
+  fill (`npm run e2e`, GitHub's CI, a run with one shard) it runs whole, on one fleet start, and its blocks keep the
+  helpers they share in the file. Two files would start a second fleet in each of those runs and move the helpers into
+  `packages/e2e/src`. Wrong if: keeping `blocks()` right costs more review than that second fleet start, or a spec
+  whose blocks do not stand alone is given the line; then split the file in two and delete the cut, keeping the check
+  below.
+- **The seconds** are in `<git dir>/fleet-ci/timings.json`, by test line (`<file>:<line>`) and by file, from the
+  shards' Playwright reports. A run replaces a file's seconds (so a test moved or deleted leaves none behind) once
+  every shard that ran it passed and the check below found nothing wrong with it (a test run twice would count double),
+  in the file as it is when the run ends, so a runner on older code that wrote meanwhile keeps its own. A run without
+  the turn writes no seconds, not even alone on an idle computer: a partial run always runs at the low weight and a
+  full run told not to wait shares the CPU (below), so theirs would measure how busy the computer was. The run with the
+  turn writes even when a full run told not to wait shared the CPU with it: that skews one plan, and the next run's
+  seconds replace them. A runner on older code may write at any time (below). A file never timed counts as 60 s. A file
+  weighs its own total, and its lines only share that among its blocks: a runner on older code writes the total alone.
+  Lines that do not fit its blocks as they are now (a block with none, or a line in no block) are another version's: an
+  edit moved its tests since, or another worktree's copy wrote them (every worktree of a clone shares this file). They
+  are not read, and its total is shared evenly among its blocks.
+- **No test is dropped or run twice:** a container of its own lists the commit's tests (`playwright test --list`), and
+  the run is red unless the shards' reports hold each listed test, by Playwright's id for it, as often as the list does
+  (passed, failed or not run), none it does not list, and every serial group ran in one shard. In a file that was cut,
+  a test that skips itself as it runs (`test.skip()` in its body or a hook) is red too, unless the list marks it
+  skipped: a skip there may be another block's state missing, and nothing can tell that from a skip of its own. The
+  step names the lines of the tests missing, repeated or skipped.
 
 | When | Command |
 |---|---|
-| While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute) |
+| While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute alone, longer beside a full run, to which it yields the CPU) |
 | One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
 | Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
 | Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
@@ -60,7 +125,23 @@ About 100 s on the owner's computer (2026-12-18), against 505 s one after anothe
 - **Full runs take turns** (`tools/ci/turn.mjs`), whichever worktree or session starts them: two at once starve each
   other, and good tests then fail. One that has to wait says whose run it waits for, at once and every minute, and
   starts when that one ends; it checks the files as they were when you asked. Among several that wait, whichever asks
-  first once the turn is free gets it. `--quick` and `--only` never wait.
+  first once the turn is free gets it. `--quick` and `--only` never wait. A partial run (`--quick`, so `--no-e2e` too,
+  and `--only`) starts its containers with `--cpu-shares 50` (`cpuWeight`), so the kernel gives the CPU first to the
+  full runs: the timing tests of the one with the turn failed beside a builder's unit lanes. With the CPU free, the
+  weight changes nothing. A full run keeps Docker's default weight, never more (more would take the CPU from the owner's
+  live Fleet and other projects), with the turn or without it. Beside any busy container (a full run, another project's
+  build, the owner's live Fleet) a partial run is slower. It says so when a full run is under way as it begins, and it
+  looks again every 15 s while its checks run: when it ends red, it names next to the verdict every full run that had
+  the turn meanwhile, the one named at the start too, since a red timing test there may be the load; with none seen, it
+  says its low weight gave way to every busy container (`docker stats` shows them). A look never holds the checks up:
+  Docker answers it beside them, and one that gives no answer within 10 s, or cannot be asked at all, is taken as no
+  full run, so a failed look never ends the run. Not seen: a full
+  run that held the turn only between two looks (under 15 s), the checks one killed outright left working, and a full
+  run told not to wait that ran beside the one with the turn. runc 1.3.2 and later make 50 a cgroup weight of 10 against the default 100, an
+  older runc 2; what a lane got is `docker exec <its container> sh -c 'cat /sys/fs/cgroup/cpu.weight'` (inside `sh`,
+  so Git Bash does not rewrite the path into its own folder). Read on Docker Desktop
+  (Engine 29.5.3, runc 1.3.5, cgroup v2; 2026-12-21): a `ci:quick` lane 50 shares and weight 10, a full run's lane 0
+  and 100. The image build, once per lockfile, is not weighted.
   - **The turn** is a container named `fleet-ci-turn-<repository>`. Docker gives the name to one of two that ask in the
     same instant, and the container lives on its run's input, so a run killed outright loses it in seconds; the next one
     also ends the checks it left working. There is no lock file to go stale and no process id to be reused.
@@ -68,8 +149,13 @@ About 100 s on the owner's computer (2026-12-18), against 505 s one after anothe
     turn after two hours stops and says that nothing was verified. A run whose turn is gone while it works says that too,
     and records nothing: the next one may have ended its checks. Waiting can outlast a tool's time limit: an agent
     starts a full run in the background.
-  - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. Both runs are slower, and a red timing test may be a good one.
+  - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. A full run all the same, it keeps the default weight
+    and shares the CPU with the one under way: the autonomous lane's revert of a red `main` runs so, and the most urgent
+    run must not get the least CPU. Both runs are slower, and a red timing test in either may be a good one.
   - The one-after-another run (macOS, Linux) and checkouts older than this rule take no turn, and nobody waits for them.
+    The low weight and "only the run with the turn writes the seconds" hold for runners at this code or later: a runner
+    on an older checkout starts its partial runs at the default weight and writes the seconds at the end of every run,
+    until its checkout takes them.
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. Logs, whole:
   `<git dir>/fleet-ci/logs/<tree>/`.
 
@@ -86,5 +172,6 @@ are the pull request's too, and run with your whole environment. Nothing here to
 harness makes its own data dirs, and the live suite (`npm run e2e:live`, real `claude`, spends tokens) is never part of
 local CI.
 
-**Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, or a step can pass
+**Wrong if:** a commit reaches `main` whose tree has no `pass` record on the machine that pushed it, a run in containers
+is green while a test that `playwright test --list` shows for its commit ran in no shard or in two, or a step can pass
 while one of the commands it names fails.

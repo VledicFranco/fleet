@@ -86,6 +86,8 @@ section { margin-bottom: 22px; }
 /* A name someone gave: whole, on as many lines as it needs. */
 .name { min-width: 0; overflow-wrap: anywhere; }
 .error { color: var(--err); margin-top: 8px; font-size: 13px; }
+/* A refusal can name a folder: two spaces in its name stay two, here and in a command to copy (N-7). */
+.form > .error { white-space: pre-wrap; overflow-wrap: anywhere; scroll-margin: 12px; }
 .fineprint { display: flex; align-items: flex-start; gap: 6px; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .hint { font-size: 12px; color: var(--muted); }
 .hint-warn { color: var(--warn); }
@@ -153,6 +155,8 @@ section { margin-bottom: 22px; }
 /* A panel or a dialog that just opened under a finger (kit, useArriving): a second tap lands on it, and on nothing in it. */
 .arriving > * { pointer-events: none; }
 .toast .btn { flex: none; margin: -4px -4px -4px auto; }
+/* A folder or a branch in a toast (a worktree that stays, N-7) breaks where it must, inside the toast. */
+.toast > div { min-width: 0; overflow-wrap: anywhere; }
 .toast-ok .icon { color: var(--ok); }
 .toast-warn .icon { color: var(--warn); }
 .toast-err .icon { color: var(--err); }
@@ -175,6 +179,9 @@ section { margin-bottom: 22px; }
 .session-title .icon { vertical-align: -2px; margin-right: 7px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; font-size: 12px; color: var(--muted); }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+/* A row of chips (the secrets) moves a chip to the next line before it breaks one; its icon stays beside the first. */
+.meta > .chips { flex-wrap: wrap; row-gap: 4px; }
+.meta > .chips > .lead { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .meta b, .meta code { color: var(--text); }
 .meta code { overflow-wrap: anywhere; }
 .last-message { font-size: 13px; white-space: pre-wrap; max-height: 4.4em; overflow: hidden; color: #cfd4e2; }
@@ -221,7 +228,10 @@ section { margin-bottom: 22px; }
 .ev-err .ev-dot { background: var(--err); box-shadow: 0 0 8px var(--err); }
 .ev-body { flex: 1; min-width: 0; }
 .ev-body b { font-weight: 550; }
-.ev-detail { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What an event says wraps: a panel cuts nothing somebody wrote (UX.md, cut text); eventDetail keeps it under 90 characters, but where a session's copy stays (N-7). */
+.ev-detail { display: block; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.copy-command { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.copy-command code { min-width: 0; padding: 4px 7px; border-radius: var(--r-1); border: 1px solid var(--box); background: var(--glass-2); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .ev-time { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ---- session page ---- */
@@ -231,12 +241,17 @@ section { margin-bottom: 22px; }
 .session-set[open] > summary { margin-bottom: 10px; }
 .session-header h2 { font-size: 19px; margin-bottom: 8px; letter-spacing: -.02em; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
-.control { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+/* A control wraps onto a second line on a phone, and its menu is never wider than it: a long account name is cut by the menu
+   itself, and read whole in its list. */
+.control { display: inline-flex; flex-flow: row wrap; max-width: 100%; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .control > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.control select { padding: 4px 28px 4px 12px; border-radius: 999px; background-color: var(--glass-2); font-size: 12px; }
+.control select { min-width: 0; max-width: 100%; padding: 4px 28px 4px 12px; border-radius: 999px; background-color: var(--glass-2); font-size: 12px; }
 .control select:hover:not(:disabled) { background-color: var(--glass-3); }
 .banner { position: relative; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; border: 1px dashed var(--line-2); background: var(--glass); animation: rise .3s var(--ease) both; }
 .banner > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* What a banner says breaks inside a name that has no break of its own (a folder, an account, a tool, a computer), so it
+   never pushes the panel sideways; a button keeps its words on one line (`.btn`, nowrap). */
+.banner { overflow-wrap: anywhere; }
 /* What a yes allows: all of it, its lines as they are. */
 .asked-for { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
@@ -251,16 +266,6 @@ section { margin-bottom: 22px; }
 .last-message-full { white-space: pre-wrap; margin: 0; max-height: 260px; overflow: auto; font-size: 12.5px; }
 .last-message-full:empty { display: none; }
 .last-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.term-pane { position: relative; background: #0a0c11; border: 1px solid var(--box); border-radius: var(--radius); padding: 0 8px 8px; }
-.term-toolbar { display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 8px; }
-.term-lights { display: inline-flex; gap: 6px; }
-.term-lights i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
-.term-lights i:nth-child(2) { background: #febc2e; }
-.term-lights i:nth-child(3) { background: #28c840; }
-.term-title { flex: 1; text-align: center; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.term-wrap { width: 100%; height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 280px; overflow: auto; }
-.term-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-1); }
-.term-host { display: inline-block; vertical-align: top; min-width: 100%; height: 100%; }
 .keybar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .composer { display: flex; gap: 10px; align-items: stretch; padding: 8px; border-radius: var(--radius); border: 1px solid var(--box); background: var(--well); transition: border-color .15s, box-shadow .2s; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 142, 99, .2); }
@@ -301,7 +306,6 @@ section { margin-bottom: 22px; }
   .session-answer.none { display: none; }
   /* Its place is counted from the panel's padding, which the terminal under it runs through. */
   .composer-wrap { position: sticky; z-index: 2; bottom: -12px; }
-  .term-wrap { height: calc(100vh - 450px); height: calc(100dvh - 450px); }
 }
 @container panel (max-width: 640px) {
   .controls { width: 100%; }
@@ -332,7 +336,6 @@ section { margin-bottom: 22px; }
   .wide-only { display: none; }
   .session-header { padding: 12px 16px; }
   .last-message-full { max-height: 30dvh; }
-  .term-wrap { height: 42vh; height: 42dvh; overflow-x: auto; }
   .keybar { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0; padding-bottom: 2px; }
   .btn-key { flex: none; padding: 9px 10px; }
   .overlay { padding: 12px 8px; }
@@ -346,9 +349,3 @@ section { margin-bottom: 22px; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
   .aurora i { animation: none; }
 }
-
-/* Tasks (the list) */
-.task-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.task-head b { overflow: hidden; text-overflow: ellipsis; }
-.task-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.task-actions:empty { display: none; }

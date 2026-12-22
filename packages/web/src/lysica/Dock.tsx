@@ -34,7 +34,7 @@ export function Dock({ lost }: { lost: boolean }) {
   });
   useEffect(() => { setShown(null); setAsked(null); }, [sid]);
 
-  const st = herStatus(s, { keeper: status?.keeper ?? null, speaking, recording, hour: new Date().getHours() });
+  const st = herStatus(s, { keeper: status?.keeper ?? null, speaking, recording, hour: new Date().getHours(), cards: fleet.cards });
   const working = s?.state === 'busy' || s?.state === 'spawning';
   const stuck = !s && (status?.keeper.state === 'waiting' || status?.keeper.state === 'asleep');
   const canTalk = !!s && !lost && takesOrders(s);

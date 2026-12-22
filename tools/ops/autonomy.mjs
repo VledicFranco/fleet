@@ -6,8 +6,11 @@
 // Exit 0: `lane: autonomous`. Exit 1: `lane: owner` (the reasons say why). Exit 2: it could not read what it needs.
 // It never pushes, never changes anything, and never turns the switch on.
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
 
 export const MAX_LINES = 800;
 
@@ -45,6 +48,9 @@ export const OWNER_ONLY = [
   { re: /^packages\/e2e\/src\/repo\.ts$/i, why: 'the test repository the held release spec builds its releases from' },
   { re: /^tsconfig\.json$/i, why: 'what the typecheck checks' },
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
+  { re: /^packages\/node\/src\/workdirs\/git\.ts$/i, why: 'which processes Fleet may signal when it ends git, as proctree.ts (endTree, startedBy, stillTheSame: git\'s process group, or on Windows only the exact pids git started), and what git runs with in the owner\'s repositories: no hook script of theirs, none of Fleet\'s or Claude\'s variables (gitEnv, P-3)' },
+  { re: /^packages\/node\/src\/workdirs\/worktree-rules\.ts$/i, why: 'the owner\'s rule for what a removal deletes with a session\'s own git worktree: the six rebuildable names (REBUILDABLE, rule (b), ADR-025 decision 1), rebuildable(), and the verdict that keeps or removes it (statusRefusal, worktreeVerdict)' },
+  { re: /^packages\/node\/src\/workdirs\/repo-settings\.ts$/i, why: 'which settings a repository may bring for Fleet\'s git to work in it as the owner\'s user, before any folder is trusted (HARMLESS, firstUnlisted; ADR-025 decision 10)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
   { re: /^packages\/e2e\/(playwright\.config\.ts|src\/harness\.ts)$/i, why: 'what the e2e suite runs and how it isolates itself from the owner\'s data' },
   { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
@@ -55,13 +61,116 @@ export const OWNER_ONLY = [
 
 /** In the lane, but a reviewer checks them as rules: the classifier names them (it does not refuse them). */
 export const ATTENTION = [
-  { re: /^packages\/node\/src\/daemon\/daemon\.ts$/i, why: 'the supervisor\'s allowedTools and MCP config (with the API token) are set here' },
+  { re: /^packages\/node\/src\/daemon\/daemon\.ts$/i, why: 'it hands the hub\'s spawn values (with the API token) to launch.ts, and a reader\'s `sealed` with them, keeps each session\'s MCP config and allowedTools for its next start, wires each start\'s launch, and wires restart.ts (a revive, a handoff) and worktrees.ts (sessions\' own worktrees)' },
+  { re: /^packages\/node\/src\/daemon\/restart\.ts$/i, why: 'a revive and a handoff rebuild the supervisor\'s MCP config (with the API token) and allowedTools from what the hub sends now (launch.ts launchExtras), and keep the session\'s browser and vault' },
+  { re: /^packages\/node\/src\/daemon\/worktrees\.ts$/i, why: 'it decides when a removed session\'s own git worktree is deleted in the owner\'s repository (after the answer, one repository at a time, never cut short) and which git a stop ends or an update waits for' },
+  { re: /^packages\/node\/src\/workdirs\/worktree\.ts$/i, why: 'it deletes sessions\' own git worktrees and their branches in the owner\'s repositories: only clean and merged ones, never by force, never through a link (what may go with one is worktree-rules.ts, owner-only)' },
+  { re: /^packages\/node\/src\/resources\/windows\.ts$/i, why: 'on Windows its reading of every process decides which pids workdirs/git.ts ends: windowsStarted (the clock git\'s start is read on) and processLines (a parent that started after its child is not its parent)' },
+  { re: /^packages\/node\/src\/daemon\/launch\.ts$/i, why: 'the supervisor\'s MCP config (with the API token) and allowedTools are built here, each start\'s MCP servers, allowed tools and vault token are resolved, and a reader\'s lockdown is kept (`sealed`: no tools, no MCP server, no history; ADR-017 §10, which daemon/reader.ts relies on), and Claude Code\'s own memory is switched off for the supervisor (CLAUDE_CODE_DISABLE_AUTO_MEMORY; A-17, ADR-022)' },
   { re: /^packages\/fake-claude\//i, why: 'the hygiene suite relies on its leftover-process switches' },
   { re: /^packages\/mcp\/src\/client\.ts$/i, why: 'what each supervisor tool sends to the hub' },
   { re: /^packages\/node\/src\/session\/managed-session\.ts$/i, why: 'it writes the MCP config (with the API token) and passes allowedTools to claude' },
   { re: /^packages\/node\/src\/daemon\/(extras|update)\.ts$/i, why: 'the supervisor\'s MCP server (with the API token), and when a node stops its sessions to update' },
   { re: /^packages\/node\/src\/session\/signals\.ts$/i, why: 'when a node may restart under a session (turns, typing) and whether a node release passes its canary' },
+  // Decision card LANE-OD, option A: the token's path on the hub and the node, and a reader's lockdown where the node
+  // asks for it and keeps to it (the card's full text: `git log --grep "Decision card LANE-OD"`, in the commit that added
+  // these entries). The owner strikes an entry when approving the change that adds it; its file then goes to NAMED in
+  // tools/ops/autonomy.test.mjs with its count and a "decided: not" reason (or, holding no WIRING word, to the review only).
+  { re: /^packages\/hub\/src\/fleet\/keeper\.ts$/i, why: 'it builds Lysica\'s launch (the supervisor\'s API token and her charter) and sends it on her spawn and revive, and through hub.relaunchFor on every handoff of the session lysica/keep.ts isLysica picks' },
+  { re: /^packages\/hub\/src\/lysica\/keep\.ts$/i, why: 'isLysica picks the session that keeper.ts hands the supervisor\'s API token to (role supervisor and her name)' },
+  { re: /^packages\/hub\/src\/fleet\/hub\.ts$/i, why: 'its handoff spreads relaunchFor\'s launch (the supervisor\'s API token and charter, from keeper.ts) into the node\'s session.handoff' },
+  { re: /^packages\/node\/src\/daemon\/saved\.ts$/i, why: 'it writes each resumable session\'s launch extras (its MCP config, the supervisor\'s API token inside) to state.json' },
+  { re: /^packages\/node\/src\/daemon\/account-book\.ts$/i, why: 'it asks for a reader\'s lockdown (`sealed`) when it starts one (ADR-017 §10)' },
+  { re: /^packages\/node\/src\/daemon\/rpc\.ts$/i, why: 'it refuses every session call but spawn and kill to a reader (`.sealed`): the door that keeps other people\'s words unopened (ADR-017 §10)' },
+  { re: /^packages\/node\/src\/session\/note\.ts$/i, why: 'a reader takes no notes of Fleet\'s (`sealed()`): nothing is typed into other people\'s words (ADR-017 §10)' },
 ];
+
+/**
+ * The words a line holds when it holds the code ATTENTION is there for: the supervisor's API token, MCP config and
+ * allowed tools, a reader's lockdown where it is asked for (`sealed:` with any value but `false`, in any spacing, its key
+ * quoted or not: `sealed: true`, `sealed: what === 'reader'`, `"sealed": true`, `["sealed"]: true`; or `sealed` written
+ * short in an object, `{ model, sealed }`, or alone on its line; its value on a later line: OPEN) or read (`.sealed`,
+ * `s["sealed"]`, `sealed()`), and the names of the functions that carry
+ * them into daemon/launch.ts, called, imported or renamed (`import { launchExtras as build }`). A type's field
+ * (`sealed?: boolean`, `sealed: boolean`) and `sealed: false` ask for nothing. A word scan: code that does the same
+ * under other names is not seen.
+ */
+export const WIRING = /FLEET_API_TOKEN|apiToken|allowedTools|mcpConfig|(?:\bsealed|["'`]sealed["'`]\s*\]?)\s*:\s*(?!(?:false|boolean)\b)[^\s,;}]|\bsealed\s*[,}]|^\s*sealed\s*$|\.sealed\b|[\w$)\]!.]\[\s*["'`]sealed["'`]\s*\]|\bsealed\(\)|\b(?:launchExtras|resolveLaunch|currentExtras|fleetServer|fleetMcpServer)\b/;
+
+/** A line that ends at `sealed:`, its value on the next line that is not blank, and a value that asks for it (any but `false` or a type). */
+const OPEN = /(?:\bsealed|["'`]sealed["'`]\s*\]?)\s*:\s*$/;
+const ASKS = /^\s*(?!(?:false|boolean)\b)[^\s,;}]/;
+
+/** Pure: how many of these lines hold WIRING's words, a `sealed:` whose value stands on a later line among them. */
+const wiringLines = (lines) => lines.filter((l, i) => WIRING.test(l) || (OPEN.test(l) && ASKS.test(lines.slice(i + 1).find((x) => x.trim()) ?? ''))).length;
+
+/**
+ * Pure: `text` with every comment blanked to spaces (line breaks kept, so lines keep their numbers), the comments being
+ * what TypeScript's own parser reads as comments: code after a comment's end on the same line stays, a block comment's
+ * ` * ` lines go, and strings, templates, regular expressions and JSX text that hold `//` or `/*` are code (in JSX,
+ * `<div>// {x}</div>` shows the text `// ` and runs `x`). On a file that parses (every file scanned here typechecks or
+ * runs), that is the compiler's own reading. Loads TypeScript on the first call: the classifier itself never calls it.
+ */
+export function withoutComments(rel, text) {
+  const ts = require('typescript');
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+  const out = text.split('');
+  const blanked = new Set();
+  const blank = (ranges) => {
+    for (const r of ranges ?? []) {
+      if (blanked.has(r.pos)) continue;
+      blanked.add(r.pos);
+      for (let i = r.pos; i < r.end; i++) if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' ';
+    }
+  };
+  // Every comment is trivia before a token: on the line the trivia starts (trailing ranges) or on a later one (leading
+  // ranges), and the tokens are the leaves of the tree. JSX text is a token with no trivia: it starts where the token
+  // before it ends, and the compiler reads no comment in it (getTokenPosOfNode: "JsxText cannot actually contain
+  // comments"), so it is never scanned for one. The parser's JSDoc nodes sit inside a comment, not between tokens, so
+  // they are skipped: the trivia before their host's first token already holds the whole comment.
+  const visit = (node) => {
+    const children = node.getChildren(sf).filter((c) => c.kind < ts.SyntaxKind.FirstJSDocNode || c.kind > ts.SyntaxKind.LastJSDocNode);
+    if (children.length) { for (const child of children) visit(child); return; }
+    if (node.kind === ts.SyntaxKind.JsxText) return;
+    blank(ts.getTrailingCommentRanges(text, node.pos));
+    blank(ts.getLeadingCommentRanges(text, node.pos));
+  };
+  visit(sf);
+  return out.join('');
+}
+
+/**
+ * Pure: whether the code WIRING finds stays where a list names it (the classifier's tests run it on the repository).
+ * `files` are the paths to scan (the caller leaves out tests and what is not source), `text(path)` reads one, and
+ * `named` is { [path]: { lines, why } }: the files that hold it on neither list, each with its exact count of such lines
+ * and why. A line counts when WIRING matches it with its comments blanked (withoutComments). `wrong` is empty when every
+ * file that holds it is owner-only, on ATTENTION, or named with that count.
+ * @returns {{ found: Map<string, number>, wrong: string[] }}
+ */
+export function wiringFindings(files, text, named) {
+  const found = new Map();
+  for (const rel of files) {
+    // Every file is read whole, with no test of its raw text first: a blanked comment becomes spaces, so blanking can
+    // make a match (`sealed /* why */: true`, or `sealed // why` alone on its line) that the raw text does not hold.
+    const n = wiringLines(withoutComments(rel, text(rel)).split('\n'));
+    if (n) found.set(rel, n);
+  }
+  const listed = (rel) => OWNER_ONLY.some((r) => r.re.test(rel)) || ATTENTION.some((a) => a.re.test(rel));
+  // The named entries are NAMED in the classifier's tests: changing one is the owner's, as is a list.
+  const repin = 'an owner change: NAMED in tools/ops/autonomy.test.mjs';
+  const wrong = [];
+  for (const [rel, n] of found) {
+    if (listed(rel)) continue;
+    if (!Object.hasOwn(named, rel)) wrong.push(`${rel}: ${n} line(s) hold the supervisor's wiring or a reader's lockdown, and no list names it: add it to ATTENTION in tools/ops/autonomy.mjs (an owner change)`);
+    else if (named[rel].lines !== n) wrong.push(`${rel}: ${n} line(s) hold the wiring, ${named[rel].lines} when it was named: decide it again (${repin})`);
+  }
+  for (const [rel, entry] of Object.entries(named)) {
+    if (!found.has(rel)) wrong.push(`${rel}: named, but it is gone or holds no such line now: delete its entry (${repin})`);
+    else if (listed(rel)) wrong.push(`${rel}: named, and on a list too: delete its entry (${repin})`);
+    if (typeof entry.why !== 'string' || entry.why.trim().length < 20) wrong.push(`${rel}: named without a reason`);
+  }
+  return { found, wrong };
+}
 
 /** Existing tests that hold the rules: a new test may be added beside them, these change only with the owner. */
 export const HELD_TESTS = [
@@ -80,6 +189,9 @@ export const HELD_TESTS = [
   'packages/keeper/src/releases/procs.test.ts',
   'packages/node/src/session/signals.test.ts',
   'packages/node/src/daemon/update.test.ts',
+  // The reader's test (ADR-017 §10): it holds the lockdown daemon/launch.ts keeps for it (no tools, no MCP server, no
+  // history) and rpc.ts's door, both in the lane; without it held, one lane change could drop the lockdown and its test.
+  'packages/node/src/daemon/reader.test.ts',
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;

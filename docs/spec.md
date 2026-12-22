@@ -41,7 +41,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
-  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it. Each node's `FLEET_MAX_SESSIONS` still applies.
+  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 4 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
@@ -90,6 +90,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - `state.json`: node id, accounts, resumable sessions with their launch extras, without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
 - `outbox.json` (mode 0600): the events the node could not send (the hub is down), written about 0.1 s after each; sent and deleted on reconnect, or by the next start (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
+- `removing.json` (mode 0600): removed sessions' own worktrees not yet said (session, account, folder, branch, its last commit, and `phase`: `deciding`, written as the session is removed, before anything of it is read; `decided`, before the forget is answered `removing`; then `removing` once anything of it is deleted); each dropped once its `session.worktree` is sent or written down in `outbox.json`, and said and dropped at the next start when a stop or a kill cut one short («A session's own worktree»). Absent while none is under way.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe,reader}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
@@ -99,9 +100,9 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **No password (ADR-013):** the hub runs only inside the owner's VPN; whoever reaches it is the owner. Never publish it beyond the VPN.
 - **Browser:** `POST /api/login` (no body needed) sets the `fleet_session` cookie (HMAC-signed, HttpOnly, SameSite=Strict, 30 days). This makes the actor `human`. The page asks for it on its own when it has none or gets a 401; there is no login screen and no logout. The cookie, not the network, still makes a request the owner's.
 - **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie; http or https only, names compared in lower case without a trailing dot, ports equal with an unwritten Origin port taken as its scheme's default; a `Host` without a port matches only an `https` Origin without one, since that is `tailscale serve` and an http page on port 80 must not pass for it; a hub on plain port 80 is not supported), and a POST is `content-type: application/json` (no form). That 403 is `{error, refused: true}`. A request with a bearer token and no cookie is not checked.
-- **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it.
+- **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it. Her `fleet` MCP server also sends `x-fleet-mcp: states-only` (A-3): it says that server answers states only. It widens nothing: without it, the fleet's state the hub serves her counts as a read of outside text, and each `gate.shadow` audit says whether the write carried it («Provenance gate, shadow mode»).
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
-- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login. A supervisor bearer gets 403 on these.
+- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login, making and answering a decision card. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
 - **A sender of outside events:** the signature of its own request (Standard Webhooks, ADR-020), on `POST /api/webhooks/:origin` only. It makes the caller nobody: its event is kept, nothing else (every other route: 401), and no Fleet credential takes its place there. The check on a browser's request above applies to it too, so a sender calls the hub by a `Host` it answers to, with `content-type: application/json`.
@@ -127,26 +128,49 @@ DELETE /api/sessions/:id/domain         (human only) -> SessionInfo  (takes back
                                             a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`, both or neither written; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
                                             may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
-                                            profile is in use by a live session on that node). The supervisor: 429 past its
-                                            budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
+                                            profile is in use by a live session on that node). worktree: true runs it in a new git
+                                            worktree of the repository cwd is in («A session's own worktree»; 400 given and not a boolean (null is no), or the
+                                            node cannot make one, with its reason: Fleet's words, and for the owner git's own line too, which the
+                                            supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it, and her token reads that record without it, `GET /api/audit`); 409 that node predates them, or its git cannot make
+                                            one, with the node's reason: `NodeInfo.worktreesRefusal`). The supervisor: 429 past its
+                                            budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»);
+                                            400 for a `name` that is not a letter, then letters, digits, `_`, `.` or `-`, at most 64
+                                            (`NAME_BY_SUPERVISOR`: her status shows it as trusted, A-3, ADR-024; the owner's names are free).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
-POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
-POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt»)
-POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
+POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (remove an exited session; audited `forget` with its worktree's folder and
+                                            branch, and with `failed` when the node did not do it, as a kill is; one whose answer was lost (a timeout, a link lost)
+                                            after the node's `session.removed` came went through: `{ok:true}`, audited without `failed`; worktree: for a session that had
+                                            one, `removing` (git removes it after this answer) or `kept` with the reason (`removed`: its folder was already gone), «A session's own worktree»;
+                                            409, and the node is not asked, while a task is active where that worktree or its repository lies in the task's
+                                            folder or holds it, «Tasks»: the session stays, and Remove works once the task ends)
+POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. Also 409, with nothing typed, when a note of Fleet's or another prompt of Fleet's is still on its way into the session once it waited the 10 s it waits for them, so the answer can come those 10 s later (the supervisor's waits for none: at once, and sent again it is judged again, a suggestion once the owner took her grant back), and when keys came into its terminal while it waited («Submitting a prompt»). The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt». One refused with nothing typed after those checks (its computer refused it or never got it, or a note of Fleet's went in first) is audited too, with `refused` its reason in the place of the answer and `waitedMs` how long its sender waited, from its request on: the page that sent it may be gone by then; its 409 is then `{error, refusedEvent}`, the id of that record)
+POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`. The supervisor's, while the hub holds the question the session asks: any keys but Esc alone are held to the read her answer's yes is, below: 409, nothing typed (A-3). Everywhere else they go as they are sent)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
 POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, at?}} -> {ok:true}  (asked: the pendingPermission this answers, as the page showed it; 409 when
                                             the session asks something else by now, or nothing; audited with the question's `brief` in place of its `summary`.
                                             choice 1: the menu's yes to this call alone; 2: its yes that also allows what comes after; 3: its no, or Esc where it has
                                             none: found by the options' words, never by their place, an option that a narrow screen broke over several lines read as one. Also 409, with nothing typed, when the menu has no such yes, when
                                             the prompt box still stands 2 s later, when that question was answered less than 5 s ago, and when the screen shows
-                                            another question or does not tell which of several it shows)
+                                            another question or does not tell which of several it shows. The supervisor's yes (any choice but 3), while the hub holds
+                                            the question the session asks: 409, with nothing typed, unless a read that counts last served her this very one (its
+                                            tool, words and `at`): her status tells that one waits, never its words (A-3, ADR-024). Her no is always taken, and
+                                            where the hub holds no question's words the node decides. Her yes is sent to the node with the question the hub judged
+                                            it by, so the node refuses it if another took its place meanwhile. The reads: `GET /api/sessions/:id/asks`, and
+                                            `GET /api/fleet` or `POST /api/sessions/:id/wait` without `x-fleet-mcp: states-only` (an MCP from before A-3: its
+                                            status showed the question whole, but each of its tools that names a session makes that read to find it, so with one
+                                            no yes of hers is refused as unread). Kept in the hub's memory (`packages/hub/src/api/shown.ts`): forgotten when a
+                                            supervisor session starts fresh (`startup`, `clear`), resumes after a `clear`, or resumes when this hub never
+                                            heard it start, once an answer was typed (or keys of hers with an Enter, a digit, shift-tab or Esc alone), once the
+                                            session no longer asks it, when the session is removed, when the hub takes the port and when it restarts)
+GET    /api/sessions/:id/asks           -> {asks: {tool, summary, brief?, at?} | null}  (the question it asks, whole: `fleet_last_message`'s, fenced. Served
+                                            to the supervisor, it is the one her yes may answer, by an answer or by keys, until another read serves her another)
 GET    /api/sessions/:id/screen         -> {text}
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
@@ -157,11 +181,13 @@ POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo
 POST   /api/accounts/:id/login          (human only) -> SessionInfo (role 'login'; finish the login in its terminal)
 POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth status`)
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
-DELETE /api/accounts/:id                (human only) -> {ok:true}
+DELETE /api/accounts/:id                (human only) -> {ok:true}  (409, and the node is not asked, while a task holds back the removal of one of its
+                                            sessions' worktrees, as a forget is held back)
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted, queued?}  (sends the text as a prompt, refused as one is (409, still `pending`) while the session asks something; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, queued?, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
-GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
+GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200. For the supervisor, here and in `GET /api/fleet`, a refused `audit.spawn`'s
+                                            `failed` is only `the reason is on the owner's page`: it can be git's own line, or a folder git named)
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web, changes}  (web: the id of the UI build it serves, or null; changes: {subjects, total, dropped}, what the release it runs brought over the one before, or null when not known)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
@@ -196,6 +222,17 @@ GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; d
 GET    /api/tasks/:id                   -> TaskInfo
 POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
+GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
+                                            whether their asker heard; see «Decision cards»)
+GET    /api/cards/:id                   -> DecisionCard  (404 none; Lysica's `fleet_card`; to the supervisor's token with `forYou`: whether it
+                                            was asked for the session that is Lysica now, by its id)
+POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} (human only) -> DecisionCard  (asks the owner; with
+                                            `sessionId` for that worker or supervisor, which is told the answer (404 no such session, 400 a login
+                                            or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
+                                            five wait from that asker, or twenty in all; 503 on standby; audited `card.create`)
+POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
+                                            such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
+                                            `card.answer` {option, label})
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
@@ -248,7 +285,7 @@ GET    /api/events?state=&source=&limit=  -> OutsideEventList {waiting, sources,
                                             first; without payloads; at most 50, and limit=0 for the count alone; 400 no such state)
 GET    /api/events/:id                  -> WholeOutsideEvent  (with its payload; 404 none)
 POST   /api/events/:id/triage {outcome, ref?} -> TriagedEvent {id, source, state, decided}  (400 no such outcome, attached, started or carded
-                                            without a ref, attached to no workstream, or a `card:`; 404 no such event or workstream; 409 Lysica
+                                            without a ref, or attached to no workstream; 404 no such event or workstream; 409 Lysica
                                             on one the owner decided, or attached to a closed workstream; 503 on standby)
 POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}  (see «Outside events»; 401 not accepted, 413 past 64 KiB, 400 not a
                                             JSON object, 429 too many wait, with Retry-After, 503 on standby)
@@ -290,7 +327,7 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
   that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
   chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
-  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  on, 240 s more when it makes a worktree, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
   never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
   row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
@@ -311,7 +348,7 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
   credential gets 403 there: the owner reveals); `fleet_spawn` takes
-  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
+  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`, as it does `worktree`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
@@ -386,7 +423,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 
 ### Arbitration
 
-- If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`.
+- If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`. What xterm sends by itself over
+  its terminal (focus, the mouse, its answers to the program's questions) is no typing, here and wherever the owner's typing holds something back.
 - Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
 - Supervisors cannot touch `login` or `probe` sessions.
 - **Lysica drives every worker** (`POST /api/lysica/drive`, owner only, stored in the hub's `settings` table as
@@ -399,16 +437,21 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
   integrity of every prompt («Who sent a prompt», below; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands,
   counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
-  has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply, `fleet_status`, memory
-  search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
+  has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply (`fleet_read_screen`,
+  `fleet_last_message`), memory search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no running supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
   its `error` says which: none of those runs (`…until Lysica runs again…`), or their computer is reconnecting;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
-  tools that only act, whose answers carry ids, states, usage numbers and Claude Code's own reset times only (`fleet_spawn`, `fleet_handoff`,
-  `fleet_probe_usage` included), `board_pin` and `board_unpin`: nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
+  tools that only act, whose answers carry ids, states, usage numbers and reset times only (`fleet_spawn`, `fleet_handoff`,
+  `fleet_probe_usage` included), and the status tools (`fleet_status`, `fleet_list_sessions`, `fleet_wait`), whose answers
+  hold states, counts and identifiers only, a name or folder through one guard (A-3, ADR-024: `STATES_ONLY_TOOLS` and
+  `asIdentifier` in `@fleet/protocol`, «Her tools»; they count by their names, so when `GET /api/fleet` or
+  `POST /api/sessions/:id/wait`, whose answers hold workers' words, serves the supervisor without `x-fleet-mcp: states-only` (her
+  MCP server from before A-3 sends none, and quoted those words), the hub records a `fleet.read.unfiltered` `{route, checkout?}` event (`checkout: true` where her computer runs Fleet from a checkout: no release, so only the owner updates her MCP) on every
+  running supervisor session whose conversation does not count `untrusted` already, which counts `untrusted`: once a conversation; it never refuses, and a failure to record it fails the route; each question it serves her then is one a yes of hers may answer: `POST /api/sessions/:id/answer` in «REST API (hub)»), `board_pin` and `board_unpin`: nothing, and so Claude Code's own that write her own checklist (`TaskCreate`, `TaskUpdate`, `TodoWrite`); any
   other tool, a plugin's, another MCP server's or an unknown one: `untrusted`, `ToolSearch` and `WaitForMcpServers` included: they answer with other servers'
   definitions and errors, and her Fleet tools never need them, for they load with her conversation: «Spawning `claude`»). It reads the session's last 1,000
   events; a start out of sight is `untrusted`, and with several supervisor sessions the least trusted counts. While any running supervisor
@@ -417,8 +460,11 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   counts only while its computer is online and has reported in, until the keeper has stopped it: once her computer was away long enough
   for the keeper to start her on another one, what she writes there is as trusted as her new conversation. If
   @fleet/harness's rule would hold the write (it holds one made from an `untrusted` conversation), the hub audits
-  `gate.shadow` `{action, taint, would, why}` and the write still goes ahead (memory writes are counted only once the store
-  accepts them); a failure inside the gate is logged and
+  `gate.shadow` `{action, taint, would, why, mcp}` and the write still goes ahead (`mcp`: `states-only` when the request carried
+  `x-fleet-mcp: states-only`, else null, an MCP server from before A-3 whose status still quoted workers: so which server wrote
+  is on record, ADR-007 «Her MCP may be older than the hub») (memory writes are counted only once the store
+  accepts them; a write its route refuses with nothing done, such as a yes of hers to a question no read served her or an
+  answer to a question asked no longer, is no write and is not counted); a failure inside the gate is logged and
   changes nothing. `FLEET_SUPERVISOR_GATE=off` skips it. Enforcing is not built.
 - **Who sent a prompt (A-17)**, `packages/hub/src/fleet/prompts.ts`: Claude Code's `UserPromptSubmit` hook gives a prompt's words and
   never its sender, and it also fires for a background agent's report, another session's message and a scheduled task
@@ -435,6 +481,16 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   - **The words count, not how Claude Code passes them on:** spaces, characters that print as nothing and the lines it puts around a long paste
     (`<pasted_content id="3f9a">`: four hexadecimal digits and nothing else) do not; several sent prompts taken as one (one per line) are the least
     trusted sender's; of the same words sent by two, the least trusted one's are taken first; one word more than was sent, in another tag too, makes it nobody's.
+    The rule is one, `promptWords` and `promptMadeOf` of `@fleet/protocol` (`packages/protocol/src/prompts.ts`), and the page reads her prompts by it too: a
+    message of the owner's waits in her conversation as «sending…» until a prompt she took is made of it, alone or with others, each
+    taken once, the longest first, whoever the hub records sent it, of the prompts she took after it was sent. Each send is an entry of its own,
+    the same words sent twice too (they may go in as one prompt, or each fail; a send that fails takes back only its own). A note of Fleet's
+    takes none: a message whose words stand as whole lines of one (one line or several, one after another, as words) is shown read as Fleet's,
+    «She read this inside a note of Fleet's, not as yours», for she did, and no later prompt is made of it (the hub took its words with the
+    note); «Send as yours», or the same words typed again, sends it in its place (back if that send fails), and as the owner's that one goes
+    in. Her node types no prompt beside a note (§ «A note of Fleet's»); a node
+    before that, or a note whose wait ran out, can let them go in as one. A prompt the node cut (its first 2,000 characters) may end in
+    the beginning of one, in a paste's mark too, and its last line is no whole line; the hub never reads one so, as it has `whole` (below).
   - **A long prompt:** the node records a prompt's first 2,000 characters (`prompt`), and of a supervisor's of 2,000 or more passes on the
     whole of it as `whole`, to a hub whose `welcome` says `digest: true` (an older one would record it), which uses it for this alone and
     does not record it (the session's `lastPrompt` carries it anyway). Its words are matched as a
@@ -470,7 +526,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
-  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
+  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory (one it lists in `starting`: 4 minutes more, `WORKTREE_SPAWN_MS`), or for
   2 minutes while the node stays linked (a task's worker too); once that node's link then closes, it is let go. A handoff of an exited session works the same way: its
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
@@ -541,10 +597,12 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from
-    the same records by the same rules: first the cards that ask the owner, which until decision cards (H-9) exist are the board's
-    lines with `needsOwner` (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
+    the same records by the same rules: first the cards that ask the owner: the decision cards that wait (`card card:<id>` and when it was
+    asked, never a word of it: whoever asked may have been steered by what they read), then the board's lines with `needsOwner`, her own
+    way to ask until V-8 (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
     pinned it); then the accounts to log in to Claude on a computer that answers; suggestions, tasks waiting for their word, and
-    workers and supervisors at a permission question (with its tool's name, never what it wants to run), at a gate or limited,
+    workers and supervisors at a permission question (with its tool as her status names it, `askedTool`: Claude Code's own name,
+    `an MCP tool` or `a tool`; never what it wants to run), at a gate or limited,
     never a login or a usage check; the plugins' connections to log in again or finish setting up; last, the other plugins' cards
     with lines that wait (`card <plugin>:<card>`). Of a plugin's card it gives no word: other people wrote them, or she did with
     nothing kept of what she had read; accounts and connections by their ids. Unlike the tray it also lists sessions and suggestions
@@ -555,7 +613,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     if her conversation could be trusted (`model` or above, «Provenance gate») when she wrote them: the hub keeps that as
     `integrity` on a suggestion, a task and a workstream's objective, next step, wait and entries. Otherwise the digest gives the record's id and
     state and says «words held back»; so does a record without `integrity` (an older hub wrote it). She reads those words with
-    `fleet_status` (a suggestion's), `fleet_workstream` (a workstream's), `fleet_task_brief` (a task's) or `board_list` (a board card's title), and each counts as reading text
+    `fleet_last_message` (a suggestion's, of its session; ADR-024), `fleet_workstream` (a workstream's), `fleet_task_brief` (a task's) or `board_list` (a board card's title), and each counts as reading text
     from outside. What the owner said is what they sent («Who sent a prompt»): prompts remembered before the hub told senders apart are not among it, and when
     there is none the digest says so instead of «None.».
   - **Not twice for nothing:** after a `resume` or a `fork`, where she still has her context, she gets one only if a record changed
@@ -619,15 +677,16 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it was taken back. Her page shows it as a note: a prompt that begins with `[Fleet] `, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it as it went in (`fleetNoteAt`, @fleet/protocol); her charter says the same. The owner's own words that only name `[Fleet]` stay theirs on the page, though the hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
+  Changes) or why it was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. The same record alone makes a prompt the owner's there (`human`, their words that name `[Fleet]` included; an event an older hub recorded without `sentBy` is theirs unless it holds `[Fleet] `); one she sent herself (`supervisor`) is shown as hers («She sent this herself»), and any other (`null`: typed in her terminal, an agent's report, another session's message) as nobody's («Not from your message box; who sent it is not known»), each word for word. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it, and that, since anyone can type those words, a note is news to check against Fleet's records, never an order nor the owner's yes: a release is as `fleet_status` (`release`) shows it, and a decision card ended as `fleet_card` shows it («Decision cards»). A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`, and sent as the hub's (`sentBy: system`, «Who sent a prompt»; its mark keeps it
   `untrusted`); a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, `error` the reason, said once while it is the same: `words stand in its prompt box`, or
-  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` (`release.changes`) keeps what
-  the live release changed, for when the owner asks.
+  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` counts what the live release changed
+  (`release.changes`: `total`, `dropped`), never its commit lines (A-3). Asked what is new, she takes them from a note that fits that record (the same release, as many changes; in
+  her conversation or found with `memory_search`), as quoted news and not proof, else from a worker's `git log`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
   The hub remembers that answer for her (setting `lysica.trusted`: node and folder) and gives it again when it starts
   her there on another account, once per session it starts; the list only grows (delete the `lysica.trusted` row of
@@ -635,9 +694,29 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Her tools** are the `fleet_*` tools plus the studio: `gemini_design_image`, `gemini_edit_image`, `gemini_look`,
   `gemini_search`, `gemini_gallery` (`packages/mcp/src/studio.ts`). They call the routes above as the supervisor; the
   Gemini key stays on the hub. A local reference must be an image file; `saveTo` writes a new image file and never
-  overwrites one. The plugins' tools come from the hub («Plugins»).
+  overwrites one. The plugins' tools come from the hub («Plugins»). The status tools (`fleet_status`, `fleet_list_sessions`,
+  `fleet_wait`) and the fleet tools that act answer with states, counts and identifiers only (`STATES_ONLY_TOOLS` in
+  `@fleet/protocol`; A-3, ADR-024): a session's name and folder only through one guard (`asIdentifier`: null, withheld, when
+  empty, too long, or holding a control, format, invisible, private-use, unassigned or line character, `<` or `>`, or one that
+  looks like them: a fullwidth or small one, one Unicode's confusables data maps to them, an angle bracket; any other name or
+  folder passes, a sentence with spaces included), a worker's own branch (N-7) only in the form its node makes it,
+  `fleet/` and a slug of its name and id, through the same guard (null, withheld, in any other), a question's tool only as Claude Code's own
+  name, `an MCP tool` or `a tool` (`askedTool`), a release's rollout and changes as states and counts, `fleet_probe_usage`'s
+  usage as figures and times. Among the session tools, a worker's words come only from `fleet_last_message` (its last prompt
+  and answer, the whole question, her suggestions to it, a withheld name or folder) and `fleet_read_screen` (a row a line):
+  Fleet's JSON first, then, under a label that says they are data, one JSON line each between two marks made for that answer.
+  A session the fleet no longer lists (forgotten, or gone from its computer's list) whose suggestions still wait is read by
+  the id `fleet_status` gives them: `state` null, and only those suggestions. `fleet_last_message` reads the question from
+  `GET /api/sessions/:id/asks` (on a hub without that route, 404, from the fleet's state), and the hub takes her yes only to a
+  question that read served her: `fleet_answer_permission` with 1 or 2 is refused (409) before it, 3 never, and so is `fleet_keys`
+  at a permission with any keys but `esc` alone. Elsewhere they are labelled, not fenced:
+  `memory_search` gives a worker's replies word for word (its `hook.Stop` episodes, labelled `untrusted`, «Memory») and
+  `fleet_workstream` marks an entry `outside`; the gate counts both as reading outside text. `fleet_spawn` takes only a
+  `name` that is a slug (`NAME_BY_SUPERVISOR`, in its schema; the hub's 400 decides).
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
-  conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`). Her replies are
+  conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
+  owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
+  been gone by then, and its toast was all that said so; on her page that sent it, its toast says it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
@@ -653,7 +732,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
   sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
-  deletes its episodes; episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
+  deletes its episodes (not when the node did not forget it: its audit then says `failed`); episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
 - **Facts**: `Fact` is `{id, kind: preference|project|person|procedure|decision|note, subject, text, author: owner|lysica,
   integrity: untrusted|model|principal, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source}`. The credential
   decides the author (the owner's cookie or token → `owner`, `principal`; the API token → `lysica`, stored no more trusted
@@ -717,11 +796,26 @@ in `store/tasks.ts` (the hub's SQLite file).
   contains?}`: a file the worker leaves in its folder, holding `contains` when given; `{kind: 'owner'}`: the owner
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
-  task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
-  `.`, `..` and a trailing slash), 429 past 8 active on all computers together, those that wait included (the answer says how many
+  task or a running worker already in that folder (one writer per folder: paths compared after normalising separators
+  (`\` only on Windows), accents, `.`, `..` and a trailing slash) or a removed session's worktree still being removed in
+  its repository (below), 429 past 8 active on all computers together, those that wait included (the answer says how many
   run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
-  for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
+  for a task (the folder is resolved only when a task is active on that computer). A spawn with `worktree: true` is
+  refused there too, and also where the folder asked for, or the main checkout of the repository its worktree would be
+  made in, lies in the task's folder or holds it (409, naming the task and the folder asked for, and for the owner the task's folder and the repository too: git named
+  that one, so the supervisor reads neither, and her refused try is on the owner's timeline, `audit.spawn` {failed, worktree: true}): making a worktree writes in that
+  repository (`<main checkout>/.claude/worktrees`, git's entry, a `fleet/` branch), and one writer per folder holds
+  (ADR-025). The computer names that repository (`workdirs.resolve {cwd, repository: true}` → `{cwd, repository}`, or
+  the refusal a spawn with a worktree would get: 400 for a folder in no repository); a computer away fails the spawn. A
+  spawn without a worktree from a folder inside the task's is let through, as before. Removing a worktree session (its
+  forget, or its account's removal) is held back by the same rule, as the session's worktree folder and its repository
+  lie (409, naming the task, and for the owner both folders, and the session stays): removing it deletes `.claude/worktrees/<name>`, git's
+  entry and, once merged, its `fleet/` branch in that repository, which is a write there as making them is (ADR-025). The other way round too: from the moment the hub asks a node to remove such a session
+  until that session's `session.worktree`, filing a task whose folder lies in that worktree or its repository, or holds
+  either, is refused with 409 (the supervisor reads no folder in it), and a queued one there waits (`worktree_removing`). A node that
+  refused the removal ends that at once, and an end nobody told stops holding after an hour. The hub keeps this in memory: one restarted or
+  replaced meanwhile does not know of the removal. Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved, every name as the disk lists it (capitals and Windows short names included, also in a container
   with a folder mounted from Windows or macOS), and a mapped drive kept; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
@@ -738,7 +832,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   computer's clock, and a file not changed since then fails). Pass → `solved`, `verified:
   true`. Fail → the same worker is told why and sent back while attempts remain, else `residual`; the retry is
   arbitrated like any prompt from whoever filed the task (Lysica's on an observed worker becomes a suggestion; the owner
-  typing makes it wait). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
+  typing makes it wait, and so does its computer refusing it with nothing typed, as it never waits there behind another prompt of Fleet's:
+  its attempt is given back, and the next failed check sends it again; `task.retried` is said once its computer took it, or might have, or once it is left with the owner as a suggestion, and only while the task has not ended: canceled, done or failed). A check that could not run, or a worker idle for a minute after the hub's last decision (claim,
   check or retry; renewing a lease is not one), is checked again on a tick; while a retry waits with the owner as a
   suggestion (`suggestionId`, pending or sending), any check, after a re-check or a stop, only reads the file (a pass
   solves the task; a failure spends nothing and adds nothing). Accepting the suggestion lets the task run on (the worker's next stop is checked); dismissing it ends
@@ -747,7 +842,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
   or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
   sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
   its deadline. A task that reaches its deadline with no attempt made keeps what it waited for last: `deadline: it never had room (node
@@ -861,9 +956,9 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Limits:** 100 wait per source and 500 in all. Past either, the source is told `full`, nothing of the event is kept, and one
   event of the hub's own (`fleet.turned_away`, `turnedAway: {count, last}`) waits for that source and counts the attempts.
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
-  `session:<id>`, `board:<id>`). A workstream must be there (404); `attached` takes nothing else (400) and only an open one
-  (409); the others are not checked. Until decision cards exist, a board card that asks the owner (`board_pin`, a line with
-  `needsOwner`) is written as `board:<id>`, and `card:` is kept for decision cards: the hub refuses it for now (400). A task
+  `session:<id>`, `card:<id>`, `board:<id>`). A workstream and a decision card must be there (404); `attached` takes a workstream and
+  nothing else (400), and only an open one (409), and `card:` only a card that still waits for the owner (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
+  card of the board that asks the owner (`board_pin`, a line with `needsOwner`), which is how Lysica asks herself until V-8. A task
   counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
   (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
   changed, never back to waiting, and the owner's never by Lysica; the same one sent again changes nothing. A decided event goes
@@ -888,8 +983,52 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Lysica's tools** (`packages/mcp/src/events.ts`): `fleet_events` says ids, sources and states first, and then, between two
   marks made for that answer, what other people wrote (with `id`, one event with its payload, cut at 8,000 characters); the
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
-  `fleet_status` has `eventsWaiting`, or `unknown: <why>` there when the hub could not say, and her digest lists those that wait by id and
+  `fleet_status` has `eventsWaiting`, or there `unknown: <the status code>` (`unknown: no answer` when the hub did not answer) when it could
+  not say, never the failure's text (A-3: the status counts as states only), and her digest lists those that wait by id and
   source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
+
+## Decision cards (H-9)
+One question for the owner, whoever asks it, answered in one tap (`docs/vision.md` «Decide»). Code: `packages/hub/src/cards/` (the
+desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the tray in `packages/web/src/decisions/`.
+- **A card says everything or is refused** (400, with all that is missing or wrong at once): `what` (the question, one line, at most
+  200 characters), `why` (why now, 400), two to four `options` `{id, label, cost}` (`id` small letters, digits and `-`; ids and labels
+  unique; `label` 40, `cost` 120: «nothing» is a cost too), `recommend` (one option's id), `undo` (how it is undone, or that it cannot be,
+  200), and optionally `until` (when it ends unanswered: a week if not said, never past, at most 30 days away) and `outside` (up to 3
+  `{from, text}`, what somebody outside wrote, kept apart and never typed into a session). A field the hub does not know is refused,
+  and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: another question is
+  another card.
+- **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
+  answer, or for nobody (`asker.kind: owner`). The supervisor's token may read cards, never make or answer one (403): who else may
+  ask is V-8's, and a part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+- **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
+  is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
+  ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer
+  that is away still waits.
+- **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
+  as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
+  chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
+  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as their word in her conversation is. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
+  its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
+  gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that
+  print as nothing and the lines around a long paste aside, as in «Who sent a prompt»): its opening and the card's id, which anyone can type with another option behind, do not count; else it is typed again, three times at most, a
+  minute and then two apart. Until it is heard the card says why not (`told: waiting`, `untold`: `it is not idle (busy)`,
+  `words stand in its prompt box`, `its computer runs an older Fleet, …`); after it, `told`; after a week, or three typings never taken,
+  `lost`. While a note goes into a session, every other prompt for it waits and is judged after it (a route's, an accepted suggestion,
+  a rotation's resume prompt, a task's retry), and so do the supervisor's keys; one sent to its computer meanwhile is refused (409).
+  Its computer then types none beside it while it is on its way (its Enter held for a question, or in Claude Code's queue: § «A note of
+  Fleet's»). The owner's own keys wait for nothing. A lost hook (`hook.lost`, § «Several questions at once») holds back no answer of a
+  decision card: that answer is a note, held back only by the session's state and its prompt box; what it holds back is the tray's
+  permission card.
+- **Kept** in the hub's file (`db.state('cards')`, ADR-016), across restarts and releases; only the hub that holds the port ends cards,
+  tells their askers and takes a card or an answer (503 on another). The newest 200 that ended stay to be read back; one whose asker
+  is still to hear it is never dropped.
+- **Seen:** every open page gets them first in its tray (`cards`, «Browser WebSocket»), each option with its cost, the recommended one
+  said so, and the undo line; a session waits on the map while its card is open («Asks you: …»), and says why an answer has not
+  reached it. Lysica's digest lists those that wait by `card:<id>` («Her working memory»), and an outside event is `carded` to one by it.
+- **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told`, `audit.card.lost`; the
+  events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
+  These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
 
 ## Browser WebSocket `/ws`
 
@@ -903,20 +1042,23 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 - **Detach:** `{t:'detach', sessionId}`.
 - **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own, and page code never sees it. So a page that heard nothing for 15 s, is looked at again or is back online sends `{t:'ping'}`; with nothing at all back over that socket in 5 s (the hub answers `{t:'pong'}`) it drops it and redials. A hub that never answered one is an older release: that one is asked `GET /api/me` instead. On hub shutdown sockets close with 1001.
 - **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
+- **Decision cards:** `{t:'cards', cards: DecisionCard[]}` right after `fleet` on connect, those that wait for the owner and those answered whose asker has not heard yet, then `{t:'card', card: DecisionCard}` at each change: it replaces what the page had of that card, and one neither open nor waiting to be heard goes. Only browsers get them (see «Decision cards»).
 - **Plugins:** `{t:'plugins', plugins: PluginState[]}` right after `fleet` on connect, every plugin with its connections and cards (a hub without plugins never sends it), then `{t:'plugin', plugin: PluginState}` when one changed: it replaces what the page had of that plugin. Only browsers get them: the supervisor has the tools (see «Plugins»).
 
 ## Node <-> hub `/ws/node`
 
-1. The node sends `hello`, then `inventory`.
+1. The node sends `hello`, then `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none).
 2. The hub replies `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
-3. The node answers each `rpc` with `rpc.result` (same id).
+3. The node answers each `rpc` with `rpc.result` (same id): `{ok: true, result}` or `{ok: false, error, ownerError?}`. `error` is
+   for anyone; `ownerError`, when there, is the same refusal with words a repository may have written (git's own line, a
+   folder git named), which the hub gives the owner alone (N-7). An older node sends none; an older hub drops it.
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`. What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
    it are sent, asks `digest.ask {id, sessionId, source, idleSeconds?}` and the hub answers `digest {id, text|null}` («Her working memory»).
    Neither waits for the other: an older peer ignores the message, and an answer that comes late goes nowhere.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
-8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release`, `keeper` and `worktrees` (optional; an older node sends none), and `worktreesRefusal` when `worktrees` is false: why that computer's git cannot make a session's worktree (missing, or older than 2.31), read once as the node starts. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 9. **The reader:** `account.read {accountId, text, model?}` → `{answer}` (`text`: 1 to 60,000 characters) is one answer to one
    text, on that account's usage (`packages/node/src/daemon/reader.ts`). The node starts a hidden session (role `probe`) in an
    empty folder of its own with `--tools "" --strict-mcp-config --disable-slash-commands`, so it can only answer. It has 45 s
@@ -1025,7 +1167,8 @@ folder without its marker).
   in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`). Nor switching accounts: in a handoff, at
   its new account's folder-trust question (which Fleet answers), or out of usage in the last minute with
   `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
-  queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
+  queued behind a turn that just ended). Nor while git makes a spawn's own worktree or removes a removed session's
+  (N-7: `<name> (starting)`, `<branch> (its worktree is being removed)` in `waitingFor`). A newer `node.update` meanwhile replaces the
   release it waits for (the older one ends `node.update.failed`, stage `superseded`). Once it asks its keeper to
   switch, the release can no longer change: a `node.update` then is refused (`already restarting into …`). So does a hub that runs another
   release: its `welcome` (a new hub, or a rollback, which asks again if it wants one), or a `node.update` for the
@@ -1116,11 +1259,34 @@ waits until the prompt box is drawn again, for as long as the question stands an
 the same process; else the event `session.submit.undelivered {reason}` says so, without the prompt. A second Enter, for one that
 was swallowed, is pressed only into a drawn prompt box. The owner's keys (`session.input`) are never held: each goes into the terminal as
 it comes, also while a prompt goes in, so it lands where the screen stands then (a key typed at a dialog answers that dialog, never a
-screen drawn later). Keys typed into the box between a prompt's paste and its Enter, or while that Enter waits for a question, go in with
-the prompt.
+screen drawn later). Keys typed into the box between a prompt's paste and its Enter (into a session at work its Enter waits until its words
+show in its box, 2 s at most from its paste), or while that Enter waits for a question, go in with the prompt. Prompts sent through Fleet go into a session one at a time: none is pasted while another is being typed (from its paste until it is
+taken, by a `UserPromptSubmit` that holds its words, whole, as its paste carries them (no escape character; a key typed into its box meanwhile may join its first or last word): another, a report or what waited in the queue, takes nothing of it, nor a short one such as `no` inside a longer word; or, typed while the session works, or behind another prompt that took its turn with its box seen without its words after its Enter (a dialog that hides the box all that while leaves it said not taken: nothing on the screen then tells Claude Code's queue from a dialog that took its Enter; and behind another prompt a box drawn without its words counts even where its words never showed, as a loaded machine draws a paste late, so one whose Enter went into a dialog is then said queued), in Claude Code's queue: its box, waited for until it shows its words, showed them before its Enter and is drawn without them after it,
+empty or with Claude Code's hint that a message is queued, and no second Enter is pressed for it; else until its wait to be taken is over; its
+Enter held for a question, or for the prompt box to show again, included), as two pasted before an Enter go in as one, nor while a note of
+Fleet's is on its way into the session (below). It waits for its turn, 10 s at most, and goes in after the one before it (taken, or in Claude
+Code's queue, one per line), or is then refused with nothing typed (409), by what it takes for the one ahead of it to go in, whichever it is (a
+note, a prompt). One sent with `session.submit {wait: false}` waits for none, and is refused at once: the hub's for the supervisor, and a
+task's retry, whose sender's right to prompt was judged as it was sent (the owner may take the grant back meanwhile); sent again, it is judged
+again (a node before it drops the field, and waits). Each refusal holds `already under way`, which the hub of the release before answers with a
+409 too: `another prompt of Fleet's is already under way into it, …`, with `send it again once that one is in`, where that one goes in by
+itself (its Enter pressed or on its way, or in Claude Code's queue); `… may stand in its prompt box until a key is pressed there …`, with
+`open its terminal to send or clear what stands there, then send it again`, where it waits for a key there (a note's words not drawn gone from
+its idle session's box, or an Enter held for the prompt box to show again, which its screen may never show as one). A question opened meanwhile,
+by the screen as it is then, refuses it at once. Keys typed into its terminal (`session.input`, but what xterm sends by itself: focus, the
+mouse, its answers to the program's questions) after it was sent refuse it when its turn comes, in the same step as its paste would be, with
+nothing typed (409: `typing into its terminal is already under way: keys came in since this prompt was sent, …`): they may stand in its box, its
+Enter would send them with it, and whether its sender may prompt it was judged before them (a human typing wins: arbitration).
+Known limits, not built: words that left the box for Claude Code's queue are typed no more, but can come back into it, recalled by Up (Claude
+Code's `Press up to edit queued messages`), maybe by Esc (`session.interrupt` writes it, and it counts as no key); the next prompt pasted joins
+them there (a real Claude Code run would show it: queue a message while it
+works, press Up or Esc, send another through Fleet, and read the prompt it takes). And `… may stand in its prompt box …` sends the owner to its
+terminal: where its box is never recognised again, the Enter held for it waits 10 minutes, every prompt behind it refused until then, whatever they
+did there; where it is recognised later, that Enter sends what they typed there meanwhile (a real Claude Code run would show it: hold an Enter at a screen Fleet does not know, such as
+shell mode, then type there and leave it).
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
-news for Lysica) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
@@ -1138,9 +1304,176 @@ go elsewhere refuses it too, with a caret or none: the agent view (`describe a t
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
 its paste and its Enter (a fraction of a second; longer where its Enter waits for a question or is pressed again) go in with it, and the prompt
 then is nobody's message: it holds `[Fleet]`, at its start or behind keys typed in front of it (Home, then a letter), and a prompt that
-holds `[Fleet]` anywhere counts as Fleet's note (`untrusted`), never as the owner's words; the owner sees it in the terminal. Keys that take
+holds `[Fleet]` anywhere is `untrusted`; her page shows this one as nobody's, never as the owner's words; the owner sees it in the terminal.
+A note is on its way from its paste until a prompt that holds all its words, in their order, is taken (alone, with keys typed against it, or
+with prompts queued beside it), its claude ends, or, its typing over (taken or not, its Enter held for a question included), its session is
+idle with its box drawn empty (nothing of it there, nothing in Claude Code's queue), as read whenever its screen is read or a typing ends, a
+prompt waiting then or not: a later turn that is not the note's holds nothing out. Meanwhile no other note goes in, and no prompt sent through
+Fleet is pasted (above): one would join it in the box or in Claude Code's queue, and she would read the owner's words as Fleet's. Keys that take
 the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
 as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
+
+**A session's own worktree** (N-7, ADR-025), off unless the spawn says `worktree: true`. Made and removed by
+`packages/node/src/workdirs/worktree.ts` (git run by `packages/node/src/workdirs/git.ts`), judged by the pure rules of
+`packages/node/src/workdirs/worktree-rules.ts`, and kept by the daemon in `packages/node/src/daemon/worktrees.ts`.
+- Where: `<repository>/.claude/worktrees/<name>-<8 of the session id>`, on the new branch `fleet/<the same>`, from the
+  commit checked out in `cwd` (a detached HEAD included: the branch starts at that commit). `cwd`'s uncommitted changes
+  are not in it. The session runs in the same subfolder of it as `cwd` is of the repository. Asked from a linked
+  worktree, the new one goes beside it, in the main checkout. `<name>` is the session's, reduced to `a-z0-9-` (of a name
+  that is a path, its last part).
+- `SessionInfo.worktree` is `{path, branch, base, repo}` (`base`: the commit; `repo`: the main checkout), each folder
+  spelled as the node resolves folders (`workdirs.resolve`), so the session is in its repository's domain («Domains»).
+- Roots: the repository's main checkout must be inside the node's roots, and the worktrees' folder, links resolved, inside
+  that checkout. A `.gitignore` there keeps the worktrees out of the shared folder's `git status`.
+- Refused, with nothing started and never the shared folder instead: `cwd` in no repository (or in a bare one, or in
+  `.git`: `it needs a folder in a git repository`), no commit yet, a subfolder the last commit does not have, the branch
+  taken, git missing or older than 2.31, git past its time limit (90 s for the checkout), or `cwd` inside a worktree
+  being removed. The hub answers 400 with the node's reason, told twice: in Fleet's words, naming of folders only the one
+  asked for (where git refused, `git's own words are on the owner's page`), and for the owner with git's own line, cut to
+  200 characters, and the folders it is about. A repository can make git say anything (a file's name, a `.git` file's
+  gitdir), so the supervisor, whose `fleet_spawn` answers count as Fleet's own words (ADR-024), reads only the first; her
+  refused try is on the owner's timeline (`audit.spawn` {failed, worktree: true}) with git's line. A node whose git is missing or older than 2.31 says so in
+  its `hello` (`worktrees: false`, `worktreesRefusal`), asked once as it starts: the hub then refuses with 409 and that
+  reason without asking it, and New session and `fleet_spawn` say it before the start. It waits 4 minutes for such a spawn (`WORKTREE_SPAWN_MS`),
+  30 s for any other.
+- What the node refuses anyway (shutting down, the account, its caps, a browser profile in use, a worktree being removed)
+  is checked before git works and again after it, in the same step as the start: the time git takes lets in nothing
+  the limits refuse by then. A refusal after git takes the worktree away as below.
+- Git runs without a shell, on a fixed argument list, without the repository's hook scripts (git looks for them in the
+  null device, `/dev/null`, on Windows `\\.\nul`, where nothing can be put; a `post-checkout` that installs dependencies
+  does not run; a hook the owner defined in their own git configuration does), without `GIT_*`, `FLEET_*` or Claude variables,
+  with `GIT_OPTIONAL_LOCKS=0` (a read ended at its limit leaves no lock behind), and so that git
+  fetches nothing by itself: `GIT_NO_LAZY_FETCH=1` for a git that knows it, for any other `GIT_ALLOW_PROTOCOL` set to a
+  name made up for each call (a fixed word, `none` too, is a transport the repository can define through
+  `alias.remote-<word>`) and an empty `fetch.bundleURI`. Submodules are not checked out, nor looked into.
+- **The settings a repository itself defines are allow-listed.** A folder can arrive with its `.git`, and git would run
+  what its settings name as the node's user before anyone answered whether the folder is trusted. So a worktree is made, and
+  a removal goes ahead, only when every setting of the scopes `local` and `worktree` is on a short list
+  (`workdirs/repo-settings.ts`, each with the values it may have; why, and which ordinary repositories that refuses: ADR-025
+  decision 10): what git init, clone, push -u, sparse-checkout and worktree write, husky's `core.hooksPath` (Fleet's own
+  `-c` overrides it), gh's, VS Code's and its GitHub Pull Requests extension's notes, `user.name` and `user.email`; a remote's address only as https, http or
+  ssh, its host never starting with a dash, and a branch's remote only as such an address, `.` or a name not spelled as a folder. Any other refuses, known to git or not, and so does every `include` and `includeIf`, whether or not its file is
+  there. The node lists them with `git --no-pager config --list --show-scope --no-includes -z`, which starts no program,
+  before any other git there; again just before the checkout, before a start that failed is taken back, before each status
+  of a removal and before git's own remove and branch delete; in the main checkout, and in the worktree once there is one.
+  Found: a start is refused (`the repository's own git settings (.git/config) hold one that is not on
+  Fleet's short list of settings that run no command`; for the owner alone `No separate copy of <folder>: …` with the setting's name, what
+  it means and the two ways on: start with the separate copy off, or look at that setting first if they did not set it. Never a command that takes it out, whichever setting it is: what depends on one
+  cannot be known. Without git-crypt's filter secrets are committed in plain text, and without its `fetch.prune` the user's own opposite one deletes work never pushed) and a
+  removal keeps the worktree with those words, no name. Not listable, or none listed as the repository's own (`local`;
+  git lists the user's alone where it takes the folder for no repository): a start is refused (`it needs a folder in a git
+  repository`) and a removal keeps the worktree (`Fleet could not tell whether anything would be lost`), with why. The user's and the system's own stay allowed: Git LFS installs
+  itself there; after `git lfs install --local` the repository is refused, and still after `git lfs uninstall --local`, which leaves
+  `lfs.repositoryformatversion` (seen with git-lfs 3.1.4). Still open:
+  a setting changed between the look and git's own read, and a flaw in git itself.
+  Removals in one repository (a worktree, then its branch) go one at a time; making a worktree waits for none of them
+  (git's own locks keep each worktree's entry and branch apart), and what only reads does not wait.
+- While git works the spawn is under way: a node update waits for it, and for each removed session's worktree from the
+  moment its session is removed until what became of it is said (a stop ends a decision's git and its answer, not a
+  removal's). A git past its limit, or under way when the node
+  stops, is ended with every process it started (not what a git that already failed left running: the error says so), and
+  only those: its process group, or on Windows, which has none, each process reached from git by parent pid that started
+  at or after git and its parent, by its own pid, from a reading of every process, and only if a second reading just
+  before the signals still lists it with the same start and parent (never `taskkill /T`, which follows a
+  dead parent's pid, given again, to processes git never started; a reading that fails ends git alone, and the error
+  says git may still be writing). It waits 5 s for git to end, counted from when git was told to (after the first
+  reading on Windows, which takes up to 5 s itself), and then says git may still be writing. Then
+  what it had half made is taken away (60 s at most; 20 s when the node stops, and what is left then stays). Every
+  such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced by a new
+  release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
+- If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
+  because something in it changed, or git would not end or could not delete it in time, they stay and the error says
+  where. A node that is killed or crashes in the middle can leave one too. One git never finished is locked by git itself:
+  `git worktree remove --force --force <path>` deletes it, for a worktree no session ran in (if git says its `.git` does
+  not exist, delete the folder first and run it again), then `git branch -d <branch>`.
+- **Removing the session removes its worktree only when nothing would be lost; otherwise the worktree stays, and Fleet
+  says where and why.** However the session goes: its forget (`POST /api/sessions/:id/forget`: the Remove button, or the
+  supervisor under drive) or the removal of its account. The session's record goes at once. The node answers the forget
+  once it has decided, `worktree: {path, branch, fate: 'removing'|'kept', reason?, tip?}` (`removed`, with the reason, for one
+  whose folder was already gone: there is nothing for git to do), after git calls that only read,
+  all under one limit of 45 s, within the hub's 60 s wait for such a forget (`WORKTREE_FORGET_MS`). Git then removes
+  it, under no time limit, and Fleet never stops it. What came of it is the event `session.worktree` (`data`: `{path,
+  branch, fate: 'removed'|'partly'|'kept', reason?, tip?}`), sent once for each such session, kept or not, in the node's
+  queue of events that waits out a lost link (`outbox.json`). The page shows it whole among the last events of its list («Everything», Activity):
+  the session by the name in the branch, the folder and the reason. Where the reason is only that the work could not be confirmed in the main
+  branch (`unconfirmedReason`, `packages/protocol/src/shell.ts`, one spelling for the node and the page), the command it ends in (`git worktree
+  remove <path>`) stands apart, with `-C <repository>` so that it works from any folder, and a button that copies it. Any other reason that names it
+  (files that git ignores and no commit holds, a setting nobody vouches for) stays words: the command would delete what nobody looked at.
+- It stays when any of these holds, and the first one is the reason, in Fleet's words:
+  1. it is not where Fleet makes worktrees (`<repo>/.claude/worktrees/<a-z0-9->`, on `fleet/<the same>`, the repository
+     inside the roots, links resolved): a hand-edited `state.json` deletes nothing;
+  2. another session on that node runs in it;
+  3. the session's own claude still runs (the pid of its last claude alive, with the session id on its command line;
+     on Windows, where no command line is read, alive is enough. A stop does not end claude there yet (item 9 of «Node <->
+     hub»), so a session stopped there is not exited, and the node refuses to forget it until its claude ends by itself);
+  4. a setting its repository itself defines is not on Fleet's list (above), before git is asked anything else of it; or `git
+     status` shows changes not committed or new files (the reason counts them);
+  5. git ignores anything there but whole folders, at any depth, that one command rebuilds: `node_modules`, `.venv`,
+     `__pycache__`, `dist`, `build` or `target`, named exactly so (the owner's rule, ADR-025; no setting changes it). A
+     `.env`, a report under `tmp/` or a `coverage/` keeps it, and the reason names the first three and how to remove it
+     by hand once none is needed: delete them first, then `git worktree remove <path>` (which would delete them itself,
+     and on Windows through a junction among them). Git outside Windows reads a link as a file, so there a
+     `node_modules` that is itself a link stays: a new file (4) where the repository ignores `node_modules/`, which
+     matches only folders, or an ignored file that is none of those folders (5) where it ignores `node_modules`;
+  6. it is no longer on its branch;
+  7. a file in it that is there on disk is one git is told not to check for changes (`assume-unchanged` or
+     `skip-worktree`, read from `git ls-files -v`): neither `git status` nor git's own check would see an edit in it
+     (the reason names the first three; such a file left out of the folder, as a sparse checkout leaves it, holds none);
+  8. a link in it is where deleting could pass through it: git on Windows deletes through a junction (npm's `file:`
+     dependencies and `npm link` make them) as through a folder of the worktree, so there any link in it but inside the
+     folders of 5 keeps it, and elsewhere a link on the way to one of those folders does (the reason names the link);
+  9. Fleet cannot confirm that its work reached the main checkout's branch (the repository's `HEAD`). It counts as
+     merged when its branch never moved, when its commits are in that branch, or when every file the branch changed
+     stands in that branch as the branch left it (a squash or a rebase merge). A squash merge whose files that branch
+     changed again since reads like work never merged, so the reason says only that Fleet could not confirm it, and gives
+     the command to remove it by hand once it has (`git worktree remove <path>`, after deleting what git ignores in it,
+     which the reason names: git would delete it, on Windows through a junction in it);
+  10. git did not answer in time, or failed, or its folder could not be looked at (no access, a drive offline: only a
+     path where nothing is counts as gone). Fleet's words, then git's last line, 200 characters at most.
+
+  Past 1 to 3, a worktree whose folder is already gone counts as `removed`; its branch stays, and the reason says so.
+- The removal: in the repository's turn the status and the files git is told not to check are read once more, and 4
+  to 8 are checked again (git itself checks for changed and new files, not for ignored ones nor in such a file): if any
+  holds now, it is `kept`. Then Fleet deletes the folders of 5 itself, taking a link in them away and never what it
+  leads to, reads both again (nothing git ignores may be left, and 4, 6 and 7 hold as before), on Windows looks once
+  more for any link in it (a junction put in place of a tracked folder while Fleet deleted, which no status there
+  shows), and runs `git worktree remove`,
+  without `--force`. Its fate: `removed` when the folder is gone; `kept` when git refused, with git's line (a locked
+  worktree, or one with a submodule, which Fleet does not look for), or when Fleet could not delete one of those folders
+  (the rest is whole); a reason after Fleet deleted those folders names them; `partly` when git deleted part of the folder, then gave up
+  and no longer lists it as a worktree (what is left is plain files, each in a commit). Only after `removed`, only when
+  its commits are in the main checkout's branch by ancestry, and only when that checkout is on a branch (`git branch -d`
+  measures against `HEAD`, which a detached checkout holds alone), `git branch -d` deletes the branch; it refuses an
+  unmerged one, and the branch then stays and the reason says so. After a squash or a rebase merge, or from a detached
+  main checkout, the branch stays. `tip`, the branch's last commit, undoes a removal: `git branch <branch> <tip>`, then
+  `git worktree add <path> <branch>`.
+- What is not guarded: between Fleet's last look (the status and the files git is told not to check, and on Windows
+  the links, all read again once Fleet has deleted the folders of 5) and git's own remove, a process
+  Fleet does not track (one the session left running, say) can still write there. Git itself refuses a changed or new
+  file then, but deletes an ignored one, and on Windows follows a junction put there then (one in place of a tracked
+  folder, to a copy just like it, shows nothing in `git status` there). Fleet's own cannot: the session's claude has
+  ended, another session in it keeps it, and nothing starts in a worktree being removed. In the same way a command
+  that turns up in the repository's settings between Fleet's look at them and git's own reading, moments later, runs: a
+  process on this computer, or whatever synchronises the folder, can put it there.
+- What Fleet does not look at: commits a session made on a detached HEAD in its worktree and then left (by checking its
+  branch out again) are reachable only from that worktree's own HEAD reflog, which `git worktree remove` deletes. Once
+  the worktree goes they are found only with `git fsck --lost-found`, until git's gc prunes them (by default after two
+  weeks). Keeping every worktree whose reflog holds a commit no branch has would keep any where a session rebased or
+  amended, so Fleet does not.
+- A node that stops waits for a removal under way, within its 20 s to stop («Node process»). One that ends first, or is
+  killed meanwhile (every stop on Windows is), says so once at its next start: `kept` if nothing of it had been deleted
+  yet (`the node stopped before anything of it was deleted`), else `removed` if the folder is gone, or `partly` (`the
+  node stopped while it was removed, and git may have gone on removing it`: git runs apart from the node, so what is
+  left of it, if anything, is in its folder, and its branch stays). For this it notes each such worktree in
+  `removing.json` in its data dir (mode 0600) as its session is removed, before anything of it is read, marks it decided
+  before it answers the forget, and again just before anything is deleted: one killed while it decides, whose forget
+  the hub got no answer to, says `kept` too.
+- Fleet merges nothing. A resume, a revive and a handoff run in the same worktree; a session whose worktree was deleted
+  does not start again (`working directory no longer exists`).
+- Older processes: the hub asks only a node whose `hello` has `worktrees` (409 otherwise: an older one would drop the
+  field and use the shared folder), and `fleet_spawn` refuses when `GET /api/fleet` does not show it (an older hub). An
+  older hub drops `worktree` from a forget's answer and stores `session.worktree` as any other event; an older page
+  says nothing of a worktree that stays.
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
@@ -1152,8 +1485,8 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
 **State transitions**
 - `spawning` → (screen classifier) `gate` → SessionStart or idle prompt box → `idle`.
 - `UserPromptSubmit` → `busy`; `PermissionRequest` → `awaiting-permission` (`pendingPermission.summary`: the file, command or address, else the tool's whole input as JSON; up to 4,000 characters, then how many are missing; characters that print as nothing are written out; `pendingPermission.brief`: the same, but of a tool without such a field only its arguments' names, and no event or audit carries more than that); `PostToolUse` or `PostToolUseFailure` of the very call that was asked about (tool and input) → `busy`, or the next open question (another call's ends nothing); `Stop` → `idle` (sets `lastMessage`). Neither `Stop` nor `UserPromptSubmit` ends a question whose menu stands on the screen.
-- **Several questions at once** (agents side by side): the card is the one whose dialog is on the screen, by its title or question where one tool has that dialog, and by the call's own words: a command or an address under the title, all that is drawn of it (one with a sign under it that it is cut is not all), and right under a shell command the line Claude Code draws there: its description where the hook gave one, by its first 12 letters (where it is cut, as far as it is drawn), however many blank lines stand before it or in it (a command's own last line break draws one), and nothing at all there is not it; else Claude Code's own (`Run shell command`, `Run PowerShell command`) or nothing, up to the first blank line (another line there is a longer command's; Claude Code's explanation stands after a blank line), what prints as nothing (a zero-width space, a carriage return) counting as nothing and a cut start shorter than 12 characters telling nothing; a command is whole only where no sign that Claude Code cut it stands under it, blank lines between or not: no real screen of that sign is recorded, so any line that begins with `…` is taken for it (`…`, `… +3 lines`, or more after that), but the call's own description (a description that is cut counts only where its line ends in `…`); a plan by all of its letters in its frame (Claude Code draws its markdown without the marks); a file's name, with its folder where that is drawn; an MCP tool's call that is written out there (`server - title (MCP)(name: value, …)`), by just the names and values it was given, each whole or as far as it is drawn (after a «…» the rest of the line can be gone), another call of its server written out there speaking against it, and by a title that is its name as a whole; of any other tool, or drawn another way, each value it was given, and an MCP tool's server. On a dialog whose tool Fleet knows, another tool's call is its own only where that one runs a command (Monitor draws a command's dialog), never by a file, an address or what an MCP tool was given. **Where two that differ can both be the dialog, however much better one fits, it does not tell**, and neither is answered. What the sandbox asks by itself is no call's. Two calls are one only where they were given the same, a shell command's description aside (it says nothing of what is run; two calls whose difference the dialog does not show, such as a timeout, are not one, and are answered in the terminal until one of them ends); a question seen on an MCP tool's dialog with one title is not that of a dialog with another. Judged anew at every look. The only question there is also takes a dialog that Fleet cannot read (not one of its own tool's that speaks against it), if none was seen for it yet and that one says so (the command, file, address, server or the tool's name stands there as a whole) and speaks for nothing else: no other tool's title, no call written out, not the sandbox's own question about a connection. Else the card stays and an answer is refused. Two looks show one dialog where its words are the same, or where one has only its end, with more than its question on it, or within 3 s of a new size of the terminal one ends as the other does, or where one has Claude Code's explanation opened (all of the other's, at any width, then a blank line and more), both with their top. A question that left with its dialog seen still can be a look of it without its top, or with only its question, until the prompt box is drawn. **A question is ruled out only by what speaks against it** (another tool's dialog, other words): one that was seen with another dialog has this one only if all its words stand on it, and while they do not it can still be the one that is asked, so nothing else is answered. The very dialog that another question's words then claim was not its own, and it waits for that; once another question's dialog took its place it was answered in the terminal, and it is the card again only with its own dialog. One that was answered is over once the prompt box stood there, its call has ended, the dialog speaks against it (what the sandbox asked: it is not its dialog) or another question's words stand on it. Until then its key can have been lost and its dialog be drawn anew (in another size, or with its explanation opened, which Claude Code can do by itself; a dialog whose top is off the screen shows only its question, which any dialog can end in): a question that waits beside it is the card, and is answered only once the dialog speaks against the first one (one that may have been a dialog nobody could read, once the prompt box stood there, only by its own words); 5 s after its answer the first one is asked again if the dialog has all its words or is the very one it was answered on, its top on the screen. **A hook comes before its dialog**, since Claude Code waits for its answer: an answer from the card in the first 250 ms of a dialog waits them out and the dialog is judged again, for a hook that would come just after it; an answer given without the card it is for is judged against the card the session shows. After a permission's hook (or one that does not say its event) was cut off on its way, was malformed or failed in the session (event `hook.lost`), no dialog is answered from the card for 10 minutes, as long as a known call is remembered, not even the one that stood there then: the lost call's own dialog can look just like it and come in its place, and the screen cannot say sooner that it will not come (the spinner can be off a short screen, and a background agent's dialog comes after the turn). Limit: any hook that comes after its dialog (Claude Code waits for it up to the hook's 5 s timeout, so a node that stalls longer loses it without a trace) can leave a dialog taken for another question.
-- **A question ends** as the prompt box is drawn and its menu has been gone for 700 ms; as its menu is gone for 3 s after an answer Fleet typed, or for 700 ms after its turn ended. One whose dialog was never seen ends after 5 s, where the prompt box is drawn or its turn is over; it is remembered for 10 minutes, and is back if a dialog with its own words is drawn (answered only where no waiting question can be that dialog); so is one after a no, in the terminal or from the card, which forgets nothing that was not drawn: an agent that the no did not stop can still draw its dialog, and no other question that dialog could be is answered on it (the cost: for those 10 minutes a later call that its dialog does not tell from such a one is answered in the terminal). One that left before its dialog was known is back wherever a dialog does not speak against it (one of its tool that shows too little to tell, such as one cut before its words tell, or one with no top on the screen), and while it is, no other question is answered on that dialog, nor a card read from the screen; such a refusal says that a call is kept in mind. The same call asked again is another question (hooks come before their dialogs, and a call that left can have been let run in the terminal, whose end must not end the new one). A dialog that is not recognised ends nothing. A call that ended (`PostToolUse`, `PostToolUseFailure`) ends the question of the call given the same (where none was, one with the same words): of two with the same words, the other one waits on. Then: `idle` if the turn ended beside it, else `busy` after a yes or while the spinner is drawn, else `idle`.
+- **Several questions at once** (agents side by side): the card (here and below the tray's permission card, never a decision card of H-9's) is the one whose dialog is on the screen, by its title or question where one tool has that dialog, and by the call's own words: a command or an address under the title, all that is drawn of it (one with a sign under it that it is cut is not all), and right under a shell command the line Claude Code draws there: its description where the hook gave one, by its first 12 letters (where it is cut, as far as it is drawn), however many blank lines stand before it or in it (a command's own last line break draws one), and nothing at all there is not it; else Claude Code's own (`Run shell command`, `Run PowerShell command`) or nothing, up to the first blank line (another line there is a longer command's; Claude Code's explanation stands after a blank line), what prints as nothing (a zero-width space, a carriage return) counting as nothing and a cut start shorter than 12 characters telling nothing; a command is whole only where no sign that Claude Code cut it stands under it, blank lines between or not: no real screen of that sign is recorded, so any line that begins with `…` is taken for it (`…`, `… +3 lines`, or more after that), but the call's own description (a description that is cut counts only where its line ends in `…`); a plan by all of its letters in its frame (Claude Code draws its markdown without the marks); a file's name, with its folder where that is drawn; an MCP tool's call that is written out there (`server - title (MCP)(name: value, …)`), by just the names and values it was given, each whole or as far as it is drawn (after a «…» the rest of the line can be gone), another call of its server written out there speaking against it, and by a title that is its name as a whole; of any other tool, or drawn another way, each value it was given, and an MCP tool's server. On a dialog whose tool Fleet knows, another tool's call is its own only where that one runs a command (Monitor draws a command's dialog), never by a file, an address or what an MCP tool was given. **Where two that differ can both be the dialog, however much better one fits, it does not tell**, and neither is answered. What the sandbox asks by itself is no call's. Two calls are one only where they were given the same, a shell command's description aside (it says nothing of what is run; two calls whose difference the dialog does not show, such as a timeout, are not one, and are answered in the terminal until one of them ends); a question seen on an MCP tool's dialog with one title is not that of a dialog with another. Judged anew at every look. The only question there is also takes a dialog that Fleet cannot read (not one of its own tool's that speaks against it), if none was seen for it yet and that one says so (the command, file, address, server or the tool's name stands there as a whole) and speaks for nothing else: no other tool's title, no call written out, not the sandbox's own question about a connection. Else the card stays and an answer is refused. Two looks show one dialog where its words are the same, or where one has only its end, with more than its question on it, or within 3 s of a new size of the terminal one ends as the other does, or where one has Claude Code's explanation opened (all of the other's, at any width, then a blank line and more), both with their top. A question that left with its dialog seen still can be a look of it without its top, or with only its question, until the prompt box is drawn. **A question is ruled out only by what speaks against it** (another tool's dialog, other words): one that was seen with another dialog has this one only if all its words stand on it, and while they do not it can still be the one that is asked, so nothing else is answered. The very dialog that another question's words then claim was not its own, and it waits for that; once another question's dialog took its place it was answered in the terminal, and it is the card again only with its own dialog. One that was answered is over once the prompt box stood there, its call has ended, the dialog speaks against it (what the sandbox asked: it is not its dialog) or another question's words stand on it. Until then its key can have been lost and its dialog be drawn anew (in another size, or with its explanation opened, which Claude Code can do by itself; a dialog whose top is off the screen shows only its question, which any dialog can end in): a question that waits beside it is the card, and is answered only once the dialog speaks against the first one (one that may have been a dialog nobody could read, once the prompt box stood there, only by its own words); 5 s after its answer the first one is asked again if the dialog has all its words or is the very one it was answered on, its top on the screen. **A hook most often comes before its dialog, but the dialog does not wait for its answer** (anthropics/claude-code#12176), so a late one can follow it: an answer from the card in the first 250 ms of a dialog waits them out and the dialog is judged again, for a hook that would come just after it; an answer given without the card it is for is judged against the card the session shows. After a permission's hook (or one that does not say its event) was cut off on its way, was malformed or failed in the session (event `hook.lost`), no dialog is answered from the tray's permission card for 10 minutes, as long as a known call is remembered, not even the one that stood there then: the lost call's own dialog can look just like it and come in its place, and the screen cannot say sooner that it will not come (the spinner can be off a short screen, and a background agent's dialog comes after the turn). Limit: any hook that comes after its dialog (Claude Code gives a hook 5 s, its timeout, so a node that stalls longer loses it without a trace) can leave a dialog taken for another question.
+- **A question ends** as the prompt box is drawn and its menu has been gone for 700 ms; as its menu is gone for 3 s after an answer Fleet typed, or for 700 ms after its turn ended. One whose dialog was never seen ends after 5 s, where the prompt box is drawn or its turn is over; it is remembered for 10 minutes, and is back if a dialog with its own words is drawn (answered only where no waiting question can be that dialog); so is one after a no, in the terminal or from the card, which forgets nothing that was not drawn: an agent that the no did not stop can still draw its dialog, and no other question that dialog could be is answered on it (the cost: for those 10 minutes a later call that its dialog does not tell from such a one is answered in the terminal). One that left before its dialog was known is back wherever a dialog does not speak against it (one of its tool that shows too little to tell, such as one cut before its words tell, or one with no top on the screen), and while it is, no other question is answered on that dialog, nor the tray's permission card read from the screen; such a refusal says that a call is kept in mind. The same call asked again is another question (hooks most often come before their dialogs, and a call that left can have been let run in the terminal, whose end must not end the new one). A dialog that is not recognised ends nothing. A call that ended (`PostToolUse`, `PostToolUseFailure`) ends the question of the call given the same (where none was, one with the same words): of two with the same words, the other one waits on. Then: `idle` if the turn ended beside it, else `busy` after a yes or while the spinner is drawn, else `idle`.
 - A permission dialog on the screen while `idle` or `busy` → `awaiting-permission`; with no hook yet, the question is the dialog's own sentence until its hook comes, and it is over as soon as another dialog stands there. A start, a handoff's too, begins with an empty screen and no question.
 - A limit notice on screen or a rate-limit `StopFailure` → `limited` (also marks the account `depleted`).
 - PTY exit → `exited`.
@@ -1207,13 +1540,17 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   after 2 minutes without another.
 - Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
   session's name is in it), or null. A limit that cannot be read is told this way, with `limitMb` null; one that cannot be measured is
-  not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`.
+  not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`. Once a session of that reading has stopped, the hub leaves its memory out of `node.sessionsMb`, and the refusal too once what remains is within the limit, in
+  `GET /api/resources` and for the tasks that wait, until the next reading; a limit that cannot be read goes on refusing. That sum gives no room by itself: the node is asked again for a waiting
+  task, and its own check decides.
 - **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
   a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
-  does not show it. Where the others alone are within the limit the refusal names none: `… (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
-  running, and ends by itself. Ask again in a few minutes`.
+  does not show it. Where the limit holds without those that can still end by themselves the refusal names none and says to wait: `node memory cap held: … (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
+  running, and ends by itself. Ask again in a few minutes`. One no longer ends by itself once its stop is over and it runs on (on Windows a stop does not end `claude`
+  yet), or once it is 240 s old, longer than any lasts. Where that passes the limit, nobody waits for it: `node memory cap reached: with a check of
+  Fleet's own that did not end, its sessions take … (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there` (the last part only where that makes room: such checks alone are within the limit).
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
   (it takes what it took, and keeps its place while it has no claude), a login, a usage check or a reader. Nothing that runs is stopped or paused. What a restart resumes comes back
@@ -1240,7 +1577,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   node's start if none ever worked); after that new work is refused with 409 `node memory cap not measurable: …`, which says
   what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
 - Every one of these refusals starts with `node memory cap`, and the hub knows them (and `node session cap reached`) by that
-  start alone: 409 whatever follows, since a session's name is free text. A task meets them by waiting (see «Tasks»).
+  start alone: 409 whatever follows, since a session's name is free text. Which kind it is stands before the colon (`packages/protocol/src/room.ts`, `roomKind`):
+  `node memory cap reached`, `held`, `unreadable` or `not measurable`. The page goes by the kind: `reached` and `unreadable` mark the computer as needing the owner; `held` does not, as it is over in a minute or a few (what just started has grown, or a short check of Fleet's own has ended; one that did not end is `reached`, and the page says so); no computer is marked for `not measurable`, which comes with no reading: a refused start and a task that waits say it. A task meets them by waiting (see «Tasks»).
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the
@@ -1253,6 +1591,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   the session id; processes listed in `procs.json` that still run the recorded command line are ended. Event
   `session.orphan.reaped {pids}`. Limit: a process that leaves claude's process group in the moment between the last
   look and claude's death is not seen.
+- At each start, a worktree's removal that the last run left under way (`removing.json`) is reported once as
+  `session.worktree`, `kept`, `partly` or `removed`, and dropped from the list («A session's own worktree»). No git is
+  run on it again: what is left stays for the owner, where the event says.
 
 **Hub process**: SIGINT, SIGTERM, SIGHUP close every socket (1001), the HTTP server and the database, then exit.
 `EADDRINUSE` is reported plainly. An uncaught exception is logged and exits 1; nodes keep their sessions and redial.

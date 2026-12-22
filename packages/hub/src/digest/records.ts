@@ -4,7 +4,7 @@
 // nothing yet to make it doubt them. Of such a record she gets its id and state, and reads the words with the tool named.
 import { atLeast, type Integrity } from '@fleet/harness';
 import type { Episode, Fact } from '@fleet/memory';
-import { EventSourceId, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
+import { askedTool, EventSourceId, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import { lowest, trustOfWords } from '../rules/index.ts';
 import { quote, type Item, type Section } from './text.ts';
 
@@ -106,12 +106,12 @@ function suggestion(s: Suggestion): Item {
 /**
  * Why a session needs the owner, or null: what the tray asks their attention for (web kit/attention.ts), of the same
  * sessions (web decisions/decide.ts, from mission/Mission.tsx): a login is where the owner is already, and a usage check
- * answers itself. What it wants to run is the worker's text: never here.
+ * answers itself. What it wants to run is the worker's text: never here; its tool as her status names it (`askedTool`, A-3).
  */
 export function waitsForOwner(s: SessionInfo): string | null {
   if (s.role !== 'worker' && s.role !== 'supervisor') return null;
   switch (s.state) {
-    case 'awaiting-permission': return `waits for a permission answer (${/^[\w-]{1,64}$/.test(s.pendingPermission?.tool ?? '') ? s.pendingPermission!.tool : 'a tool'})`;
+    case 'awaiting-permission': return `waits for a permission answer (${askedTool(s.pendingPermission?.tool ?? '')})`;
     case 'limited': return 'limited: its account ran out of usage';
     case 'gate': return s.gate === 'trust' ? 'at a gate: whether to trust its folder' : s.gate === 'login' ? 'at a gate: the owner must log in' : 'at a gate: a setup screen';
     default: return null;

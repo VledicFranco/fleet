@@ -5,6 +5,9 @@ import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 
+// It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+test.use({ serviceWorkers: 'block' });
+
 let fleet: Fleet;
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha', 'beta'] });

@@ -3,12 +3,14 @@
 // the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
 // Pure: layout.ts places it, cards.tsx draws it.
 import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
+import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
 
 export type Card = { id: string; rows: number; tone: Tone } & (
-  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null; domain: DomainShown | null }
+  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null; domain: DomainShown | null;
+      /** The question of the decision card it waits on (H-9), while that is open; why the owner's answer has not reached it yet. */
+      asks: string | null; answerWaits: string | null }
   | { kind: 'task'; task: TaskInfo }
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null }
   | { kind: 'release'; hub: HubInfo; behind: number }
@@ -19,6 +21,8 @@ export type Card = { id: string; rows: number; tone: Tone } & (
 export interface Zone {
   id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine';
   title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
+  /** A computer that starts no new worker: its sessions are past the limit, or that cannot be read (O-12). The owner's to put right. */
+  full?: boolean;
 }
 
 export interface SceneIn {
@@ -31,6 +35,11 @@ export interface SceneIn {
   suggestions: ReadonlyMap<string, number>;
   /** The owner's domains (FleetState.domains); none: a session's is not shown. */
   domains?: readonly DomainBrief[];
+  /** By session: what it asks the owner by a decision card (kit `askedBy`), and why an answer has not reached it (`answerWaits`). */
+  asks?: ReadonlyMap<string, string>;
+  answerWaits?: ReadonlyMap<string, string>;
+  /** The computers that start no new worker until the owner acts, by their last reading (kit `useFull`). */
+  full?: ReadonlySet<string>;
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;
 }
@@ -68,16 +77,19 @@ export function sceneOf(o: SceneIn): Zone[] {
     const tasks = o.tasks.filter((t) => t.nodeId === node.id);
     const cards: Card[] = mine.map((session) => {
       const suggestions = o.suggestions.get(session.id) ?? 0;
+      const asks = o.asks?.get(session.id) ?? null;
       return {
         id: `s:${session.id}`, kind: 'session', rows: 1, session, account: accountName.get(session.accountId) ?? session.accountId, suggestions,
-        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online), domain: domainShown(session, o.domains),
+        asks, answerWaits: o.answerWaits?.get(session.id) ?? null,
+        task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online, asks), domain: domainShown(session, o.domains),
       };
     });
     const here = new Set(mine.map((s) => s.id));
     for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online) });
     if (!cards.length) cards.push(invite('session', node));
     const z = zone({ id: `n:${node.id}`, side: 'east', kind: 'computer', title: node.name, node, cards });
-    zones.push(node.online || z.tone === 'needs-you' ? z : { ...z, tone: 'unknown' });
+    const own = nodeTone(node.online, o.full?.has(node.id) ?? false);
+    zones.push({ ...z, tone: node.online ? worstTone([own, z.tone]) : z.tone === 'needs-you' ? z.tone : own, ...(own === 'needs-you' ? { full: true } : {}) });
   }
   if (!o.nodes.length) zones.push(zone({ id: 'n:none', side: 'east', kind: 'computer', title: 'Computers', node: null, cards: [invite('computer')] }));
 

@@ -17,11 +17,11 @@ const URGENCY: readonly Tone[] = ['needs-you', 'broken', 'working', 'done', 'unk
 export const asTone = (t: string | undefined): Tone => (t !== undefined && (URGENCY as readonly string[]).includes(t) ? t as Tone : 'unknown');
 export const worstTone = (tones: Iterable<Tone>): Tone => { const all = new Set(tones); return URGENCY.find((t) => all.has(t)) ?? 'quiet'; };
 
-/** `online`: its computer answers. One that does not says nothing true about its sessions. */
-export function sessionTone(s: SessionInfo, suggestions: number, online: boolean): Tone {
+/** `online`: its computer answers. One that does not says nothing true about its sessions. `asks`: as `attention`'s. */
+export function sessionTone(s: SessionInfo, suggestions: number, online: boolean, asks: string | null = null): Tone {
   if (s.state === 'exited') return 'done';
   if (!online) return 'unknown';
-  if (attention(s, suggestions, online)) return 'needs-you';
+  if (attention(s, suggestions, online, asks)) return 'needs-you';
   return s.state === 'busy' || s.state === 'spawning' ? 'working' : 'quiet';
 }
 
@@ -38,8 +38,8 @@ export function taskTone(t: TaskInfo, online: boolean): Tone {
   return !online ? 'unknown' : t.status === 'queued' ? 'quiet' : 'working';
 }
 
-/** A computer that answers is as it should be; one that does not says nothing. */
-export const nodeTone = (online: boolean): Tone => (online ? 'quiet' : 'unknown');
+/** A computer that answers is as it should be, unless it starts no new worker until the owner acts (`full`: takes.tsx `useFull`); one that does not says nothing. */
+export const nodeTone = (online: boolean, full: boolean): Tone => (!online ? 'unknown' : full ? 'needs-you' : 'quiet');
 
 const SHAPE: Record<Tone, JSX.Element> = {
   'needs-you': <><path className="tone-fill" d="M12 1.8 22.2 12 12 22.2 1.8 12z" /><path className="tone-mark" d="M12 7v6M12 16.6v.1" /></>,

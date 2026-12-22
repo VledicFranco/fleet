@@ -1,5 +1,5 @@
 // Browser helpers shared by specs.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Fleet } from './harness.ts';
 
 /** Opens the fleet: no password (ADR-013), the page gets its cookie on its own. */
@@ -41,4 +41,45 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
     const [b, s] = await Promise.all([browserScreen(page), fleet.ok<{ text: string }>('GET', `/api/sessions/${sessionId}/screen`)]);
     return norm(b) === norm(s.text) ? 'same' : `browser:\n${norm(b)}\n---- server:\n${norm(s.text)}`;
   }, { timeout: 15_000 }).toBe('same');
+}
+
+/**
+ * How a text is drawn in what holds it (its card, else the panel's body), once scrolled into view: on how many lines, how far
+ * past that box's inner right edge (the text's or its own box's, a menu or a button being a box; a scrollbar is not inner),
+ * and how far a line of it reaches below a box that hides or scrolls, from the text's own box up to that one. A name cut with
+ * «…» stays on one line, one cut sideways is drawn past its box, one cut at its foot (a short height, a clamp, a scroll box
+ * shorter than it) has a line below such a box, and one a box that hides would have to be scrolled to is as far out as that
+ * scroll. Not measured: a mask, a clip-path or paint containment.
+ */
+export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hidden: number }> {
+  return el.evaluate((e) => {
+    const card = e.closest('.card') ?? e.closest('.panel-body')!;
+    // A box that hides (the owner cannot scroll it) that the scroll into view moves is one that cut the text: kept, and put back.
+    const shut: Array<[Element, number, number]> = [];
+    for (let b = e.parentElement; b && b !== card.parentElement; b = b.parentElement) {
+      const st = getComputedStyle(b);
+      if ([st.overflowX, st.overflowY].some((o) => o === 'hidden' || o === 'clip')) shut.push([b, b.scrollTop, b.scrollLeft]);
+    }
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const box = card.getBoundingClientRect(), cs = getComputedStyle(card);
+    const edge = box.left + card.clientLeft + card.clientWidth - parseFloat(cs.paddingRight);
+    const rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    let hidden = 0;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      const r = document.createRange(); r.selectNodeContents(t);
+      const own = [...r.getClientRects()], foot = Math.max(...own.map((x) => x.bottom));
+      rects.push(...own);
+      for (let b: Element | null = t.parentElement; b && b !== card.parentElement; b = b.parentElement) {
+        const st = getComputedStyle(b);
+        const clips = st.overflowX !== 'visible' || st.overflowY !== 'visible';
+        if (clips) hidden = Math.max(hidden, foot - (b.getBoundingClientRect().top + b.clientTop + b.clientHeight));
+      }
+    }
+    const past = Math.max(e.getBoundingClientRect().right, ...rects.map((r) => r.right)) - edge;
+    for (const [b, top, left] of shut) {
+      hidden = Math.max(hidden, Math.abs(b.scrollTop - top), Math.abs(b.scrollLeft - left));
+      b.scrollTop = top; b.scrollLeft = left;
+    }
+    return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past, hidden };
+  });
 }

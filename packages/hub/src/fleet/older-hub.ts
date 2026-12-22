@@ -17,18 +17,16 @@ export const readDraft = (v: unknown): Draft => {
 };
 /** Written at most this often for a session: a key costs no write, and that hub forgets a draft only after a day. */
 const AGAIN_MS = 60_000;
-/** What xterm sends by itself: focus, the mouse, and its answers to the program's questions (position, size, modes, colours). No key. */
-const REPORTS = /\u001b\[(?:[IO]|<[\d;]+[Mm]|[?>]?[\d;]*(?:[cnRt]|\$y))|\u001b[\]P][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 
 export class OlderHubDrafts {
   private readonly written = new Map<string, number>();
 
   constructor(private readonly state: Pick<FeatureState<Draft>, 'set'>) {}
 
-  /** What the owner's terminal sent this session's, keys or what xterm reports by itself. Never throws: a key is not lost for it. */
-  typed(sessionId: string, data: string): void {
+  /** The owner typed keys into this session's terminal (Hub.type: what xterm sends by itself is none). Never throws: a key is not lost for it. */
+  typed(sessionId: string): void {
     const now = Date.now();
-    if (!data.replace(REPORTS, '') || now - (this.written.get(sessionId) ?? 0) < AGAIN_MS) return;
+    if (now - (this.written.get(sessionId) ?? 0) < AGAIN_MS) return;
     try {
       this.state.set(sessionId, { at: now, sends: 0 });
       this.written.set(sessionId, now);

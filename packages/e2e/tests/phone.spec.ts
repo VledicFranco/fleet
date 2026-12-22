@@ -1,0 +1,124 @@
+// On a 360 px phone, what a session's panel and the list show of what somebody named stays on the screen and whole (UX.md,
+// cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
+// the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
+// account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md).
+import { test, expect, type Locator } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { Fleet } from '../src/harness.ts';
+import { drawnIn, login, openSession } from '../src/ui.ts';
+
+let fleet: Fleet;
+test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
+test.afterAll(async () => { await fleet?.stop(); });
+
+// The longest names the protocol takes, with nothing to break at: an account's 64 letters (messages.ts), a vault name's and a
+// browser profile's 64 (names.ts).
+const long = (start: string) => (start + 'AndTheCornerOfTheSquareAndItsStorefrontAndItsVansAndMore').slice(0, 64);
+const MINE = long('WorkAccountForTheShop'), OTHER = long('SecondAccountForTheShop'), WAITS = long('ThirdAccountStillLogging');
+const PROFILE = long('BrowserProfileForTheShop'), SECRETS = [long('SHOP_KEY_FOR_THE_TILL'), long('TILL_KEY_FOR_THE_SHOP')];
+const SHORT = ['GITHUB_TOKEN', 'NPM_TOKEN', 'STRIPE_KEY'];
+const NAME = 'TheCornerShopOfTheSquareAndItsStorefrontWorktree', FOLDER = 'TheCornerShopWorktreeForTheStorefrontAndTheVans';
+const TRUST = 'TheBakeryOnTheCornerOfTheSquareAndItsNewStorefrontWhereTheVansWaitEveryDay';
+const SAID = 'RemembertheordersofthecornershopfromMondaytoSundayandeveryvanthatcarriesthem';
+
+test('a session\'s panel and the list keep what somebody named on a phone\'s screen, whole', async ({ page }) => {
+  expect([MINE, OTHER, WAITS, PROFILE, ...SECRETS].map((n) => n.length)).toEqual([64, 64, 64, 64, 64, 64]);
+  expect(TRUST.length, 'a folder longer than any name').toBeGreaterThan(64);
+  const mine = await fleet.loggedInAccount('alpha', MINE);
+  await fleet.loggedInAccount('alpha', OTHER);
+  // A login left open: the list offers to continue it.
+  const waits = await fleet.ok<AccountInfo>('POST', '/api/accounts', { nodeId: await fleet.nodeId('alpha'), name: WAITS });
+  await fleet.ok('POST', `/api/accounts/${waits.id}/login`);
+  for (const name of [...SECRETS, ...SHORT]) await fleet.ok('PUT', `/api/vault/${name}`, { value: 'x' });
+  const cwd = path.join(fleet.root('alpha'), FOLDER);
+  fs.mkdirSync(cwd, { recursive: true });
+  const s = await fleet.readyWorker('alpha', NAME, { accountId: mine.id, cwd, autoRotate: false, secrets: [...SECRETS, ...SHORT], browser: { profile: PROFILE } });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: SAID });
+  await expect.poll(async () => (await fleet.session(NAME)).lastPrompt).toBe(SAID);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, fleet);
+  const panel = page.getByTestId('panel'), body = panel.locator('.panel-body');
+  const sideways = () => body.evaluate((e) => e.scrollWidth - e.clientWidth);
+  const whole = async (where: string, el: Locator, lines: 'wraps' | 'one' | 'any' = 'wraps') => {
+    const drawn = await drawnIn(el), said = `${where}: «${await el.textContent()}»`;
+    if (lines === 'wraps') expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
+    if (lines === 'one') expect(drawn.lines, `${said} on one line`).toBe(1);
+    expect(drawn.past, `${said} inside what holds it`).toBeLessThanOrEqual(1);
+    expect(drawn.hidden, `${said} with nothing hidden at its foot`).toBeLessThanOrEqual(1);
+  };
+
+  await openSession(page, fleet, s.id);
+  // On a phone the controls are under Settings, closed: opened, nothing of them pushes the panel sideways either.
+  await panel.getByTestId('session-settings').click();
+  await expect(panel.getByTestId('handoff-account')).toBeVisible();
+  await expect.poll(sideways, { message: 'how far the session\'s panel scrolls sideways' }).toBeLessThanOrEqual(1);
+  await expect(panel.getByTestId('session-browser').locator('.chip')).toHaveText(`browser: ${PROFILE}`);
+  await whole('the browser profile', panel.getByTestId('session-browser').locator('.chip'));
+  // A long secret wraps; a short one moves to the next line whole, never broken into a narrow column.
+  await expect(panel.getByTestId('session-secret')).toHaveText([...SECRETS, ...SHORT]);
+  for (const [i, name] of [...SECRETS, ...SHORT].entries()) await whole(`the secret ${name}`, panel.getByTestId('session-secret').nth(i), SHORT.includes(name) ? 'one' : 'wraps');
+  // Their key stays beside the first, never alone on a line above it.
+  const key = (await panel.getByTestId('session-secrets').locator('svg').first().boundingBox())!, first = (await panel.getByTestId('session-secret').first().boundingBox())!;
+  expect([key.y >= first.y - 1, key.y + key.height <= first.y + first.height + 1], `the key ${JSON.stringify(key)} beside its first secret ${JSON.stringify(first)}`).toEqual([true, true]);
+  // The terminal's title has a line of its own: beside its lights, its size and «attaching…» it was squeezed a few letters wide.
+  const title = panel.locator('.term-title');
+  await expect(title).toHaveText(`${FOLDER} — ${NAME}`);
+  await whole('the terminal\'s title', title, 'any');
+  expect(await title.evaluate((e) => e.getBoundingClientRect().width), 'the terminal title\'s width').toBeGreaterThanOrEqual(200);
+  // Its button stays at the right, «attaching…» or not.
+  const atRight = () => panel.getByTestId('fit-terminal').evaluate((b) => {
+    const bar = b.parentElement!, st = getComputedStyle(bar);
+    return Math.round(bar.getBoundingClientRect().right - bar.clientLeft - parseFloat(st.paddingRight) - b.getBoundingClientRect().right);
+  });
+  expect(Math.abs(await atRight()), 'how far «Fit to window» stands from the toolbar\'s right').toBeLessThanOrEqual(1);
+  // The prompt is said by more than one event (it was sent, it was received): any one of them, as it is.
+  const said = panel.getByTestId('session-events').locator('.ev-detail').filter({ hasText: new RegExp(`^${SAID}$`) }).first();
+  await expect(said).toHaveText(SAID);
+  await whole('what the timeline says of the prompt', said);
+  // The menu cuts its own line and lists every account whole; it, and its control, stay on the screen.
+  const menu = panel.getByTestId('handoff-account');
+  await expect(menu.locator('option')).toContainText([OTHER]);
+  await whole('the Move-to menu', menu, 'any');
+  await whole('the Move-to control', menu.locator('..'), 'any');
+  await whole('Hand off', panel.getByTestId('handoff-submit'), 'any');
+
+  // A phone's bar keeps no button for the list (TopBar.tsx): it is opened by its route.
+  await page.goto(`${fleet.url}/#/list`);
+  const go = page.getByTestId('continue-login');
+  await expect(go).toHaveText(`Continue login: ${WAITS}`);
+  await expect.poll(sideways, { message: 'how far the list scrolls sideways' }).toBeLessThanOrEqual(1);
+  await whole('Continue login', go);
+
+  // The folder Claude Code asks the owner to trust.
+  const folder = path.join(fleet.root('alpha'), TRUST);
+  fs.mkdirSync(folder, { recursive: true });
+  const asks = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: folder, name: 'bakery' });
+  await expect.poll(async () => (await fleet.session('bakery')).gate, { timeout: 15_000 }).toBe('trust');
+  await openSession(page, fleet, asks.id);
+  await expect(panel.getByTestId('gate-banner')).toContainText(TRUST);
+  await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the trust question' }).toBeLessThanOrEqual(1);
+  await whole('the folder to trust', panel.getByTestId('gate-banner').locator('code'), 'any');
+
+  // The account whose usage ran out.
+  fleet.setFakeUsage(mine, { weekPct: 100, sessionPct: 100 });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'next step' });
+  await expect.poll(async () => { const x = await fleet.session(NAME); return x.state === 'limited' || !!x.limitHit; }, { timeout: 15_000 }).toBe(true);
+  await openSession(page, fleet, s.id);
+  await expect(panel.getByTestId('limit-banner')).toContainText(MINE);
+  await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the usage limit' }).toBeLessThanOrEqual(1);
+  // Its sentence is one: the account and what follows it stay together, wrapped inside the banner.
+  await whole('the account out of usage', panel.getByTestId('limit-banner').locator('div').first());
+  // Nothing but text lies between the account and what follows it, right behind it: a box of its own around the account (or
+  // any element between them) was a flex item apart, which put the colon on the next line. (Where its line breaks is the browser's, so it is not what is checked.)
+  const next = await panel.getByTestId('limit-banner').locator('div').first().evaluate((d, name) => {
+    const texts: Text[] = [], walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) texts.push(t as Text);
+    const at = texts.findIndex((t) => t.data.includes(name)), end = texts[at].data.indexOf(name) + name.length;
+    const [node, i] = end < texts[at].data.length ? [texts[at], end] : [texts[at + 1], 0];
+    return { char: node.data[i], beside: node.parentElement === d && texts[at].parentElement === d && (node === texts[at] || texts[at].nextSibling === node) };
+  }, MINE);
+  expect(next.beside, `«${next.char}» in the banner's sentence beside the account, in no box of its own`).toBe(true);
+});

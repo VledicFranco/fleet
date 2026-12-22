@@ -24,7 +24,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
     if (known) return { task: known, existing: true };
     // The gate sees a supervisor's filing before it lands, as it sees a spawn before the node is asked.
-    if (c.actor === 'supervisor') shadowGate(hub, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
+    if (c.actor === 'supervisor') shadowGate(hub, c, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
     // A filing is a start in the supervisor's budget (V-4), and holds a worker's place until its worker runs; taken back
     // if the task is refused or turns out to be one already filed.
     const spent = hub.budget.start(c.actor, 'task');
@@ -49,7 +49,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
   r.route('POST', '/api/tasks/:id/cancel', (c) => {
     const runner = need(tasks);
     const before = runner.store.get(idOf(c.params[0]));
-    if (c.actor === 'supervisor' && before) shadowGate(hub, 'task.cancel', { sessionId: before.sessionId, nodeId: before.nodeId });
+    if (c.actor === 'supervisor' && before) shadowGate(hub, c, 'task.cancel', { sessionId: before.sessionId, nodeId: before.nodeId });
     const t = runner.cancel(idOf(c.params[0]));
     hub.audit(c.actor, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id });
     return t;

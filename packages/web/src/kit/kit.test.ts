@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { CARD_LOG } from '@fleet/protocol/browser';
 import { attention } from './attention.ts';
 import { eventDetail, eventText, eventTone, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, shortPath } from './format.ts';
@@ -38,6 +39,14 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
 });
 
+test('A-3: the read of her tools from an older Fleet, said once a conversation, says what ends it and shows no route: her computer takes the release by itself, and only one that runs from a checkout asks the owner to update it', () => {
+  const read = event('fleet.read.unfiltered', { route: 'GET /api/fleet' });
+  assert.deepEqual([eventText(read), eventDetail(read)], ['Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text', '']);
+  assert.doesNotMatch(eventText(read), /update/i, 'during a rollout, nothing for the owner to do');
+  const checkout = event('fleet.read.unfiltered', { route: 'GET /api/fleet', checkout: true });
+  assert.deepEqual([eventText(checkout), eventDetail(checkout)], ['Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout', '']);
+});
+
 test('a session that joins a domain says which, and the way back from a mistake has words (A-14)', () => {
   const joined = event('session.domain', { domain: 'bakery' });
   assert.deepEqual([eventText(joined), eventDetail(joined)], ['Session joined a domain', 'bakery']);
@@ -48,6 +57,7 @@ test('task statuses and reasons read in plain words; unknown ones pass through',
   const { taskReasonText, taskStatusText } = await import('./tasks.ts');
   assert.equal(taskStatusText('suspended'), 'waits for you');
   assert.equal(taskReasonText('folder_busy'), 'another worker is in that folder');
+  assert.equal(taskReasonText('worktree_removing'), "a removed session's separate copy is still being deleted there", 'N-7: no worker is there');
   assert.equal(taskReasonText('supervisor_budget'), "Lysica's budget has no worker free", 'a task of hers waiting on her budget (V-4)');
   assert.equal(taskReasonText('refused: outside_folder'), 'the file could not be checked (outside_folder)');
   assert.equal(taskReasonText('file missing'), 'file missing');
@@ -65,9 +75,11 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
   assert.match(eventText({ ...ev({ withdrawn: true }), kind: 'audit.suggestion.unknown' } as FleetEvent), /; its task had ended$/);
 });
 
-test('a prompt that was typed and never sent says so, and why; a press taken back has words too', () => {
+test('a prompt that was typed and never sent says so, and why, and so does one refused with nothing typed; a press taken back has words too', () => {
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
+  const refused = event('audit.prompt', { text: 'Book the window seats', refused: 'another prompt of Fleet\'s is already under way into it' });
+  assert.deepEqual([eventText(refused), eventTone(refused), eventDetail(refused)], ['A prompt was refused: nothing was typed', 'warn', 'Book the window seats'], 'refused with nothing typed is no prompt sent');
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
   // V-10: what was done to who commands, by the act the hub recorded; a record from before it says only that she changed.
   assert.deepEqual(['choose', 'save', 'remove'].map((act) => eventText(event('audit.lysica.persona', { act }))), ['Chose who commands', 'Saved a commander persona', 'Removed a commander persona']);
@@ -103,4 +115,14 @@ test('steady: what is read keeps its place, what is new waits behind it, and wha
   assert.deepEqual(words(show(one, ['c'], 1)), ['b gone', 'c'], 'the next does not move up under the finger');
   assert.deepEqual(words(show(one, ['a', 'c', 'b'], Infinity)), ['b', 'c', 'a'], 'opened: each where it stood');
   assert.deepEqual(words(show(one, ['a', 'c', 'b'], 0)), ['a', 'c', 'b'], 'nobody is there: the order given');
+});
+
+test('every event the hub logs of a decision card reads in words and has a tone: none shows as its raw name', () => {
+  // CARD_LOG is all the hub logs of a card: its desk's tests hold it to that (hub cards/desk.testkit.ts).
+  assert.deepEqual([...CARD_LOG].sort(), ['audit.card.answer', 'audit.card.create', 'audit.card.lost', 'audit.card.told', 'audit.card.withdraw', 'card.expired', 'card.untold']);
+  for (const k of CARD_LOG) {
+    assert.notEqual(eventText(event(k)), k, k);
+    assert.notEqual(eventTone(event(k)), 'plain', k);
+  }
+  assert.deepEqual([eventText(event('card.untold', { error: 'it is not idle (busy)' })), eventDetail(event('card.untold', { error: 'it is not idle (busy)' }))], ['Whoever asked a decision card has not heard how it ended yet', 'it is not idle (busy)']);
 });

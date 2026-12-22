@@ -4,6 +4,7 @@
 import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
+import { copyLine } from './worktree.ts';
 
 const EVENT_TEXT: Record<string, string> = {
   'node.connected': 'Computer came online',
@@ -26,6 +27,9 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.spawn': 'Started a session',
   'audit.kill': 'Stopped a session',
   'memory.read': 'Lysica read the kept facts',
+  // Once a conversation (hub api/common.ts countUnfilteredRead), so it says what ends it: her computer takes the release by itself,
+  // last in a rollout; only one that runs from a checkout (`data.checkout`) waits for the owner (eventText).
+  'fleet.read.unfiltered': 'Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text',
   'audit.task': 'Filed a task',
   'audit.task.cancel': 'Canceled a task',
   'audit.task.confirm': 'Answered a task',
@@ -43,10 +47,20 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.workstream.entry': 'Added to a workstream\'s timeline',
   'audit.workstream.close': 'Closed a workstream',
   'audit.workstream.reopen': 'Took up a workstream again',
+  // Decision cards (H-9): who asked hears how a card ended as a note of Fleet's.
+  'audit.card.create': 'A decision card asks you',
+  'audit.card.answer': 'Answered a decision card',
+  'audit.card.withdraw': 'A decision card was withdrawn: whoever asked it is gone',
+  'card.expired': 'A decision card ended unanswered',
+  'audit.card.told': 'Whoever asked a decision card heard how it ended',
+  'card.untold': 'Whoever asked a decision card has not heard how it ended yet',
+  'audit.card.lost': 'Whoever asked a decision card never heard how it ended',
   // What happened outside Fleet (ADR-020): both name the event by its number, never a word of it.
   'event.kept': 'Something from outside waits for Lysica',
   'audit.event.triage': 'Decided about something from outside',
   'audit.forget': 'Removed a session',
+  // A session's own git worktree (N-7, ADR-025): what became of it once its session was removed.
+  'session.worktree': 'A session\'s separate copy stays',
   'audit.prompt': 'Sent a prompt',
   'audit.keys': 'Sent keys',
   'audit.interrupt': 'Interrupted',
@@ -141,6 +155,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
+  'audit.card.create': 'warn', 'audit.card.answer': 'ok', 'audit.card.withdraw': 'warn', 'card.expired': 'warn', 'audit.card.told': 'ok', 'card.untold': 'warn', 'audit.card.lost': 'err',
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'node.update.done': 'ok', 'node.update.failed': 'err',
 };
@@ -177,23 +192,35 @@ export function eventText(e: FleetEvent): string {
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  // A start in its own worktree that git refused for someone else: its detail is git's own line, which only the owner's page shows (N-7).
+  if (e.kind === 'audit.spawn' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'audit.lysica.persona' && typeof e.data.act === 'string' && Object.hasOwn(PERSONA_ACT, e.data.act)) return PERSONA_ACT[e.data.act];
+  if (e.kind === 'audit.forget' && e.data.failed) return 'A removal did not go through';
+  if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
+  if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
+  if (e.kind === 'fleet.read.unfiltered' && e.data.checkout === true) return 'Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout';
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
   if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
+  if (e.kind === 'audit.spawn' && e.data.failed) return 'warn';
+  if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
+  if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'ok' : 'warn';
+  if (e.kind === 'audit.prompt' && e.data.refused) return 'warn';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
   return EVENT_TONE[e.kind] ?? 'plain';
 }
-/** The one detail worth showing next to an event, if any. */
+/** The one detail worth showing next to an event, if any, short; whole for a removed session's copy, which nothing else says. */
 export function eventDetail(e: FleetEvent): string {
+  const copy = copyLine(e);
+  if (copy) return copy.command ? `${copy.says} ${copy.command}` : copy.says;
   const d = e.data;
   const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
-    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin;
+    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);
   return s.length > 90 ? `${s.slice(0, 87)}…` : s;

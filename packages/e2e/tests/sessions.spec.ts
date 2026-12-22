@@ -1,9 +1,11 @@
 // The core loop through the browser: account onboarding in the web terminal, spawning a session, the
 // real TUI rendered by xterm.js == the node's headless screen, typing, composer, permissions, late join,
-// resize, kill.
+// resize, kill; a session in a git worktree of its own (N-7).
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { SessionInfo, WorktreeFate } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
 
@@ -183,4 +185,119 @@ test('kill and forget', async ({ page }) => {
   await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
   await page.getByTestId('forget-session').click();
   await expect.poll(async () => (await fleet.state()).sessions.some((x) => x.id === s.id)).toBe(false);
+});
+
+// A session's own git worktree (N-7, ADR-025), in one repository both tests share.
+const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=fleet-e2e', '-c', 'user.email=someone@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+const sharedRepo = () => path.join(fleet.root('alpha'), 'shared');
+
+test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get two worktrees and share no file; a folder outside a repository is refused', async ({ page }) => {
+  const repo = sharedRepo();
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+  // AC-2: without the option the session runs in the folder itself, as before.
+  const plain = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: repo, name: 'wt0' });
+  expect([fs.realpathSync(plain.cwd), plain.worktree ?? null]).toEqual([fs.realpathSync(repo), null]);
+  await fleet.ok('DELETE', `/api/sessions/${plain.id}`);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === plain.id && x.state === 'exited'), 20_000, 'wt0 exited');
+  await fleet.ok('POST', `/api/sessions/${plain.id}/forget`);
+
+  await login(page, fleet);
+  await page.getByTestId('new-session').click();
+  await page.getByTestId('ns-cwd').fill(repo);
+  await page.getByTestId('ns-cwd').press('Escape');
+  await expect(page.getByTestId('ns-worktree')).not.toBeChecked();
+  await page.getByTestId('ns-worktree').check();
+  await page.getByTestId('ns-name').fill('wt1');
+  await page.screenshot({ path: test.info().outputPath('10-worktree-dialog.png'), animations: 'disabled' });
+  await page.getByTestId('ns-submit').click();
+  await page.waitForURL(/#\/session\//);
+  const one = await fleet.session('wt1');
+  expect(one.worktree?.repo).toBe(fs.realpathSync(repo));
+  expect(one.cwd).toBe(one.worktree?.path);
+  await expect(page.getByTestId('session-branch')).toContainText(one.worktree!.branch);
+  await page.getByTestId('panel').getByTestId('trust-folder').click();
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/);
+  await page.screenshot({ path: test.info().outputPath('11-worktree-session.png'), animations: 'disabled' });
+
+  // Off again for the next one (UX rule 5); in a folder that is no repository the start is refused, and the dialog stays.
+  await login(page, fleet);
+  await page.getByTestId('new-session').click();
+  await expect(page.getByTestId('ns-worktree')).not.toBeChecked();
+  await page.getByTestId('ns-cwd').fill(fleet.root('alpha'));
+  await page.getByTestId('ns-cwd').press('Escape');
+  await page.getByTestId('ns-worktree').check();
+  await page.getByTestId('ns-name').fill('nowhere');
+  await page.getByTestId('ns-submit').click();
+  await expect(page.getByTestId('form-error')).toContainText('it needs a folder in a git repository');
+  await expect(page.getByTestId('ns-submit')).toBeVisible();
+  // On a phone the form is longer than the screen: what refused it is in view, whole, with the setting.
+  git(repo, 'config', 'pull.rebase', 'true');
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.getByTestId('ns-cwd').fill(repo);
+  await page.getByTestId('ns-cwd').press('Escape');
+  await page.getByTestId('ns-submit').click();
+  await expect(page.getByTestId('form-error')).toContainText(`No separate copy of ${fs.realpathSync(repo)}`);
+  await expect(page.getByTestId('form-error')).toContainText('the repository sets pull.rebase in its own git settings');
+  await expect(page.getByTestId('form-error')).toBeInViewport({ ratio: 1 });
+  git(repo, 'config', '--unset', 'pull.rebase');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect((await fleet.state()).sessions.some((x) => x.name === 'nowhere'), 'nothing started, not in the shared folder either').toBe(false);
+  const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: fleet.root('alpha'), worktree: true });
+  expect([refused.status, refused.data.error]).toEqual([400, expect.stringContaining('it needs a folder in a git repository')]);
+
+  const two = await fleet.readyWorker('alpha', 'wt2', { cwd: repo, worktree: true });
+  expect(two.worktree?.branch).not.toBe(one.worktree?.branch);
+  for (const [s, file] of [[one, 'one.txt'], [two, 'two.txt']] as const) {
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}` });
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 15_000, `${s.name} asks to write`);
+    await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+    await expect.poll(() => fs.existsSync(path.join(s.cwd, file))).toBe(true);
+  }
+  expect([fs.existsSync(path.join(one.cwd, 'two.txt')), fs.existsSync(path.join(two.cwd, 'one.txt')), fs.existsSync(path.join(repo, 'one.txt'))]).toEqual([false, false, false]);
+  expect(git(repo, 'status', '--porcelain'), 'the shared folder sees neither').toBe('');
+});
+
+test('N-7 AC-3: Remove takes a clean, merged worktree with its branch; one with work in it stays, and Fleet says where and why', async ({ page }) => {
+  const repo = sharedRepo();
+  const [one, two] = [await fleet.session('wt1'), await fleet.session('wt2')];
+  const three = await fleet.readyWorker('alpha', 'wt3', { cwd: repo, worktree: true });
+  for (const s of [two, three]) await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await fleet.waitFor((st) => [two, three].every((s) => st.sessions.some((x) => x.id === s.id && x.state === 'exited')), 20_000, 'wt2 and wt3 exited');
+  await login(page, fleet);
+
+  // Untouched: removed from the list with its branch, and nothing warns.
+  await openPanel(page, 'list');
+  await page.getByTestId('panel').locator('summary', { hasText: 'Finished' }).click();
+  await page.getByTestId('session-row-wt3').getByRole('button', { name: /Remove from list/ }).click();
+  await expect(page.getByTestId('toast').filter({ hasText: 'Removing its separate copy too' })).toBeVisible();
+  await expect.poll(() => fs.existsSync(three.worktree!.path), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => git(repo, 'branch', '--list', three.worktree!.branch)).toBe('');
+  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === three.id && e.data.fate === 'removed'), 15_000, 'wt3 said removed');
+  await expect(page.getByTestId('toast').filter({ hasText: 'Its separate copy stays' })).toHaveCount(0);
+
+  // A new file in it: the panel's Remove keeps it, and says where and why.
+  await openSession(page, fleet, one.id);
+  page.on('dialog', (d) => void d.accept());
+  await page.getByTestId('kill-session').click();
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
+  await page.getByTestId('forget-session').click();
+  const kept = page.getByTestId('toast').filter({ hasText: 'Its separate copy stays' });
+  await expect(kept).toContainText(one.worktree!.path);
+  await expect(kept).toContainText('1 new file');
+  await page.screenshot({ path: test.info().outputPath('12-worktree-kept.png'), animations: 'disabled' });
+  expect(fs.existsSync(path.join(one.cwd, 'one.txt'))).toBe(true);
+  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === one.id && e.data.fate === 'kept'), 15_000, 'wt1 said kept');
+  // The toast goes; the line that stays says whose copy it is, where and why, whole.
+  await openPanel(page, 'list');
+  const line = page.getByTestId('list-view').locator('.ev-warn', { hasText: 'separate copy stays' }).filter({ hasText: one.worktree!.path });
+  await expect(line.locator('.chip').first()).toHaveText('wt1');
+  await expect(line.locator('.ev-detail')).toHaveText(`It is in ${one.worktree!.path}, on ${one.worktree!.branch}. It has 1 new file.`);
+
+  // The API's answer says the same, and the work is still there.
+  const r = await fleet.ok<{ ok: true; worktree?: WorktreeFate }>('POST', `/api/sessions/${two.id}/forget`);
+  expect(r.worktree).toEqual(expect.objectContaining({ path: two.worktree!.path, branch: two.worktree!.branch, fate: 'kept', reason: expect.stringContaining('1 new file') }));
+  expect(fs.existsSync(path.join(two.cwd, 'two.txt'))).toBe(true);
+  expect(git(repo, 'branch', '--list', one.worktree!.branch, two.worktree!.branch).split('\n').length).toBe(2);
 });

@@ -3,7 +3,7 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import type { AccountInfo, NodeInfo, SessionInfo, FleetEvent, NewFleetEvent, HubToBrowser, FleetState, RpcMethod, RpcParams, RpcResults, Actor, Suggestion, NodeToHub, DigestAsk } from '@fleet/protocol';
+import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type NodeToHub, type DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
@@ -26,6 +26,8 @@ import { SessionWaits } from './waits.ts';
 const RECONNECT_GRACE_MS = 5000;
 /** Handing over, how long a node link stays open for the answers to RPCs in flight. Under the keeper's reconnect wait. */
 const HAND_OVER_MS = 5000;
+/** Why a prompt is refused while a note of Fleet's is on its way into its session. */
+const NOTE_FIRST = 'a note of Fleet\'s is on its way into this session: send it again in a moment';
 
 const SESSION_RESULTS = new Set<string>(['session.spawn', 'session.handoff', 'session.revive', 'session.update', 'account.login']);
 const ACCOUNT_RESULTS = new Set<string>(['account.create', 'account.refresh', 'account.probe']);
@@ -61,7 +63,13 @@ export class Hub {
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
   private readonly terminalTyped = new Map<string, number>();
-  /** Fleet's own note on its way into a session (note.ts): a prompt of the owner's waits for it, or both go in as one. */
+  /**
+   * Fleet's own note on its way into a session (note.ts), until its computer answers. Two prompts in the box at once go in as one,
+   * so every prompt waits for it, and only then is it decided whether it may go: `rpc` refuses one sent meanwhile, it does not hold
+   * it. After that answer its computer holds the line, on any hub: it types no other prompt while the note is not seen taken (an Enter
+   * held for a question, her queue), nor two prompts at once, node session/note.ts. The owner's own keys in a terminal wait for nothing (the node marks what
+   * they join); the supervisor's wait.
+   */
   readonly telling = new Map<string, Promise<unknown>>();
   /** Replaced by a new release (ADR-006): peers are being handed over, so a closing link is not a node going offline. */
   private standingBy = false;
@@ -106,7 +114,7 @@ export class Hub {
       pickAccount: (nodeId, exclude) => this.pickAccount(nodeId, exclude),
       handoff: (id, to, actor) => this.handoff(id, to, actor),
       relaunchRefused: (s, actor) => this.relaunchRefused(s, actor),
-      submitRefusal: (s) => this.submitRefusal(s),
+      submitRefusal: (s) => (this.telling.has(s.id) ? NOTE_FIRST : this.submitRefusal(s)),
       submit: (s, text) => this.prompts.submit(s, text, 'system'),
       audit: (actor, action, refs, data) => this.audit(actor, action, refs, data),
       event: (e) => this.event(e),
@@ -124,7 +132,7 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how) => this.rpc(s.nodeId, how, { sessionId: s.id, text }) });
+    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, waits) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(waits ? {} : { wait: false }) }) });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));
     this.releases = new ReleaseDesk({
@@ -175,8 +183,8 @@ export class Hub {
     return ev;
   }
 
-  audit(actor: Actor, action: string, refs: { sessionId?: string | null; accountId?: string | null; nodeId?: string | null }, data: Record<string, unknown> = {}): void {
-    this.event({ kind: `audit.${action}`, actor, sessionId: refs.sessionId ?? null, accountId: refs.accountId ?? null, nodeId: refs.nodeId ?? null, data });
+  audit(actor: Actor, action: string, refs: { sessionId?: string | null; accountId?: string | null; nodeId?: string | null }, data: Record<string, unknown> = {}): FleetEvent {
+    return this.event({ kind: `audit.${action}`, actor, sessionId: refs.sessionId ?? null, accountId: refs.accountId ?? null, nodeId: refs.nodeId ?? null, data });
   }
 
   suggestionChanged(s: Suggestion): void { this.broadcast({ t: 'suggestion', suggestion: s }); }
@@ -187,12 +195,17 @@ export class Hub {
 
   markHuman(sessionId: string): void { this.humanActive.set(sessionId, Date.now()); }
 
-  /** The owner's keys for a session's terminal. */
+  /**
+   * The owner's keys for a session's terminal. What xterm sends by itself (focus, the mouse, its answers: typedKeys) goes in too, and is
+   * no typing: the owner is not taken to be writing there for it (arbitration, a card's answer, a task's retry, a release), here alone.
+   */
   type(s: SessionInfo, data: string): Promise<unknown> {
     const sent = this.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
-    this.markHuman(s.id);
-    this.terminalTyped.set(s.id, Date.now());
-    this.olderHub.typed(s.id, data);
+    if (typedKeys(data)) {
+      this.markHuman(s.id);
+      this.terminalTyped.set(s.id, Date.now());
+      this.olderHub.typed(s.id);
+    }
     return sent;
   }
   /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
@@ -259,7 +272,7 @@ export class Hub {
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
     const t = new Date().toISOString();
-    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false };
+    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}) };
     this.nodes.set(info.id, info);
     // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
     // saw the old link close).
@@ -296,7 +309,7 @@ export class Hub {
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
         const prevs = m.sessions.map((s) => this.heard(s.id));
         // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
-        if (!this.standingBy) this.budget.inventory(nodeId);
+        if (!this.standingBy) this.budget.inventory(nodeId, m.starting);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         this.relay.reattach(m.sessions.map((s) => s.id));
@@ -387,6 +400,7 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
+    if (method === 'session.submit' && this.telling.has((params as RpcParams<'session.submit'>).sessionId)) return Promise.reject(new HttpError(409, NOTE_FIRST, true));
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
     let held: ReturnType<AccountCaps['hold']>;

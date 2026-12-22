@@ -6,7 +6,8 @@ import { Icon, lens, timeOfDay, TONE_WORDS, ToneIcon, type Tone } from '../kit/i
 /** The states worth counting: what is quiet or done asks for nothing. */
 const COUNTED: readonly Tone[] = ['needs-you', 'broken', 'working', 'unknown'];
 
-export function Status({ counts, lost, connected, onNext }: { counts: Record<Tone, number>; lost: string | null; connected: boolean; onNext: (tone: Tone) => void }) {
+/** `full`: a computer starts no new worker, which is not counted, and is not «all quiet» either. */
+export function Status({ counts, full, lost, connected, onNext }: { counts: Record<Tone, number>; full: boolean; lost: string | null; connected: boolean; onNext: (tone: Tone) => void }) {
   const shown = COUNTED.map((tone) => ({ tone, n: counts[tone] })).filter((x) => x.n > 0);
   return (
     <div ref={lens} className="hud hud-status" data-testid="status">
@@ -15,7 +16,7 @@ export function Status({ counts, lost, connected, onNext }: { counts: Record<Ton
           <ToneIcon tone={tone} size={18} label="" /><b>{n}</b><span className="sr">{TONE_WORDS[tone]}</span>
         </button>
       ))}
-      {!shown.length && !lost && <span className="hud-count" title="No session is running and nothing waits"><ToneIcon tone="quiet" size={18} label="all quiet" /></span>}
+      {!shown.length && !lost && !full && <span className="hud-count" title="No session is running and nothing waits"><ToneIcon tone="quiet" size={18} label="all quiet" /></span>}
       <span className={`hud-live${lost ? ' hud-lost' : ''}`} role="status" data-testid="ws-status" title={lost ? 'The hub is out of reach: this is how it was' : 'Live'}>
         {lost
           ? <><Icon name="clock" size={15} />{timeOfDay(lost)}<span className="sr"> is the last word from the hub; reconnecting</span></>

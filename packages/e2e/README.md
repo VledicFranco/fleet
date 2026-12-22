@@ -15,26 +15,31 @@ turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the own
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
 ports. The hub keeps its vault key in a file there (`FLEET_VAULT_KEY=file`), never in the OS keychain. It never reads or
 writes `~/.fleet` or `~/.claude` in fake mode, and never clicks "use this computer's Claude
-login" (that adopts `~/.claude`).
+login" (that adopts `~/.claude`). A spec that routes requests (`page.route`) and does not test the service worker blocks it
+(`test.use({ serviceWorkers: 'block' })`), because a request of a page the worker has just taken can go past the route to the
+real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-network-events-and-service-workers)).
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
-supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, let a signed webhook reach
+supervisor under grants and arbitration, keep secrets in the vault and give a session a browser or a git worktree of its own, let a signed webhook reach
 Lysica, also while a release changes the hub, and leave no process behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, digest, mission, glass, plugins, ux, vault, events, domains, hygiene, release, release-sessions, resources, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, digest, mission, glass, plugins, ux, vault, events, domains, hygiene, release, release-sessions, resources, cards, phone, tray, links, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything
-reaches main, and GitHub's CI again after.
+reaches main, and GitHub's CI again after. Local CI may run a long spec's top-level `test.describe` blocks in
+different containers, each after the file's own hooks, when the spec says at its top level
+`// local-ci: its top-level blocks stand alone`: the tests of one block then never count on another block's
+([`local-ci.md`](../../docs/standards/local-ci.md), «The shards»).
 
 ## Observability
 Each spec's hub and node logs are in its temp dir (kept with `FLEET_E2E_KEEP=1`); failures keep a screenshot and a

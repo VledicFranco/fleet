@@ -81,7 +81,7 @@ test('one workstream shows its timeline, outside words with their mark', async (
 });
 
 test('the tools that write answer with ids and states, never with a word anyone wrote', async () => {
-  // Keep in step with ACTS_ONLY in packages/hub/src/rules/supervisor-gate.ts.
+  // The workstream tools of STATES_ONLY_TOOLS (@fleet/protocol); states-only.test.ts holds every name of that list to it.
   const words = 'PLANTED';
   const planted: Workstream = { ...record, objective: words, done: words, domain: words, next: { step: words, by: 'owner', at }, waits: { kind: 'person', what: words, by: 'owner', at }, last: outside, closed: { lesson: words, by: 'owner', at } };
   const t = tools((_m, p) => (p.endsWith('/entries') ? { entry: outside } : planted));

@@ -4,7 +4,7 @@
 // webhook/, each on the one route that takes it), and owner-only routes answer anyone else with 403.
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Actor } from '@fleet/protocol';
+import { MCP_HEADER, MCP_STATES_ONLY, type Actor } from '@fleet/protocol';
 import type { Auth } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -37,6 +37,8 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
       res.end(JSON.stringify(body));
     };
+    // Who asked, once known: a refusal with words for the owner alone (HttpError.forOwner, N-7) gives them only to the owner.
+    let actor: Actor | undefined;
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
@@ -53,7 +55,6 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       // No password (ADR-013): the VPN is the wall, and the page asks for its cookie on its own. The cookie, not the
       // network, still makes a request the owner's, so another site the owner visits cannot act through the hub.
       if (url.pathname === '/api/login' && req.method === 'POST') return json(200, { ok: true }, { 'set-cookie': auth.issueCookie() });
-      let actor: Actor;
       let vaultSession: VaultSession | undefined;
       if (hit?.route.credential === 'vault-session') {
         // A session's vault token, on this route only (every other route: auth.actor knows no such token, so 401).
@@ -72,13 +73,16 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession };
+      // Whether her MCP server says it answers states only, and only hers: without it, what the hub serves her counts
+      // stricter, never looser (ADR-007, «Her MCP may be older than the hub»).
+      const mcp = actor === 'supervisor' && req.headers[MCP_HEADER] === MCP_STATES_ONLY ? MCP_STATES_ONLY : undefined;
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });
     } catch (e) {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
-      if (e instanceof HttpError) return json(e.status, { error: e.message });
+      if (e instanceof HttpError) return json(e.status, { error: actor === 'human' && e.forOwner !== undefined ? e.forOwner : e.message });
       if (e instanceof URIError) return json(400, { error: 'malformed URL' });
       // Anything else is a hub bug, not a bad request: say so and keep the details in the log.
       console.error(`[fleet-hub] ${req.method} ${url.pathname} failed:`, e);

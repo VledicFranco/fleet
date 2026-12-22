@@ -3,8 +3,21 @@
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
 import { promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
-import { asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
+import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
+
+/** Why an answer is not typed into a dialog whose options hold none that does what was asked: someone answers in its terminal. */
+const NO_SUCH_YES = {
+  1: 'It asks to choose, and no option there is a yes to this alone: answer in its terminal',
+  2: 'It asks to choose, and no option there says not to ask again: answer in its terminal',
+};
+
+/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. */
+export function answerKeys(choice: number, options: readonly string[]): string {
+  const key = answerKey(choice, options);
+  if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
+  return key;
+}
 
 /** A dialog is gone after this long without one: longer than it takes to draw the screen anew. */
 export const DIALOG_GONE_MS = 700;
@@ -109,7 +122,7 @@ export class Questions {
     // A dialog that was read before this hook came is this call's, unless it speaks against that: another tool's, or with other words in it.
     const c = this.screen, call = { ...asked, ...given }, f = c?.menu ? asksFor(c, call) : null, fits = f !== null, read = c?.menu && (fits || (this.asking.length === 1 && mayAskFor(c, call))) && this.waiting.find((q) => q.read);
     if (read) { Object.assign(read, { asked, given, read: false }); return; }
-    // (The same call asked again is another question: hooks come before their dialog, so the one that stands there is not this one's, and a call that
+    // (The same call asked again is another question: hooks most often come before their dialog, so the one that stands there is not this one's, and a call that
     // left can have been let run in the terminal, whose end must not end this one.)
     const s = this.shown;
     // The dialog that stands there was taken for another one's before this hook came, and this call's words stand there too: it can be this one's, and

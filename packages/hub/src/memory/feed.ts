@@ -51,10 +51,13 @@ export class MemoryFeed {
     this.timer = this.pruneTimer = null;
   }
 
-  /** One recorded event: memory when it is a prompt or a reply; a forgotten session's episodes go. Never throws. */
+  /**
+   * One recorded event: memory when it is a prompt or a reply; a forgotten session's episodes go (not those of one whose
+   * forget failed, audited with `failed`: it is still there). Never throws.
+   */
   take(ev: FleetEvent): void {
     try {
-      if (ev.kind === 'audit.forget' && ev.sessionId) { this.store.dropSession(ev.sessionId); return; }
+      if (ev.kind === 'audit.forget' && ev.sessionId) { if (!ev.data.failed) this.store.dropSession(ev.sessionId); return; }
       const s = ev.sessionId ? this.hub.sessions.get(ev.sessionId) : undefined;
       const e = episodeOfEvent(ev, s, s ? this.hub.nodes.get(s.nodeId) : undefined);
       if (e && this.store.addEpisode(e) && this.indexer) void this.indexer.tick();

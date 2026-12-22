@@ -1,13 +1,16 @@
-// What every route file needs: look up a session or an account (404 when there is none), a required string field
-// (400), a list's `?limit=`, the references an audit entry carries, arbitration of supervisor writes
-// (rules/arbitration.ts) turned into the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts,
-// RFC 002 §2).
-import { promptRefusal, type AccountInfo, type SessionInfo } from '@fleet/protocol';
+// What the route files share: look up a session or an account (404 when there is none), whether a session takes a prompt now
+// (409), a required string field (400), a list's `?limit=`, events as their reader may see them, the references an audit
+// entry carries, arbitration of supervisor writes (rules/arbitration.ts) turned into the API's answer, how far the
+// supervisor can be trusted now, the reads of hers that count against that (kept facts; the fleet's state served to an MCP
+// server from before A-3, which also shows her each question in it), and the provenance gate in shadow mode
+// (rules/supervisor-gate.ts, RFC 002 §2).
+import { MCP_STATES_ONLY, promptRefusal, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { replacedSessions, type Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
-import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, supervisorVerdict } from '../rules/index.ts';
+import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, supervisorVerdict, UNFILTERED_READ } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
+import type { ShownQuestions } from './shown.ts';
 
 export function mustSession(hub: Hub, id: string): SessionInfo {
   const s = hub.sessions.get(id);
@@ -26,6 +29,13 @@ export function mustTakePrompt(hub: Hub, s: SessionInfo): void {
   const refused = hub.submitRefusal(s) ?? promptRefusal(s);
   if (refused) throw new HttpError(409, refused);
 }
+
+/**
+ * Events as `actor` may read them. A start in its own worktree that was refused for another is on record with the words
+ * for the owner alone (git's own line, HttpError.forOwner; sessions.ts): anyone else reads that it failed (ADR-025).
+ */
+export const eventsFor = (actor: Actor, events: FleetEvent[]): FleetEvent[] => (actor === 'human' ? events : events.map((e) =>
+  (e.kind === 'audit.spawn' && 'failed' in e.data ? { ...e, data: { ...e.data, failed: 'the reason is on the owner\'s page' } } : e)));
 
 export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });
 
@@ -49,12 +59,15 @@ export { DRIVE_ALL } from '../rules/index.ts';
 
 /**
  * Arbitration for supervisor writes (RFC §4.2/§4.5). Returns 'suggest' when the prompt should become a suggestion.
- * `action` names the write (`prompt`, `kill`, …) for the provenance gate's audit.
+ * `action` names the write (`prompt`, `kill`, …) for the provenance gate's audit. `refusal`: why the route itself refuses
+ * the write (409, nothing done), thrown after arbitration (the owner typing still wins first) and before the gate: a write
+ * that never happens is no hold of the gate's, and counting it would inflate the hold rate the shadow weeks measure.
  */
-export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', action: string): 'ok' | 'suggest' {
+export function guard(hub: Hub, c: Ctx, s: SessionInfo, op: 'prompt' | 'act', action: string, refusal: string | null = null): 'ok' | 'suggest' {
   const a = arbitrate(c.actor, s, hub.humanIsActive(s.id), op, hub.db.setting(DRIVE_ALL) === 'true');
   if (a.verdict === 'refuse') throw new HttpError(a.status, a.reason);
-  if (c.actor === 'supervisor') shadowGate(hub, action, refs(s));
+  if (refusal) throw new HttpError(409, refusal);
+  if (c.actor === 'supervisor') shadowGate(hub, c, action, refs(s));
   return a.verdict;
 }
 
@@ -123,19 +136,54 @@ export function recordMemoryRead(hub: Hub, floor: Integrity): void {
   for (const x of runningSupervisors(hub)) hub.event({ kind: MEMORY_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { floor } });
 }
 
+/**
+ * Whether a request is the supervisor's from an MCP server that does not say it answers states only (`x-fleet-mcp`): one
+ * from before A-3, whose status quoted workers and showed each question whole. Its other tools fetch the same state only to
+ * find a session, and the hub cannot tell the two apart: each fetch counts as showing her every question (`shown.ts`).
+ */
+const unfilteredReader = (c: Pick<Ctx, 'actor' | 'mcp'>): boolean => c.actor === 'supervisor' && c.mcp !== MCP_STATES_ONLY;
+
+/**
+ * As the fleet's state, workers' words in it, is served to the supervisor on a route her MCP server from before A-3 quoted
+ * them from (`route`: `GET /api/fleet`, `POST /api/sessions/:id/wait`): unless her request says its server answers states
+ * only (`c.mcp`), records on every running supervisor session, as recordMemoryRead does, that she read outside text
+ * (`fleet.read.unfiltered`, which the gate counts `untrusted`). It never refuses: an older server must keep its overview, and
+ * a write from a conversation the hub knows no session of counts as `untrusted` anyway (supervisorTaint). A failure to record
+ * fails the route, so the state is never served to such a server uncounted. A request with the header gets what A-3's
+ * server gets, whoever sends it; one without is counted stricter (ADR-007, «Her MCP may be older than the hub»). Once a
+ * conversation: on a session whose conversation already counts `untrusted`, a read changes nothing until its next fresh
+ * start (conversationTaint walks back only to that), so none is recorded, and an older server's every call does not fill her
+ * events, and the owner's page, with the same line. Every such read, recorded or not, shows her the question of each of
+ * `served`, the sessions it tells her of: a yes of hers may answer it (`shown.ts`).
+ */
+export function countUnfilteredRead(hub: Hub, c: Pick<Ctx, 'actor' | 'mcp'>, route: string, shown: ShownQuestions, served: Iterable<SessionInfo>): void {
+  if (!unfilteredReader(c)) return;
+  for (const x of runningSupervisors(hub)) {
+    if (conversationTaint(hub.db.sessionEvents(x.id, GATE_WINDOW)) === 'untrusted') continue;
+    // Her MCP runs from her computer's disk: one that runs a release takes the new one by itself, one that runs from a checkout
+    // only when the owner updates it (`checkout`), which is all the owner's page asks them to do.
+    const checkout = hub.nodes.get(x.nodeId)?.release === null;
+    hub.event({ kind: UNFILTERED_READ, actor: 'supervisor', sessionId: x.id, nodeId: x.nodeId, accountId: x.accountId, data: { route, ...(checkout ? { checkout } : {}) } });
+  }
+  for (const s of served) shown.served(s);
+}
+
 /** How many of a supervisor session's latest events the gate reads to find where its conversation started. */
 export const GATE_WINDOW = 1000;
 
 /**
  * The provenance gate in shadow mode: a supervisor write the rule would hold or refuse is audited as `gate.shadow`
- * and still goes ahead. It never throws: a failure here is logged and changes nothing (ADR-007's «Wrong if»).
+ * and still goes ahead. It never throws: a failure here is logged and changes nothing (ADR-007's «Wrong if»). The audit
+ * says whether the MCP server that wrote answers states only (`mcp`: `states-only`, else null: one from before A-3,
+ * whose status still quoted workers), so the time from which these counts hold is on record (ADR-007, «Her MCP may be
+ * older than the hub»).
  */
-export function shadowGate(hub: Hub, action: string, at: { sessionId: string | null; nodeId?: string | null; accountId?: string | null }, known?: Integrity): void {
+export function shadowGate(hub: Hub, c: Pick<Ctx, 'mcp'>, action: string, at: { sessionId: string | null; nodeId?: string | null; accountId?: string | null }, known?: Integrity): void {
   try {
     if ((hub.cfg.supervisorGate ?? 'shadow') === 'off') return;
     const taint = known ?? supervisorTaint(hub);
     const v = supervisorVerdict(action, taint);
-    if (v.decision !== 'perform') hub.audit('supervisor', 'gate.shadow', at, { action, taint, would: v.decision, why: v.why });
+    if (v.decision !== 'perform') hub.audit('supervisor', 'gate.shadow', at, { action, taint, would: v.decision, why: v.why, mcp: c.mcp ?? null });
   } catch (e) {
     console.error('[fleet-hub] the provenance gate failed (the write goes ahead):', e instanceof Error ? e.message : e);
   }

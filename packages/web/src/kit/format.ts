@@ -1,5 +1,6 @@
 // Plain-words formatting the views share: relative and clock times, short paths, names. Pure functions.
-import type { AccountInfo } from '@fleet/protocol';
+import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { LEFT_OVER, ROOM_OPENS, roomKind, type RoomKind } from '@fleet/protocol/browser';
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -24,6 +25,12 @@ export function shortPath(p: string): string {
 export function baseName(p: string): string {
   const windows = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(p);
   return p.replace(windows ? /[\\/]+$/ : /\/+$/, '').split(windows ? /[\\/]/ : '/').pop() || p;
+}
+
+/** The folder a session's row and card show: its repository when it runs in a worktree of its own (N-7), whose folder
+ *  name would only repeat the session's name. */
+export function sessionFolder(s: Pick<SessionInfo, 'cwd' | 'worktree'>): string {
+  return baseName(s.worktree?.repo ?? s.cwd);
 }
 
 const DAY_MS = 86_400_000;
@@ -53,6 +60,24 @@ export function spanText(at: string | undefined, until: string | undefined, now 
 }
 
 export const timeOfDay = (iso: string, locale?: string): string => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+
+/** Memory (1 MB is 1024 x 1024 bytes, as a computer reports it): «312 MB», «1.2 GB». */
+export const memText = (mb: number): string => (Math.round(mb) < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
+/** CPU in % of one core. */
+export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
+/** How much of a limit is taken, for where a name needs the room: «49% full». Rounded down: 100% only once it is. */
+export const fullText = (mb: number, limitMb: number): string => `${Math.floor((mb / limitMb) * 100)}% full`;
+
+const ROOM: Record<RoomKind, string> = {
+  reached: 'its sessions take more than your limit', held: 'what just started, or a short check of Fleet\'s own, holds the rest of your limit for now',
+  unreadable: 'your limit cannot be read', unmeasured: 'what its sessions take could not be read',
+};
+/** Why a computer starts no new worker, for the owner; of a limit written wrong, the node's words on what is wrong with it too. A refusal of no known kind passes through. */
+export function roomText(refusal: string): string {
+  const kind = roomKind(refusal);
+  if (refusal.startsWith(`${ROOM_OPENS.reached}: ${LEFT_OVER}`)) return 'a check of Fleet\'s own there did not end, and with it its sessions take more than your limit. Restart that computer to end it';
+  return kind === null ? refusal : kind === 'unreadable' ? `${ROOM[kind]}${refusal.slice(ROOM_OPENS[kind].length)}` : ROOM[kind];
+}
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;

@@ -15,12 +15,23 @@ let worker: SessionInfo;
 const HEAD = 'Fleet\'s digest, built ';
 
 const events = async (s: SessionInfo, kind: string) => (await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${s.id}/events?limit=500`)).events.filter((e) => e.kind === kind);
-/** The owner says something to a session; its answer. */
+/**
+ * The owner says something to a session; its answer. A computer sends an event at once and the session's record after
+ * a 40 ms timer, so the answer is read only from a record that is idle since the prompt: read as the Stop was seen, it was
+ * now and then still the answer before (seen on loaded machines as «told once, as she started»: expected 1, received 0).
+ */
 async function says(s: SessionInfo, text: string): Promise<string> {
   const before = (await events(s, 'hook.Stop')).length;
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text });
   await expect.poll(async () => (await events(s, 'hook.Stop')).length, { timeout: 20_000 }).toBe(before + 1);
-  return (await fleet.state()).sessions.find((x) => x.id === s.id)!.lastMessage ?? '';
+  const asked = (await events(s, 'hook.UserPromptSubmit')).map((e) => e.at).sort().at(-1)!;
+  let answer: string | null = null;
+  await expect.poll(async () => {
+    const now = (await fleet.state()).sessions.find((x) => x.id === s.id)!;
+    answer = now.lastMessage ?? null;
+    return now.state === 'idle' && (now.stateAt ?? '') >= asked;
+  }, { timeout: 20_000, message: 'the record of the turn that ended' }).toBe(true);
+  return answer ?? '';
 }
 /** The owner types a command in a session's terminal; resolves once Claude Code has started the conversation it leaves. */
 async function types(s: SessionInfo, command: string, source: string): Promise<void> {

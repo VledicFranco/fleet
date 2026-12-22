@@ -1,8 +1,9 @@
 // The rules of what a session takes: its own processes and no others, its CPU between two readings, the owner's limit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { roomKind } from '@fleet/protocol';
 import type { ProcUse } from './port.ts';
-import { cpuPct, firstSentence, isYoung, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
+import { cpuPct, firstSentence, isLeftover, isYoung, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
 
 const MB = 1024 * 1024;
 const proc = (pid: number, ppid: number, over: Partial<ProcUse> = {}): ProcUse => ({ pid, ppid, pgid: pid, started: pid, memBytes: 10 * MB, cpuMs: 0, endedCpuMs: 0, ...over });
@@ -84,8 +85,21 @@ test('a hidden session counts and is not named, however much it takes; where the
   const s = (name: string | null, mb: number) => ({ name, memBytes: mb * MB, young: false });
   const all = [s(null, 3000), s('a', 400), s('b', 300), s(null, 2000), s('c', 200), s('d', 100)]; // 1000 MB without the hidden ones
   assert.match(overLimit(999, all)!, /take 6000 MB .* The most: a 400 MB, b 300 MB, c 200 MB\. Stop one to start another$/);
-  assert.equal(overLimit(1000, all), "node memory cap reached: its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes");
+  assert.equal(overLimit(1000, all), "node memory cap held: its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes");
   assert.match(overLimit(400, [s(null, 500)])!, /take 500 MB .*\. A short check of Fleet's own is running, and ends by itself\. Ask again in a few minutes$/, 'nothing else runs');
+});
+
+test('O-12 AC-2: a check of Fleet\'s own that did not end is waited for by nobody: the refusal is the owner\'s to act on, and says so; one that can still end is waited for, also beside one that did not', () => {
+  const s = (name: string | null, mb: number, leftover = false) => ({ name, memBytes: mb * MB, young: false, leftover });
+  const reached = (used: number, then: string) => `node memory cap reached: with a check of Fleet's own that did not end, its sessions take ${used} MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB). ${then}`;
+  assert.equal(overLimit(1000, [s('a', 600), s(null, 500, true)]), reached(1100, 'Restart that computer to end the check, or stop a session there'));
+  assert.equal(overLimit(1000, [s(null, 600, true), s(null, 500, true)]), reached(1100, 'Restart that computer to end the check'), 'nothing else runs');
+  assert.equal(overLimit(1000, [s('a', 100), s(null, 600, true), s(null, 500, true)]), reached(1200, 'Restart that computer to end the check'), 'stopping a session would make no room');
+  assert.match(overLimit(1000, [s('a', 300), s(null, 500, true), s(null, 500)])!, /^node memory cap held: /, 'once the fresh one ends there is room');
+  assert.equal(overLimit(1000, [s('a', 600), s(null, 500, true), s(null, 500)]), reached(1600, 'Restart that computer to end the check, or stop a session there'), 'its end alone makes no room');
+  assert.match(overLimit(1000, [s('a', 1100), s(null, 500, true)])!, /^node memory cap reached: its sessions .* The most: a 1100 MB\. Stop one/, 'the named ones alone pass it');
+  assert.equal(overLimit(1000, [s('a', 400), s(null, 500, true)]), null);
+  assert.deepEqual([isLeftover(1000, 240_999, false), isLeftover(1000, 241_000, false), isLeftover(1000, 1001, true)], [false, true, true], 'older than any check lasts, or its stop is over and it runs on');
 });
 
 test('a session that just started holds a place: what the others take on average, 700 MB at least, or what it takes where that is more', () => {
@@ -113,4 +127,13 @@ test('the first sentence of every refusal has the figures and no session\'s name
 test('a limit that cannot be measured: the refusal says so, since when, and what the system said, after its first sentence', () => {
   assert.equal(unmeasured(4000, 150_000, 'PowerShell ended (1):\n no Add-Type'), 'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: PowerShell ended (1): no Add-Type. No new work starts on this node until it can be read, or the limit is unset');
   assert.doesNotMatch(unmeasured(4000, 150_000, null), /The system said/);
+});
+
+test('O-12 AC-2: every refusal has its kind, in full and as its first sentence, whatever a session is called', () => {
+  const s = (memMb: number, young = false) => ({ name: 'node memory cap held: x', memBytes: memMb * 1024 * 1024, young });
+  const all: Array<[string, string]> = [
+    [overLimit(1000, [s(1100)])!, 'reached'], [overLimit(1000, [s(600), { ...s(600), name: null }])!, 'held'], [overLimit(1000, [s(1100), { ...s(600), name: null }])!, 'reached'], [overLimit(1000, [s(600), s(5, true)])!, 'held'],
+    [memoryLimitOf('4gb').problem!, 'unreadable'], [unmeasured(1000, 150_000, null), 'unmeasured'], [unmeasured(1000, 150_000, 'it broke'), 'unmeasured'],
+  ];
+  for (const [refusal, kind] of all) assert.deepEqual([roomKind(refusal), roomKind(firstSentence(refusal))], [kind, kind], refusal);
 });

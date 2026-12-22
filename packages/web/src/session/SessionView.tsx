@@ -2,9 +2,9 @@
 // and account controls, its browser and granted secrets, and the session's events.
 import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
-import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
+import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
-import { baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, SessionTakes, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -47,7 +47,7 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div className={`session-view st-${s.state}`}>
-      <Header s={s} online={online} suggestions={suggestions.length} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
 
       {!online && s.state !== 'exited' && (
         <div className="banner" data-testid="session-offline">
@@ -67,7 +67,8 @@ export function SessionView({ id }: { id: string }) {
             <h3>Last answer</h3>
             <pre className="last-message-full" data-testid="session-last-message">{s.lastMessage ?? ''}</pre>
             {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
-            {s.lastPrompt && <div className="muted small last-prompt">{s.role === 'supervisor' && fleetNoteAt(s.lastPrompt) >= 0 ? 'Fleet told her about a release' : `You asked: ${s.lastPrompt}`}</div>}
+            {/* Word for word and nobody's: its computer reports the words, never who sent them, and words can claim any sender (a note of Fleet's too). */}
+            {s.lastPrompt && <div className="muted small last-prompt" data-testid="session-last-prompt">Last prompt: {s.lastPrompt}</div>}
           </div>
           <div className="card">
             <h3>Timeline</h3>
@@ -91,7 +92,10 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
     : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>;
 }
 
-function Header({ s, online, suggestions, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string }[] }) {
+/** A secret the session may read, by its name. */
+const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
+
+function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string }[] }) {
   const [handoffTo, setHandoffTo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,23 +115,25 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
+            {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it ${COPY_GOES}`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
             <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
+            {s.state !== 'exited' && <SessionTakes id={s.id} />}
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}
             {s.previousAccounts?.length ? <span title="Accounts this session ran on before">moved {s.previousAccounts.length}×</span> : null}
             {browserLabel(s.browser) !== null && (
               <span title={s.browser?.profile ? `A browser with the profile ${s.browser.profile}: it keeps its logins on ${nodeName}` : 'A browser that keeps nothing when the session ends'} data-testid="session-browser" data-profile={s.browser?.profile ?? ''}>
-                <Icon name="globe" size={13} /><span className="chip">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
+                <Icon name="globe" size={13} /><span className="chip name">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
               </span>
             )}
             {s.secrets?.length ? (
-              <span title="Vault secrets this session may read" data-testid="session-secrets">
-                <Icon name="key" size={13} />{s.secrets.map((n) => <span key={n} className="chip mono" data-testid="session-secret">{n}</span>)}
+              <span className="chips" title="Vault secrets this session may read" data-testid="session-secrets">
+                <span className="lead"><Icon name="key" size={13} />{secret(s.secrets[0])}</span>{s.secrets.slice(1).map(secret)}
               </span>
             ) : null}
           </div>
@@ -163,7 +169,7 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); closePanel(); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
+            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await forgetSession(s.id); closePanel(); })} title={removeTitle(s)} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
           )}
         </div>)}
       </div>

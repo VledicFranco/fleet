@@ -39,7 +39,7 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   r.route('POST', '/api/plugins/tools/:tool', async (c) => {
     const name = c.params[0];
     const { effect, plugin } = host().tool(name);
-    if (c.actor === 'supervisor' && effect === 'write') shadowGate(hub, name, NOWHERE);
+    if (c.actor === 'supervisor' && effect === 'write') shadowGate(hub, c, name, NOWHERE);
     audit(c, 'tool', { tool: name, plugin: plugin.manifest.id, effect });
     return { result: await host().callTool(name, bag(c.body.input), c.actor === 'supervisor' ? 'supervisor' : 'human') };
   });

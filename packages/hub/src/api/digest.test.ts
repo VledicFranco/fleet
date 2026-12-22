@@ -74,7 +74,7 @@ test('A-17 AC-3: what she writes while her computer\'s link is down is held back
     // She reads a worker over her tool, and its PreToolUse waits on her computer; then she writes.
     assert.equal((await f.call('lysica', '/workstreams', { objective: 'steered objective', done: 'it ends' })).status, 200);
     await f.relinked();
-    f.hook('PreToolUse', { tool: 'mcp__fleet__fleet_status', input: '' });
+    f.hook('PreToolUse', { tool: 'mcp__fleet__fleet_read_screen', input: '' });
     await f.heard('hook.PreToolUse', 1);
     const text = (await f.start('clear')) ?? '';
     assert.match(text, /workstream 1: words held back/);
@@ -227,8 +227,9 @@ test('A-17 AC-3: what she wrote after reading a worker comes back after a /clear
 
 test('A-17: her tool gets the same digest and its reading counts; the owner may look without a trace; a hub that builds none says so', async () => {
   const w = await world(undefined, null, undefined, {}, { digest: true });
-  const none = await world();
+  let opened: World | undefined;
   try {
+    const none = opened = await world();
     const f = await fleet(w);
     await f.call('owner', '/workstreams', { objective: 'Two weeks away in March', done: 'we are back' });
     const reads = () => w.db.sessionEvents('l1').filter((e) => e.kind === 'memory.read').map((e) => e.data);
@@ -238,5 +239,5 @@ test('A-17: her tool gets the same digest and its reading counts; the owner may 
     assert.deepEqual(reads(), [{ floor: 'principal' }]);
     const bare = await owner(none);
     assert.equal((await fetch(`http://${bare.base}/api/lysica/digest`, { headers: { cookie: bare.cookie } })).status, 503);
-  } finally { await w.done(); await none.done(); }
+  } finally { try { await w.done(); } finally { await opened?.done(); } }
 });

@@ -7,14 +7,18 @@ import * as browser from './browser.ts';
 /** Every module a file depends on, as TypeScript's own parser reads it (any quote style, dynamic imports too). */
 const importsOf = (f: string) => ts.preProcessFile(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), true, true).importedFiles.map((i) => i.fileName);
 
-test('the browser door offers the frame codec, the keys, the name rule and what a session waits for, and pulls in no zod', () => {
-  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion']) assert.ok(name in browser, name);
-  // frames.ts, keys.ts and names.ts import nothing at all, and asks.ts only a type, which the bundler erases, so nothing can pull zod in
+test('the browser door offers the frame codec, the keys, the name rule, what a session waits for, how a prompt it took is read, what the hub logs of a card, why a node has no room and one word of a command to paste, and pulls in no zod', () => {
+  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion', 'visible', 'promptWords', 'promptMadeOf', 'CARD_LOG']) assert.ok(name in browser, name);
+  // frames.ts, keys.ts, names.ts and prompts.ts import nothing at all, and asks.ts only a type, which the bundler erases, so nothing can pull zod in
   // behind them; the door re-exports only them.
   assert.deepEqual(importsOf('frames.ts'), [], 'frames.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('keys.ts'), [], 'keys.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('names.ts'), [], 'names.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('prompts.ts'), [], 'prompts.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('cardlog.ts'), [], 'cardlog.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('room.ts'), [], 'room.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('shell.ts'), [], 'shell.ts must import nothing: the web bundle takes it');
   const asks = fs.readFileSync(new URL('asks.ts', import.meta.url), 'utf8');
   assert.deepEqual([importsOf('asks.ts'), asks.match(/^import (?!type )/gm)], [['./model.ts'], null], 'asks.ts may import types only: the web bundle takes it');
-  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './frames.ts', './keys.ts', './names.ts']);
+  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './cardlog.ts', './frames.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './shell.ts']);
 });

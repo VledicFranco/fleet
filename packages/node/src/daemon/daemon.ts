@@ -1,35 +1,40 @@
 // The node daemon (RFC §4.1): it owns this computer's accounts and sessions and answers the hub. This is where the
-// parts are wired: the data dir and its lock, the hook receiver, the hub link, the sessions (spawn, handoff, forget,
-// resume after a restart), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
-// updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
+// parts are wired: the data dir and its lock, the hook receiver, the hub link, the sessions (spawn, forget, resume after
+// a restart; a revive and a handoff in restart.ts; a session's own git worktree in worktrees.ts), the accounts
+// (account-book.ts), leftover-process cleanup (reaper.ts),
+// the RPCs (rpc.ts), updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, HubToNode, NodeToHub, RpcMethod, RpcParams, SessionInfo, SessionWorktree, SpawnParams, WorkdirItem, WorktreeFate } from '@fleet/protocol';
 import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
-import { claudeVersion, copyTranscript, transcriptPath } from '@fleet/claude';
+import { claudeVersion } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, reviveRefusal, roomRefusal, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
-import { listWorkdirItems, realPath, resolveCwd } from '../workdirs/index.ts';
+import { listWorkdirItems, realPath, resolveCwd, worktreeRefusal, worktreeRepository } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { DigestDesk } from './digest.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
+import { Restarts } from './restart.ts';
 import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
 import { Updater } from './update.ts';
 import { WatchedTerminals } from './watched.ts';
+import { claudeRuns, Worktrees } from './worktrees.ts';
 
 export class Daemon implements RpcTarget {
   nodeId = '';
   claudeVersion: string | null = null;
+  /** Why this computer cannot make a session's own git worktree (N-7), or null: asked once at the start, said in the hello. */
+  worktreesRefusal: string | null = null;
   readonly roots: string[];
   readonly sessions = new Map<string, ManagedSession>();
   readonly accounts: AccountBook;
@@ -47,6 +52,8 @@ export class Daemon implements RpcTarget {
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
+  /** Sessions' own git worktrees (N-7): spawns under way, and what becomes of one when its session is removed. */
+  private readonly worktrees: Worktrees;
   /** What each session takes, told to the hub, and the owner's limit on their memory together (O-12). */
   readonly resources: ResourceWatch;
   /** What Lysica is told as her conversation starts (A-17). The hub must know of her session before it is asked. */
@@ -58,6 +65,19 @@ export class Daemon implements RpcTarget {
    * process dies before the commit.
    */
   private readonly held = new Map<string, PersistedSession>();
+  /** A session started again: a revive, or a handoff to another account (restart.ts). */
+  private readonly restarts = new Restarts({
+    account: (id) => this.accounts.must(id),
+    liveSessions: () => this.liveSessions(),
+    noRoom: (role) => this.noRoom(role),
+    shuttingDown: () => this.shuttingDown,
+    extras: this.extras,
+    start: (s) => this.startSession(s),
+    emit: (s, kind, data) => this.emit(s, kind, data),
+    persist: () => this.persist(),
+    // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
+    handedOff: (s) => { if (this.held.has(s.id)) this.held.set(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) }); },
+  });
   private saidUp = false;
   /** The sessions of the last run are back in `sessions`: before that, saving would write an empty list over them. */
   private recovered = false;
@@ -90,8 +110,19 @@ export class Daemon implements RpcTarget {
       keeper: cfg.keeper ?? null,
       release: cfg.release ?? null,
       sessions: () => [...this.sessions.values()],
+      starting: () => this.worktrees.names(),
+      removing: () => this.worktrees.removals(),
       shuttingDown: () => this.shuttingDown,
       event: (kind, data) => this.emit(null, kind, data),
+    });
+    this.worktrees = new Worktrees({
+      roots: this.roots,
+      file: path.join(cfg.dataDir, 'removing.json'),
+      mayWrite: () => this.lock.held,
+      sessions: () => [...this.sessions.values()].map((s) => s.info),
+      claudeRuns,
+      said: (s, fate) => this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: s.id, accountId: s.accountId, kind: 'session.worktree', actor: 'system', data: fate } }),
+      saveEvents: () => this.outbox.save(),
     });
     this.resources = new ResourceWatch(reader, {
       running: () => [...this.sessions.values()].flatMap((s) => s.place ?? []),
@@ -110,8 +141,9 @@ export class Daemon implements RpcTarget {
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
     this.outbox.load();
+    this.worktrees.load();
     this.hooks = await startHookReceiver((id) => this.sessions.get(id), (id, hook) => this.digests.forStart(id, hook));
-    this.claudeVersion = await claudeVersion(this.cfg.claudeBin);
+    [this.claudeVersion, this.worktreesRefusal] = await Promise.all([claudeVersion(this.cfg.claudeBin), worktreeRefusal()]);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
     // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
     if (this.shuttingDown) { this.hooks.close(); return; }
@@ -162,7 +194,7 @@ export class Daemon implements RpcTarget {
       this.resources.stop();
       safely('persist', () => this.flushPersist());
       this.link?.close();
-      await Promise.allSettled([...this.sessions.values()].map((s) => s.stop({ replacing: true })));
+      await Promise.allSettled([this.worktrees.end(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
       safely('persist', () => this.flushPersist());
@@ -181,6 +213,7 @@ export class Daemon implements RpcTarget {
    */
   forceKill(): void {
     this.shuttingDown = true;
+    void this.worktrees.end();
     for (const s of this.sessions.values()) {
       const p = s.pty;
       if (!p) continue;
@@ -193,8 +226,8 @@ export class Daemon implements RpcTarget {
 
   // ================================================================== hub link
   private onHubOpen(): void {
-    this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper) }));
-    this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info) });
+    this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper), worktreesRefusal: this.worktreesRefusal }));
+    this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info), starting: this.worktrees.spawnIds() });
     this.outbox.flush();
   }
 
@@ -232,6 +265,11 @@ export class Daemon implements RpcTarget {
   /** The folder a session would run in (the same rule as a spawn: inside the roots, symlinks resolved). */
   resolveFolder(cwd: string): Promise<string> {
     return resolveCwd(this.roots, cwd);
+  }
+
+  /** The main checkout of the repository a worktree from `cwd` (resolved) would be made in, or why none can be (N-7); `given`: as the hub wrote it. */
+  async repositoryOf(cwd: string, given?: string): Promise<string> {
+    return (await worktreeRepository(this.roots, cwd, undefined, given)).main;
   }
 
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string } { return this.updater.request(release, drainMs, humanActiveMs); }
@@ -299,27 +337,32 @@ export class Daemon implements RpcTarget {
   /** Why this computer may not start one more session with this role now, or null (launch.ts). */
   private noRoom(role: SessionInfo['role']): string | null { return roomRefusal(role, this.sessions.values(), this.cfg.maxSessions, this.resources); }
 
+  /** Throws why this spawn may not start in `cwd` now (launch.ts spawnRefusal). */
+  private refuseSpawn(p: SpawnParams, cwd: string): void {
+    const holder = profileHolder(p.browser?.profile, this.liveSessions());
+    const refused = spawnRefusal(p, { account: this.accounts.get(p.accountId) ?? null, shuttingDown: this.shuttingDown, noRoom: this.noRoom(p.role), profileHeldBy: holder?.name, settling: this.worktrees.settlingAt(cwd) });
+    if (refused) throw new Error(refused);
+  }
+
   /**
    * Its one wait is the folder's lookup (A-14), before every check: two starts at once never both take the last place, the
    * last memory or one browser profile. After it nothing waits (O-12): the session is there as soon as it is judged, so a hub
-   * that lost the answer finds it once the link is back, and does not start another for the same task.
+   * that lost the answer finds it once the link is back, and does not start another for the same task. A worktree (N-7) is
+   * git's work, after the first check: every check is made again after it, and from then on nothing waits.
    */
   async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
     // The one wait, before every check: two starts at once must not both find the last place, the last memory or a browser profile free.
-    const cwd = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
-    if (this.shuttingDown) throw new Error('node is shutting down');
-    const acc = this.accounts.must(p.accountId);
-    if (p.role === 'worker' || p.role === 'supervisor') {
-      if (acc.status === 'needs-login') throw new Error(`account ${acc.name} needs login`);
-      const full = this.noRoom(p.role);
-      if (full) throw new Error(full);
-    }
-    const holder = profileHolder(p.browser?.profile, this.liveSessions());
-    if (holder) throw new Error(`browser profile ${p.browser?.profile} is in use by session ${holder.name}`);
+    const asked = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
+    this.refuseSpawn(p, asked);
     const id = crypto.randomUUID();
-    const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: acc.id, cwd, name: `${path.basename(cwd)}-${id.slice(0, 4)}`, at: now() });
-    const extras = launchExtras(p, mcpCommand());
-    const s = this.createSession(info, extras);
+    if (!p.worktree) return this.begin(p, id, asked, asked);
+    return this.worktrees.make(p, asked, id, (tree) => { this.refuseSpawn(p, tree.cwd); return this.begin(p, id, asked, tree.cwd, tree.info); });
+  }
+
+  /** Starts a session judged free to start, at once; if its claude cannot start, throws and leaves nothing behind. */
+  private begin(p: SpawnParams, id: string, asked: string, cwd: string, worktree?: SessionWorktree): SessionInfo {
+    const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: p.accountId, cwd, name: `${path.basename(asked)}-${id.slice(0, 4)}`, at: now(), worktree });
+    const s = this.createSession(info, launchExtras(p, mcpCommand()));
     try {
       s.start(false);
     } catch (e) {
@@ -334,7 +377,11 @@ export class Daemon implements RpcTarget {
     return s.info;
   }
 
-  forget(id: string): { ok: true } {
+  /**
+   * Removes an exited session. Its record goes at once; what becomes of its own worktree (N-7, ADR-025) is decided after,
+   * `worktree` resolving once it is (it never rejects), and git removes one that may go after that.
+   */
+  forget(id: string): { ok: true; worktree?: Promise<WorktreeFate> } {
     const s = this.session(id);
     if (s.pty) throw new Error('session is still running; kill it first');
     this.watched.leave(id);
@@ -345,99 +392,17 @@ export class Daemon implements RpcTarget {
     this.sessions.delete(id);
     this.extras.delete(id);
     fs.rmSync(s.dir, { recursive: true, force: true });
+    const worktree = this.worktrees.settle(s.info);
     this.send({ t: 'session.removed', sessionId: id });
     this.persist();
-    return { ok: true };
+    return worktree ? { ok: true, worktree } : { ok: true };
   }
 
-  /**
-   * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
-   * transcript is there. The hub keeps Lysica awake this way (ADR-008). A running session comes back as it is.
-   */
-  revive(p: RpcParams<'session.revive'>): SessionInfo {
-    const s = this.session(p.sessionId);
-    if (s.pty) return s.info;
-    const acc = this.accounts.must(s.info.accountId);
-    const profileHeldBy = profileHolder(s.info.browser?.profile, this.liveSessions())?.name;
-    const refused = reviveRefusal({ info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.shuttingDown, noRoom: this.noRoom(s.info.role), profileHeldBy });
-    if (refused) throw new Error(refused);
-    this.relaunch(s, p);
-    s.clearLimit();
-    try { this.startSession(s); } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      s.failed('revive', error);
-      throw new Error(`could not revive ${s.info.name}: ${error}`);
-    }
-    this.emit(s, 'session.revived', {});
-    this.persist();
-    return s.info;
-  }
+  /** An exited worker or supervisor started again on its own account (ADR-008); a running one comes back as it is (restart.ts). */
+  revive(p: RpcParams<'session.revive'>): SessionInfo { return this.restarts.revive(this.session(p.sessionId), p); }
 
-  /** What the hub sends now wins over what the session was first started with (charter, token, URL, model); its browser and vault stay. */
-  private relaunch(s: ManagedSession, p: RpcParams<'session.revive'>): void {
-    if (p.mcp || p.appendSystemPrompt) {
-      const kept = this.extras.get(s.id);
-      const extras = launchExtras({ ...p, browser: kept?.browser, vault: kept?.vault }, mcpCommand()) ?? {};
-      s.relaunchWith(extras);
-      this.extras.set(s.id, extras);
-    }
-    if (p.model !== undefined) s.set({ model: p.model });
-  }
-
-  /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
-  async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
-    const s = this.session(p.sessionId);
-    // A second hub (a release) may ask again while the first handoff runs: one at a time.
-    if (s.handingOff) throw new Error('a handoff of this session is already under way');
-    s.handingOff = true;
-    try { return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
-  }
-
-  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
-    const from = this.accounts.must(s.info.accountId);
-    const to = this.accounts.must(toAccountId);
-    if (from.id === to.id) throw new Error('session already runs on that account');
-    if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
-    if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
-    if (this.shuttingDown) throw new Error('node is shutting down');
-    const holder = profileHolder(s.info.browser?.profile, this.liveSessions(), s.id);
-    if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
-    const wasRunning = s.pty !== null;
-    await s.stop({ replacing: true });
-    // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
-    // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
-    const full = !wasRunning && s.info.role === 'worker' ? this.noRoom(s.info.role) : null;
-    if (full) throw new Error(full);
-    // Someone stopped the session while we waited, or the node is going down: do not bring it back.
-    // (A session that had already exited may still be handed off: that resumes it on the new account.)
-    if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');
-    if (this.shuttingDown) throw new Error('node is shutting down');
-    const src = s.info.transcriptPath && fs.existsSync(s.info.transcriptPath) ? s.info.transcriptPath : transcriptPath(from.configDir, s.info.cwd, s.id);
-    let copied: string | null;
-    try {
-      copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
-    } catch (e) {
-      // Nothing changed yet: put the session back on its own account rather than leave it stopped.
-      const error = e instanceof Error ? e.message : String(e);
-      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
-      throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
-    }
-    s.clearLimit();
-    s.autoTrustOnce = true;
-    this.relaunch(s, p);
-    s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
-    try {
-      s.start(copied !== null);
-    } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      s.failed('handoff', error);
-      throw new Error(`handoff failed: ${error}`);
-    }
-    this.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
-    // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
-    if (this.held.has(s.id)) this.held.set(s.id, { info: { ...s.info }, extras: this.extras.get(s.id) });
-    return s.info;
-  }
+  /** Same-node account handoff (RFC §4.6, restart.ts). Async, so that an unknown session is a rejection, as before. */
+  async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> { return this.restarts.handoff(this.session(p.sessionId), p); }
 
   /**
    * Send batched session updates now. Called before every RPC reply so the hub never sees a result
@@ -448,6 +413,7 @@ export class Daemon implements RpcTarget {
   }
 
   private sessionChanged(s: ManagedSession): void {
+    this.worktrees.seen(s.info);
     if (s.pty && this.lastScannedState.get(s.id) !== s.info.state) { this.lastScannedState.set(s.id, s.info.state); this.procs.schedule(); }
     if (!this.sendTimers.has(s.id)) {
       this.sendTimers.set(s.id, setTimeout(() => {

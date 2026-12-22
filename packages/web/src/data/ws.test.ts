@@ -103,3 +103,59 @@ test('the page holds each session\'s domain and the domains\' names as the hub h
   s.say(FLEET);
   assert.equal(p.wsManager.getState().domains, undefined);
 });
+
+test('H-9: the page holds the decision cards a hub greets it with after the fleet and each as it changes, drops one neither open nor waiting to be heard, and drops them all when a hub greets without them', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  const card = (id: string, over: object = {}) => ({ id, what: id, state: 'open', ...over });
+  const shown = () => p.wsManager.getState().cards.map((c) => [c.id, c.state, c.told]);
+  s.say({ t: 'cards', cards: [card('a'), card('b', { state: 'answered', told: 'told' }), card('c', { state: 'answered', told: 'waiting' })] });
+  assert.deepEqual(shown(), [['a', 'open', undefined], ['c', 'answered', 'waiting']]);
+  s.say({ t: 'card', card: card('d') });
+  s.say({ t: 'card', card: card('a', { state: 'answered', told: 'waiting' }) });
+  assert.deepEqual(shown(), [['a', 'answered', 'waiting'], ['c', 'answered', 'waiting'], ['d', 'open', undefined]], 'in its place');
+  s.say({ t: 'card', card: card('a', { state: 'answered', told: 'told' }) });
+  s.say({ t: 'card', card: card('c', { state: 'answered', told: 'lost' }) });
+  assert.deepEqual(shown(), [['d', 'open', undefined]], 'heard, or never to be: it goes');
+  // The hub answers again, with the fleet first: its cards follow in their own message.
+  s.say(FLEET);
+  await p.wait(2500);
+  assert.deepEqual(shown(), [['d', 'open', undefined]], 'they may still come');
+  s.say({ t: 'cards', cards: [card('d'), card('e')] });
+  await p.wait(1000);
+  assert.deepEqual(shown().map(([id]) => id), ['d', 'e'], 'they came: nothing goes');
+  // An older release, or a hub with them switched off, greets with the fleet alone.
+  s.say(FLEET);
+  await p.wait(3000);
+  assert.deepEqual(p.wsManager.getState().cards, []);
+});
+
+test('H-9 AC-1: the page knows when the hub has said all it greets with: its plugins and its cards, or three seconds for a hub that has none', async (t) => {
+  const p = await page(t);
+  const seen = p.wsManager;
+  // The tests before this one had the same page: it starts anew.
+  seen.stop();
+  seen.start();
+  const s = p.open();
+  s.say({ t: 'plugins', plugins: [] });
+  assert.equal(seen.getState().greeted, false, 'the cards are still to come');
+  s.say({ t: 'cards', cards: [] });
+  assert.equal(seen.getState().greeted, true);
+  s.say(FLEET);
+  assert.equal(seen.getState().greeted, true, 'a hub that answers again finds a page that is read already');
+
+  // The owner is asked to log in again: the page stops, and starts anew.
+  seen.stop();
+  seen.start();
+  p.open().say({ t: 'plugins', plugins: [] });
+  assert.equal(seen.getState().greeted, false, 'nobody has read this one: its cards are still to come');
+  seen.stop();
+  await p.wait(3500);
+  assert.equal(seen.getState().greeted, false, 'nothing of the page before it runs on');
+  seen.start();
+  p.open();
+  await p.wait(2500);
+  assert.equal(seen.getState().greeted, false);
+  await p.wait(500);
+  assert.equal(seen.getState().greeted, true, 'a hub that has neither');
+});

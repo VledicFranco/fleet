@@ -6,7 +6,7 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
 
@@ -40,20 +40,23 @@ type Of<K extends Card['kind']> = Extract<Card, { kind: K }>;
 
 function Session({ c }: { c: Of<'session'> }) {
   const s = c.session;
-  const why = attention(s, c.suggestions, c.tone !== 'unknown');
-  const says = sessionWords(s, c.tone);
+  const why = attention(s, c.suggestions, c.tone !== 'unknown', c.asks);
+  // Idle as it may be, it waits for the owner's answer.
+  const says = why?.kind === 'card' ? 'asks you' : sessionWords(s, c.tone);
   return (
     <Frame tone={c.tone} name={s.name} says={says} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
+        {!why && <SessionTakes id={s.id} short className="mc-flag" />}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
       <p className="mc-meta">
-        <span className="mc-part"><Icon name="folder" size={12} /><span>{baseName(s.cwd)}</span></span>
+        <span className="mc-part"><Icon name="folder" size={12} /><span>{sessionFolder(s)}</span></span>
         <span className="mc-part"><Icon name="user" size={12} /><span>{c.account}</span></span>
         <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
       </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
+      {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
       {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
     </Frame>
   );

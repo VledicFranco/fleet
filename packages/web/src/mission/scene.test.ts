@@ -1,7 +1,8 @@
 // What is on the canvas, from the hub's state: which zone, which card, in which state. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, HubInfo, NodeInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, DecisionCard, HubInfo, NodeInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { answerWaits, askedBy, attention } from '../kit/index.ts';
 import { decisions } from '../decisions/index.ts';
 import { countTones, liveOf, sceneOf, type SceneIn } from './scene.ts';
 
@@ -35,6 +36,16 @@ test('a computer that is away says nothing true about what runs on it; a task th
   assert.deepEqual(zone.cards.map((c) => c.tone), ['unknown', 'unknown']);
   const [asks] = scene({ ...o, tasks: [task(1, 'suspended', null)] });
   assert.deepEqual([asks.tone, ...asks.cards.map((c) => c.tone)], ['needs-you', 'unknown', 'needs-you']);
+});
+
+test('O-12 AC-2: a computer that starts no new worker needs the owner, from every distance, and none of its cards does; one that is away says nothing of it', () => {
+  const o = { work: [session('one', 'a', 'busy')], full: new Set(['a']) };
+  const [zone] = scene({ ...o, nodes: [node('a')] });
+  assert.deepEqual([zone.full, zone.tone, zone.cards.map((c) => c.tone)], [true, 'needs-you', ['working']]);
+  const [away] = scene({ ...o, nodes: [node('a', false)] });
+  assert.deepEqual([away.full, away.tone], [undefined, 'unknown']);
+  const [other] = scene({ ...o, nodes: [node('a')], full: new Set<string>() });
+  assert.deepEqual([other.full, other.tone], [undefined, 'working']);
 });
 
 test('a task whose worker is gone stands by itself', () => {
@@ -78,7 +89,7 @@ test('Lysica moved to another computer: what she asks now waits for the owner, t
   const old = hers('old', 'laptop', asks, '2026-01-01T00:00:00Z'), now = hers('now', 'desk', asks, '2026-01-02T00:00:00Z');
   const ask = (laptop: boolean, sessions = [old, now]) => {
     const nodes = [node('laptop', laptop), node('desk')], live = liveOf(sessions, nodes);
-    return [live.her?.id, live.work.length, decisions({ online: new Set(nodes.filter((n) => n.online).map((n) => n.id)), sessions: [...live.hers, ...live.work], suggestions: new Map(), tasks: [] }).map((d) => d.sessionId)];
+    return [live.her?.id, live.work.length, decisions({ online: new Set(nodes.filter((n) => n.online).map((n) => n.id)), sessions: [...live.hers, ...live.work], everyone: sessions, suggestions: new Map(), tasks: [] }).map((d) => d.sessionId)];
   };
   assert.deepEqual(ask(false), ['now', 0, ['now']], 'the laptop is closed');
   assert.deepEqual(ask(true), ['now', 0, ['old', 'now']], 'an older one that can be answered asks too');
@@ -89,4 +100,23 @@ test('on a phone every card is one row, so more of them fit', () => {
   const card = { id: 'day', title: 'Day', tone: 'quiet', size: 'l', blocks: [], at: null };
   const rows = (compact: boolean) => scene({ nodes: [node('a')], plugins: [plugin('calendar', 'life', [card])], compact })[1].cards[0].rows;
   assert.deepEqual([rows(false), rows(true)], [3, 1]);
+});
+
+test('H-9 AC-4: a session that asked the owner by a decision card waits on the map while the card is open, and says so; not once it is answered', () => {
+  const card = (id: string, sessionId: string, state: DecisionCard['state'], over: Partial<DecisionCard> = {}) => ({
+    id, what: `Question ${id}?`, state, createdAt: `2026-01-01T00:00:0${id.length}Z`, asker: { kind: 'session', name: sessionId, sessionId, nodeId: 'a' }, ...over,
+  }) as unknown as DecisionCard;
+  const cards = [card('c22', 'asks', 'open'), card('c1', 'asks', 'open'), card('c333', 'told', 'answered', { told: 'waiting', untold: 'words stand in its prompt box' }), card('c4444', 'done', 'answered', { told: 'told' })];
+  assert.deepEqual([...askedBy(cards)], [['asks', 'Question c1?']], 'its oldest open one');
+  assert.deepEqual([...answerWaits(cards)], [['told', 'words stand in its prompt box']]);
+  const o = { nodes: [node('a')], work: [session('asks', 'a'), session('told', 'a'), session('done', 'a')] };
+  const [zone] = scene({ ...o, asks: askedBy(cards), answerWaits: answerWaits(cards) });
+  assert.deepEqual([zone.tone, ...zone.cards.map((c) => c.tone)], ['needs-you', 'needs-you', 'quiet', 'quiet']);
+  const [asks, told] = ['s:asks', 's:told'].map((id) => zone.cards.find((c) => c.id === id)!);
+  assert.equal(asks.kind === 'session' && attention(asks.session, 0, true, asks.asks)?.text, 'Asks you: Question c1?');
+  assert.equal(told.kind === 'session' && told.answerWaits, 'words stand in its prompt box', 'the card says what the answer waits for');
+  const [after] = scene({ ...o, asks: askedBy(cards.map((c) => ({ ...c, state: 'answered' as const }))) });
+  assert.deepEqual(after.cards.map((c) => c.tone), ['quiet', 'quiet', 'quiet'], 'answered: it waits for the owner no more');
+  const [away] = scene({ ...o, nodes: [node('a', false)], asks: askedBy(cards) });
+  assert.equal(away.cards[0].tone, 'unknown', 'a computer that is away says nothing true');
 });

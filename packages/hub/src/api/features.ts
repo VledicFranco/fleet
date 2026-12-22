@@ -1,12 +1,14 @@
 // Every feature of the hub, in the order they start (ADR-017): a new one is its own route file and one line here. Each is
 // given its part of the hub; a hub that runs without one (no key, switched off, a test) leaves it out of `parts`, and
 // its routes answer so.
+import type { CardDesk } from '../cards/index.ts';
 import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
+import { cardRoutes } from './cards.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
 import { digestRoutes } from './digest.ts';
 import { domainRoutes } from './domains.ts';
@@ -21,6 +23,7 @@ import { releaseRoutes } from './release.ts';
 import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
 import { sessionRoutes } from './sessions.ts';
+import { ShownQuestions } from './shown.ts';
 import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
@@ -39,17 +42,23 @@ export interface Parts {
   datastores?: DatastoresDeps & { start?(): void; close?(): Promise<void> };
   plugins?: PluginDeps;
   events?: EventDeps;
+  /** What is asked of the owner (H-9); null: this hub runs without them, and their routes say so. */
+  cards?: CardDesk | null;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
+  // What a read that counts served the supervisor of each question, for the yes of hers the session routes take (A-3): it
+  // follows the hub from its start, and a hub that takes the port (a rollback too) starts it empty.
+  const shown = new ShownQuestions();
+  let unfollowShown = (): void => {};
   return [
-    { name: 'fleet', routes: (r) => fleetRoutes(r, hub) },
-    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, tasks, vault) },
-    { name: 'accounts', routes: (r) => accountRoutes(r, hub) },
+    { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
+    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
+    { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
     { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
@@ -66,6 +75,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     // Which domain a session is in is the hub's registry's own (fleet/hub.ts), so there is nothing to start here.
     { name: 'domains', routes: (r) => domainRoutes(r, hub, vault) },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
+    // Only on the hub that holds the port: it ends cards and tells their askers, which two hubs must never both do.
+    { name: 'decision cards', routes: (r) => cardRoutes(r, cards), serve: () => cards?.serve(), standby: () => cards?.standby() },
     // Sources run only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => events.desk?.serve(), standby: () => events.desk?.standby() },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).

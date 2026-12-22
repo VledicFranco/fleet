@@ -1,6 +1,5 @@
-// Test support for the api folder's tests (handover.test.ts, handover-connections.test.ts, waits.test.ts, vault.test.ts, caps.test.ts, budget.test.ts, digest.test.ts and prompt-senders.test.ts, through digest.testkit.ts): a real hub and API server
-// on a temp data dir, a stand-in node, and the owner's login. Its .testkit.ts name makes it test support: G-FCA refuses a
-// source file that imports it.
+// Test support for the api folder's tests: a real hub and API server on a temp data dir, a stand-in node, and the owner's
+// login. Its .testkit.ts name makes it test support: G-FCA refuses a source file that imports it.
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -8,6 +7,7 @@ import path from 'node:path';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
+import { CardDesk, type CardDeskOptions } from '../cards/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { Digest } from '../digest/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
@@ -19,23 +19,29 @@ import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { VaultDeps } from './vault.ts';
 
+/** How a stand-in node refuses an RPC: its error, or that and the owner's telling (N-7). */
+export type Refusal = string | { error: string; ownerError: string };
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-/** `more`: Lysica's routes (her studio), a task runner, and memory with her digest (A-17), for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean } = {}) {
+/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17) and the decision cards (H-9), for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {} }) : null;
   const deps = vault?.(hub, db, dir);
+  // The desk serves, as on the hub that holds the port, and its own timer is an hour away: a test ticks it by hand.
+  const cards = more.cards ? new CardDesk(hub, { tickMs: 3_600_000, ...more.cards }) : null;
+  cards?.serve();
   const feed = more.digest ? new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
   const digest = feed ? new Digest(hub, feed.store) : undefined;
   if (digest) hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   feed?.start();
-  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps });
+  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards });
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -51,12 +57,13 @@ export async function world(shared?: string, release: string | null = null, vaul
   });
   /**
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, and the digests it is sent (`told`).
-   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
+   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `refuse` refuses one (its error, or
+   * that and the owner's telling, `ownerError`), `accounts` are its accounts.
    * It is given once the hub has its inventory (sent after `before`); `heard` waits for the hub to take all it sent since,
    * `left` for its link to be closed there.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, Refusal>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -89,7 +96,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
-        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, error: refusal } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
+        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
         if (o.delayMs) setTimeout(() => ws.send(JSON.stringify(answer)), o.delayMs); else ws.send(JSON.stringify(answer));
       }
     });
@@ -99,8 +106,8 @@ export async function world(shared?: string, release: string | null = null, vaul
     ws.on('close', (code) => { if (!welcomed) reject(new Error(`the hub closed the stand-in node's link before its welcome (${code})`)); });
   });
   // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
-  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, hub, db, server, dial, node, done, tasks };
+  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  return { dir, hub, db, server, dial, node, done, tasks, cards };
 }
 
 /** Resolves once `cond` holds; a test waits for what it needs, never a fixed time (a busy computer takes longer). */
@@ -111,6 +118,28 @@ export async function until(what: string, cond: () => boolean, ms = 10_000): Pro
 export async function arrived(node: { calls: Array<{ method: string; params: Record<string, unknown> }> }, method: string): Promise<{ method: string; params: Record<string, unknown> }> {
   await until(`${method} to reach the node`, () => node.calls.some((c) => c.method === method));
   return node.calls.find((c) => c.method === method)!;
+}
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/**
+ * Closes what a test opened, one step after another: each step runs, also after one before it threw; then what they
+ * threw is thrown, one error as itself, more as an AggregateError of all of them.
+ */
+export async function closeAll(...steps: Array<() => unknown>): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try { await step(); } catch (e) { errors.push(e); }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, `${errors.length} steps of a cleanup failed: ${errors.map(said).join('; ')}`);
+}
+/**
+ * What to throw for a step that failed with `e`, once `close` has closed what it opened: `e` itself, or, when `close`
+ * threw too, an AggregateError that names `e` first, so an error of the cleanup never hides the one that failed the test.
+ */
+export async function closedAfter(e: unknown, close: () => unknown): Promise<unknown> {
+  try { await close(); } catch (c) { return new AggregateError([e, c], `${said(e)} (and closing what it had opened failed too: ${said(c)})`); }
+  return e;
 }
 
 /** The owner's cookie for `w`'s hub, and its address. */

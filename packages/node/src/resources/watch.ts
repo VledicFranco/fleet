@@ -6,7 +6,7 @@
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
 import { now } from '../util.ts';
 import { QUERY_MS, type MachineUse, type ProcUse, type ResourceReader } from './port.ts';
-import { cpuPct, firstSentence, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
+import { cpuPct, firstSentence, isLeftover, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
 /** The limit is not judged on a reading older than this, which is past the slowest one that still works. */
@@ -15,9 +15,9 @@ const STALE_MS = 120_000;
 export interface ResourceHost {
   /**
    * The sessions whose claude runs now or is being replaced: its name (null: a hidden one), its pid (-1: none yet) and when
-   * it started (performance.now).
+   * it started (performance.now). `outlived`: its stop is over, and it runs on.
    */
-  running(): Array<{ id: string; name: string | null; pid: number; startedAt: number }>;
+  running(): Array<{ id: string; name: string | null; pid: number; startedAt: number; outlived?: boolean }>;
   send(reading: ResourceReading): void;
 }
 
@@ -63,7 +63,7 @@ export class ResourceWatch {
     const last = this.last;
     return overLimit(this.limit.mb, running.map((s) => {
       const own = last?.procs.get(s.id);
-      return { name: s.name, memBytes: memoryOf(own ?? []), young: !last || !own || isYoung(s.startedAt, last.at) };
+      return { name: s.name, memBytes: memoryOf(own ?? []), young: !last || !own || isYoung(s.startedAt, last.at), leftover: s.name === null && isLeftover(s.startedAt, performance.now(), !!s.outlived) };
     }));
   }
 

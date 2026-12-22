@@ -1,21 +1,27 @@
-// What waits for the owner, as decision cards (docs/vision.md, the «Decide» test; UX.md rule 2): one shape for a
-// permission, a folder's trust, an account out of usage or logged out, a setup screen, Lysica's suggestions, a task whose
+// What waits for the owner, as decision cards (docs/vision.md, the «Decide» test; UX.md rule 2): one shape for the hub's
+// own decision cards (H-9: whoever asked, with each option's cost, the recommendation and the undo line), a permission, a folder's trust, an account out of usage or logged out, a setup screen, Lysica's suggestions, a task whose
 // check is the owner, and what the plugins found in the owner's calendars and chats. Each card says who asks, what, what
 // each answer does, and carries its answers. Everything that waits is here and nowhere else counted: the canvas can be
 // panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words (a memo of the cards
 // depends on it): the view runs the answers.
-import type { AccountInfo, CardAction, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sessionName, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, sessionPath, shortPath, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
-export type Answer = 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go';
+export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go';
 
 export interface Option {
   answer: Answer;
   /** Says the outcome, never a bare "Yes". */
   label: string;
   primary?: boolean;
+  /** What choosing it costs, said beside it (a decision card's option). */
+  cost?: string;
+  /** The one its asker recommends: said in words too, not by colour alone. */
+  recommended?: boolean;
+  /** A decision card's answer: which card, which option. */
+  card?: { id: string; option: string };
   testId: string;
   icon?: string;
   /** Asked before it runs, when it cannot be undone. */
@@ -26,13 +32,17 @@ export interface Option {
 export interface Decision {
   /** One thing that waits: the next question of the same session is another. */
   key: string;
-  kind: 'permission' | 'trust' | 'gate' | 'limited' | 'account' | 'suggestion' | 'task' | 'connection' | 'plugin';
+  kind: 'card' | 'permission' | 'trust' | 'gate' | 'limited' | 'account' | 'suggestion' | 'task' | 'connection' | 'plugin';
   /** The session, task, account or person that asks. */
   who: string;
   /** May be another person's words: plain text, always. */
   what: string;
   /** What a model made of it: drawn apart, and marked. */
   gist?: string;
+  /** Why it is asked now (a decision card's): the asker's words, plain text. */
+  why?: string;
+  /** What somebody outside wrote, quoted on a decision card: drawn apart, with who wrote it. */
+  outside?: OutsideWords[];
   /** What the answers do, in one sentence. Null when there is nothing to say: opening, or the plugin's own buttons. */
   effect: string | null;
   options: Option[];
@@ -64,8 +74,11 @@ const SESSION_OPTIONS: Record<'permission' | 'trust' | 'limited', Option[]> = {
 
 const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to, testId: 'need-open' });
 
-/** Blocked agents first (the most expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news. */
-const RANK: Record<Decision['kind'], number> = { permission: 0, limited: 1, trust: 2, gate: 3, account: 4, task: 5, suggestion: 6, connection: 7, plugin: 8 };
+/**
+ * The questions somebody put to the owner as decision cards first (H-9: each was asked as one), then blocked agents (the most
+ * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news.
+ */
+const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9 };
 /** So one full inbox never hides another: the rest of a card's items are behind one line that opens it. */
 const PER_CARD = 3;
 
@@ -74,6 +87,10 @@ export interface Asks {
   online: ReadonlySet<string>;
   /** The live ones, Lysica included (logins are left out by `attention`). */
   sessions: SessionInfo[];
+  /** Every session the page has, ended ones too: a card names its asker as it goes by now, her own by the commander's,
+   * also while she restarts (required, so that no caller leaves it out). Right after a hub restarts, before the computers
+   * say what runs, the page has none: a card names its asker as it was asked. */
+  everyone: readonly SessionInfo[];
   /** Lysica's waiting suggestions, by session. */
   suggestions: ReadonlyMap<string, number>;
   tasks: TaskInfo[];
@@ -81,15 +98,18 @@ export interface Asks {
   /** Sessions open to log an account in. */
   logins?: SessionInfo[];
   plugins?: PluginState[];
+  /** The hub's decision cards (H-9): the open ones are asked here. */
+  cards?: DecisionCard[];
 }
 
 /** The order the tray shows them in: by kind, then the one with the nearest end, then the oldest. */
 const order = (a: Decision, b: Decision) => RANK[a.kind] - RANK[b.kind]
   || (a.until ?? '9').localeCompare(b.until ?? '9') || (a.at ?? '').localeCompare(b.at ?? '');
 
-export function decisions({ online, sessions, suggestions, tasks, accounts = [], logins = [], plugins = [] }: Asks): Decision[] {
-  const out: Decision[] = [];
+export function decisions({ online, sessions, everyone, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [] }: Asks): Decision[] {
+  const out: Decision[] = cards.filter((c) => c.state === 'open').map((c) => fromCard(c, everyone));
   for (const s of sessions) {
+    // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
     const why = attention(s, suggestions.get(s.id) ?? 0, online.has(s.nodeId));
     if (!why) continue;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || why.kind === 'limited' ? why.kind : null;
@@ -150,6 +170,26 @@ export function decisions({ online, sessions, suggestions, tasks, accounts = [],
     });
   }
   return out.sort(order).flatMap((d) => { const more = rest.get(d.key); return more ? [d, more] : [d]; });
+}
+
+/**
+ * A decision card as the tray asks it: its question, why, what each option costs (the recommended one first in tone and
+ * said so), and how it is undone. It is answered on the hub, whatever computer its asker is on. Every word is the asker's,
+ * or quoted from outside, and drawn as plain text.
+ */
+// Who asks: the session by the name it goes by now (her own by the commander's, as everywhere), else as it was asked.
+function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
+  const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
+  const asks = session ? sessions.find((x) => x.id === session) : undefined;
+  return {
+    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? (asks ? sessionName(asks) : c.asker.name) : 'Fleet',
+    what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
+    options: [
+      ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),
+      ...(session ? [open(sessionPath(session))] : []),
+    ],
+    ...(session ? { sessionId: session } : {}), testId: 'decision-card',
+  };
 }
 
 /** How many things wait: a line that stands for several counts as many. */

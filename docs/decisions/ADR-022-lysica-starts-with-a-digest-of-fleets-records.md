@@ -1,6 +1,9 @@
 # ADR-022 · Lysica's conversation starts with a digest the hub builds from its records, and it quotes no words written after outside text was read
 
 - **Status:** Accepted (2026-12-20, by the agent the owner let drive this goal while they slept, in their words «you are authorized to run full autonomous, you fo merges, pushes, deploys, and drive EVERYTHING»; the owner has not read it yet)
+- **Amended by:** [ADR-024](ADR-024-status-tools-answer-states-only.md), decision 5: (a) a suggestion's held-back words are read
+  with `fleet_last_message`, of its session, and `fleet_status` counts as states only, though decision 4 below still names it for
+  them; (b) a session's name and folder show in her trusted status as identifiers, through one guard.
 - **Date:** 2026-12-20
 - **Decided by:** an agent, for task A-17 (#291)
 
@@ -78,10 +81,12 @@
   over, nor one of hers to a hub from before this, which would record it.
 - What waits for the owner is every kind their tray shows (`packages/web/src/decisions/decide.ts`), read from the same records: the
   plugins' state as the page gets it (`digest/tray.ts`, wired in `parts.ts`), the accounts, the sessions, suggestions and tasks. Decision
-  cards (H-9) come in through `CardSource` (`digest/records.ts`), empty until then; meanwhile the board's lines that need the owner stand
-  for them, as an event `carded` there says (`board:<id>`), without their words: the hub keeps no integrity for them. The outside events
-  that wait for her are listed by id and source, never by what their sender wrote. **Wrong if:** a board line pinned with `needsOwner`,
-  or a waiting event, is missing from a digest built after it (`packages/hub/src/parts.test.ts`, `packages/hub/src/digest/digest.test.ts`).
+  cards (H-9) come in through `CardSource` (`digest/records.ts`), first, by `card:<id>` and without their words (`digest/tray.ts`
+  `waitingCards`, wired in `parts.ts`; *amended 2026-12-20 for H-9:* it was empty until they existed); the board's lines that need the
+  owner follow, her own way to ask until V-8, as an event `carded` there says (`board:<id>`), without their words: the hub keeps no
+  integrity for them. The outside events
+  that wait for her are listed by id and source, never by what their sender wrote. **Wrong if:** a decision card that waits, a board line pinned with
+  `needsOwner`, or a waiting event, is missing from a digest built after it (`packages/hub/src/parts.test.ts`, `packages/hub/src/digest/digest.test.ts`).
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.
 
 **Wrong if:** after a `/clear`, her first answer lacks a prompt that waits for the owner or the owner's last message

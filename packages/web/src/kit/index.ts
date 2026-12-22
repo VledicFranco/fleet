@@ -1,6 +1,6 @@
 // The UI kit every view shares: pure formatting, events in plain words, the attention rule, routing and store hooks,
 // the six states everything is in, what of the plugins waits or is wrong, the host a link goes to, what to show when something cannot be drawn,
-// the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field, the vault's rules and a session's domain in words. Views import it from here, never a file behind it.
+// the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field, the vault's rules, a session's domain in words and a session's own worktree (its Remove). Views import it from here, never a file behind it.
 export * from './format.ts';
 export * from './events.ts';
 export * from './attention.ts';
@@ -19,4 +19,6 @@ export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
+export { COPY_GOES, forgetSession, removeTitle, worktreeProblem, worktreeToast } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';
+export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';

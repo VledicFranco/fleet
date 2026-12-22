@@ -1,7 +1,8 @@
 // A node updating itself (ADR-006), when the hub asks (`node.update`). It has its keeper build the release, then waits
 // until every session is quiet (restartBlocker: nothing mid-turn, mid-permission, starting, logging in, checking usage
-// or being typed in). Then it asks its keeper to switch, and on yes stops with its sessions saved, so the keeper starts
-// the new release, which resumes them. The keeper says "not yet" while it still watches the release this node runs
+// or being typed in), no spawn still has its worktree made and no removed session's worktree is still being removed
+// (N-7). Then it asks its keeper to switch, and on yes stops
+// with its sessions saved, so the keeper starts the new release, which resumes them. The keeper says "not yet" while it still watches the release this node runs
 // (its canary), and the node waits on. Until it stops, a newer release replaces the one it was waiting to go to (the
 // owner released again). Whether the new release stays is the keeper's canary; each step is a node.update.* event.
 import type { ManagedSession } from '../session/index.ts';
@@ -27,6 +28,10 @@ export interface UpdateHost {
   readonly keeper: KeeperPort | null;
   readonly release: string | null;
   sessions(): ManagedSession[];
+  /** Spawns not in that list yet: git is still making their worktree (worktrees.ts, N-7). */
+  starting(): string[];
+  /** The branches of removed sessions' worktrees still being removed (worktrees.ts, ADR-025): a stop does not end that git. */
+  removing(): string[];
   shuttingDown(): boolean;
   event(kind: string, data: Record<string, unknown>): void;
 }
@@ -108,12 +113,12 @@ export class Updater {
       if (superseded()) return;
       if (this.host.shuttingDown()) { this.fail(release, 'drain', 'node is shutting down'); return; }
       const now = Date.now();
-      const busy = this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
+      const busy = [...this.host.starting().map((name) => `${name} (starting)`), ...this.host.removing().map((branch) => `${branch} (its worktree is being removed)`), ...this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
         stateAgeMs: now - s.stateChangedAt,
         limitedAgoMs: s.info.limitHit ? now - Date.parse(s.info.limitHit.at) : undefined,
         handingOff: s.handingOff,
         autoTrust: s.autoTrustOnce,
-      })).filter((b): b is string => b !== null);
+      })).filter((b): b is string => b !== null)];
       if (busy.length === 0) {
         this.switched = true;
         const a = await keeper.switchTo(release);

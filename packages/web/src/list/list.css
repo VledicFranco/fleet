@@ -1,0 +1,5 @@
+/* The list (list/): its tasks. Imported right after app.css (styles.css), where these rules stood before. */
+.task-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.task-head b { overflow: hidden; text-overflow: ellipsis; }
+.task-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.task-actions:empty { display: none; }

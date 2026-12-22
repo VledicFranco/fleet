@@ -5,9 +5,20 @@ import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { NodeResources } from '@fleet/protocol';
 
 /** Who wants to hear that something moved: what a ResizeObserver or a scroll would call. */
 const watching = new Set<() => void>();
+
+/** Who wants to hear that the page is looked at again, or no more. */
+const looking = new Set<() => void>();
+/** The owner turns to another tab, or comes back. */
+export const seen = (is: boolean): Promise<void> => act(async () => { Object.assign(page, { hidden: !is, visibilityState: is ? 'visible' : 'hidden' }); for (const fn of [...looking]) fn(); });
+
+/** What `/api/resources` answers of one computer, n1, with one session, s1 (O-12). */
+export const reading = (memMb: number, cpuPct: number | null, node: Partial<NodeResources['node']> = {}): { nodes: NodeResources[] } => ({
+  nodes: [{ nodeId: 'n1', at: '', tookMs: 1, node: { memMb: 9216, totalMb: 16384, cpuPct: 10, cores: 8, sessionsMb: memMb, limitMb: null, ...node }, sessions: [{ sessionId: 's1', memMb, cpuPct, procs: 2 }] }],
+});
 
 const LINE = 20;
 
@@ -64,8 +75,8 @@ class Node {
 const make = (name: string, type = 1): Node => Object.assign(new Node(name.toUpperCase(), type), { ownerDocument: page });
 const page = Object.assign(new Node('#document', 9), {
   createElement: (name: string) => make(name), createElementNS: (_: string, name: string) => make(name),
-  addEventListener: (what: string, fn: () => void) => { if (what === 'scroll') watching.add(fn); },
-  removeEventListener: (_: string, fn: () => void) => { watching.delete(fn); },
+  addEventListener: (what: string, fn: () => void) => { if (what === 'scroll') watching.add(fn); if (what === 'visibilitychange') looking.add(fn); },
+  removeEventListener: (_: string, fn: () => void) => { watching.delete(fn); looking.delete(fn); },
   createTextNode: (v: string) => Object.assign(make('#text', 3), { nodeValue: v }),
   visibilityState: 'visible', hidden: false, body: new Node('BODY'), documentElement: new Node('HTML'), activeElement: null as Node | null,
 });
@@ -123,12 +134,12 @@ export function withoutStylesheets(): void {
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
-/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words. */
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides. */
 export const hub = new Map<string, (body: Record<string, unknown>) => unknown>();
 put('fetch', async (url: string, init?: { body?: string }) => {
   const path = url.split('?')[0], body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ error: (e as Error).message }), { status: 409 }); }
+  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
 });
 
 /** A new page at time 0, with nothing kept and nothing asked. */

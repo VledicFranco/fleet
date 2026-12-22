@@ -91,6 +91,17 @@ test('no restart while a rotation\'s resume prompt waits for her, nor while her 
   assert.equal(kills(t), 1);
 });
 
+test('no restart while a note of Fleet\'s is being typed to her: she would lose the answer to her card', async () => {
+  const t = stub();
+  staleHer(t);
+  t.hub.telling.set('her', Promise.resolve());
+  await t.keeper.settle();
+  assert.equal(kills(t), 0);
+  t.hub.telling.delete('her');
+  await t.keeper.settle();
+  assert.equal(kills(t), 1);
+});
+
 test('while she restarts for her charter a prompt to her is refused with a reason; once she is back it is taken', async () => {
   const t = stub();
   staleHer(t);

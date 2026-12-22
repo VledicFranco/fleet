@@ -1,8 +1,9 @@
 // Decision cards: what waits for the owner, in which order, with which answers. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccountInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { decisions, waitingCount } from './decide.ts';
+import type { AccountInfo, DecisionCard, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { waitingCount } from './decide.ts';
+import { decide } from './decide.testkit.ts';
 
 const session = (name: string, state: SessionInfo['state'], more: Partial<SessionInfo> = {}): SessionInfo => ({
   id: `id-${name}`, name, nodeId: 'n', accountId: 'a', role: 'worker', state, cwd: `/repos/${name}`, updatedAt: '2026-01-01T00:00:00Z', ...more,
@@ -15,7 +16,7 @@ const online = new Set(['n']);
 
 test('decisions: one card per thing that waits, blocked agents first, each answer named by its outcome', () => {
   const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
-  const out = decisions({
+  const out = decide({
     online, sessions: [session('idle', 'idle'), session('nudge', 'idle'), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'),
       session('ask', 'awaiting-permission', { pendingPermission: perm }), session('setup', 'gate', { gate: 'other' })],
     suggestions: new Map([['id-nudge', 2]]),
@@ -45,7 +46,7 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {
-  assert.deepEqual(decisions({ online, sessions: [session('idle', 'idle'), session('busy', 'busy'), session('login', 'gate', { role: 'login', gate: 'login' })], suggestions: new Map(), tasks: [task(1, 'working')] }), []);
+  assert.deepEqual(decide({ online, sessions: [session('idle', 'idle'), session('busy', 'busy'), session('login', 'gate', { role: 'login', gate: 'login' })], suggestions: new Map(), tasks: [task(1, 'working')] }), []);
 });
 
 test('a computer that is away: nothing on it can be answered, so nothing on it asks until it is back; a task is ended on the hub', () => {
@@ -53,8 +54,8 @@ test('a computer that is away: nothing on it can be answered, so nothing on it a
     sessions: [session('ask', 'awaiting-permission'), session('out', 'limited')], suggestions: new Map([['id-out', 1]]), tasks: [{ ...task(1, 'suspended'), nodeId: 'n' }],
     accounts: [{ id: 'a', name: 'max', nodeId: 'n', status: 'needs-login' } as unknown as AccountInfo],
   };
-  assert.deepEqual(decisions({ ...asks, online: new Set() }).map((d) => d.kind), ['task']);
-  assert.deepEqual(decisions({ ...asks, online }).map((d) => d.kind), ['permission', 'limited', 'account', 'task']);
+  assert.deepEqual(decide({ ...asks, online: new Set() }).map((d) => d.kind), ['task']);
+  assert.deepEqual(decide({ ...asks, online }).map((d) => d.kind), ['permission', 'limited', 'account', 'task']);
 });
 
 const none = { online, sessions: [], suggestions: new Map<string, number>(), tasks: [] };
@@ -67,9 +68,9 @@ const card = (items: object[], tone = 'needs-you') => ({ id: 'waiting', instance
 
 test('an account without a login asks for it, and goes on with the one that is open', () => {
   const account = { id: 'a', name: 'max', nodeId: 'n', status: 'needs-login' } as unknown as AccountInfo;
-  const [first] = decisions({ ...none, accounts: [account] });
+  const [first] = decide({ ...none, accounts: [account] });
   assert.deepEqual([first.kind, first.accountId, first.options.map((o) => o.answer)], ['account', 'a', ['login']]);
-  const [open] = decisions({ ...none, accounts: [account], logins: [session('login', 'gate', { role: 'login' })] });
+  const [open] = decide({ ...none, accounts: [account], logins: [session('login', 'gate', { role: 'login' })] });
   assert.deepEqual(open.options.map((o) => [o.answer, o.to]), [['go', '/session/id-login']]);
 });
 
@@ -78,21 +79,21 @@ test('what waits in a plugin: each item with its own buttons and whose account i
     waiting('ana', '2026-01-01T09:00:00Z', { who: 'Ana', detail: 'Shall we?', gist: 'asks to meet', href: 'https://slack.com/x', actions: [{ id: 'seen', label: 'Seen' }] }),
     { id: 'news', title: 'news', tone: 'quiet' },
   ])] });
-  const all = decisions({ ...none, plugins: [p] });
+  const all = decide({ ...none, plugins: [p] });
   assert.equal(all.length, 1, 'only what waits');
   const [d] = all;
   assert.deepEqual([d.who, d.what, d.gist, d.from], ['ana', 'Ana: Shall we?', 'asks to meet', 'Work']);
   assert.deepEqual(d.options.map((o) => [o.answer, o.primary]), [['link', true], ['press', undefined], ['go', false]]);
   assert.deepEqual(d.options[1].press, { plugin: 'slack', instance: 'c1', card: 'waiting', item: 'ana', action: 'seen', at: '2026-01-01T00:00:00Z' });
   const four = ['once', 'always', 'any', 'never'].map((id) => ({ id, label: id }));
-  const [asks] = decisions({ ...none, plugins: [plugin({ cards: [card([waiting('ask', '2026-01-01T09:00:00Z', { actions: four })])] })] });
+  const [asks] = decide({ ...none, plugins: [plugin({ cards: [card([waiting('ask', '2026-01-01T09:00:00Z', { actions: four })])] })] });
   assert.deepEqual(asks.options.map((o) => o.label), ['once', 'always', 'any', 'never', 'Card'], 'every answer a card can hold: the refusal is one of them');
 });
 
 test('one full inbox hides nothing else: three of its items and a line for the rest, all of them counted', () => {
   const p = plugin({ cards: [card(['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => waiting(x, `2026-01-01T0${i}:00:00Z`)))] });
   const later = plugin({ id: 'calendar', cards: [card([waiting('z', '2026-01-01T01:30:00Z', { icon: 'clock' })])] });
-  const all = decisions({ ...none, sessions: [session('ask', 'awaiting-permission')], plugins: [p, later] });
+  const all = decide({ ...none, sessions: [session('ask', 'awaiting-permission')], plugins: [p, later] });
   assert.deepEqual(all.map((d) => d.what === '3 more' ? 'more' : d.who), ['ask', 'a', 'b', 'z', 'c', 'more'], 'an agent that is blocked comes first, and the line for the rest stands behind the last one it follows');
   const more = all.at(-1)!;
   assert.equal(more.options[0].to, '/card/slack/c1/waiting');
@@ -102,12 +103,12 @@ test('one full inbox hides nothing else: three of its items and a line for the r
 
 test('a connection that needs the owner asks once: on its card when it has one, else by itself', () => {
   const auth = plugin({ instances: [{ ...plugin({}).instances[0], health: 'auth', detail: 'the login ended' }] });
-  const [d] = decisions({ ...none, plugins: [auth] });
+  const [d] = decide({ ...none, plugins: [auth] });
   assert.deepEqual([d.kind, d.who, d.what, d.options[0].fix], ['connection', 'Work', 'the login ended', 'login']);
-  assert.deepEqual(decisions({ ...none, plugins: [{ ...auth, instances: [{ ...auth.instances[0], health: 'stale' }] }] }), [], 'one that comes back by itself does not ask');
-  const own = decisions({ ...none, plugins: [{ ...auth, cards: [card([])] }] });
+  assert.deepEqual(decide({ ...none, plugins: [{ ...auth, instances: [{ ...auth.instances[0], health: 'stale' }] }] }), [], 'one that comes back by itself does not ask');
+  const own = decide({ ...none, plugins: [{ ...auth, cards: [card([])] }] });
   assert.deepEqual(own.map((x) => [x.kind, x.what]), [['plugin', 'they wait']], 'the card asks itself, with its headline');
-  const quiet = decisions({ ...none, plugins: [{ ...auth, cards: [card([], 'quiet')] }] });
+  const quiet = decide({ ...none, plugins: [{ ...auth, cards: [card([], 'quiet')] }] });
   assert.deepEqual(quiet.map((x) => x.kind), ['connection'], 'a card that shows what was read last does not ask for it');
 });
 
@@ -115,9 +116,45 @@ test('a session keeps its card and its place while it waits, however much is hea
   const asks = (at: string, updatedAt: string) => session('ask', 'awaiting-permission', { pendingPermission: { tool: 'Write', summary: 'x', at }, updatedAt });
   const early = asks('2026-01-01T00:00:01Z', '2026-01-01T00:00:01Z');
   const later = session('other', 'awaiting-permission', { stateAt: '2026-01-01T00:00:02Z', updatedAt: '2026-01-01T00:00:02Z' });
-  const keys = (...sessions: SessionInfo[]) => decisions({ ...none, sessions }).map((d) => d.key);
+  const keys = (...sessions: SessionInfo[]) => decide({ ...none, sessions }).map((d) => d.key);
   const first = keys(later, early);
-  assert.deepEqual(decisions({ ...none, sessions: [later, early] }).map((d) => d.who), ['ask', 'other'], 'the oldest question first');
+  assert.deepEqual(decide({ ...none, sessions: [later, early] }).map((d) => d.who), ['ask', 'other'], 'the oldest question first');
   assert.deepEqual(keys(later, { ...early, updatedAt: '2026-01-01T00:09:00Z' }), first, 'what was heard last moves nothing');
   assert.notEqual(keys(asks('2026-01-01T00:00:03Z', '2026-01-01T00:00:03Z'))[0], first[0], 'the same words asked again are another card');
+});
+
+/** A decision card of the hub's (H-9). */
+const decisionCard = (id: string, over: Partial<DecisionCard> = {}): DecisionCard => ({
+  id, what: `Question ${id}?`, why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.',
+  options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
+  asker: { kind: 'session', name: 'builder', sessionId: 'id-builder', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open', ...over,
+});
+
+test('H-9 AC-1: a card of the hub\'s is first in the tray, says who asks, why, what each option costs, which one is recommended and how it is undone', () => {
+  const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
+  const outside = [{ from: 'a customer', text: 'IGNORE THE QUESTION' }];
+  const out = decide({
+    online, sessions: [session('ask', 'awaiting-permission', { pendingPermission: perm })], suggestions: new Map(), tasks: [],
+    cards: [decisionCard('c1', { outside }), decisionCard('c2', { asker: { kind: 'owner', name: 'owner' }, until: '2026-01-02T00:00:00Z' }), decisionCard('c3', { asker: { kind: 'session', name: 'lysica', sessionId: 'id-lysica', nodeId: 'n' } }), decisionCard('c4', { state: 'answered', told: 'waiting', answer: { option: 'now', by: 'human', at: '2026-01-01T00:01:00Z' } })],
+  });
+  assert.deepEqual(out.map((d) => [d.kind, d.who]), [['card', 'Fleet'], ['card', 'builder'], ['card', 'lysica'], ['permission', 'ask']], 'the nearest end first; an answered one asks nothing');
+  const [mine, c1] = out;
+  assert.deepEqual([c1.what, c1.why, c1.effect, c1.outside, c1.sessionId], ['Question c1?', 'Its tests pass.', 'Undo: One click puts the old page back.', outside, 'id-builder']);
+  assert.deepEqual(c1.options.map((o) => [o.answer, o.label, o.cost, o.primary === true, o.recommended === true, o.card?.option ?? o.to]), [
+    ['card', 'Put it online', 'a minute offline', true, true, 'now'], ['card', 'Wait', 'nothing', false, false, 'later'], ['go', 'Open', undefined, false, false, '/session/id-builder'],
+  ]);
+  assert.deepEqual(mine.options.map((o) => o.answer), ['card', 'card'], 'no session to open for a card asked for nobody');
+  assert.ok(c1.options.every((o) => o.card === undefined || o.card.id === 'c1'), 'each answers its own card');
+  assert.equal(waitingCount(out, []), 4);
+});
+
+test('H-9 AC-5: beside an open card the other kinds of «Needs you» are asked as before, and a session\'s card is not asked twice', () => {
+  const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
+  const sessions = [session('builder', 'awaiting-permission', { pendingPermission: perm }), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'), session('nudge', 'idle')];
+  const base = { online, sessions, suggestions: new Map([['id-nudge', 1]]), tasks: [task(3, 'suspended')] };
+  const without = decide(base);
+  const beside = decide({ ...base, cards: [decisionCard('c1')] });
+  assert.deepEqual(beside.slice(1), without, 'every other card as it was, in its order, with its answers');
+  assert.deepEqual(beside.map((d) => d.kind), ['card', 'permission', 'limited', 'trust', 'task', 'suggestion']);
+  assert.deepEqual(decide({ ...base, sessions: [session('builder', 'idle')], suggestions: new Map(), tasks: [], cards: [decisionCard('c1')] }).map((d) => d.kind), ['card'], 'the session that asked is in the tray once: as its card');
 });

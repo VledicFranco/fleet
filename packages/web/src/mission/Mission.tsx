@@ -4,7 +4,7 @@
 // room for a narrow one.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCommander, useLocal } from '../data/index.ts';
-import { useActiveTasks, useFleet, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { answerWaits, askedBy, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
@@ -48,7 +48,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const [firstHeight, setFirstHeight] = useState(0);
   useLayoutEffect(() => setFirstHeight(first.current?.offsetHeight ?? 0));
 
-  const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains } = fleet;
+  const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains, cards } = fleet;
   const suggestions = useMemo(() => {
     const m = new Map<string, number>();
     for (const x of waits) m.set(x.sessionId, (m.get(x.sessionId) ?? 0) + 1);
@@ -56,7 +56,10 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   }, [waits]);
   const { status } = useLysica();
   const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...live, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, live, shape]);
+  // A session that asked the owner by a decision card waits on the map while it is open (H-9).
+  const asks = useMemo(() => ({ asks: askedBy(cards), answerWaits: answerWaits(cards) }), [cards]);
+  const full = useFull();
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, shape]);
 
   // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
   // (a page opened over the canvas, another tab) or ask for everything again.
@@ -75,8 +78,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const commander = useCommander();
   // Fleet's own words on a card say the commander's name: kept by the name she goes by.
   const items = useMemo(() => decisions({
-    online, sessions: [...live.hers, ...live.work], logins: live.logins, suggestions, tasks, accounts, plugins,
-  }), [online, live, suggestions, tasks, accounts, plugins, commander.name]);
+    online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards,
+  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, commander.name]);
   // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
   const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
   const inTray = inDock ? items.filter((d) => d !== inDock) : items;
@@ -122,7 +125,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
-      <Status counts={counts} lost={lost} connected={fleet.connected} onNext={next} />
+      <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}
       {/* In the first steps the tray's sheet has the place they would have. */}
       {!hidden && !(setup && tray && sheet) && (
@@ -130,7 +133,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} greeted={fleet.greeted} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
         {dock && <Dock lost={lost !== null} />}
       </div>
     </div>

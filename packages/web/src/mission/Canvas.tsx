@@ -7,6 +7,7 @@ import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge,
 import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
 import { ui } from '../data/index.ts';
 import { CardView } from './cards.tsx';
+import { ZoneTakes } from './takes.tsx';
 import { distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
 import type { Card, Zone } from './scene.ts';
 
@@ -50,13 +51,14 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
   const goTo = useContext(GoTo);
   const cards = zone.cards.filter((c) => c.kind !== 'invite');
   const open = zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
-  const says = zone.node && !zone.node.online ? 'offline' : TONE_WORDS[zone.tone];
+  const says = zone.node && !zone.node.online ? 'offline' : zone.full ? `${TONE_WORDS[zone.tone]}, starts no new worker` : TONE_WORDS[zone.tone];
   return (
     <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
       <Handle id={side} type="target" position={side} isConnectable={false} />
       <header className="zone-head">
         <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
+        {zone.node?.online && <ZoneTakes id={zone.node.id} />}
         <ToneIcon tone={zone.tone} size={17} label={says} />
         <ZoneActions zone={zone} />
       </header>

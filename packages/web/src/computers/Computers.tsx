@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, named, post, ui } from '../data/index.ts';
-import { nodeTone, relTime, shortPath, ToneBadge } from '../kit/index.ts';
+import { ComputerTakes, nodeTone, relTime, shortPath, TONE_WORDS, ToneBadge, useFull } from '../kit/index.ts';
 
 const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
 
@@ -19,13 +19,14 @@ export function ComputersPanel({ nodes, hub }: { nodes: NodeInfo[]; hub: HubInfo
 }
 
 function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | null }) {
+  const full = useFull().has(node.id) && node.online;
   const behind = node.online && !!hubRelease && node.release !== hubRelease;
   return (
     <div className="node" data-testid={`node-card-${node.name}`} title={`${node.hostname} · ${node.roots.map(shortPath).join(', ')}`}>
       <div className="grow min0">
         <div className="row between gap">
           <b className="name">{node.name}</b>
-          <ToneBadge tone={nodeTone(node.online)} data-testid="node-online">{node.online ? 'online' : 'offline'}</ToneBadge>
+          <ToneBadge tone={nodeTone(node.online, full)} data-testid="node-online">{!node.online ? 'offline' : full ? TONE_WORDS['needs-you'] : 'online'}</ToneBadge>
         </div>
         <div className="muted small">
           Claude Code {node.claudeVersion ?? '?'}
@@ -33,6 +34,7 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           {behind && <> <ToneBadge tone="quiet">behind</ToneBadge></>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
+        {node.online && <ComputerTakes id={node.id} />}
       </div>
     </div>
   );

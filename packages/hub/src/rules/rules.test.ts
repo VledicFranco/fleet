@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
-import { HttpError, nodeError, noRoom } from '../errors.ts';
+import { KEYS, RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, keysCanAnswer, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { HttpError, nodeError, noRoom, saysNoRoom } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
 const usage = (weekPct: number, sessionPct = 0) => ({ weekPct, sessionPct, observedAt: '', source: 'probe' as const });
@@ -79,6 +79,10 @@ test('a node\'s refusal maps to the status the API answers with', () => {
   assert.equal(nodeError('node session cap reached (8)').status, 409);
   assert.equal(nodeError('the session was stopped during the handoff').status, 409);
   assert.equal(nodeError('cwd does not exist: /x').status, 400);
+  // A prompt refused while another prompt of Fleet's (a note too) goes into its session, or as keys came into its terminal meanwhile
+  // (node session/note.ts, ON_ITS_WAY, IN_ITS_BOX and KEYS_MEANWHILE): to send again later. By «already under way», which the hub of the
+  // release before knows too: rolled back to, it answers them with a 409 as well.
+  for (const m of ['another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in', 'another prompt of Fleet\'s is already under way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again', 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared']) assert.deepEqual([nodeError(m).status, nodeError(m).unsent], [409, true], m);
   // A node's answer is a refusal: the suggestion route reopens on it instead of counting the text as maybe typed.
   for (const m of ['no session abc', 'node is shutting down', 'node session cap reached (8)', 'cwd does not exist: /x']) assert.equal(nodeError(m).unsent, true, m);
 });
@@ -87,9 +91,12 @@ test('a node without room for new work is a 409 to wait for, whatever the sessio
   const reached = (name: string) => `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ${name} 2100 MB. Stop one to start another`;
   const full = ['node session cap reached (8)', reached('fix node shutting down twice'), reached('no session abc'),
     'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute',
+    "node memory cap held: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes",
+    "node memory cap reached: with a check of Fleet's own that did not end, its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there",
     'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: shutting down',
     'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed'];
   for (const m of full) { const e = nodeError(m); assert.deepEqual([e.status, e.unsent, noRoom(e)], [409, true, true], m); }
+  for (const opens of Object.values(ROOM_OPENS)) assert.equal(saysNoRoom(`${opens}: x`), true, `every opening a node writes is known here: ${opens}`);
   for (const m of ['node is shutting down', 'a handoff of this session is already under way', 'cwd does not exist: /node memory cap reached']) assert.equal(noRoom(nodeError(m)), false, m);
   assert.equal(noRoom(new HttpError(504, full[0])), false, 'no answer: it may have started');
   assert.equal(noRoom(new Error(full[0])), false);
@@ -181,4 +188,25 @@ test("a supervisor limit from the environment: unset is none, 0 to max is that l
 test('a Gemini failure costs the owner unless Gemini refused before any work or could not be reached', () => {
   for (const free of [400, 402, 429, 502]) assert.equal(geminiBilled(free), false, String(free));
   for (const billed of [422, 504, 500]) assert.equal(geminiBilled(billed), true, String(billed));
+});
+
+test('A-3 AC-2: a yes of the supervisor\'s, by an answer or by keys, is taken only to the question she was shown; a no, and the owner\'s, always', () => {
+  const asks = { tool: 'Bash', summary: 'rm -rf ~/build', at: 't1' };
+  const blind = 'Read what it asks with fleet_last_message first, then decide: a yes is taken only to the question that read showed you';
+  const waiting = { pendingPermission: asks };
+  assert.equal(blindRefusal('supervisor', false, undefined, waiting), blind);
+  assert.equal(blindRefusal('supervisor', false, { ...asks }, waiting), null, 'the question she was shown');
+  assert.equal(blindRefusal('supervisor', false, asks, { pendingPermission: { ...asks, at: 't2' } }), blind, 'the same words asked again');
+  assert.equal(blindRefusal('supervisor', false, { ...asks, summary: 'ls' }, waiting), blind);
+  assert.equal(blindRefusal('supervisor', false, { tool: 'Bash', summary: 'rm -rf ~/build' }, waiting), null, 'a node of an older release says no time: the words decide');
+  assert.deepEqual([blindRefusal('supervisor', true, undefined, waiting), blindRefusal('human', false, undefined, waiting), blindRefusal('system', false, undefined, waiting)], [null, null, null]);
+  // One the hub holds no words of was never in her status: as before A-3, the node decides.
+  assert.deepEqual([undefined, asks].map((shown) => blindRefusal('supervisor', false, shown, { pendingPermission: null })), [null, null]);
+});
+
+test('A-3 AC-2: keys are the no only as Esc alone; an Enter, a digit, shift-tab or an Esc at the end can have answered', () => {
+  assert.equal(keysAreNo(KEYS.esc), true);
+  for (const yes of ['', '1', KEYS.enter, KEYS['shift-tab'], KEYS.up, KEYS.esc + KEYS.esc, KEYS.esc + KEYS.enter, `1${KEYS.esc}`]) assert.equal(keysAreNo(yes), false, JSON.stringify(yes));
+  for (const can of [KEYS.esc, KEYS.enter, '1', '3', KEYS['shift-tab'], KEYS.down + KEYS.enter, `x${KEYS.esc}`, 'say 2 words']) assert.equal(keysCanAnswer(can), true, JSON.stringify(can));
+  for (const cannot of ['', 'y', KEYS.up, KEYS.down, KEYS.left, KEYS.right, KEYS.tab, KEYS.space, KEYS.backspace, KEYS['ctrl-c']]) assert.equal(keysCanAnswer(cannot), false, JSON.stringify(cannot));
 });

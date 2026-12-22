@@ -9,7 +9,7 @@ import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { attachKeeper } from '../keeper/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
-import { owner, sleep, until, world } from './world.testkit.ts';
+import { closeAll, closedAfter, owner, sleep, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
 /**
@@ -30,18 +30,27 @@ async function kept(w: World, next?: World) {
   return { tell, release, front, port: (front.address() as AddressInfo).port, close: () => { for (const s of sockets) s.destroy(); return new Promise((r) => front.close(r)); } };
 }
 
-/** Two hubs of one fleet behind one public port: the running one still shows n1's session busy, the new one knows it idle. */
+/**
+ * Two hubs of one fleet behind one public port: the running one still shows n1's session busy, the new one knows it idle.
+ * A step that fails here closes what it opened, as the test's `done` would, and fails with its own error first.
+ */
 async function twoHubs() {
   const old = await world();
-  const next = await world(old.dir);
-  await old.node('busy');
-  const n1 = await next.node('idle');
-  await until('both hubs to list the session', () => old.hub.sessions.has('s-n1') && next.hub.sessions.has('s-n1'));
-  const k = await kept(old, next);
-  const { cookie } = await owner(old);
-  const ask = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${k.port}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-    .then(async (r) => ({ status: r.status, sentOn: r.redirected, body: (await r.json()) as Record<string, unknown> }));
-  return { old, next, n1, k, cookie, ask, done: async () => { await k.close(); await old.done(true); await next.done(); } };
+  let opened: World | undefined;
+  let k: Awaited<ReturnType<typeof kept>> | undefined;
+  // The data dir is the second hub's to remove; with none opened, the first one's.
+  const done = () => closeAll(() => k?.close(), () => old.done(opened !== undefined), () => opened?.done());
+  try {
+    const next = opened = await world(old.dir);
+    await old.node('busy');
+    const n1 = await next.node('idle');
+    await until('both hubs to list the session', () => old.hub.sessions.has('s-n1') && next.hub.sessions.has('s-n1'));
+    const front = k = await kept(old, next);
+    const { cookie } = await owner(old);
+    const ask = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${front.port}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, sentOn: r.redirected, body: (await r.json()) as Record<string, unknown> }));
+    return { old, next, n1, k: front, cookie, ask, done };
+  } catch (e) { throw await closedAfter(e, done); }
 }
 
 /** A client's connection, byte by byte: what it received, and whether it was closed. */

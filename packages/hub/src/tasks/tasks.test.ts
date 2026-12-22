@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
 import { brief, world } from './tasks.testkit.ts';
+
+/** Waits for what a call's answer does once it settles (the runner sends a retry without awaiting it). */
+const settled = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
 
 const found = { exists: true, bytes: 40, contains: true, refused: null };
 const missing = { exists: false, bytes: null, contains: null, refused: null };
@@ -211,6 +215,66 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
 });
 
+test('a retry its computer refused with nothing typed (`wait: false`, behind another prompt of Fleet\'s) spends no attempt: the next failed check sends it again', async () => {
+  // What the node says when Lysica's prompt is being typed into that worker as its retry comes (node session/note.ts ON_ITS_WAY).
+  const onItsWay = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
+  let refuses = true;
+  const w = world({ check: () => missing, unprompted: () => (refuses ? onItsWay : null) });
+  const t = (await w.runner.create(brief, 'owner')).task; // 2 attempts: the first worker and one retry
+  await w.runner.tick();
+  await w.stop('w1');
+  const submits = () => w.calls.filter((c) => c.method === 'session.submit');
+  assert.deepEqual(submits().map((c) => c.params.wait), [false]);
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts, w.store.get(t.id)!.reason], ['working', 1, `retry waits: ${onItsWay}`]);
+  const sentBack = () => w.kinds().filter((k) => k === 'task.retried').length;
+  await w.stop('w1');
+  assert.equal(sentBack(), 0, 'a retry never typed is never said sent back, however often it is refused');
+  refuses = false;
+  await w.stop('w1');
+  assert.equal(submits().length, 3, 'sent again');
+  assert.equal(sentBack(), 1, 'said sent back once it went in');
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts], ['working', 2]);
+  await w.stop('w1');
+  assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'check_failed'], 'the retry that went in was its last');
+});
+
+test('a retry is said sent back only while its task has not ended, and a submit lost on its way counts as sent: its attempt is kept', async () => {
+  // Lost mid-call (a timeout, a link gone): the computer may have typed it.
+  const lost = world({ check: () => missing, unprompted: () => new HttpError(504, 'session.submit timed out', false) });
+  const a = (await lost.runner.create(brief, 'owner')).task;
+  await lost.runner.tick();
+  await lost.stop('w1');
+  await settled(() => lost.kinds().includes('task.retried'));
+  assert.deepEqual([lost.store.get(a.id)!.attempts, lost.kinds().filter((k) => k === 'task.retried').length], [2, 1]);
+  // Canceled while the computer answers, or while its answer is lost: nothing says it was sent back after it ended.
+  for (const lose of [false, true]) {
+    let answer = () => {};
+    const timedOut = () => new HttpError(504, 'session.submit timed out', false);
+    const slow = world({ check: () => missing, slowSubmit: () => new Promise<void>((r) => { answer = r; }), ...(lose ? { unprompted: timedOut } : {}) });
+    const b = (await slow.runner.create(brief, 'owner')).task;
+    await slow.runner.tick();
+    await slow.stop('w1');
+    await settled(() => slow.calls.some((c) => c.method === 'session.submit'));
+    slow.runner.cancel(b.id);
+    answer();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(slow.kinds().slice(slow.kinds().indexOf('task.canceled')), ['task.canceled'], lose ? 'lost: nothing after its end' : 'nothing after its end');
+  }
+  // Sent back twice while the computer answers the first: each is said, with its own attempt.
+  const answers: Array<() => void> = [];
+  const twice = world({ check: () => missing, slowSubmit: () => new Promise<void>((r) => { answers.push(r); }) });
+  const c = (await twice.runner.create({ ...brief, maxAttempts: 3 }, 'owner')).task;
+  await twice.runner.tick();
+  await twice.stop('w1');
+  await settled(() => answers.length === 1);
+  await twice.stop('w1');
+  await settled(() => answers.length === 2);
+  for (const answer of answers) answer();
+  await settled(() => twice.kinds().filter((k) => k === 'task.retried').length === 2);
+  const retried = twice.events.filter((e) => e.kind === 'task.retried').map((e) => (e.data as { attempts: number }).attempts);
+  assert.deepEqual([retried, twice.store.get(c.id)!.attempts], [[2, 3], 3]);
+});
+
 test('a retry left as a suggestion is as trusted as the task whose words it repeats: the hub\'s own at most (A-17)', async () => {
   for (const [by, integrity, kept] of [['supervisor', 'model', 'model'], ['supervisor', 'untrusted', 'untrusted'], ['supervisor', undefined, 'untrusted']] as const) {
     const w = world({ check: () => missing });
@@ -237,7 +301,7 @@ test('a worker already running under the task\'s name is adopted, not doubled; o
   w.sessions.set('fake', { id: 'fake', nodeId: 'n1', name: `task-${u.id}`, cwd: '/elsewhere', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
   await w.runner.tick();
   assert.notEqual(w.store.get(u.id)!.sessionId, 'fake', 'a session in another folder is never taken for the task');
-  assert.ok(w.runner.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
+  assert.ok(w.runner.folders.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
   await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
 });
 
@@ -273,10 +337,10 @@ test('resolving a folder: an away or old computer keeps the path as given; a rea
   const answers: unknown[] = [new HttpError(503, 'node disconnected'), new HttpError(504, 'node rpc workdirs.resolve timed out'), new Error('unknown method workdirs.resolve'), new HttpError(400, 'cwd does not exist: /work/offline-503')];
   const w = world();
   (w.hub as unknown as { rpc: () => Promise<unknown> }).rpc = async () => { throw answers.shift(); };
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  await assert.rejects(w.runner.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  await assert.rejects(w.runner.folders.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
 });
 
 test('the retry waiting with the owner survives a check that could not run; accepting lets the task run on, dismissing ends it', async () => {
@@ -361,4 +425,25 @@ test('a hub handing over to a newer release (ADR-006) runs no task step; the hub
   h.handingOver = false;
   await w.runner.tick();
   assert.equal(w.store.get(task.id)!.status, 'working');
+});
+
+test('N-7: a removal holds its repository from the instant the node is asked, a queued task there waits for it, and one whose end is never told lets go after an hour', async () => {
+  const w = world();
+  const s = { id: 's1', nodeId: 'n1', worktree: { path: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1', base: 'a'.repeat(40), repo: '/w' } } as SessionInfo;
+  w.sessions.set(s.id, s);
+  let answer = () => {};
+  const asked = w.runner.folders.removing('n1', [s], '', () => new Promise<void>((r) => { answer = r; }));
+  const near = () => w.runner.folders.removalNear('n1', '/w/app')?.status ?? null;
+  assert.equal(near(), 409, 'the node has not answered yet');
+  answer();
+  await asked;
+  assert.equal(near(), null, 'answered, and the session is still there: the node did not remove it');
+  // Its answer was lost, a task was filed meanwhile, and the node's inventory then lacks the session: the task waits.
+  const late = await w.filed({ cwd: '/w/app' });
+  w.sessions.delete(s.id);
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(late.id)!.status, w.store.get(late.id)!.reason], ['queued', 'worktree_removing'], 'no worker is there: the reason says what is');
+  w.advance(3_600_000);
+  assert.equal(near(), null);
+  assert.equal(w.runner.folders.removalNear('n1', '/w/app'), null);
 });

@@ -22,6 +22,8 @@ let mcp: Client;
 let camp: string;
 
 test.use({
+  // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+  serviceWorkers: 'block',
   permissions: ['microphone'],
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] },
 });
@@ -419,7 +421,7 @@ test('"Lysica drives every worker" is the owner\'s switch: off, her prompts are 
   await expect.poll(async () => (await lysica()).driveAll).toBe(true);
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'scout', text: 'map the repo' })).text).accepted).toBe(true);
   await call('fleet_wait', { session: 'scout', timeoutSec: 20 });
-  expect(JSON.parse((await call('fleet_last_message', { session: 'scout' })).text).lastMessage).toBe('Echo: map the repo');
+  expect((await call('fleet_last_message', { session: 'scout' })).text.split(/\n<outside-[0-9a-f]{16}>\n/)[1]?.split('\n')).toContain(JSON.stringify({ lastMessage: 'Echo: map the repo' }));
   // Never another supervisor: a prompt to Lysica's own session is still a suggestion.
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'Lysica', text: 'hi me' })).text).suggested).toBe(true);
   // The switch is never on out of sight: the canvas and every other page warn, and turn it off in one click.

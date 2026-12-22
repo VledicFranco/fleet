@@ -7,7 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { Vault } from '@fleet/vault';
 import { loadSecrets } from '../auth/index.ts';
 import { SessionGrants } from '../vault/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, closeAll, closedAfter, owner, sleep, world } from './world.testkit.ts';
 
 const VALUE = 'ghp_known-test-value-7f3a9c';
 const CLOSED_VALUE = 'closed-test-value-41b2';
@@ -25,8 +25,10 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}, spare = false) {
   const t = new Date().toISOString();
   const result: SessionInfo = { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: 'idle', createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: false, grant: 'observe', ...spawned };
   const accounts = [{ id: 'a2', status: 'ready' }, ...(spare ? [{ id: 'a3', status: 'ready' }] : [])];
-  const node = await w.node('idle', { accounts, results: { 'session.spawn': result, 'session.handoff': { ...result, accountId: 'a3' } } });
-  const { base, cookie } = await owner(w);
+  // A step that fails here closes what it opened, as the test's `done` would, and fails with its own error first.
+  const failed = async (e: unknown): Promise<never> => { throw await closedAfter(e, () => closeAll(() => grants?.stop(), () => vault?.close(), () => w.done())); };
+  const node = await w.node('idle', { accounts, results: { 'session.spawn': result, 'session.handoff': { ...result, accountId: 'a3' } } }).catch(failed);
+  const { base, cookie } = await owner(w).catch(failed);
   const { apiToken } = loadSecrets(w.dir, {}).secrets;
   const call = async (method: string, p: string, o: { auth?: string; body?: unknown } = {}) => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -39,7 +41,7 @@ async function vaultWorld(spawned: Partial<SessionInfo> = {}, spare = false) {
     const r = await fetch(`http://${base}${p}`, { headers: { authorization: `Bearer ${token}` } });
     return { status: r.status, type: r.headers.get('content-type'), cache: r.headers.get('cache-control'), body: await r.text() };
   };
-  const done = async () => { grants!.stop(); node.close(); vault!.close(); await w.done(); };
+  const done = () => closeAll(() => grants?.stop(), () => node.close(), () => vault?.close(), () => w.done());
   return { w, node, call, text, grants: grants!, apiToken, done };
 }
 
@@ -141,7 +143,8 @@ test('a grant at spawn: the node gets a token for the names; the token reads onl
     assert.deepEqual([grantEv.sessionId, grantEv.data], ['s-n1', { names: ['OPEN', 'CLOSED'] }]);
 
     node.removed();
-    await sleep(150);
+    await node.heard();
+    await sleep(150); // for a secret written down late, which the search below must not find
     assert.equal((await asSession('/api/vault/session/OPEN')).status, 401, 'the token dies with its session');
 
     // Nowhere in the clear: not in an event (audit or not), a log line, or any file of the hub's data dir.
@@ -173,10 +176,10 @@ test('a grant ends with its session\'s run; the supervisor\'s holds only while t
     await call('PUT', '/api/vault/OPEN', { body: { value: VALUE, agents: true } });
     assert.equal((await read()).status, 200);
     node.session('exited');
-    await sleep(150);
+    await node.heard();
     assert.equal((await read()).status, 401, 'an exited session\'s token reads nothing');
     node.session('idle');
-    await sleep(150);
+    await node.heard();
     assert.equal((await read()).status, 200, 'resumed, it reads again');
     await call('DELETE', '/api/vault/OPEN');
     await call('PUT', '/api/vault/OPEN', { body: { value: 'a-new-secret-under-the-old-name' } });
@@ -231,10 +234,10 @@ test('the supervisor uses a named browser profile only once the owner opens it t
     // Open, but held by a live session: the usual 409. Freed: the supervisor may start one with it.
     assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 409);
     node.session('exited');
-    await sleep(150);
+    await node.heard();
     assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 200);
     node.session('exited');
-    await sleep(150);
+    await node.heard();
     // Closed again by the owner: refused again. An isolated browser needs no opening.
     assert.equal((await open({ agents: false })).status, 200);
     assert.equal((await spawn({ profile: 'whatsapp' }, apiToken)).status, 403);
@@ -251,7 +254,7 @@ test('a session token answers 503, not a value, while its session\'s computer ha
     assert.equal((await call('GET', '/api/vault/session/OPEN', { auth: token })).status, 200);
     // The link drops: the hub still remembers the session as running, but cannot tell whether it is.
     node.close();
-    await sleep(150);
+    await node.left();
     const r = await call('GET', '/api/vault/session/OPEN', { auth: token });
     assert.equal(r.status, 503);
     assert.match(String(r.body.error), /reconnecting/);
@@ -286,7 +289,7 @@ test('a supervisor handoff, which relaunches a session on its browser profile, n
     assert.equal((await call('POST', '/api/lysica/drive', { body: { drive: true } })).status, 200);
     assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
     node.session('exited', { browser: { profile: 'gmail' } });
-    await sleep(150);
+    await node.heard();
     const handoff = () => call('POST', '/api/sessions/s-n1/handoff', { auth: apiToken, body: {} });
     const closed = await handoff();
     assert.equal(closed.status, 403, 'the owner never opened gmail to agents');
@@ -327,7 +330,7 @@ test("a rotation leaves a session Lysica started on a profile the owner closed s
     try {
       await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: true } });
       node.session('exited');
-      await sleep(150);
+      await node.heard();
       assert.equal((await call('POST', '/api/sessions', { auth: by === 'supervisor' ? apiToken : undefined, body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
       // The owner closes the profile while the session runs: it keeps running (nothing stops it).
       await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: false } });
@@ -355,11 +358,11 @@ test("who chose a session's profile is forgotten with the session", async () => 
   try {
     assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: null } } })).status, 200);
     node.session('exited');
-    await sleep(150);
+    await node.heard();
     assert.equal((await call('POST', '/api/sessions', { body: { nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } } })).status, 200);
     assert.equal(w.db.profiles.chosenBy('s-n1'), 'human');
     node.removed();
-    await sleep(150);
+    await node.heard();
     assert.equal(w.db.profiles.chosenBy('s-n1'), null);
   } finally { await done(); }
 });
@@ -369,12 +372,12 @@ test("a spawn the node did not answer: only the session carrying that spawn's id
   try {
     w.db.profiles.pending('sp-1', 'n1', 'human', Date.now() + 60_000);
     node.session('idle', { browser: { profile: 'Gmail' }, spawnId: 'sp-1' });
-    await sleep(150);
+    await node.heard();
     assert.equal(w.db.profiles.chosenBy('s-n1'), 'human');
     // Adopted once: the same id again finds nothing pending, so it fails closed.
     w.db.profiles.forgetSession('s-n1');
     node.session('busy', { browser: { profile: 'gmail' }, spawnId: 'sp-1' });
-    await sleep(150);
+    await node.heard();
     assert.equal(w.db.profiles.chosenBy('s-n1'), 'supervisor');
     // An owner's pending spawn with the same profile is not taken by a session without its id, nor by another id, nor
     // on another node, nor once its time is up.
@@ -391,7 +394,8 @@ test("a spawn the node did not answer: only the session carrying that spawn's id
     // An isolated browser has no chooser to record.
     w.db.profiles.forgetSession('s-n1');
     node.session('idle', { browser: { profile: null } });
-    await sleep(150);
+    await node.heard();
+    await sleep(150); // for a chooser recorded late, which must not be
     assert.equal(w.db.profiles.chosenBy('s-n1'), null);
   } finally { await done(); }
 });
@@ -405,8 +409,7 @@ test("the race: Lysica's spawn goes unanswered, the owner's spawn to the offline
     const na = await a.node('exited', { accounts, hold: ['session.spawn'] });
     a.db.profiles.setAgents('n1', 'gmail', 'gmail', true);
     const lysica = fetch(`http://${(await owner(a)).base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` }, body: JSON.stringify({ nodeId: 'n1', cwd: '/w', browser: { profile: 'gmail' } }) });
-    for (let i = 0; i < 50 && !na.calls.some((x) => x.method === 'session.spawn'); i++) await sleep(20);
-    const spawnId = String(na.calls.find((x) => x.method === 'session.spawn')!.params.spawnId);
+    const spawnId = String((await arrived(na, 'session.spawn')).params.spawnId);
     assert.ok(spawnId.length > 8, 'a named profile\'s spawn carries the hub\'s id for it');
     na.close();
     assert.equal((await lysica).status, 503, 'the link dropped before an answer: the node may still start it');
@@ -415,8 +418,9 @@ test("the race: Lysica's spawn goes unanswered, the owner's spawn to the offline
     await a.done(true);
     b = await world(a.dir);
     const { base, cookie } = await owner(b);
-    (await b.node('exited', { accounts })).close();
-    await sleep(150);
+    const gone = await b.node('exited', { accounts });
+    gone.close();
+    await gone.left();
     const ownerSpawn = () => fetch(`http://${base}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ nodeId: 'n1', accountId: 'a2', cwd: '/w', browser: { profile: 'gmail' } }) });
     const first = await ownerSpawn();
     assert.equal(first.status, 503);
@@ -426,7 +430,7 @@ test("the race: Lysica's spawn goes unanswered, the owner's spawn to the offline
     // The node comes back with the session Lysica's spawn started.
     const nb = await b.node('idle', { accounts });
     nb.session('idle', { browser: { profile: 'gmail' }, spawnId });
-    await sleep(150);
+    await nb.heard();
     assert.equal(b.db.profiles.chosenBy('s-n1'), 'supervisor', "recorded as Lysica's choice, not the owner's");
     // So once the owner closes the profile, the hub does not start it there again.
     b.db.profiles.setAgents('n1', 'gmail', 'gmail', false);
@@ -460,13 +464,13 @@ test("a node's inventory drops the choices of its sessions it no longer has, as 
     w.db.profiles.chose('s-n1', 'n1', 'human');
     w.db.profiles.chose('s-gone', 'n1', 'human');
     w.db.profiles.chose('s-n2', 'n2', 'human');
-    const node = await w.node('idle');
-    await sleep(150);
+    const node = await w.node('idle'); // given once the hub has taken its inventory
+    await sleep(150); // for the two choices that stay to be dropped late, which they must not be
     assert.equal(w.db.profiles.chosenBy('s-n1'), 'human', 'still in its inventory');
     assert.equal(w.db.profiles.chosenBy('s-gone'), null, 'gone while the hub was not listening');
     assert.equal(w.db.profiles.chosenBy('s-n2'), 'human', 'its node has not reported');
     node.forget();
-    await sleep(150);
+    await node.heard();
     assert.equal(w.db.profiles.chosenBy('s-n1'), null);
     node.close();
   } finally { await w.done(); }

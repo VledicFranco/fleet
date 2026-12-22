@@ -36,8 +36,9 @@ test('right after it takes the port, a hub treats every session as typed in, for
 
 test('a rotation\'s resume prompt outlives the hub that rotated: the hub that replaced it sends it once the session is idle', async () => {
   const old = await world();
-  const next = await world(old.dir);
+  let opened: Awaited<ReturnType<typeof world>> | undefined; // removes the data dir the two share; if never opened, `old` does
   try {
+    const next = opened = await world(old.dir);
     const n1 = await old.node('busy');
     old.hub.queueResume('s-n1', 'continue');
     const sending = old.hub.sendResume('s-n1');
@@ -54,7 +55,7 @@ test('a rotation\'s resume prompt outlives the hub that rotated: the hub that re
     assert.deepEqual(n2.calls, [{ method: 'session.submit', params: { sessionId: 's-n1', text: 'continue' } }]);
     assert.equal(next.db.setting('rotation.pendingResumes'), '{}', 'sent once, then forgotten');
     n2.close();
-  } finally { await old.done(true); await next.done(); }
+  } finally { try { await old.done(opened !== undefined); } finally { await opened?.done(); } }
 });
 
 test('a session a hub before this one is rotating is not rotated again; a rotation long over holds nothing up', async () => {
@@ -126,7 +127,8 @@ test('a hub on standby starts no rotation: a session running out during the hand
     const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
     n1.session('limited'); // on its way as the hub goes to standby: the link closes only after it is read
     w.hub.standby();
-    await sleep(500);
+    await until('the update to reach the hub on standby', () => w.hub.sessions.get('s-n1')?.state === 'limited');
+    await sleep(500); // for a rotation, or a prompt queued, which must not come
     assert.equal(w.hub.sessions.get('s-n1')?.state, 'limited', 'the update reached the hub on standby');
     assert.equal(tried(), false, 'not rotated by the hub being replaced');
     assert.equal(w.db.setting('rotation.pendingResumes') ?? '{}', '{}', 'no prompt queued for a hub that already looked');
@@ -159,12 +161,12 @@ test('rolled back to, a hub resumes its rollout once the nodes it still had to m
     const n1 = await w.node('idle', asNode);
     assert.equal(n1.welcome.release, R, 'the welcome says what the hub runs');
     w.hub.releases.committed(R, null);
-    await sleep(300);
+    await until('the rollout to ask n1 to update', () => w.hub.releases.info().rollout?.nodes[0]?.state === 'updating');
     assert.equal(w.hub.releases.info().rollout?.nodes[0]?.state, 'updating');
     w.hub.standby(); // the owner released again: a new hub took the port, and this one hands its nodes over
     await sleep(300);
     n1.close();
-    await sleep(200);
+    await n1.left();
     w.hub.activate(); // the new hub failed its canary: rolled back to this one
     await sleep(300); // the node redials a moment later
     const again = await w.node('idle', asNode);
@@ -188,7 +190,7 @@ test('rolled back to, a hub rotates a session that ran out while it was on stand
     await sleep(500);
     assert.equal(tried(), false, 'not by the hub on standby');
     n1.close();
-    await sleep(200);
+    await n1.left();
     w.hub.activate(); // the new hub died before it could: this one has the port again, and the node redials
     const again = await w.node('limited');
     for (let i = 0; i < 30 && !tried(); i++) await sleep(100);
@@ -202,7 +204,7 @@ test('rolled back to before the hand-over closed a node\'s link, a hub rotates a
   try {
     const n1 = await w.node('busy', { accounts: [{ id: 'a2', status: 'depleted' }, { id: 'a3', status: 'ready' }], hold: ['workdirs.list'] });
     void w.hub.rpc('n1', 'workdirs.list', { query: '' }, 60_000).catch(() => undefined); // in flight: the link stays open
-    await sleep(100);
+    await arrived(n1, 'workdirs.list');
     w.hub.standby();
     n1.session('limited'); // runs out during the hand-over: missed here
     await sleep(500);
@@ -329,13 +331,34 @@ test('rolled back to, a hub reads a missed rotation from the node\'s inventory: 
     w.hub.standby();
     await sleep(300);
     n1.close();
-    await sleep(200);
+    await n1.left();
     w.hub.activate(); // the new hub failed its watch after rotating it: rolled back here
     // Its hello comes first; its inventory, saying the session is idle on its new account, 250 ms later.
     const again = await w.node('idle', { accounts, before: () => sleep(250) });
     await sleep(1500);
     assert.deepEqual(again.calls.map((c) => c.method).filter((m) => m === 'session.handoff' || m === 'session.submit'), [], 'not handed off a second time');
     again.close();
+  } finally { await w.done(); }
+});
+
+test('a rotation\'s resume prompt waits for a note of Fleet\'s on its way in, still on file for the next hub, and then for its turn', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('idle');
+    await until('the session', () => w.hub.sessions.has('s-n1'));
+    const onFile = () => Object.keys(JSON.parse(w.db.setting('rotation.pendingResumes') ?? '{}') as object);
+    w.hub.telling.set('s-n1', Promise.resolve());
+    w.hub.queueResume('s-n1', 'continue');
+    const sending = w.hub.sendResume('s-n1');
+    assert.deepEqual(onFile(), ['s-n1']);
+    n1.session('busy'); // it took the note
+    await until('its turn', () => w.hub.sessions.get('s-n1')?.state === 'busy');
+    w.hub.telling.delete('s-n1');
+    n1.session('idle');
+    assert.equal(await sending, true);
+    // Without `wait: false`: refused at once there, it would be lost, as it is off the file before it is sent and nothing sends it again.
+    assert.deepEqual([n1.calls.filter((c) => c.method === 'session.submit').map((c) => c.params), onFile()], [[{ sessionId: 's-n1', text: 'continue' }], []], 'it waits at its computer for its turn');
+    n1.close();
   } finally { await w.done(); }
 });
 
@@ -387,5 +410,5 @@ test('A-17: the owner\'s prompt Lysica takes on the hub being replaced is theirs
     await until('the new hub to know Lysica', () => fresh!.hub.sessions.get('l1')?.state === 'idle');
     took(n2); // the same words, later, from somewhere nobody sent them through Fleet
     assert.equal(await sender(2), null, 'sent once, taken once already');
-  } finally { if (fresh) await fresh.done(true); await old.done(); }
+  } finally { try { if (fresh) await fresh.done(true); } finally { await old.done(); } }
 });

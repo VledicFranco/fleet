@@ -42,7 +42,7 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 - **Today:** her page transcribes the owner's recording and speaks her replies (`packages/e2e/tests/lysica.spec.ts:93`,
   `:151`), her tools start a worker on another computer (`supervisor.spec.ts:102`), and a task is solved only when Fleet
   finds its file or the owner confirms it. Her choosing to do it is untested: the one live test tells her which tools to
-  call (`live.spec.ts:82`). **Missing:** A-3, A-5, A-14 (which folder is «work»); **no issue:** a done-check for code («merged»).
+  call (`live.spec.ts:82`). **Missing:** A-5, A-14 (which folder is «work»); **no issue:** a done-check for code («merged»).
 - **Passes when** `[tokens]` ten spoken requests each start one worker in the right folder with a done-check she wrote, and
   she asks nothing the request already answered.
 
@@ -212,8 +212,9 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 ### UC-27 · Give me my computer back · part
 - «Why is this computer slow?» → what each session takes, and they shrink while the owner needs it.
 - **Today:** limits by count: 8 sessions per computer by default (`packages/node/src/daemon/daemon.ts:320`), a cap per
-  account if one is set (`packages/hub/src/api/caps.test.ts:24`). Nothing in `packages/` reads a session's memory or CPU.
-  **Missing:** S-4, S-18, O-12, E-11, O-13. **Owner:** S-4 spends tokens.
+  account if one is set (`packages/hub/src/api/caps.test.ts:24`). Each session's memory and CPU show on the map, in the list and on its page, and
+  a computer past the owner's memory limit starts no new worker and says why (O-12, `resources.spec.ts`).
+  **Missing:** S-4, S-18, E-11, O-13. **Owner:** S-4 spends tokens.
 - **Passes when** `[free]` a test process holding 500 MB under a session shows on it within 10 %, past the limit a new
   session is refused with the reason, and a listed program starting parks idle sessions that later return whole.
 

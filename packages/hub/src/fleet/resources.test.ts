@@ -43,3 +43,27 @@ test('a node that says it has no room has none until it says otherwise, a sessio
   r.gone('n1');
   assert.equal(r.refuses('n1'), null);
 });
+
+test('O-12 AC-1: what the page is told of a node agrees with what a task is told: a session that stopped is out of the sum and takes the refusal with it, unless the limit cannot be read', () => {
+  const sessions = new Map([['a', session('a')], ['b', session('b')]]);
+  const r = new LatestResources(sessions);
+  const told = () => { const { node } = r.latest()[0]; return [node.sessionsMb, node.refuses, r.refuses('n1')]; };
+  r.take('n1', reading(full));
+  assert.deepEqual(told(), [900, full, full]);
+  sessions.set('b', session('b', 'exited'));
+  assert.deepEqual(told(), [450, null, null]);
+  const unread = 'node memory cap unreadable: 4gb', bad = reading(unread);
+  r.take('n1', { ...bad, node: { ...bad.node, limitMb: null } });
+  assert.deepEqual(told(), [450, unread, unread]);
+});
+
+test('O-12 AC-2: a session that stopped lifts no refusal while what the others take is still past the limit', () => {
+  const sessions = new Map(['a', 'b', 'c'].map((id) => [id, session(id)]));
+  const r = new LatestResources(sessions), base = reading(full);
+  r.take('n1', { ...base, node: { ...base.node, sessionsMb: 6400, limitMb: 4000 }, sessions: [['a', 3000], ['b', 3000], ['c', 400]].map(([sessionId, memMb]) => ({ sessionId: String(sessionId), memMb: Number(memMb), cpuPct: 1, procs: 1 })) });
+  const told = () => { const { node } = r.latest()[0]; return [node.sessionsMb, node.refuses, r.refuses('n1')]; };
+  sessions.set('c', session('c', 'exited'));
+  assert.deepEqual(told(), [6000, full, full]);
+  sessions.set('b', session('b', 'exited'));
+  assert.deepEqual(told(), [3000, null, null]);
+});

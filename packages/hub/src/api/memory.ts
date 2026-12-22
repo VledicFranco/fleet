@@ -74,7 +74,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     if (c.actor === 'supervisor' && replaces !== null) mustCountReads(hub); // the answer carries the old fact's words
     const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, source: c.actor === 'human' ? 'page' : 'lysica' }));
-    if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, 'memory.remember', { sessionId: null }, taint);
+    if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     if (c.actor === 'supervisor' && out.replaced) {
       try { recordMemoryRead(hub, out.replaced.integrity); } catch (e) {
@@ -90,7 +90,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const m = need(memory);
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     const fact = refused(() => m.store.forget(idOf(c.params[0], 'id'), author(c)));
-    if (c.actor === 'supervisor') shadowGate(hub, 'memory.forget', { sessionId: null }, taint);
+    if (c.actor === 'supervisor') shadowGate(hub, c, 'memory.forget', { sessionId: null }, taint);
     hub.audit(c.actor, 'memory.forget', {}, { fact: fact.id });
     return { fact };
   });

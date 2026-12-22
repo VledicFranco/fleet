@@ -20,12 +20,22 @@
 .decision-what time { margin-right: 7px; font-size: 12px; color: var(--accent-2); font-variant-numeric: tabular-nums; }
 .decision-what span { color: #c3c9da; }
 .decision-gist { font-size: 12px; color: var(--violet); }
+/* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */
+.decision-why { color: var(--muted); overflow-wrap: anywhere; }
+.decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
+.decision-outside cite { display: block; font-style: normal; font-size: 11px; color: var(--accent-2); }
+.decision-undo { grid-column: 2 / -1; margin-top: -4px; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .decision-gist .icon { vertical-align: -2px; margin-right: 4px; }
 .decision-go { width: 30px; height: 30px; margin: -2px -4px 0 0; }
 .decision-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .decision-options .btn { flex: 1 1 auto; min-height: 32px; }
+/* What an option costs, under its words. */
+.decision-card .decision-options .btn { flex-direction: column; gap: 1px; height: auto; padding-block: 5px; white-space: normal; text-align: center; }
+.decision-cost { display: block; font-size: 11px; font-weight: 400; opacity: .8; }
+.decision-rec { display: inline-block; margin-left: 4px; padding: 0 6px; background: color-mix(in srgb, currentColor 16%, transparent); border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 /* One loud button at a time: the first thing's. */
 .decision:not(:first-child) .btn-primary { color: var(--accent-2); background: rgba(255, 142, 99, .14); filter: none; }
+.decision:not(:first-child) .btn-primary .decision-cost { opacity: 1; }
 .decision:not(:first-child) .btn-primary:hover { background: rgba(255, 142, 99, .24); }
 
 /* Where it stands is mission.css's (.mission-foot). */
@@ -35,9 +45,19 @@
 .tray-sheet:not(.open) .decision { border-color: transparent; background: none; padding: 4px 4px 2px; }
 .tray-sheet:not(.open) .decision-what { padding-right: 84px; -webkit-line-clamp: 3; }
 /* The count stands beside the first line: what is long goes on under it. */
-.tray-sheet:not(.open) :is(.decision-permission, .decision-trust, .decision-limited) .decision-what { padding-right: 0; }
-.tray-sheet:not(.open) :is(.decision-permission, .decision-trust, .decision-limited) .decision-what::before { content: ''; float: right; width: 84px; height: 26px; }
+.tray-sheet:not(.open) :is(.decision-card, .decision-permission, .decision-trust, .decision-limited) .decision-what { padding-right: 0; }
+.tray-sheet:not(.open) :is(.decision-card, .decision-permission, .decision-trust, .decision-limited) .decision-what::before { content: ''; float: right; width: 84px; height: 26px; }
 .tray-sheet:not(.open) .decision-body .small, .tray-sheet:not(.open) .decision-go { display: none; }
+/* On a phone of ordinary height a decision card's answers and how they are undone stay in sight: what somebody outside wrote
+   gives way first, then the words above them scroll, faded where they go on (the fade lies on nothing once they are at their
+   end). Where the sheet has less room than that needs (a very short screen, a reply of hers over the dock), a long card scrolls as
+   a whole. Opened, the sheet is no smaller than it was. */
+.tray-sheet:has(.decision-card) { max-height: min(74vh, 74dvh); }
+.tray-sheet:not(.open) .decision-card { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(5.6em, 1fr) max-content max-content; }
+.tray-sheet:not(.open) .decision-card .decision-body { max-height: calc(100% + 8px); min-height: 0; margin-bottom: -8px; padding-bottom: 12px; overflow: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - 12px), transparent); mask: linear-gradient(#000 calc(100% - 12px), transparent); }
+.tray-sheet:not(.open) .decision-card .decision-body > * { flex: none; }
+.tray-sheet:not(.open) .decision-card .decision-outside { flex: 0 1 auto; min-height: 3.6em; }
+.tray-sheet:not(.open) .decision-undo { grid-column: 1 / -1; margin-top: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (pointer: coarse) {
   .decision-go { margin: -9px -9px 0 0; }
 }

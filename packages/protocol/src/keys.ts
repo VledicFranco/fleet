@@ -26,11 +26,23 @@ export function keysToData(keys: string[]): string {
 export const keysWrittenDown = (keys: string[]): string[] => keys.map((k) => (named(k) ? k : '[text]'));
 
 /**
- * Bracketed paste wrapper: multi-line text is inserted as one paste, not submitted line by line. Escape characters are
- * taken out: one that spells the end marker would end the paste early, and what follows it would be typed as keys.
+ * What xterm sends by itself, no key: focus coming and going, the mouse (Claude Code turns on its reports: `?1003h` with `?1006h`, and
+ * `?1004h`), and its answers to the program's questions (position, size, modes, colours).
  */
+const REPORTS = /\u001b\[(?:[IO]|<[\d;]+[Mm]|[?>]?[\d;]*(?:[cnRt]|\$y))|\u001b[\]P][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+
+/** What of a terminal's input somebody typed: all of it but what xterm sends by itself (REPORTS). Empty: no key at all. */
+export const typedKeys = (data: string): string => data.replace(REPORTS, '');
+
+/**
+ * What a paste carries of a text, and so what Claude Code takes of it: its escape characters taken out, as one that spells
+ * the end marker would end the paste early, and what follows it would be typed as keys.
+ */
+export const pasteable = (text: string): string => text.replace(/[\x1b\x9b]/g, '');
+
+/** Bracketed paste wrapper: multi-line text is inserted as one paste (`pasteable`), not submitted line by line. */
 export function bracketedPaste(text: string): string {
-  return `\x1b[200~${text.replace(/[\x1b\x9b]/g, '')}\x1b[201~`;
+  return `\x1b[200~${pasteable(text)}\x1b[201~`;
 }
 
 /**

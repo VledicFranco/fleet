@@ -33,6 +33,8 @@ const OWNER_ONLY = [
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
   'POST /api/tasks/:id/confirm',
+  'POST /api/cards',
+  'POST /api/cards/:id/answer',
   'GET /api/vault',
   'PUT /api/vault/:name',
   'POST /api/vault/:name/reveal',
@@ -94,9 +96,12 @@ test('forget is arbitrated and audited: never the supervisor on a login or probe
   await apiRouter(hub).match('POST', '/api/sessions/s1/forget')!.route.h(ctx('human', ['s1']));
   assert.deepEqual([audits, rpcs], [['forget'], ['session.forget']], 'the owner forgets, and it is audited');
   const refused = stubHub({});
+  const told: Array<[string, unknown]> = [];
+  Object.assign(refused.hub, { audit: (_a: string, kind: string, _r: object, data: unknown) => { told.push([kind, data]); } });
   (refused.hub as unknown as { rpc: () => Promise<never> }).rpc = async () => { throw new HttpError(409, 'session is still running; kill it first'); };
   await assert.rejects(async () => apiRouter(refused.hub).match('POST', '/api/sessions/s1/forget')!.route.h(ctx('human', ['s1'])), (e: unknown) => e instanceof HttpError && e.status === 409);
-  assert.deepEqual(refused.audits, [], 'a forget the node refused is not audited as done');
+  // As a kill that failed is (N-7, H-1b): on record, and as failed, never as done.
+  assert.deepEqual(told, [['forget', { failed: 'session is still running; kill it first' }]], 'a forget the node refused is audited as failed, not as done');
 });
 
 test('an answer that says what was asked is for that question alone; one that does not is as it always was', async () => {

@@ -1,9 +1,11 @@
 // @fleet/protocol's door: the contract between node, hub, browser and supervisor. Schemas and types (model,
-// messages), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
-// session waits for (asks), which pictures Fleet keeps (media), workstreams, and Lysica's persona (persona). The protocol is
-// the source of truth for docs/spec.md.
+// messages), what is asked of the owner (cards), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
+// session waits for (asks), how a prompt it took is read (prompts), which pictures Fleet keeps (media), workstreams, Lysica's persona (persona), and what the
+// supervisor's tools may tell her as trusted (supervisor). The protocol is the source of truth for docs/spec.md.
 export * from './model.ts';
 export * from './messages.ts';
+export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
+export * from './cardlog.ts'; // what the hub logs of one
 export * from './plugin.ts';
 export * from './keeper.ts';
 export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)
@@ -12,7 +14,11 @@ export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';
+export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
 export * from './resources.ts';
+export * from './room.ts'; // which kind of refusal a node's words for no room are (O-12)
+export * from './shell.ts'; // the command that removes a session's copy by hand, and a folder as one word of it (N-7)
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
 export * from './persona.ts';
+export * from './supervisor.ts'; // the tools that answer states only, the guard on the names and folders they show, the header her MCP says so by (A-3)

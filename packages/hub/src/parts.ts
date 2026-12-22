@@ -1,5 +1,5 @@
 // What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder, her digest,
-// the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
+// the decision cards, the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
@@ -7,9 +7,10 @@ import { localEmbedder, type LocalEmbedder } from '@fleet/embed';
 import { MemoryStore } from '@fleet/memory';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
+import { CardDesk } from './cards/index.ts';
 import { numberEnv, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
-import { Digest } from './digest/index.ts';
+import { Digest, waitingCards } from './digest/index.ts';
 import { EventDesk } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
@@ -35,9 +36,11 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const { feed, local } = openMemory(hub, c, gemini);
   const vault = openVault(hub, c);
   const plugins = openPlugins(hub, c, vault);
+  // What is asked of the owner (H-9): kept in the hub's file, told to every page, and its answer to whoever asked.
+  const cards = new CardDesk(hub);
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
-  // What the owner's tray shows of the plugins is in it: until decision cards exist, the board's lines that ask the owner stand for them.
-  const digest = new Digest(hub, feed?.store ?? null, { plugins: () => plugins.host?.state() ?? [] });
+  // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner, her own way to ask until V-8.
+  const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
   hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   return {
     parts: {
@@ -50,7 +53,8 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
       plugins,
-      events: openEvents(hub, vault),
+      events: openEvents(hub, vault, cards),
+      cards,
     },
     more: [{
       name: 'embedder',
@@ -107,10 +111,13 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
   }
 }
 
-/** What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. */
-function openEvents(hub: Hub, { vault }: VaultDeps): EventDeps {
+/**
+ * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
+ * event carded to a decision card names one the card desk keeps, and that waits for the owner.
+ */
+function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk): EventDeps {
   const webhooks = new WebhookSource(vault);
-  return { desk: new EventDesk(hub, [webhooks]), webhooks };
+  return { desk: new EventDesk(hub, [webhooks], { cardState: (id) => cards.stateOf(id) }), webhooks };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

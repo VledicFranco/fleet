@@ -1,7 +1,8 @@
 // Wire messages. Node<->hub over /ws/node, browser<->hub over /ws. JSON text frames; terminal output
 // travels in binary frames (see frames.ts).
 import { z } from 'zod';
-import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem } from './model.ts';
+import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem, type WorktreeFate } from './model.ts';
+import type { DecisionCard } from './cards.ts';
 import type { DomainBrief } from './domains.ts';
 import type { PluginState } from './plugin.ts';
 import { ResourcesMessage } from './resources.ts';
@@ -21,17 +22,31 @@ export const NodeHello = z.object({
   /** ADR-006: the release this daemon runs (null: a source checkout) and whether fleet-keeper runs it. Older nodes omit both. */
   release: z.string().nullable().optional(),
   keeper: z.boolean().optional(),
+  /**
+   * N-7: it understands SpawnParams.worktree and its git can make one (2.31 or newer). An older node omits it: it would drop
+   * that field and use the shared folder. `worktreesRefusal`: why not, from a node that understands it but cannot (git
+   * missing or too old), read once as it starts.
+   */
+  worktrees: z.boolean().optional(),
+  worktreesRefusal: z.string().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
-  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo) }),
+  z.object({ t: z.literal('inventory'), accounts: z.array(AccountInfo), sessions: z.array(SessionInfo),
+    /** N-7: the `spawnId`s of spawns still under way (git is making their worktree): in no session yet, not failed either. */
+    starting: z.array(SpawnId).optional() }),
   z.object({ t: z.literal('account'), account: AccountInfo }),
   z.object({ t: z.literal('account.removed'), accountId: z.string() }),
   z.object({ t: z.literal('session'), session: SessionInfo }),
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
   ResourcesMessage,
-  z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional() }),
+  /**
+   * `ownerError`, with a refusal only: the same refusal with words a repository may have written (git's own line, a
+   * folder's name in full), which the hub gives the owner alone; `error` then says it in Fleet's words, for anyone who
+   * asked, the supervisor too (N-7, ADR-025). An older hub drops it and answers with `error`.
+   */
+  z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional(), ownerError: z.string().optional() }),
   /**
    * Claude Code (re)started Lysica's conversation and holds its first prompt for a moment: what must she know to go on
    * (A-17)? The hub answers `digest` with the same `id`. `source` is the SessionStart hook's; `idleSeconds`, how long ago
@@ -44,9 +59,24 @@ export type NodeToHub = z.infer<typeof NodeToHub>;
 export type DigestAsk = Extract<NodeToHub, { t: 'digest.ask' }>;
 
 // ---------------------------------------------------------------- hub -> node
+/**
+ * How long the hub waits for a spawn that makes a git worktree (N-7): a large repository's checkout takes a while. Longer
+ * than all the node's git calls together, so a node that gives up says why before the hub stops listening.
+ */
+export const WORKTREE_SPAWN_MS = 240_000;
+
+/**
+ * How long the hub waits for the forget of a session that has a worktree (N-7, ADR-025). The node answers once it has
+ * decided whether the worktree goes: a few git calls that only read, under one limit of its own that is shorter than this.
+ * Git removes it after the answer, and the event `session.worktree` says how that went.
+ */
+export const WORKTREE_FORGET_MS = 60_000;
+
 export const SpawnParams = z.object({
   accountId: z.string(),
   cwd: z.string(),
+  /** Run it in a new git worktree of the repository `cwd` is in (N-7). Sent only to a node whose hello has `worktrees`. */
+  worktree: z.boolean().optional(),
   name: z.string().optional(),
   model: z.string().optional(),
   permissionMode: z.string().optional(),
@@ -92,7 +122,12 @@ export const RpcMethods = {
   'session.forget': z.object({ sessionId: z.string() }),
   'session.trust': z.object({ sessionId: z.string() }),
   'session.input': z.object({ sessionId: z.string(), data: z.string() }),
-  'session.submit': z.object({ sessionId: z.string(), text: z.string() }),
+  /**
+   * `wait: false`: where another prompt of Fleet's is on its way into the session, refused at once with nothing typed, never held for its
+   * turn (10 s at most otherwise): for a sender whose right to prompt it was judged as it was sent and may lapse meanwhile (the supervisor's,
+   * a task's retry), whose next send is judged again. A node before it drops the field and waits as for any.
+   */
+  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional() }),
   /**
    * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
    * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node
@@ -122,8 +157,12 @@ export const RpcMethods = {
    */
   'account.read': z.object({ accountId: z.string(), text: z.string().min(1).max(60_000), model: z.string().max(100).optional() }),
   'workdirs.list': z.object({ query: z.string().optional() }),
-  /** The folder a session would run in: inside the node's roots, symlinks resolved (the one-writer-per-folder rule compares these). */
-  'workdirs.resolve': z.object({ cwd: z.string().min(1).max(1000) }),
+  /**
+   * The folder a session would run in: inside the node's roots, symlinks resolved (the one-writer-per-folder rule compares
+   * these). `repository`: also the main checkout of the repository a worktree from it would be made in (N-7), or the
+   * refusal a spawn with `worktree: true` would get; asked only of a node whose `hello` has `worktrees`.
+   */
+  'workdirs.resolve': z.object({ cwd: z.string().min(1).max(1000), repository: z.boolean().optional() }),
   /**
    * A task's done-check (A-4): does `path`, relative to the session's folder and inside it, exist (and hold `contains`)?
    * With `since` (an ISO time on the node's clock), was it changed at or after it? Read-only.
@@ -141,7 +180,11 @@ export type RpcParams<M extends RpcMethod> = z.infer<(typeof RpcMethods)[M]>;
 export interface RpcResults {
   'session.spawn': SessionInfo;
   'session.kill': { ok: true };
-  'session.forget': { ok: true };
+  /**
+   * `worktree`, for a session that had one (N-7, ADR-025): `removing` (git removes it after this answer) or `kept`, with
+   * the reason (`removed`: its folder was already gone). An older node never sends it.
+   */
+  'session.forget': { ok: true; worktree?: WorktreeFate };
   'session.trust': { ok: true };
   'session.input': { ok: true };
   /**
@@ -166,7 +209,7 @@ export interface RpcResults {
   'account.remove': { ok: true };
   'account.read': { answer: string };
   'workdirs.list': { dirs: string[]; items: WorkdirItem[] };
-  'workdirs.resolve': { cwd: string };
+  'workdirs.resolve': { cwd: string; repository?: string };
   'session.check': { exists: boolean; bytes: number | null; contains: boolean | null; fresh: boolean | null; refused: string | null };
   /** started: the update is under way (its progress comes as node.update.* events); false: why not (already on it). */
   'node.update': { started: boolean; reason?: string };
@@ -243,6 +286,10 @@ export type HubToBrowser =
   | { t: 'plugins'; plugins: PluginState[] }
   /** One plugin changed: it replaces what the page had of it. */
   | { t: 'plugin'; plugin: PluginState }
+  /** The decision cards a page shows (H-9), on connect: the open ones, and those whose asker has not heard the answer yet. Only a browser gets it. */
+  | { t: 'cards'; cards: DecisionCard[] }
+  /** A card was asked, ended, or its asker heard how: it replaces what the page had of it; one neither open nor waiting to be told goes. */
+  | { t: 'card'; card: DecisionCard }
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
   | { t: 'error'; message: string }
