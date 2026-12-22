@@ -36,6 +36,8 @@ test.beforeAll(async () => {
   lysica = (await her())!;
 });
 test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
+// What fleet-keeper, its hubs and the node said, when a test failed: local CI keeps only what a run printed.
+test.afterEach(async ({}, info) => { if (info.status !== info.expectedStatus) console.log(fleet.logTails()); });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
@@ -43,6 +45,11 @@ const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
 const toldLysica = async (what: RegExp) => (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events
   .filter((e) => e.kind === 'audit.prompt' && e.actor === 'system' && e.data.reason === 'release news').map((e) => String(e.data.text)).filter((t) => what.test(t));
 const event = async (kind: string, release: string) => (await fleet.state()).events.find((e) => e.kind === kind && e.data.release === release);
+/** How the keeper's release of `release` ended (taken back, failed or committed), with its reason: undefined while it is under way. */
+const ended = async (release: string) => {
+  const e = (await fleet.state()).events.find((x) => ['release.rolled-back', 'release.failed', 'release.committed'].includes(x.kind) && x.data.release === release);
+  return e && { kind: e.kind, why: String(e.data.reason ?? e.data.error ?? '') };
+};
 
 /** Asks the public port every 100 ms, each time on a new connection, and counts what no hub answered. */
 function watchPort(port: number) {
@@ -177,11 +184,16 @@ test('a hub release that will not start changes nothing, and the running hub nev
 });
 
 test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
+  // Seen once under a full local CI run's load (1 of about 60 runs; 8 runs of this spec alone passed): no rolled-back
+  // within 60 s, and the logs went with the container. Each way the keeper can end it without one (an old hub that died
+  // meanwhile, one that died of what it was told) leaves a different trace there, so the test names how it ended and a
+  // failed test prints the logs' tails.
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
     (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') setTimeout(() => process.exit(3), 300); });\n`,
     'a hub that dies once it has the port');
   expect((await fleet.api('POST', '/api/release', { ref: flaky })).status).toBe(202);
-  await expect.poll(async () => (await event('release.rolled-back', flaky))?.data.reason, { timeout: 60_000 }).toMatch(/the new hub exited/);
+  await expect.poll(() => ended(flaky), { timeout: 60_000 }).toBeDefined();
+  expect(await ended(flaky)).toEqual({ kind: 'release.rolled-back', why: expect.stringMatching(/the new hub exited/) });
   await expect.poll(async () => (await hubInfo()).release, { timeout: 20_000 }).toBe(main);
   await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on the old hub');
   expect(await event('release.committed', flaky)).toBeUndefined();
