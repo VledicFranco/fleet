@@ -174,6 +174,8 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | A premise no capture had checked (the empty prompt box's hint is drawn dim) was wrong: Claude Code draws it in a grey colour. A run of the real program with no account, a made-up key and nothing sent showed it | Check a screen premise on the real program before building on it; its first run must start outside the user's profile, or it reads the user's own commands |
 | 2026-12-20 | The lead ran the gates and the commit in one command without `&&`: a merge was committed on a red file-size gate | Chain the commit after the gates; a red gate stops the commit |
 
+| 2026-12-22 | A cleanup script's check «no link left» passed on a listing that had come back empty (a quoted path mangled on its way into `cmd`, its error sent to `nul`), and `rm -rf` ran over live junctions; harmless only because every target had been checked to lie inside the copy | Before a guard's «none found» is trusted, show it finds a known one; never send the error of the command a guard reads to `nul` |
+| 2026-12-22 | An e2e test failed once in about 60 full runs, under their load, and passed 8 runs of its spec alone; its logs had gone with the container | Do not loop a flake that needs load: make the test name the outcome it got, and print the logs' tails on failure, so its next failure says why |
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
   cited page; the lead-time counts disagree (32% and 55% after the last commit). The other counts marked *, step 9's 47% and 74% among them, were made once.
