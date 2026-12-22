@@ -18,20 +18,21 @@ const BARS = ['.hud-status', 'nav.hud', '.hud-controls', '.lys-dock-row', '.tray
 /** What each matching element does to what is behind it, one word per element. */
 const behind = (page: Page, css: string) => page.locator(css).evaluateAll((els) => els.map((e) => (getComputedStyle(e).backdropFilter === 'none' ? 'solid' : 'glass')));
 
-/** What of the words in `scope` has less than 4.5:1 against what is really behind each, over a canvas as bright as Lysica's hair; and how many were read. */
+/** What of the words in `scope` has less than 4.5:1 against what is really behind each, over a canvas and a terminal as bright as Lysica's hair; and how many were read. */
 async function faint(page: Page, scope: string): Promise<{ read: number; faint: string[] }> {
-  const bright = await page.addStyleTag({ content: '.mission-canvas { background: #dfe6ff !important; } .mission-canvas > *, .toasts { visibility: hidden !important; }' });
+  const bright = await page.addStyleTag({ content: '.mission-canvas { background: #dfe6ff !important; } .mission-canvas > *, .toasts { visibility: hidden !important; } .term-pane, .term-pane * { background: #dfe6ff !important; }' });
   const words = await page.locator(scope).evaluateAll((roots) => roots.flatMap((root) => [...root.querySelectorAll('*')]).flatMap((e) => {
-    const text = [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent!.trim()).join(' ').trim();
+    const field = e.matches('textarea, input') && !(e as HTMLInputElement).value;
+    const text = field ? (e as HTMLInputElement).placeholder : [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent!.trim()).join(' ').trim();
     const range = document.createRange();
     range.selectNodeContents(e);
-    const { x, y, width, height } = range.getBoundingClientRect();
+    const { x, y, width, height } = (field ? e : range).getBoundingClientRect();
     if (!text || width < 4 || height < 4 || x < 0 || y < 0 || x + width > innerWidth || y + height > innerHeight || e.closest('.sr, option, :disabled')) return [];
     // Scrolled out of its list, it is not seen.
     const seen = document.elementFromPoint(x + width / 2, y + height / 2);
-    return seen && (e.contains(seen) || seen.contains(e)) ? [{ text, x, y, width, height, colour: getComputedStyle(e).color.match(/[\d.]+/g)!.map(Number) }] : [];
+    return seen && (e.contains(seen) || seen.contains(e)) ? [{ text, x, y, width, height, colour: getComputedStyle(e, field ? '::placeholder' : null).color.match(/[\d.]+/g)!.map(Number) }] : [];
   }));
-  const bare = await page.addStyleTag({ content: '* { color: transparent !important; transition: none !important; } svg { visibility: hidden !important; }' });
+  const bare = await page.addStyleTag({ content: '*, ::placeholder { color: transparent !important; transition: none !important; } svg { visibility: hidden !important; }' });
   const shot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
   for (const tag of [bare, bright]) await tag.evaluate((t) => (t as unknown as HTMLElement).remove());
   const bad = await page.evaluate(async ({ shot, words }) => {
@@ -100,6 +101,13 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   await solid('less transparency', box);
   await device.send('Emulation.setEmulatedMedia', { features: [] });
   expect(await behind(page, box[1])).toEqual(['glass']);
+  // Low enough for the terminal to run on under the box.
+  await page.setViewportSize({ width: 900, height: 560 });
+  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('.composer-wrap .composer')!.getBoundingClientRect().top);
+  expect(under, 'the terminal runs on under the box').toBeGreaterThan(40);
+  const prompt = await faint(page, '.composer-wrap');
+  expect(prompt.faint, 'words in the prompt box').toEqual([]);
+  expect(prompt.read).toBeGreaterThan(0);
 });
 
 test('on a phone the open menu lies over the notes beside it, and a panel is solid', async ({ browser }) => {

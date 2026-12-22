@@ -35,7 +35,8 @@
 
 /* The one glass in a panel: a narrow session's prompt box, which the words scroll under. */
 @container panel (max-width: 900px) {
-  .composer-wrap .composer { background: rgba(24, 26, 38, var(--box, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+  .composer-wrap .composer { background: rgba(24, 26, 38, var(--box, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
+  .composer-wrap textarea::placeholder { color: #a9b0c2; }
 }
 
 /* On a phone a panel is the whole screen: there is nothing behind it to see. */

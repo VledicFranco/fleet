@@ -203,6 +203,9 @@ The material is `glass.css` and nothing else. Apple's rules (its Human Interface
   ([a ladder of fallbacks](https://dev.to/dimonb19a/liquid-glass-needs-a-ladder-394j)), so other browsers, an iPhone's among
   them, get the blur and the bright edge without the bend.
 - **Who asks their device for less transparency or more contrast gets solid ground**, and so does a browser without blur.
+  Safari, and Firefox unless it is switched on there, do not tell a page about the first
+  ([support](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency#browser_compatibility)): on
+  an iPhone it is «Increase Contrast» that makes Fleet solid.
 
 ## Motion and effects
 
