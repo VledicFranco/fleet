@@ -6,7 +6,7 @@ Decided by the owner on 2026-12-11 (ADR-002, whose text moved here; its last ver
 | When | Command |
 |---|---|
 | While working (seconds to a minute) | `npm run verify` (typecheck, unit tests, tools tests, gates); one e2e file: `cd packages/e2e && npx playwright test tests/<file>.spec.ts` |
-| Before pushing to main (in containers, not measured since 2026-12-18: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
+| Before pushing to main (in containers, about three minutes: see below; about eight minutes one after another) | `bash tools/ci-local.sh` (verifies `HEAD`; commit first) |
 | Is this commit green? | `bash tools/ci-local.sh --status [<ref>]` (exit 0 = yes) |
 | A pull request | `bash tools/ci-local.sh --pr <N>` (merged with the current `origin/main`) |
 | Mirror the verdict on GitHub | `bash tools/ci-local.sh --post` (a free `local-ci` commit status, once the commit is on GitHub) |
@@ -65,8 +65,10 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
 typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
-A full run's seconds, and its longest lane's, have not been measured since 2026-12-18, when a run took about 100 s: by
-2026-12-20 the lane with `mission.spec.ts` alone took 187 to 240 s, and cutting a long spec (below) is for that lane.
+A full run took a median of 186 s on 2026-12-21 (186, 187 and 182 s, none waiting for its turn; the second was red on
+one test), and its longest lane 179 s (179, 181 and 176 s). Before, the median was 240 s (212, 240 and 912 s, the last
+held by a hung test): 22% less. On 2026-12-18 a run took about 100 s; by 2026-12-20 the lane with `mission.spec.ts`
+alone took 187 to 240 s, and cutting a long spec (below) is for that lane.
 One after another: 505 s (2026-12-18).
 
 - **The shards** (`tools/ci/plan.mjs`, `shards`): the longest piece first, each to the shard with the least so far. A
