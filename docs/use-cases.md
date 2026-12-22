@@ -212,8 +212,9 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 ### UC-27 · Give me my computer back · part
 - «Why is this computer slow?» → what each session takes, and they shrink while the owner needs it.
 - **Today:** limits by count: 8 sessions per computer by default (`packages/node/src/daemon/daemon.ts:320`), a cap per
-  account if one is set (`packages/hub/src/api/caps.test.ts:24`). Nothing in `packages/` reads a session's memory or CPU.
-  **Missing:** S-4, S-18, O-12, E-11, O-13. **Owner:** S-4 spends tokens.
+  account if one is set (`packages/hub/src/api/caps.test.ts:24`). Each session's memory and CPU show on the map, in the list and on its page, and
+  a computer past the owner's memory limit starts no new worker and says why (O-12, `resources.spec.ts`).
+  **Missing:** S-4, S-18, E-11, O-13. **Owner:** S-4 spends tokens.
 - **Passes when** `[free]` a test process holding 500 MB under a session shows on it within 10 %, past the limit a new
   session is refused with the reason, and a listed program starting parks idle sessions that later return whole.
 

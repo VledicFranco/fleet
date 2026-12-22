@@ -13,14 +13,19 @@ let asking = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
 
+function tell(now: readonly NodeResources[]): void {
+  latest = now;
+  for (const f of listeners) f();
+}
+
 async function read(): Promise<void> {
-  if (asking || document.hidden) return;
+  if (document.hidden) { if (latest.length) tell([]); return; } // whoever comes back sees no figure of when they left
+  if (asking) return;
   asking = true;
   let now: readonly NodeResources[] = [];
   try { now = (await get<{ nodes?: NodeResources[] }>('/api/resources', AbortSignal.timeout(EVERY_MS - 1000))).nodes ?? []; } catch { /* a hub that is away, or from before it: not known */ }
   asking = false;
-  latest = listeners.size ? now : [];
-  for (const f of listeners) f();
+  tell(listeners.size && !document.hidden ? now : []);
 }
 const look = () => void read();
 
