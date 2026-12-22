@@ -22,7 +22,7 @@
 .decision-gist { font-size: 12px; color: var(--violet); }
 /* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */
 .decision-why { color: var(--muted); overflow-wrap: anywhere; }
-.decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
+.decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
 .decision-outside cite { display: block; font-style: normal; font-size: 11px; color: var(--accent-2); }
 .decision-undo { grid-column: 2 / -1; margin-top: -4px; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .decision-gist .icon { vertical-align: -2px; margin-right: 4px; }
@@ -32,7 +32,7 @@
 /* What an option costs, under its words. */
 .decision-card .decision-options .btn { flex-direction: column; gap: 1px; height: auto; padding-block: 5px; white-space: normal; text-align: center; }
 .decision-cost { display: block; font-size: 11px; font-weight: 400; opacity: .8; }
-.decision-rec { display: inline-block; margin-left: 4px; padding: 0 6px; background: color-mix(in srgb, currentColor 16%, transparent); border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.decision-rec { display: inline-block; margin-left: 4px; padding: 0 6px; background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 /* One loud button at a time: the first thing's. */
 .decision:not(:first-child) .btn-primary { color: var(--accent-2); background: rgba(255, 142, 99, .14); filter: none; }
 .decision:not(:first-child) .btn-primary .decision-cost { opacity: 1; }

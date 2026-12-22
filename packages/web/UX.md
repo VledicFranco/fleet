@@ -170,7 +170,8 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 
 - Text has 4.5:1 against what it lies on, placeholders too
   ([WCAG: contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). What is disabled is exempt, and a
-  plugin's own face answers for itself. The colours are the variables of `kit/tokens.css`.
+  plugin's own face answers for itself. The colours are the variables of `kit/tokens.css` and, on
+  glass, those of `glass.css`.
 - **A field is told by its fill, its label and its placeholder, not by a line around it**, as on Apple's systems. That is less than
   the 3:1 WCAG asks of an edge ([non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)); the
   owner chose it (2026-12-22). Who asks their device for more contrast gets the edge back, on every box.
