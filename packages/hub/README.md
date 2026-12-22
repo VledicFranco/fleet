@@ -88,7 +88,7 @@ per-account session cap's starts in flight and its 409; `budget.ts` the supervis
 `relay.ts` browsers and the
 terminal splice; `resources.ts` what sessions take, as each node last said; `waits.ts` the long polls; `sockets.ts` heartbeats; `releases.ts` the release desk and the rollout) ← `memory/` (what of the
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
-to workers, leases, outcomes by done-check; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
+to workers, leases, outcomes by done-check; one writer per folder, `folders.ts`, which the session and account routes ask too; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors
 redacted; ADR-012), `plugins/`, `workstreams/`, `events/` and `webhook/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
