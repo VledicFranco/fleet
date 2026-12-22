@@ -2,7 +2,7 @@
 // draws the figure again and never the zone around it.
 import { useMemo } from 'react';
 import { useNodeUse, useResources } from '../data/index.ts';
-import { fullText, memText, roomText } from '../kit/index.ts';
+import { fullText, memText, roomSoon, roomText } from '../kit/index.ts';
 
 /**
  * The figure, or that the computer starts no new worker. A refusal without a limit is a limit it cannot read (`NodeUse.refuses`,
@@ -17,8 +17,8 @@ export function ZoneTakes({ id }: { id: string }) {
   return <span className={`mc-word zone-takes${n.refuses ? ' full' : ''}`} title={about} data-testid="zone-takes">{text}</span>;
 }
 
-/** The computers that start no new worker now, for the scene: what draws all of it is drawn again only when that changes. */
+/** The computers that start no new worker until the owner makes room or mends the limit, for the scene: what draws all of it is drawn again only when that changes. */
 export function useFull(): ReadonlySet<string> {
-  const ids = useResources((nodes) => nodes.filter((n) => n.node.refuses).map((n) => n.nodeId).join('\n'));
+  const ids = useResources((nodes) => nodes.filter((n) => n.node.refuses && !roomSoon(n.node.refuses)).map((n) => n.nodeId).join('\n'));
   return useMemo(() => new Set(ids.split('\n')), [ids]);
 }

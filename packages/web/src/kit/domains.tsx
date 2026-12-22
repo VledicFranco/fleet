@@ -52,6 +52,6 @@ export function DomainTag({ d, size = 13, bold = false, className }: { d: Domain
  * Their own button lies over the names they may cut (`.mc-open`, `.row-open`), so it carries this, and no name's own title
  * would ever show there.
  */
-export function sessionAbout(s: Pick<SessionInfo, 'name' | 'cwd'>, account: string, domain: DomainShown | null): string {
-  return [s.name, s.cwd, `Account ${account}`, domain?.about, TAKES_ABOUT].filter(Boolean).join('\n');
+export function sessionAbout(s: Pick<SessionInfo, 'name' | 'cwd' | 'state'>, account: string, domain: DomainShown | null): string {
+  return [s.name, s.cwd, `Account ${account}`, domain?.about, s.state !== 'exited' && TAKES_ABOUT].filter(Boolean).join('\n');
 }

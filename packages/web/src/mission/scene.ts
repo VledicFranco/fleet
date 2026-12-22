@@ -21,7 +21,7 @@ export type Card = { id: string; rows: number; tone: Tone } & (
 export interface Zone {
   id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine';
   title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
-  /** A computer that starts no new worker: it has no room, or its limit cannot be read (O-12). The owner's to put right. */
+  /** A computer that starts no new worker: its sessions are past the limit, or that cannot be read (O-12). The owner's to put right. */
   full?: boolean;
 }
 
@@ -38,7 +38,7 @@ export interface SceneIn {
   /** By session: what it asks the owner by a decision card (kit `askedBy`), and why an answer has not reached it (`answerWaits`). */
   asks?: ReadonlyMap<string, string>;
   answerWaits?: ReadonlyMap<string, string>;
-  /** The computers that start no new worker, by their last reading (takes.tsx). */
+  /** The computers that start no new worker until the owner acts, by their last reading (takes.tsx). */
   full?: ReadonlySet<string>;
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;

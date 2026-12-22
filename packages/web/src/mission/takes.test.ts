@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { draw, hub, newPage, reading, wait } from '../page.testkit.ts';
-import { ZoneTakes } from './takes.tsx';
+import { useFull, ZoneTakes } from './takes.tsx';
 
 beforeEach(newPage);
 
@@ -34,5 +34,25 @@ test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, a
   hub.set('/api/resources', () => reading(312, 1, { refuses: 'node memory cap unreadable: 4gb' }));
   await wait(10_000);
   assert.deepEqual(says(), ['fix limit', 'It starts no new worker: your limit cannot be read: 4gb']);
+  await p.close();
+});
+
+test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is the owner\'s to act on; one where sessions just started has no room for a minute, and is not', async () => {
+  const Full = () => h('i', { 'data-testid': 'full' }, [...useFull()].join());
+  const says = () => [p.text('full'), p.text('zone-takes')];
+  const now = (refuses: string | null, limitMb: number | null = 4000) => hub.set('/api/resources', () => reading(2760, 1, { limitMb, refuses }));
+  now('node memory cap held: its sessions take 2760 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 2 just started and will grow, so they count as 4500 MB for now');
+  const p = await draw(h('div', null, h(Full), h(ZoneTakes, { id: 'n1' })));
+  await wait(20);
+  assert.deepEqual(says(), ['', 'no room']);
+  now('node memory cap reached: its sessions take 4100 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)');
+  await wait(10_000);
+  assert.deepEqual(says(), ['n1', 'no room']);
+  now('node memory cap unreadable: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB, 1 or more', null);
+  await wait(10_000);
+  assert.deepEqual(says(), ['n1', 'fix limit']);
+  now(null);
+  await wait(10_000);
+  assert.deepEqual(says(), ['', '69% full']);
   await p.close();
 });

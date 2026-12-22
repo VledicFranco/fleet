@@ -52,8 +52,8 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   of one core. On a card what the session asks takes that place: the owner acts on that first. A computer's zone says what
   its sessions take together (Lysica's own share too, which stands on her session's page), or how full it is where the
   owner set a limit, «no room» once that is reached (or sooner, while sessions that just started hold their place) and «fix limit» where it cannot be read; the computers' page says why.
-  The figures and these words show from near. That a computer starts no new worker shows from every distance: it needs the owner, so its zone
-  has that state's mark, though none of its cards does and the count of what waits does not count it. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
+  The figures and these words show from near. That a computer starts no new worker until the owner makes room or mends the limit shows from every
+  distance: its zone needs the owner and has that state's mark (not while sessions that just started hold their place: that ends by itself), though none of its cards does and the count of what waits does not count it. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)
@@ -90,11 +90,11 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 
 | State | Shape | Means |
 |---|---|---|
-| needs you | filled amber diamond, `!` | a permission, a folder's trust, a setup screen, a suggestion or a task waits; a session is out of usage; an account or a connection has to log in; a connection lacks a setting |
+| needs you | filled amber diamond, `!` | a permission, a folder's trust, a setup screen, a suggestion or a task waits; a session is out of usage; an account or a connection has to log in; a connection lacks a setting; a computer starts no new worker until there is room or its limit is mended |
 | broken | filled red octagon, × | a connection cannot be read; a release stopped on a computer |
 | working | violet ring with a turning arc | a session starts or works; a task runs; a release rolls out; a connection reads for the first time |
 | done | green ring, check | finished: a session that ended, a task that is done, a plugin's card that says so |
-| quiet | small grey ring | nothing to do: an idle session, a task that waits for a worker, a healthy account, one out of usage (it comes back by itself), a connection that reads, a computer that is online |
+| quiet | small grey ring | nothing to do: an idle session, a task that waits for a worker, a healthy account, one out of usage (it comes back by itself), a connection that reads, a computer that is online and has room, or will in a minute |
 | not known | dashed grey ring, slash | what it shows may not be true: its computer is offline, its connection has not answered lately, its login is not checked yet |
 
 A plugin's card says its own state. While its connection has a trouble the card shows the trouble's, unless it needs the

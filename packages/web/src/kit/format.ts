@@ -79,6 +79,9 @@ export function roomText(refusal: string): string {
   return known ? refusal.replace(...known) : refusal;
 }
 
+/** A refusal that ends by itself within a minute, as what just started has grown: nothing for the owner to do. */
+export const roomSoon = (refusal: string): boolean => refusal.startsWith('node memory cap held');
+
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;
 }

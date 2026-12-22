@@ -126,7 +126,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
-      <Status counts={counts} lost={lost} connected={fleet.connected} onNext={next} />
+      <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}
       {/* In the first steps the tray's sheet has the place they would have. */}
       {!hidden && !(setup && tray && sheet) && (
