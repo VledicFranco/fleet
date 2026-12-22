@@ -10,6 +10,7 @@ export * from './plugin.ts';
 export * from './keeper.ts';
 export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)
 export * from './domains.ts'; // the owner's lives, as they describe them in a file (A-14)
+export * from './time-place.ts'; // the owner's schedules, place and weather thresholds, as they write them in a file (E-3)
 export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';

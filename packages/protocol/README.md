@@ -15,6 +15,8 @@ when the two disagree, this package wins.
     every reason to refuse one, `folderKey` (how two folders are compared), `DEFAULT_DOMAIN`, what is shown of them
     (`DomainBrief`, `DomainsReport`), and the exit code that tells the hub's keeper a file was refused (`HUB_EXIT_REFUSED`, in
     `src/keeper.ts`);
+  - the owner's time and place (`src/time-place.ts`, E-3): their file of schedules and weather thresholds (`TimePlace`, `Schedule`,
+    `WeatherThreshold`) with every reason to refuse one;
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`, and how long the hub waits
     for a spawn or a forget that involves a worktree (`WORKTREE_SPAWN_MS`, `WORKTREE_FORGET_MS`);
@@ -80,7 +82,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage) ← `time-place.ts` (the shape of the owner's schedules and weather file, on `domains.ts` too), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `room.ts` and `shell.ts`.
 
 ## Verification

@@ -1,6 +1,7 @@
 // A JSON text read with the line each part of it is on, so that a file the owner wrote can be refused with its line named.
 // JSON.parse says no line for some mistakes and, of a key written twice, silently keeps the last one (ADR-021). The
-// grammar is JSON's own, with no comments and no trailing commas, and JSON.parse still reads the values.
+// grammar is JSON's own, with no comments and no trailing commas, and JSON.parse still reads the values. Read so are the
+// owner's domains (domains/) and their schedules and weather (time-place/).
 
 /** Something wrong at a line. */
 export interface Problem { line: number; what: string }
@@ -86,3 +87,32 @@ export function readJson(text: string): ReadJson {
     lineOf: (path) => { for (let n = path.length; n > 0; n--) { const line = lines.get(id(path.slice(0, n))); if (line) return line; } return lines.get(id([])) ?? 1; },
   };
 }
+
+/** What a schema says of a value; Zod's `safeParse` fits. */
+interface Checks<T> {
+  safeParse(v: unknown): { success: true; data: T; error?: undefined }
+    | { success: false; error: { issues: Array<{ path: Array<string | number>; message: string } & ({ code: 'unrecognized_keys'; keys: string[] } | { code: string; keys?: undefined })> } };
+}
+
+/** A file's text as `schema` takes it, or every problem found in it, the first line first (a syntax error hides the rest). */
+export function readChecked<T>(raw: string, schema: Checks<T>): { value: NonNullable<T> } | { problems: Problem[] } {
+  const text = raw.replace(/^\uFEFF/, '');
+  const garbled = text.indexOf('\uFFFD');
+  if (garbled >= 0) return { problems: [{ line: text.slice(0, garbled).split('\n').length, what: 'this is not UTF-8 text: save the file as UTF-8' }] };
+  let json: ReadJson;
+  try { json = readJson(text); } catch (e) {
+    if (e instanceof NotJson) return { problems: [{ line: e.line, what: e.message }] };
+    throw e;
+  }
+  const read = schema.safeParse(json.value);
+  const problems = [...json.twice];
+  for (const issue of read.error?.issues ?? []) {
+    // An unknown key is an issue of the object around it: the line to name is the key's own.
+    if (issue.keys) for (const key of issue.keys) problems.push({ line: json.lineOf([...issue.path, key]), what: `${place([...issue.path, key])}: Fleet knows no such key here` });
+    else problems.push({ line: json.lineOf(issue.path), what: `${issue.path.length ? `${place(issue.path)}: ` : ''}${issue.message}` });
+  }
+  return problems.length || !read.success ? { problems: problems.sort((a, b) => a.line - b.line) } : { value: read.data! };
+}
+
+/** `domains[1].folders[0].path`. */
+const place = (path: ReadonlyArray<string | number>) => path.map((p, i) => (typeof p === 'number' ? `[${p}]` : i ? `.${p}` : p)).join('');

@@ -45,6 +45,39 @@ test('the event desk is there with the webhook source behind it: a sender in the
   }
 });
 
+test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the file in the hub\'s data brings both, and without it nothing is asked of anybody', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const desk = parts.events.desk!;
+  const hour = Math.floor(Date.now() / 3_600_000) * 3600;
+  const asked = t.mock.method(globalThis, 'fetch', async () => Response.json({ hourly: { time: [hour, hour + 3600], wind_gusts_10m: [20, 90] } }));
+  try {
+    desk.serve();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual([desk.list().sources, asked.mock.callCount()], [[], 0]);
+    desk.standby();
+    const file = path.join(dir, 'time-place.json');
+    fs.writeFileSync(file, JSON.stringify({
+      timeZone: 'Etc/UTC', schedules: [{ id: 'call', summary: 'Call the bank', time: '09:00', date: '2026-01-02' }],
+      weather: { source: 'open-meteo', latitude: 0, longitude: 0, thresholds: [{ id: 'storm', measure: 'gusts', above: 80, hours: 2 }] },
+    }));
+    fs.utimesSync(file, Date.parse('2026-01-01T00:00Z') / 1000, Date.parse('2026-01-01T00:00Z') / 1000); // written before the date came
+    desk.serve();
+    for (const end = Date.now() + 15_000; desk.list().waiting < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(desk.list().events.map((e) => [e.source, e.kind]), [['clock.call', 'schedule.due'], ['weather.storm', 'weather.threshold']]);
+    assert.equal(asked.mock.callCount(), 1);
+  } finally {
+    desk.standby();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('A-17: the digest has what the owner\'s tray shows of the plugins: a line she pinned on the board for the owner waits for them', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);

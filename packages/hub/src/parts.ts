@@ -17,6 +17,7 @@ import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { TaskRunner } from './tasks/index.ts';
+import { ClockSource, openMeteo, TIME_PLACE_FILE, TimePlaceFile, WeatherSource } from './time-place/index.ts';
 import { SessionGrants } from './vault/index.ts';
 import { WebhookSource } from './webhook/index.ts';
 
@@ -53,7 +54,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
       plugins,
-      events: openEvents(hub, vault, cards),
+      events: openEvents(hub, c, vault, cards),
       cards,
     },
     more: [{
@@ -113,11 +114,14 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
 
 /**
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
- * event carded to a decision card names one the card desk keeps, and that waits for the owner.
+ * event carded to a decision card names one the card desk keeps, and that waits for the owner. The clock and the weather
+ * bring nothing, and the weather asks nothing, until the owner writes their file (E-3).
  */
-function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk): EventDeps {
+function openEvents(hub: Hub, { dataDir }: HubEnv, { vault }: VaultDeps, cards: CardDesk): EventDeps {
   const webhooks = new WebhookSource(vault);
-  return { desk: new EventDesk(hub, [webhooks], { cardState: (id) => cards.stateOf(id) }), webhooks };
+  const timePlace = new TimePlaceFile(path.join(dataDir, TIME_PLACE_FILE));
+  const sources = [webhooks, new ClockSource(timePlace, hub.db), new WeatherSource(timePlace, hub.db, openMeteo())];
+  return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

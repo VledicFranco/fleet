@@ -1,0 +1,17 @@
+{
+  "timeZone": "Etc/UTC",
+  "schedules": [
+    { "id": "plants", "summary": "Water the plants", "time": "09:00", "domain": "home" },
+    { "id": "accounts", "summary": "The bakery's accounts for the week", "time": "17:30", "weekdays": ["fri"], "domain": "bakery" },
+    { "id": "passport", "summary": "The passport ends in three months", "time": "10:00", "date": "2031-02-28" }
+  ],
+  "weather": {
+    "source": "open-meteo",
+    "latitude": 0,
+    "longitude": 0,
+    "thresholds": [
+      { "id": "rain", "measure": "precipitationChance", "above": 70, "hours": 24 },
+      { "id": "frost", "measure": "temperature", "below": 0, "hours": 48, "domain": "home" }
+    ]
+  }
+}

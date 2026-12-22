@@ -38,6 +38,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **Hub**
   - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
   - `FLEET_DOMAINS` (default `<FLEET_HUB_DATA>/domains.json`, which may be missing): the file that describes the owner's domains (see «Domains»). Set, the file must be there. A mistake in it stops the start.
+  - `<FLEET_HUB_DATA>/time-place.json` (no variable; may be missing): the owner's time zone, schedules, place and weather thresholds (see «Time and weather»). Read again as it changes; a mistake in it never stops the hub.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
@@ -943,7 +944,7 @@ in `packages/protocol/src/plugin.ts`.
 ## Outside events (E-1, ADR-020)
 What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
 what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and the desk), `packages/hub/src/webhook/` (the first
-source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
+source), `packages/hub/src/time-place/` (the clock and the weather), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
 `FleetEvent`, which is a line of the log of what Fleet did.
 - **A source** implements `EventSource` in its own folder and is one element of the list in `parts.ts`; nothing in `events/`
   changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`). It runs only while the hub has the port:
@@ -987,6 +988,39 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
   `fleet_status` has `eventsWaiting`, or there `unknown: <the status code>` (`unknown: no answer` when the hub did not answer) when it could
   not say, never the failure's text (A-3: the status counts as states only), and her digest lists those that wait by id and
   source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
+
+### Time and weather (E-3)
+A time that comes and a forecast that crosses a threshold are outside events, from the sources `clock` and `weather`. The owner sets
+both up in one file, `<FLEET_HUB_DATA>/time-place.json`; [`packages/hub/time-place.example.json`](../packages/hub/time-place.example.json)
+is a made-up one. Code: `packages/hub/src/time-place/`, the file's shape `packages/protocol/src/time-place.ts` (`TimePlace`). Without
+the file neither source is there, and nothing is asked of anybody.
+- **The file:** `timeZone` (an IANA name, required: no guess is made), `schedules` and `weather`, both optional. It is read again as it
+  changes, within 15 s for a schedule and a minute for the weather. A mistake in it (a key Fleet does not know included) stops these two
+  sources, never the hub: the source `clock.file` says it with its line in `GET /api/events`, the log too, and what came due meanwhile
+  is brought once the file is right. Nothing in Fleet writes it, and no route changes it.
+- **A schedule** `{id, summary, time, date? | weekdays?, domain?}`: at `time` (`09:00`, on the owner's clock) on one `date`, on some
+  `weekdays` (`mon` … `sun`), or every day. Its event is `schedule.due` from `clock.<id>`: `at` is the planned time (also its key),
+  `receivedAt` when it was brought, so a late one shows, and the payload has `planned` on the owner's clock, `timeZone` and `missedBefore`.
+- **Missed while no hub ran:** brought once at the next start, however late. **Several missed repeats are one event**, the last one's, with
+  the number before it in `missedBefore`: a week away is one thing to know, not seven. What was handled is kept in `fleet.db`
+  (`clock.schedules`), and the key keeps an event once if the hub ended before writing that down. One written while the hub was down
+  counts from the file's own date; a `date` already past when it was written never comes, and the source's `problem` says so. New times
+  under the same `id` start anew from the edit; other words do not.
+- **Summer and winter time:** nine stays nine on the owner's clock. A time the clock skips comes as much later as it jumped (02:30 at what
+  is then 03:30); one it shows twice comes once, the first time.
+- **The weather** `{source, latitude, longitude, thresholds}`. `source` is `open-meteo`, the only one so far: [Open-Meteo](https://open-meteo.com/en/docs)
+  needs no key and is free for [non-commercial use](https://open-meteo.com/en/terms). **The place is sent to it**, rounded to two decimals
+  (about a kilometre), with the measures, about once an hour while the hub runs; its terms say its logs may hold coordinates and go
+  after 90 days. Nothing else is sent, and no redirect is followed.
+- **A threshold** `{id, measure, above | below, hours?, domain?}`: `temperature` (°C), `precipitation` (mm in an hour), `precipitationChance`
+  (%) or `gusts` (km/h), in any of the next `hours` (24 unless said, at most 168). Its event is `weather.threshold` from `weather.<id>`, with
+  the first hour past it and the most extreme one. **It is brought when the forecast crosses the threshold, not while it stays past it**,
+  also across a restart (`weather.thresholds` in `fleet.db`): the next one needs a forecast back on the other side first. The first
+  forecast after a threshold is written or changed counts as a crossing if it is past it. One that moves to and fro over the threshold is
+  an event each time, at most one every two hours.
+- **A forecast that does not come** (asked again in 5 minutes), or lacks hours without one past the threshold, changes nothing; `problem` says it.
+- **All of it is outside text** (ADR-020 §2), the owner's own words in a schedule too: Lysica reads kind, summary and payload between
+  the marks, and the log has ids and sources only. Of a forecast only numbers are taken, and `problem` never quotes the provider.
 
 ## Decision cards (H-9)
 One question for the owner, whoever asks it, answered in one tap (`docs/vision.md` «Decide»). Code: `packages/hub/src/cards/` (the

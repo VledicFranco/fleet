@@ -1,0 +1,6 @@
+// The time and the weather as outside events (E-3): two sources behind the event door (ADR-020), `clock` for the owner's
+// schedules and `weather` for a forecast that crosses a threshold of theirs. Both are set up by one file the owner writes.
+export { TimePlaceFile, TIME_PLACE_FILE } from './file.ts';
+export { ClockSource } from './clock.ts';
+export { WeatherSource } from './weather.ts';
+export { openMeteo } from './open-meteo.ts';
