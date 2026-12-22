@@ -12,7 +12,7 @@ tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so 
 The heading ends with the state: **works**, **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
 (no such line: nothing). A check costs nothing (`[free]`: fakes or local test sites), real Claude sessions (`[tokens]`), or
 the owner's device, account or money (`[owner]`); its numbers are proposals. The order, most screen time saved first, is an
-opinion: nothing counts the owner's minutes until H-12 is built.
+opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and none elsewhere.
 
 ## 1. Watch my chats and inboxes, so I don't have to
 ### UC-1 · Work chat, watched · nothing yet
@@ -229,8 +229,8 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
-- **Today:** the hub keeps an audit log, and none of her 29 tools reads it (`supervisor.spec.ts:40`). **Missing:** H-12,
-  O-4, V-5, A-9, V-14, A-10. **Owner:** A-12's question (UC-6), and the table below.
+- **Today:** the hub keeps an audit log, and none of her 29 tools reads it (`supervisor.spec.ts:40`). **Missing:** O-4,
+  V-5, A-9, V-14, A-10. **Owner:** A-12's question (UC-6), and the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
 

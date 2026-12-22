@@ -1,0 +1,113 @@
+// The owner's week (H-12): a page kept visible for a known time and then hidden is counted by the hub to within a second, once
+// for two pages, also when the hub was away meanwhile, and all of it is there after the hub restarts; a question of Claude
+// Code's counts as asked and answered; and the canvas says this week's numbers beside last week's in one line, on a phone too.
+import { test, expect, type Page } from '@playwright/test';
+import type { Measured } from '@fleet/protocol';
+import { Fleet } from '../src/harness.ts';
+import { login, openPanel } from '../src/ui.ts';
+
+let fleet: Fleet;
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  await fleet.loggedInAccount('alpha', 'main');
+  await fleet.readyWorker('alpha', 'builder');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+test.describe.configure({ mode: 'serial' });
+
+const read = () => fleet.ok<Measured>('GET', '/api/measure');
+/** This week's and last week's together: a run can begin on Sunday night. */
+const total = async () => { const { week, before } = await read(); return week.seconds + before.seconds; };
+/** The owner turns to another tab, or comes back: a browser that a test drives shows every page it has. */
+const turn = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+const touch = async (page: Page) => { await page.mouse.move(300, 300); await page.mouse.move(310, 300); };
+const now = (page: Page) => page.evaluate(() => Date.now());
+
+test('H-12 AC-1 AC-2: a page looked at for a known time and then hidden is in the hub\'s total within a second, by page, and hidden it counts no more', async ({ page }) => {
+  await login(page, fleet);
+  await page.waitForTimeout(2000);
+  expect(await total(), 'nobody touched it yet').toBe(0);
+  await touch(page);
+  const from = await now(page);
+  await page.waitForTimeout(4000);
+  await openPanel(page, 'accounts');
+  await page.waitForTimeout(3000);
+  await turn(page, true);
+  const looked = (await now(page) - from) / 1000;
+  await expect.poll(async () => Math.abs(await total() - looked)).toBeLessThanOrEqual(1);
+  const { week, before } = await read();
+  for (const [name, least] of [['fleet', 3], ['accounts', 2]] as const) expect((week.pages[name] ?? 0) + (before.pages[name] ?? 0), name).toBeGreaterThanOrEqual(least);
+  const was = await total();
+  await page.waitForTimeout(17_000); // longer than it takes a page to say what it has
+  expect(await total()).toBe(was);
+});
+
+test('H-12 AC-5: two pages looked at in the same minute count it once', async ({ context }) => {
+  const was = await total();
+  const [a, b] = [await context.newPage(), await context.newPage()];
+  for (const p of [a, b]) await login(p, fleet);
+  await touch(a);
+  const from = await now(a);
+  await touch(b);
+  await a.waitForTimeout(6000);
+  for (const p of [a, b]) await turn(p, true);
+  const looked = (await now(a) - from) / 1000;
+  await a.waitForTimeout(1000); // for both reports to arrive
+  expect(Math.abs(await total() - was - looked)).toBeLessThanOrEqual(1);
+});
+
+test('H-12 AC-4 AC-2: while the hub is away the page keeps counting and says all of it once it is back, and a restart loses nothing', async ({ page }) => {
+  const was = await read(), before = await total();
+  await login(page, fleet);
+  await touch(page);
+  const from = await now(page);
+  await page.waitForTimeout(1000);
+  await fleet.stopHub();
+  await page.waitForTimeout(5000);
+  await turn(page, true);
+  const looked = (await now(page) - from) / 1000;
+  await fleet.startHub();
+  expect(await total()).toBeGreaterThanOrEqual(before);
+  await expect.poll(async () => Math.abs(await total() - before - looked), { timeout: 30_000 }).toBeLessThanOrEqual(1);
+  expect((await read()).week.from >= was.week.from).toBe(true);
+});
+
+test('H-12 AC-6 AC-2: a question of Claude Code\'s that reached the owner is a card asked, and their answer a card answered', async () => {
+  await fleet.waitFor((s) => s.nodes[0].online && s.sessions.some((x) => x.name === 'builder' && x.state === 'idle'), 30_000, 'builder back after the restart');
+  const { week: was } = await read();
+  const { id } = await fleet.session('builder');
+  await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file measured.txt' });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.pendingPermission), 20_000, 'a permission');
+  await expect.poll(async () => (await read()).week.asked).toBe(was.asked + 1);
+  expect((await read()).week.answered).toBe(was.answered);
+  await fleet.ok('POST', `/api/sessions/${id}/answer`, { choice: 1 });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle'), 20_000, 'builder idle');
+  await expect.poll(async () => (await read()).week.answered).toBe(was.answered + 1);
+  expect((await read()).week.asked).toBe(was.asked + 1);
+});
+
+test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one line, whole and under the dock, also on a phone', async ({ page }) => {
+  await login(page, fleet);
+  const line = page.getByTestId('week'), { week, before } = await read();
+  await expect(line.getByTestId('week-asked')).toHaveText(`${week.asked} (${before.asked}) asked`);
+  await expect(line.getByTestId('week-answered')).toHaveText(`${week.answered} (${before.answered}) answered`);
+  // Weeks as full as one gets.
+  const full = { ...week, seconds: 35_940, asked: 138, answered: 127, alone: 423 };
+  await page.route('**/api/measure', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { week: full, before: full } }) : r.continue()));
+  for (const [width, height] of [[1440, 900], [1001, 700], [800, 1100], [390, 844], [360, 780], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await expect(line.getByTestId('week-looked')).toContainText('9h 59m (last 9h 59m)');
+    const at = await line.evaluate((e) => {
+      const b = e.getBoundingClientRect(), dock = document.querySelector('.lys-dock-row')!.getBoundingClientRect();
+      return { cut: e.scrollWidth - e.clientWidth, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5 };
+    });
+    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, lines: 1, inside: true, clear: true });
+  }
+  await openPanel(page, 'list');
+  await expect(line).toHaveCount(0);
+});

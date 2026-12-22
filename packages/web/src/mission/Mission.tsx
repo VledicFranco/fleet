@@ -7,6 +7,7 @@ import { useCommander, useLocal } from '../data/index.ts';
 import { answerWaits, askedBy, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
+import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
@@ -136,6 +137,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
         {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} greeted={fleet.greeted} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
         {dock && <Dock lost={lost !== null} />}
       </div>
+      {cover === 'none' && !setup && <Week />}
     </div>
   );
 });

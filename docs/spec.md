@@ -259,6 +259,8 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
 PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
 DELETE /api/state/:key                  (human only) -> {ok:true}
+GET    /api/measure                     (human only) -> {week: MeasuredWeek, before: MeasuredWeek}  (this week and last: {from, seconds, pages: {[page]: seconds}, asked, answered, alone}; see «The owner's week»)
+POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}  (what a page was looked at, in ms since 1970, and the owner's time zone; at most 1,000 stretches of at most a day; the same again changes nothing; 400 otherwise; not audited)
 GET    /api/plugins                     (human only) -> {plugins: PluginState[], problem?}  (every plugin with its connections and cards, never a
                                             secret; without plugins the list is empty and problem says why)
 GET    /api/plugins/tools               -> {tools: PluginTool[]}  (what Lysica can call now: the tools of the plugins with a connection that is on and set up)
@@ -1091,6 +1093,21 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told`, `audit.card.lost`; the
   events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
   These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
+
+## The owner's week (H-12)
+How long the owner looked at Fleet, what was asked of them and what was done without them. Code: `packages/hub/src/measure/` and
+`packages/web/src/measure/`, shapes in `packages/protocol/src/measure.ts`. Only the owner reads it, and nothing of it leaves the hub.
+- **Looked at:** a page of Fleet's that is visible and that the owner touched (pointer, wheel or key) in the last three minutes. Each
+  page reports its stretches by the name of the route on show (`fleet`, `session`, …), every 15 s and as it is hidden; what the hub
+  did not take stays in that browser and is sent when it answers, or by the next page that opens. A moment two pages were
+  looked at counts once in `seconds`, and in each page's own number. Times more than 60 days ago or 5 minutes ahead are dropped.
+- **`asked`, `answered`:** decision cards made and answered; permissions Claude Code asked for (each once, less those the supervisor
+  answered; answered when the session goes on); and folders the owner let a session into with the button.
+- **`alone`:** what the hub audited of the supervisor, less what asks the owner, only reads, is her own notes (memory, workstreams)
+  or failed. An act that followed from a card's answer is not told apart yet, and counts.
+- **A week** is Monday to Sunday in the time zone the owner's page last said (UTC until then). Kept through `db.state` (ADR-016):
+  `measure.days`, `measure.weeks`, `measure.questions`, `measure.zone`.
+- **Seen:** one line under the dock on the canvas, this week's numbers with last week's in brackets.
 
 ## Browser WebSocket `/ws`
 

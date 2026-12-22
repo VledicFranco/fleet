@@ -17,6 +17,7 @@ export * from './names.ts';
 export * from './asks.ts';
 export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
+export * from './measure.ts'; // the owner's week: time looked at Fleet, cards, acts done unasked (H-12)
 export * from './resources.ts';
 export * from './room.ts'; // which kind of refusal a node's words for no room are (O-12)
 export * from './shell.ts'; // the command that removes a session's copy by hand, and a folder as one word of it (N-7)

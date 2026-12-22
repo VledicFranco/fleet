@@ -9,6 +9,7 @@ import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
 import { ListView } from '../list/index.ts';
 import { LysicaView, PersonasDialog, usePersonas } from '../lysica/index.ts';
+import { measure } from '../measure/index.ts';
 import { Mission, type Cover, type MissionHandle } from '../mission/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { CardPanel, Connections, finishLogin } from '../plugins/index.ts';
@@ -27,6 +28,8 @@ const CHECK_TIMEOUT_MS = 5000;
 
 export function App() {
   const [auth, setAuth] = useState<Auth>({ state: 'checking' });
+  // Also while the hub is away: what is looked at then is told once it answers (H-12).
+  useEffect(measure, []);
 
   // One check at a time: on a dead tailnet a check can hang for many seconds, and an old one failing after a newer one
   // succeeded would throw the owner out of the fleet view. A page without its cookie (the first visit, or one expired)

@@ -4,6 +4,7 @@
 import type { CardDesk } from '../cards/index.ts';
 import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
+import { Measure } from '../measure/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
@@ -16,6 +17,7 @@ import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
 import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
+import { measureRoutes } from './measure.ts';
 import { memoryRoutes } from './memory.ts';
 import { personaRoutes } from './persona.ts';
 import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
@@ -55,6 +57,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   // follows the hub from its start, and a hub that takes the port (a rollback too) starts it empty.
   const shown = new ShownQuestions();
   let unfollowShown = (): void => {};
+  const measure = new Measure(hub);
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
     { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
@@ -63,6 +66,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
     { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
+    // Before whatever acts as it starts (H-12).
+    { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
     { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },

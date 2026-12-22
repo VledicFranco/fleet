@@ -11,6 +11,7 @@ export * from './ws.ts';
 export * from './store.ts';
 export * from './saved.ts';
 export { useNodeUse, useResources } from './resources.ts';
+export { measureApi } from './measure.ts';
 export * from './lysica.ts';
 export * from './persona.ts';
 export { isHerSession, named, sessionName } from './name.ts';

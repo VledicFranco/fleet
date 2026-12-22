@@ -97,7 +97,7 @@ dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened
 redacted; ADR-012), `plugins/`, `workstreams/`, `events/`, `webhook/` and `time-place/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
+`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
 `shown.ts` the question of each session a read that counts last served the supervisor, for the session routes' check of her yes;
 `feature.ts` the one shape of an ability: its routes, and what it does when the hub starts, serves, stands by, stops and
 closes; `features.ts` every ability, in the order they start; `router.ts`, `common.ts`, `http.ts`) ← `parts.ts` (what the
@@ -113,6 +113,9 @@ computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `parts.ts`); 
 what one accepts (whose words, which parent, when it may end, how long), pure; `store.ts` the records, on `db.state`;
 `follow.ts` writes the end of a linked task on them, when it happens and again after every pass of the task runner, for one that ended
 on a hub already replaced. Its routes are `api/workstreams.ts`.
+
+`measure/` (H-12), above `fleet/` and below `api/`: the owner's week, from their pages' reports, the hub's events and what sessions ask
+([README](src/measure/README.md)). Its routes are `api/measure.ts`.
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
@@ -153,6 +156,7 @@ stays open to agents), a browser profile refused while held, and no value or tok
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).
 Workstreams: what is refused, loops, the timeline that only grows, a linked task's end and a rollback (`workstreams/workstreams.test.ts`); the source from the credential, the audit without words, outside words out of the list and refused on the record, a close undone, a restart and a release, with a task that ends during it (`api/workstreams.test.ts`).
 Her digest: its size at the edge, what gives way, words held back, each state in which a session waits for the owner, for which session and when (`digest/*.test.ts`); over a real link, after a `/clear`, before and after she read a worker, a tool that failed, tools looked up (`api/digest.test.ts`), and with prompts nobody sent through Fleet, a note of Fleet's (the hub's own, never the owner's words), hers under the API token, what is typed in her terminal, a long message with a report behind it, a login code typed in her terminal or sent from the page at a login screen found in no file, event nor memory, and a prompt her computer refused written down with why (`api/prompt-senders.test.ts`, both on `api/digest.testkit.ts`; how a prompt is matched to its sender, a note's too, and for how long one waits, `fleet/prompts.test.ts`).
+The owner's week: a moment counted once, weeks where they are, questions and acts, two hubs on one file (`measure/measure.test.ts`), theirs alone and there after a restart (`api/measure.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`); a folder's domain and the

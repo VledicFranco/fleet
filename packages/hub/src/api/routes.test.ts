@@ -13,6 +13,8 @@ const OWNER_ONLY = [
   'GET /api/state',
   'PUT /api/state/:key',
   'DELETE /api/state/:key',
+  'GET /api/measure',
+  'POST /api/measure',
   'POST /api/sessions/:id/trust',
   'POST /api/sessions/:id/grant',
   'POST /api/sessions/:id/auto-rotate',

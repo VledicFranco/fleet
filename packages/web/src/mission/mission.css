@@ -201,7 +201,7 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 /* A phone on its side: the last line holds what needs the owner, the dock and the one button; the tray opens over it. */
 .mission[data-shape='low'] .hud-controls { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }
 .mission[data-shape='low'] :is(.hud-zoom, .hud-arrange) { display: none; }
-.mission[data-shape='low'] .lys-dock { bottom: calc(8px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 240px)); }
+.mission[data-shape='low'] .lys-dock { bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 240px)); }
 .mission[data-shape='low'] .tray { top: auto; right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
 .mission[data-shape='low'] .tray.open { top: calc(64px + env(safe-area-inset-top)); bottom: calc(76px + env(safe-area-inset-bottom)); max-height: none; }
 @media (max-width: 700px) {
