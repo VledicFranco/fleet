@@ -86,7 +86,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both
   buttons call, and what it says became of the copy (`worktree.ts`, N-7), and what a session or a computer takes (`takes.tsx`, O-12)).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
-  state and whole; the stylesheet shows the one for the distance) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
+  state and whole; the stylesheet shows the one for the distance) and `takes.tsx` (what a computer's sessions take, on its zone's head) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
   (`Setup.tsx`) over it.
 - `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas

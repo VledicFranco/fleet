@@ -20,4 +20,4 @@ export * from './vault.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem, worktreeToast } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';
-export { ComputerTakes, SessionTakes, TAKES_ABOUT } from './takes.tsx';
+export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';

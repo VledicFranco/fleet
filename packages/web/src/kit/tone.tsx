@@ -38,8 +38,8 @@ export function taskTone(t: TaskInfo, online: boolean): Tone {
   return !online ? 'unknown' : t.status === 'queued' ? 'quiet' : 'working';
 }
 
-/** A computer that answers is as it should be; one that does not says nothing. */
-export const nodeTone = (online: boolean): Tone => (online ? 'quiet' : 'unknown');
+/** A computer that answers is as it should be, unless it starts no new worker until the owner acts (`full`: takes.tsx `useFull`); one that does not says nothing. */
+export const nodeTone = (online: boolean, full: boolean): Tone => (!online ? 'unknown' : full ? 'needs-you' : 'quiet');
 
 const SHAPE: Record<Tone, JSX.Element> = {
   'needs-you': <><path className="tone-fill" d="M12 1.8 22.2 12 12 22.2 1.8 12z" /><path className="tone-mark" d="M12 7v6M12 16.6v.1" /></>,

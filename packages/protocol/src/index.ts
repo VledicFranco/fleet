@@ -17,5 +17,6 @@ export * from './asks.ts';
 export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
 export * from './resources.ts';
+export * from './room.ts'; // which kind of refusal a node's words for no room are (O-12)
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
 export * from './persona.ts';

@@ -1,5 +1,7 @@
 // What a session or a computer takes, in words (O-12). Each figure reads its own, so a new reading draws the figure again and never the
 // card, the zone or the page around it; where nothing is known, nothing is drawn.
+import { useMemo } from 'react';
+import { roomKind } from '@fleet/protocol/browser';
 import { useNodeUse, useResources } from '../data/index.ts';
 import { cpuText, fullText, memText, roomText } from './format.ts';
 import { Icon } from './icons.tsx';
@@ -31,4 +33,13 @@ export function ComputerTakes({ id }: { id: string }) {
       {n.refuses && <div className="hint-warn" data-testid="computer-full">It starts no new worker: {roomText(n.refuses)}</div>}
     </div>
   );
+}
+
+/**
+ * The computers that start no new worker until the owner makes room or mends the limit (`nodeTone`). One whose sessions just started
+ * is not among them: that ends by itself. What uses it is drawn again only when it changes.
+ */
+export function useFull(): ReadonlySet<string> {
+  const ids = useResources((nodes) => nodes.filter((n) => n.node.refuses && roomKind(n.node.refuses) !== 'held').map((n) => n.nodeId).join('\n'));
+  return useMemo(() => new Set(ids ? ids.split('\n') : []), [ids]);
 }

@@ -4,14 +4,13 @@
 // room for a narrow one.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCommander, useLocal } from '../data/index.ts';
-import { answerWaits, askedBy, useActiveTasks, useFleet, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { answerWaits, askedBy, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
 import { countTones, liveOf, sceneOf } from './scene.ts';
-import { useFull } from './takes.tsx';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { Controls, Status } from './Status.tsx';

@@ -74,11 +74,11 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
-terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts` and `cardlog.ts`.
+terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts` and `room.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), the kinds of a refusal for want of memory (`room.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
 exit codes keeping their numbers (`keeper.test.ts`) and a session's worktree as nodes, hubs and pages of other releases
 read it (`worktree.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to

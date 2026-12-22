@@ -1,5 +1,6 @@
 // Plain-words formatting the views share: relative and clock times, short paths, names. Pure functions.
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { ROOM_OPENS, roomKind, type RoomKind } from '@fleet/protocol/browser';
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -67,20 +68,15 @@ export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
 /** How much of a limit is taken, for where a name needs the room: «49% full». Rounded down: 100% only once it is. */
 export const fullText = (mb: number, limitMb: number): string => `${Math.floor((mb / limitMb) * 100)}% full`;
 
-const ROOM: ReadonlyArray<[RegExp, string]> = [
-  [/^node memory cap reached\b.*/s, 'its sessions take more than your limit'],
-  [/^node memory cap held\b.*/s, 'sessions that just started hold the rest of your limit for a minute'],
-  [/^node memory cap unreadable: (.+)/s, 'your limit cannot be read: $1'],
-  [/^node memory cap not measurable\b.*/s, 'what its sessions take could not be read'],
-];
-/** Why a computer starts no new worker, for the owner: the node's words (packages/node/src/resources/rules.ts) are a contract with the hub. Others pass through. */
+const ROOM: Record<RoomKind, string> = {
+  reached: 'its sessions take more than your limit', held: 'sessions that just started hold the rest of your limit for a minute',
+  unreadable: 'your limit cannot be read', unmeasured: 'what its sessions take could not be read',
+};
+/** Why a computer starts no new worker, for the owner; of a limit written wrong, the node's words on what is wrong with it too. A refusal of no known kind passes through. */
 export function roomText(refusal: string): string {
-  const known = ROOM.find(([re]) => re.test(refusal));
-  return known ? refusal.replace(...known) : refusal;
+  const kind = roomKind(refusal);
+  return kind === null ? refusal : kind === 'unreadable' ? `${ROOM[kind]}${refusal.slice(ROOM_OPENS[kind].length)}` : ROOM[kind];
 }
-
-/** A refusal that ends by itself within a minute, as what just started has grown: nothing for the owner to do. */
-export const roomSoon = (refusal: string): boolean => refusal.startsWith('node memory cap held');
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;

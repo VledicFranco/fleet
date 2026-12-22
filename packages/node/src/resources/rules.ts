@@ -1,5 +1,6 @@
 // The rules of what a session takes (O-12; pure): which processes are its own, how much CPU they used between two
 // readings, and when the sessions together are past the owner's limit, with the words a refused start gets.
+import { ROOM_OPENS } from '@fleet/protocol';
 import { treesOf } from '@fleet/terminal';
 import type { ProcUse } from './port.ts';
 
@@ -50,7 +51,7 @@ export function cpuPct(now: ProcUse[], before: ProcUse[], elapsedMs: number): nu
 /** The owner's limit on the memory of all sessions together, or what is wrong with the one they wrote. */
 export interface MemoryLimit { mb: number | null; problem: string | null }
 
-// Every refusal below starts with «node memory cap»: the hub answers those words with a 409 and makes a task wait
+// Every refusal below opens with one of ROOM_OPENS (@fleet/protocol room.ts), which says its kind to whoever reads it: the hub answers those words with a 409 and makes a task wait
 // (errors.ts noRoom), and gives a task's reason only the first sentence. So what is not Fleet's own words (a session's
 // name, the system's error) comes after it.
 
@@ -59,7 +60,7 @@ export function memoryLimitOf(raw: string | undefined): MemoryLimit {
   const s = raw?.trim();
   if (!s) return { mb: null, problem: null };
   if (/^[1-9]\d*$/.test(s)) return { mb: Number(s), problem: null };
-  return { mb: null, problem: `node memory cap unreadable: FLEET_MAX_MEMORY_MB=${s} is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed` };
+  return { mb: null, problem: `${ROOM_OPENS.unreadable}: FLEET_MAX_MEMORY_MB=${s} is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed` };
 }
 
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -90,16 +91,16 @@ export function overLimit(limitMb: number, sessions: Array<{ name: string | null
     const then = sum(named.map((s) => s.memBytes)) > limitMb * MB
       ? `The most: ${named.slice(0, 3).map((s) => `${oneLine(s.name!, 60)} ${mb(s.memBytes)} MB`).join(', ')}. Stop one to start another`
       : "A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes";
-    return `node memory cap reached: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). ${then}`;
+    return `${ROOM_OPENS.reached}: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). ${then}`;
   }
   const grown = sessions.filter((s) => !s.young).map((s) => s.memBytes);
   const place = Math.max(YOUNG_MB * MB, grown.length ? sum(grown) / grown.length : 0);
   const counted = sum(sessions.map((s) => (s.young ? Math.max(place, s.memBytes) : s.memBytes)));
   if (counted <= limitMb * MB) return null;
-  return `node memory cap held: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), but ${sessions.length - grown.length} just started and will grow, so they count as ${mb(counted)} MB for now. Ask again in a minute`;
+  return `${ROOM_OPENS.held}: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), but ${sessions.length - grown.length} just started and will grow, so they count as ${mb(counted)} MB for now. Ask again in a minute`;
 }
 
 /** Why no new work may start under a limit that cannot be held: what the sessions take was not read for `unreadMs`. */
 export function unmeasured(limitMb: number, unreadMs: number, failure: string | null): string {
-  return `node memory cap not measurable: its sessions may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for ${Math.floor(unreadMs / 60_000)} min. ${failure ? `The system said: ${oneLine(failure, 200)}. ` : ''}No new work starts on this node until it can be read, or the limit is unset`;
+  return `${ROOM_OPENS.unmeasured}: its sessions may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for ${Math.floor(unreadMs / 60_000)} min. ${failure ? `The system said: ${oneLine(failure, 200)}. ` : ''}No new work starts on this node until it can be read, or the limit is unset`;
 }

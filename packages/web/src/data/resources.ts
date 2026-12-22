@@ -1,5 +1,5 @@
 // What each session and computer takes (O-12, `GET /api/resources`), read once for the whole page however many views show it: as
-// often as a computer reports, only while one of them is drawn and the page is looked at. What cannot be read is not known: no
+// often as a computer reports, while a view asks for it (the map always does) and the page is looked at. What cannot be read is not known: no
 // figure is shown then, never an old one or a zero.
 import { useSyncExternalStore } from 'react';
 import type { NodeResources, NodeUse } from '@fleet/protocol';

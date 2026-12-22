@@ -1,6 +1,7 @@
 // The rules of what a session takes: its own processes and no others, its CPU between two readings, the owner's limit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { roomKind } from '@fleet/protocol';
 import type { ProcUse } from './port.ts';
 import { cpuPct, firstSentence, isYoung, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
 
@@ -113,4 +114,13 @@ test('the first sentence of every refusal has the figures and no session\'s name
 test('a limit that cannot be measured: the refusal says so, since when, and what the system said, after its first sentence', () => {
   assert.equal(unmeasured(4000, 150_000, 'PowerShell ended (1):\n no Add-Type'), 'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: PowerShell ended (1): no Add-Type. No new work starts on this node until it can be read, or the limit is unset');
   assert.doesNotMatch(unmeasured(4000, 150_000, null), /The system said/);
+});
+
+test('O-12 AC-2: every refusal has its kind, in full and as its first sentence, whatever a session is called', () => {
+  const s = (memMb: number, young = false) => ({ name: 'node memory cap held: x', memBytes: memMb * 1024 * 1024, young });
+  const all: Array<[string, string]> = [
+    [overLimit(1000, [s(1100)])!, 'reached'], [overLimit(1000, [s(600), { ...s(600), name: null }])!, 'reached'], [overLimit(1000, [s(600), s(5, true)])!, 'held'],
+    [memoryLimitOf('4gb').problem!, 'unreadable'], [unmeasured(1000, 150_000, null), 'unmeasured'], [unmeasured(1000, 150_000, 'it broke'), 'unmeasured'],
+  ];
+  for (const [refusal, kind] of all) assert.deepEqual([roomKind(refusal), roomKind(firstSentence(refusal))], [kind, kind], refusal);
 });

@@ -3,7 +3,8 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { draw, hub, newPage, reading, wait } from '../page.testkit.ts';
-import { useFull, ZoneTakes } from './takes.tsx';
+import { useFull } from '../kit/index.ts';
+import { ZoneTakes } from './takes.tsx';
 
 beforeEach(newPage);
 

@@ -44,7 +44,7 @@ test('O-12 AC-2: a computer that starts no new worker needs the owner, from ever
   assert.deepEqual([zone.full, zone.tone, zone.cards.map((c) => c.tone)], [true, 'needs-you', ['working']]);
   const [away] = scene({ ...o, nodes: [node('a', false)] });
   assert.deepEqual([away.full, away.tone], [undefined, 'unknown']);
-  const [other] = scene({ ...o, nodes: [node('a')], full: new Set(['']) });
+  const [other] = scene({ ...o, nodes: [node('a')], full: new Set<string>() });
   assert.deepEqual([other.full, other.tone], [undefined, 'working']);
 });
 

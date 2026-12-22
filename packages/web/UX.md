@@ -53,7 +53,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   its sessions take together (Lysica's own share too, which stands on her session's page), or how full it is where the
   owner set a limit, «no room» once that is reached (or sooner, while sessions that just started hold their place) and «fix limit» where it cannot be read; the computers' page says why.
   The figures and these words show from near. That a computer starts no new worker until the owner makes room or mends the limit shows from every
-  distance: its zone needs the owner and has that state's mark (not while sessions that just started hold their place: that ends by itself), though none of its cards does and the count of what waits does not count it. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
+  distance: its zone needs the owner, and that state's mark is on it and on its line on the computers' page (not while sessions that just started hold their place: that ends by itself), though none of its cards does and the count of what waits does not count it. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)

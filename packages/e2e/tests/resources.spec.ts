@@ -119,6 +119,7 @@ test('O-12 AC-1 AC-2: past the limit the map says there is no room, and the comp
   await expect(zone.getByTestId('zone-takes')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 780 });
   await openPanel(page, 'computers');
+  await expect(page.getByTestId('node-online')).toHaveText('needs you');
   await expect(page.getByTestId('computer-full')).toHaveText('It starts no new worker: its sessions take more than your limit');
 });
 
