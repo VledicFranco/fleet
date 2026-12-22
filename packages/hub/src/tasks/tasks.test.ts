@@ -301,7 +301,7 @@ test('a worker already running under the task\'s name is adopted, not doubled; o
   w.sessions.set('fake', { id: 'fake', nodeId: 'n1', name: `task-${u.id}`, cwd: '/elsewhere', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
   await w.runner.tick();
   assert.notEqual(w.store.get(u.id)!.sessionId, 'fake', 'a session in another folder is never taken for the task');
-  assert.ok(w.runner.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
+  assert.ok(w.runner.folders.taskIn('n1', '/w/./app'), 'the same folder spelled differently');
   await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/app//' }, 'owner'), (e: { status?: number }) => e.status === 409);
 });
 
@@ -337,10 +337,10 @@ test('resolving a folder: an away or old computer keeps the path as given; a rea
   const answers: unknown[] = [new HttpError(503, 'node disconnected'), new HttpError(504, 'node rpc workdirs.resolve timed out'), new Error('unknown method workdirs.resolve'), new HttpError(400, 'cwd does not exist: /work/offline-503')];
   const w = world();
   (w.hub as unknown as { rpc: () => Promise<unknown> }).rpc = async () => { throw answers.shift(); };
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  assert.equal(await w.runner.resolveFolder('n1', '/a'), '/a');
-  await assert.rejects(w.runner.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  assert.equal(await w.runner.folders.resolveFolder('n1', '/a'), '/a');
+  await assert.rejects(w.runner.folders.resolveFolder('n1', '/work/offline-503'), (e: { status?: number; message: string }) => e.status === 400 && /does not exist/.test(e.message));
 });
 
 test('the retry waiting with the owner survives a check that could not run; accepting lets the task run on, dismissing ends it', async () => {

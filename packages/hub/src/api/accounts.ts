@@ -30,7 +30,7 @@ export function accountRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const a = mustAccount(hub, c.params[0]);
     // The node removes the account's sessions with it, their worktrees too (ADR-025): not beside an active task there.
     const trees = [...hub.sessions.values()].flatMap((s) => (s.accountId === a.id && s.worktree ? [s.worktree] : []));
-    const held = trees.length && tasks?.hasActive(a.nodeId) ? tasks.worktreeRemovalBlocked(a.nodeId, trees) : null;
+    const held = trees.length && tasks?.folders.hasActive(a.nodeId) ? tasks.folders.worktreeRemovalBlocked(a.nodeId, trees) : null;
     if (held) throw new HttpError(409, `${held}: remove the account once the task ends`);
     hub.audit(c.actor, 'account.remove', { accountId: a.id, nodeId: a.nodeId }, { name: a.name });
     return hub.rpc(a.nodeId, 'account.remove', { accountId: a.id });
