@@ -46,9 +46,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // Resolving costs a round trip, so only when a task is active on that computer. Any spawn is refused in a task's own
     // folder; a worktree's also where that folder or its repository lies in a task's folder or holds it: making one
     // writes in the repository (ADR-025).
-    if (tasks?.hasActive(nodeId)) {
-      const task = worktree ? null : tasks.taskIn(nodeId, await tasks.resolveFolder(nodeId, cwd));
-      const busy = worktree ? await tasks.worktreeBlocked(nodeId, cwd).catch((e: unknown) => { ownerSees(e); throw e; }) : task ? `task ${task.id} is working in that folder` : null;
+    if (tasks?.folders.hasActive(nodeId)) {
+      const task = worktree ? null : tasks.folders.taskIn(nodeId, await tasks.folders.resolveFolder(nodeId, cwd));
+      const busy = worktree ? await tasks.folders.worktreeBlocked(nodeId, cwd).catch((e: unknown) => { ownerSees(e); throw e; }) : task ? `task ${task.id} is working in that folder` : null;
       if (busy) throw new HttpError(409, busy);
     }
     // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (the supervisor only a
@@ -149,7 +149,7 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     guard(hub, c, s, 'act', 'forget');
     // Removing its own worktree writes in its repository, as making one does: beside an active task there (one writer per
     // folder, #216) the session stays until the task ends, and nothing is removed (ADR-025). Asked of no node.
-    const held = s.worktree && tasks?.hasActive(s.nodeId) ? tasks.worktreeRemovalBlocked(s.nodeId, [s.worktree]) : null;
+    const held = s.worktree && tasks?.folders.hasActive(s.nodeId) ? tasks.folders.worktreeRemovalBlocked(s.nodeId, [s.worktree]) : null;
     if (held) throw new HttpError(409, `${held}: remove the session once the task ends`);
     // Audited once the node removed it (a node refuses to forget a running session), and when it did not, as a kill is. A
     // session's own worktree is named in both; what became of it is the node's answer, then its event `session.worktree`
