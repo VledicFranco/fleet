@@ -1,7 +1,7 @@
 // One session in the list: its state, where it runs, its last answer and a live preview of its terminal.
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui } from '../data/index.ts';
-import { attention, DomainTag, forgetSession, Icon, navigate, relTime, removeTitle, sessionAbout, sessionFolder, sessionPath, StateBadge, type DomainShown } from '../kit/index.ts';
+import { attention, DomainTag, forgetSession, Icon, navigate, relTime, removeTitle, sessionAbout, sessionFolder, sessionPath, SessionTakes, StateBadge, type DomainShown } from '../kit/index.ts';
 
 export function SessionRow({ s, online, node, account, domain, suggestions, asks = null }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number; /** What it asks by a decision card (H-9). */ asks?: string | null }) {
   const open = () => navigate(sessionPath(s.id));
@@ -24,6 +24,7 @@ export function SessionRow({ s, online, node, account, domain, suggestions, asks
         <DomainTag d={domain} className="name" />
         {node && <span><Icon name="computer" size={13} />{node}</span>}
         {s.model && <span>{s.model}</span>}
+        <SessionTakes id={s.id} />
         <span className="grow" />
         <span className="muted">{relTime(s.updatedAt)}</span>
       </div>

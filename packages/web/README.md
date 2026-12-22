@@ -50,7 +50,8 @@ plugins' cards, the hub's decision cards (gone with a hub that greets without th
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
-ADR-010), `saved.ts` (what the page keeps on the hub for every device, the places of the zones among it; ADR-016),
+ADR-010), `saved.ts` (what the page keeps on the hub for every device, the places of the zones among it; ADR-016), `resources.ts` (what each
+session and computer takes, asked once every 10 s for the whole page, only while a figure is drawn and the page is looked at; O-12),
 `store.ts` (UI-only state, and the one draft of each prompt box), `persona.ts` (who commands, from the hub), `name.ts`
 (the name she goes by: `named` for Fleet's own sentences, `sessionName` and `isHerSession` for her session, which keeps the
 name Lysica) and `build.ts` (which build this page is, whether the hub serves another, and Reload). Views never
@@ -61,7 +62,7 @@ Lysica's own ports (`lysica/voice.ts`).
 The six states everything is in, each with its own shape (`kit/tone.tsx`), what a session needs the owner for
 (`kit/attention.ts`: nothing, while its computer is offline; a decision card it waits on, `askedBy`, and why the answer has not reached it, `answerWaits`), a session's domain in words (`kit/domains.tsx`, ADR-021: by the
 name in the owner's file once there are domains, «No domain» for the built-in one, the id of one the page does not know,
-and nothing without domains), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
+and nothing without domains), what a session or a computer takes in words (`kit/takes.tsx`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
 in plain words (`kit/events.ts`, releases, updates and every event of a decision card included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state) and where it stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or

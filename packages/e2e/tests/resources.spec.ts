@@ -1,7 +1,8 @@
 // What sessions take, and the owner's limit on it (O-12): a node tells the hub each session's memory and CPU, and
 // fleet_status shows them; past FLEET_MAX_MEMORY_MB the node refuses a new worker and says why, while everything it
 // already had goes on: its sessions come back after a restart, a worker changes account, and Lysica returns. A task waits
-// for room there, says why, and runs once there is some.
+// for room there, says why, and runs once there is some. The page shows the figures: on the map, in the list, on the
+// session's page and on the computers' page, which says why a computer is full.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { NodeResources, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { alive, Fleet, FLEET_ROOT } from '../src/harness.ts';
+import { drawnIn, login, openPanel, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 let worker: SessionInfo;
@@ -26,7 +28,7 @@ const resources = async () => (await fleet.ok<{ nodes: NodeResources[] }>('GET',
 const takes = async (id: string) => (await resources())[0]?.sessions.find((s) => s.sessionId === id);
 const lysica = async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session;
 
-test('O-12 AC-1 (node and hub half, not the page or the map): the node reports what each session takes, and fleet_status shows it', async () => {
+test('O-12 AC-1: the node reports what each session takes, and fleet_status shows it', async () => {
   // The second reading, 10 s after the first, is the first with a CPU figure.
   await expect.poll(async () => (await takes(worker.id))?.cpuPct ?? null, { timeout: 40_000 }).not.toBeNull();
   const [node] = await resources();
@@ -50,6 +52,28 @@ test('O-12 AC-1 (node and hub half, not the page or the map): the node reports w
   } finally { await mcp.close(); }
 });
 
+test('O-12 AC-1: the map, the list, the session\'s page and the computers\' page show what a session takes, on a phone too', async ({ page }) => {
+  await login(page, fleet);
+  const zone = page.getByTestId('map-computer-alpha'), onMap = page.getByTestId('session-card-builder').getByTestId('session-takes');
+  await expect(onMap).toHaveText(/^\d+ MB \d+%$/, { timeout: 20_000 });
+  await expect(zone.getByTestId('zone-takes')).toHaveText(/^\d+ MB$/);
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.goto(`${fleet.url}/#/list`); // by address: on a phone the bar's links are behind a menu
+    const inList = page.getByTestId('session-row-builder').getByTestId('session-takes');
+    await expect(inList).toHaveText(/^\d+ MB · \d+% CPU$/);
+    const inRow = await drawnIn(inList);
+    expect([inRow.lines, inRow.past <= 0.5, inRow.hidden <= 0.5], `the list at ${width} px`).toEqual([1, true, true]);
+    await page.goto(`${fleet.url}/#/computers`);
+    await expect(page.getByTestId('computer-takes')).toHaveText(/^Its sessions take \d+ MB, no limit set · [\d.]+ [MG]B of [\d.]+ [MG]B memory in use$/);
+    await openSession(page, fleet, worker.id);
+    const inHeader = page.locator('.session-header').getByTestId('session-takes');
+    await expect(inHeader).toHaveText(/^\d+ MB · \d+% CPU$/);
+    const inPage = await drawnIn(inHeader);
+    expect([inPage.lines, inPage.past <= 0.5, inPage.hidden <= 0.5], `the session's page at ${width} px`).toEqual([1, true, true]);
+  }
+});
+
 test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figures, and what the node had goes on', async () => {
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '1' });
@@ -67,6 +91,13 @@ test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figure
   await expect.poll(async () => (await resources())[0]?.node.limitMb, { timeout: 20_000 }).toBe(1);
   // The hub is told so with every reading: it does not ask for each task that waits there.
   expect((await resources())[0].node.refuses).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
+});
+
+test('O-12 AC-1 AC-2: past the limit the map says there is no room, and the computers\' page why', async ({ page }) => {
+  await login(page, fleet);
+  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('no room', { timeout: 20_000 });
+  await openPanel(page, 'computers');
+  await expect(page.getByTestId('computer-full')).toHaveText(/^It starts no new worker: node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
 });
 
 test('past the limit a task waits, uncharged, and says why; it runs once a session stops', async () => {

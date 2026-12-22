@@ -48,6 +48,10 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   its end: a name is cut, with «…», only once each one after it is down to a letter and a whole «…», and never to less. So
   the domain takes the room its folder and account leave, and the account the room its folder leaves, as before there
   were domains. The pointer over its card or its row shows them whole.
+- **What it takes.** A session's memory and CPU stand on the top line of its card, in its row and on its page; CPU is in %
+  of one core. On a card what the session asks takes that place: the owner acts on that first. A computer's zone says what
+  its sessions take together, with the owner's limit where there is one, and «no room» once it starts no new worker; the
+  computers' page says why. What is not known shows nothing: no zero, no old figure (O-12).
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)
