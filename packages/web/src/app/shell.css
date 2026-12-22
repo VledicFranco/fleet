@@ -27,7 +27,8 @@
 .panel-notes:empty { display: none; }
 .hud-note-lost { padding: 5px 12px; }
 /* How it scrolls, and the space at its sides, are the kit's (kit/tokens.css). */
-.panel-body { flex: 1; min-height: 0; padding-block: 10px var(--inset); container: panel / inline-size; }
+/* What is too wide, if anything ever is, can be scrolled to: it is not cut. */
+.panel-body { overflow: auto; flex: 1; min-height: 0; padding-block: 10px var(--inset); container: panel / inline-size; }
 /* What a key brings into sight stops above the prompt box, which stays at the foot. */
 .panel-body:has(.composer-wrap) { scroll-padding-bottom: 100px; }
 .panel-body:has(.composer-wrap > :not(.composer)) { scroll-padding-bottom: 200px; }
