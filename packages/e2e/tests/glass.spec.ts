@@ -111,13 +111,14 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   await solid('less transparency', box);
   await device.send('Emulation.setEmulatedMedia', { features: [] });
   expect(await behind(page, box[1])).toEqual(['glass']);
-  // Low enough for the terminal to run on under the box.
+  // Low enough for the terminal to run on under the box, and under what it says of the permission that waits.
+  await expect(page.getByTestId('composer-waits')).toBeVisible();
   await page.setViewportSize({ width: 900, height: 560 });
-  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('.composer-wrap')!.getBoundingClientRect().top);
-  expect(under, 'the terminal runs on under the box').toBeGreaterThan(40);
+  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('[data-testid="composer-waits"]')!.getBoundingClientRect().top);
+  expect(under, 'the terminal runs on under what is said below the box').toBeGreaterThan(8);
   const prompt = await faint(page, '.composer-wrap');
   expect(prompt.faint, 'words in the prompt box').toEqual([]);
-  expect(prompt.read).toBeGreaterThan(0);
+  expect(prompt.read, 'the placeholder and the message').toBeGreaterThan(1);
 });
 
 test('on a phone the open menu lies over the notes beside it, and a panel is solid', async ({ browser }) => {

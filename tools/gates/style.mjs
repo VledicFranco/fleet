@@ -37,7 +37,7 @@ function split(text, mark) {
 /** Every declaration of a sheet: its line, its selector, its name and its value. A rule inside a rule comes as `nested`. */
 export function declarations(css) {
   // Without its comments and with its strings empty: what is written in one is no rule.
-  const bare = css.replace(/\/\*[\s\S]*?(\*\/|$)|"(\\[\s\S]|[^"\\])*"|'(\\[\s\S]|[^'\\])*'/g, (c) => (c[0] === '/' ? c : c.slice(1, -1)).replace(/[^\n]/g, ' ').replace(/^[\s\S]*$/, (s) => (c[0] === '/' ? s : `${c[0]}${s}${c[0]}`)));
+  const bare = css.replace(/\/\*[\s\S]*?(\*\/|$)|"(\\[\s\S]|[^"\\\n])*"|'(\\[\s\S]|[^'\\\n])*'/g, (c) => (c[0] === '/' ? c : c.slice(1, -1)).replace(/[^\n]/g, ' ').replace(/^[\s\S]*$/, (s) => (c[0] === '/' ? s : `${c[0]}${s}${c[0]}`)));
   const found = [], open = [];
   let text = '', line = 1, from = 1, deep = 0;
   const say = () => {
@@ -76,7 +76,8 @@ export function stray({ of, name, value }) {
   // A shadow with no blur that is wider than its box is a line drawn another way.
   if (name === 'box-shadow') return split(value, /,/).some((s) => { const px = split(s, /\s/).filter((v) => /^-?[\d.]+(px)?$/.test(v)).map(parseFloat); return px.length === 4 && !px[2] && px[3] > 0; }) ? `a line of shadow, ${value}: ${instead}` : null;
   const parts = split(value, /\s/);
-  // A width and a style alone take the colour of the words.
+  // A width and a style alone take the colour of the words, and so does a colour that is reset.
+  if (/-color$/.test(name) && parts.some((v) => /^(initial|unset)$/.test(v))) return `a line of the words' colour, ${value}: ${instead}`;
   if (parts.every((v) => LINE.test(v)) && (/-color$/.test(name) || parts.some((v) => /^(0|none|transparent|inherit|initial|unset|var)/.test(v)))) return null;
   return `a line of ${value}: ${instead}`;
 }
@@ -99,6 +100,8 @@ export function styleSelftest(t) {
   t(found('@media (x) { .c { scrollbar-width: thin; } } .d::-webkit-scrollbar { width: 4px; }') === 2, 'G-STYLE refuses a scroll bar of its own, in a media query too');
   t(found('.a { border: 1px solid var(--box); border-radius: var(--r-2) 0 !important; border-top: 0; } .b:focus { border-color: #fff; } /* .c { border: 1px solid #fff; } */ .logo i { border: 1px solid #fff; } .d { box-shadow: 0 9px 30px -9px #000; border-radius: 0px 100%; outline: none; }') === 0, "G-STYLE accepts the kit's measures, a focus ring, a listed line, a shadow and a comment");
   t(found(`.a::before { content: '\\''; } .b { border: 1px solid #fff; } .c::before { content: '/*'; } .d { border: 1px solid #fff; }`) === 2, 'G-STYLE reads on after a quote or a comment written in a string');
+  t(found(".a { background: url(it's.png); }\n.b { border: 1px solid #fff; }\n.c { content: 'x'; }") === 1, 'G-STYLE loses no more than a line to a stray quote');
+  t(found('.a { border-color: unset; } .b { border-top-color: initial; }') === 2, 'G-STYLE refuses a colour that is reset to that of the words');
   t(found('.a { --box: #fff; } .b { --r-2: 13px; }') === 2, "G-STYLE refuses a measure of the kit's set again");
   t(found('.a { border-radius: calc(var(--r-3) - 4px); border: unset; } .b { border: thin dotted var(--line); }') === 0, 'G-STYLE accepts a corner less the gap, a reset and a dotted line');
   t(declarations('.a { color: red; }\n.b {\n  border: 1px solid #fff; }')[1].line === 3, 'G-STYLE names the line');
