@@ -15,7 +15,9 @@ turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the own
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
 ports. The hub keeps its vault key in a file there (`FLEET_VAULT_KEY=file`), never in the OS keychain. It never reads or
 writes `~/.fleet` or `~/.claude` in fake mode, and never clicks "use this computer's Claude
-login" (that adopts `~/.claude`).
+login" (that adopts `~/.claude`). A spec that routes requests (`page.route`) and does not test the service worker blocks it
+(`test.use({ serviceWorkers: 'block' })`), because a request of a page the worker has just taken can go past the route to the
+real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-network-events-and-service-workers)).
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and

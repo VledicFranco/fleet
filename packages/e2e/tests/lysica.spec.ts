@@ -22,6 +22,8 @@ let mcp: Client;
 let camp: string;
 
 test.use({
+  // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+  serviceWorkers: 'block',
   permissions: ['microphone'],
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] },
 });
